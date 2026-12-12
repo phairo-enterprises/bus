@@ -297,3 +297,39 @@ test('courtyard face selection covers an exhaustive Three frustum and box refere
     assert.deepEqual(f.capture(),[5]);
   }finally{f.dispose();}
 });
+
+test('replaced writers stay alive during capture and retire on success, failure and an empty stage',()=>{
+  const stage=new T.Group(),box=new T.Mesh(new T.BoxGeometry(2,2,2),new T.MeshBasicMaterial());
+  box.position.z=12;stage.add(box);
+  const released=new Set(),watched=new Set();
+  let prior,active,paused=false;
+  const f=captureFixture(stage,scene=>{
+    if(!scene.children.length)return;
+    if(prior)assert.equal(released.has(prior),false);
+    active=scene.children[0].material;
+    if(!watched.has(active)){
+      watched.add(active);
+      const writer=active;
+      writer.addEventListener('dispose',()=>{assert.equal(released.has(writer),false);released.add(writer);});
+    }
+    if(paused)throw Error('interrupt capture');
+  });
+  try{
+    f.capture();
+    assert.ok(active?.isMeshDistanceMaterial);
+    for(const interrupted of [false,true]){
+      prior=active;
+      box.material.dispose();
+      box.material=new T.MeshBasicMaterial();
+      paused=interrupted;
+      if(paused)assert.throws(()=>f.capture(),/interrupt capture/);
+      else f.capture();
+      assert.notEqual(active,prior);
+      assert.ok(released.has(prior));
+      assert.ok(!released.has(active));
+    }
+    paused=false;
+    stage.remove(box);f.capture();
+    assert.equal(released.size,3);
+  }finally{f.dispose();box.geometry.dispose();box.material.dispose();}
+});

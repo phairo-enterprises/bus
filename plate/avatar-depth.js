@@ -344,6 +344,9 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
     return true;
   }
 
+  function releaseStaleWriters(){
+    for(const [source,record] of materials)if(record.frame!==frame){record.depth.dispose();materials.delete(source);}
+  }
   function capture(eye,far,forward,displayCamera,near=null,scene){
     frame++;
     writerChanged=Boolean(near)!==writerClipped || Boolean(near && !writerPlane.equals(near));
@@ -381,7 +384,6 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
     for(const [object,record] of actors)if(record.frame!==frame){
       validFaces &= ~record.faces;captureScene.remove(record.proxy);actors.delete(object);batches?.remove(object);
     }
-    for(const [source,record] of materials)if(record.frame!==frame){record.depth.dispose();materials.delete(source);}
     uniforms.avatarDepthEnabled.value=actors.size>0;
     let needed=63;
     if(forward){
@@ -392,7 +394,7 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
         (-y+ax+az>0?8:0)|(z+ax+ay>0?16:0)|(-z+ax+ay>0?32:0);
     }
     needed &= ~validFaces;
-    if(!needed || !actors.size)return prepared;
+    if(!needed || !actors.size){releaseStaleWriters();return prepared;}
     // The cube faces already have exact conservative writer masks. Submit each
     // face's list directly so WebGL does not walk the entire city six times.
     const allWriters=captureScene.children;
@@ -430,6 +432,7 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
       for(const writers of faceWriters)writers.length=0;
       renderer.setRenderTarget(previous,face,level);renderer.setClearColor(previousColor,alpha);
       renderer.xr.enabled=xr;renderer.autoClear=auto;renderer.clippingPlanes=planes;renderer.localClippingEnabled=local;
+      releaseStaleWriters();
     }
     return prepared;
   }

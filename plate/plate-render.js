@@ -417,7 +417,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const aimCamera = createCameraAim(T,camera);
   const aimNewsroom = createCameraAim(T,camera);
   const drawingCamera=createDrawingCamera(T),zoomAnchor=new T.Vector3();
-  const fixed = new Set(), transient = new Set();
+  const fixed=new Set(),transient=new Set(),retired=[];
   const own = value => { fixed.add(value); return value; };
   const perMap = value => { transient.add(value); return value; };
   const stage = new T.Group();
@@ -832,7 +832,13 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     courtyardStage?.clear();courtyardStage=null;
     stage.clear();
     signage.clear();
-    for(const resource of transient) resource.dispose();
+    // A same-map layout replacement draws new materials with the old
+    // programs. Release old program references after the replacement draw.
+    const refresh=priorResidency && state.map.id==='backup-strats' && !state.map.waitRoom && state.map.space?.courtyardResidency;
+    for(const resource of transient){
+      if(refresh && resource.isMaterial)retired.push(resource);
+      else resource.dispose();
+    }
     transient.clear();
     const {map}=state,hub=map.id==='backup-strats', exhibit=map.cabinetExhibit;
     stagePaint=stageColors(map.depthCourse?.style);
@@ -1549,6 +1555,10 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     signage.draw(camera,state,screens,w,h,hub && !options.program && !options.mapPrimary,visiblePoint,
       androidView?.opaqueBounds(w,h));
     }finally{
+      while(retired.length){
+        const material=retired.pop();
+        if(!transient.has(material))material.dispose();
+      }
       fields.endFrame();
       submissions.finish();
     }
