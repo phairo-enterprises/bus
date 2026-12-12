@@ -369,3 +369,36 @@ test('workspace keys and duplicate records in a supplied checkpoint fail before 
     assert.deepEqual([...browser.rows],before);assert.equal(db.read().revision,'2');
   }
 });
+
+test('writer failures remain visible through unrelated flushes until a confirmed player checkpoint',async()=>{
+  const prior=JSON.stringify({format:'wf-plate-scene-1',app:{room:'world'},
+    session:{format:'wf-plate-session-1',tick:5,actor:{x:1,y:2,z:3}}});
+  const browser=device([player,prior]),db=exchange(),alerts=[];
+  let cycle,yieldPlayer,eligible=true,mode='quota';
+  Object.assign(browser,{setInterval:run=>{cycle=run;},document:{addEventListener(){}},addEventListener(){}});
+  const normal=browser.localStorage.setItem;
+  browser.localStorage.setItem=(key,text)=>{
+    if(key===player && mode==='quota')throw new DOMException('Full','QuotaExceededError');
+    if(key!==player || mode!=='discard')normal(key,text);
+  };
+  const sandbox={onSavePlayer:fn=>{yieldPlayer=fn;},housing:{canAdvance:true,checkpoint(){}},
+    population:{checkpoint(){}},mobile:{checkpoint(){}}};
+  const save=createLocalDemoSave(browser,db.checkpoint);
+  await save.initialize();
+  const next=JSON.parse(prior);next.session.tick++;
+  save.start(sandbox,()=>{if(eligible)return save.retainPlayer(next);},()=>true,error=>alerts.push(error));
+  cycle();await save.flush();
+  assert.equal(browser.rows.get(player),prior);
+  assert.match(save.status,/checkpoint.*space/i);
+  assert.equal(alerts.length,1);
+  yieldPlayer();assert.equal(alerts.length,1);
+  eligible=false;cycle();await save.flush();
+  assert.match(save.status,/checkpoint.*space/i);
+  eligible=true;mode='discard';yieldPlayer();
+  assert.match(save.status,/checkpoint.*confirm/i);
+  assert.equal(browser.rows.get(player),prior);
+  mode='confirmed';cycle();await save.flush();
+  assert.deepEqual(JSON.parse(browser.rows.get(player)),next);
+  assert.match(save.status,/Local SpacetimeDB · save/);
+  assert.equal(JSON.parse(decoded(db.read().checkpoint)).records.find(([key])=>key===player)[1],JSON.stringify(next));
+});

@@ -87,7 +87,7 @@ import {watchLiveCar,carSignalText} from './live-car.js';
 import {discoverPairedCar} from './pass-app-connection.js';
 import {createRouteImportPanel} from './route-import-panel.js';
 import {createWorldSandbox,sandboxPanel} from './world-sandbox.js';
-import {createLocalDemoSave} from './local-demo-save.js';
+import {createLocalDemoSave,localPlayerKey} from './local-demo-save.js';
 import {housingPanel} from './housing-view.js';
 import {localPlayChoices,localPlayPanel} from './local-play-panel.js';
 import {createRaceRecords} from './race-records.js';
@@ -4024,7 +4024,6 @@ syncDisplayLoadout();
 root.dataset.observationView=ObservationMap.mode;
 await game.prepareCourt();
 game.start(startup);
-const localPlayerKey='max.local-demo.player-scene.v1';
 function savedLocalPlayer(){
   try{return JSON.parse(window.localStorage.getItem(localPlayerKey));}catch{return null;}
 }
@@ -4036,8 +4035,8 @@ if(sandbox)demoSave.start(sandbox,()=>{
   if(!rememberLocalPlayer && game.playerSavePositionKey()===entrancePosition)return;
   rememberLocalPlayer=true;
   const snapshot=world.capture({portable:world.savedEnvironment});
-  if(snapshot)try{window.localStorage.setItem(localPlayerKey,JSON.stringify(snapshot));}catch{}
-},()=>savedSceneHolds.size===0);
+  if(snapshot)demoSave.retainPlayer(snapshot);
+},()=>savedSceneHolds.size===0,toast);
 function frame(time) {
   displayFrame=null;
   if(savedSceneHolds.size || !shellActive() || document.hidden) return;

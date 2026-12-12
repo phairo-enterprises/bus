@@ -4,11 +4,12 @@ import {withWorkshopLock,workshopStorageKey} from './workshop-revisions.js';
 
 // These are the demo's durable records. Tab leases, remote identities, HTTP
 // receipts and guest credentials on the same origin never belong to this save.
+export const localPlayerKey='max.local-demo.player-scene.v1';
 const names=new Set([
   ...['seed','clock','economy','residentMarket','residentPaceSince','flightPaceSince'].map(name=>'max.sandbox.v1.'+name),
   'max.sandbox.housing.v1','max.sandbox.mobile-plates.v1','max.wait-rooms.device.v1',
   workshopStorageKey,'max-level-madness.plate.v1','wf-local-save-v1','max.local-demo.attract.v1',
-  'max.local-demo.player-scene.v1','max.local-demo.card-courtyard-tour.v1'
+  localPlayerKey,'max.local-demo.card-courtyard-tour.v1'
 ]);
 const spiralKey=key=>key.startsWith('max.spiral.v1/') && /^(earned|extra|visit|link|reward)\//.test(key.slice('max.spiral.v1/'.length));
 const recordKey=key=>names.has(key) || /^max\.plate\.race-best\.v1\/.+\/[1-9]\d*$/.test(key) ||
@@ -30,7 +31,7 @@ function unpack(text){
   for(const row of packet.records){
     if(!Array.isArray(row) || row.length!==2 || typeof row[0]!=='string' || !recordKey(row[0]) ||
       seen.has(row[0]) || typeof row[1]!=='string')throw Error('Invalid local demo record.');
-    if(row[0]==='max.local-demo.player-scene.v1'){
+    if(row[0]===localPlayerKey){
       const scene=parseSceneSnapshot(row[1]),record=scene.sharedPlate?.nativeRecording;
       if(record!==undefined && nativeMovementHistory(record).latest>scene.session.tick)
         throw Error('The native recording extends beyond this scene.');
@@ -207,14 +208,30 @@ export function createLocalDemoSave(browser,request=(revision,checkpoint)=>callL
       }while(queued && !blocked);
     }
   }
-  function start(sandbox,savePlayer=()=>{},canSave=()=>true){
-    if(!enabled){launchWriter=()=>start(sandbox,savePlayer,canSave);return;}
+  let playerIssue='';
+  function retainPlayer(snapshot){
+    const text=JSON.stringify(snapshot);
+    storage.setItem(localPlayerKey,text);
+    if(storage.getItem(localPlayerKey)!==text)throw Error('Player checkpoint write was discarded.');
+    playerIssue='';
+  }
+  function start(sandbox,savePlayer=()=>{},canSave=()=>true,report=()=>{}){
+    if(!enabled){launchWriter=()=>start(sandbox,savePlayer,canSave,report);return;}
     if(started)return;
     started=true;
-    sandbox.onSavePlayer(()=>{if(canSave())savePlayer();});
+    function checkpoint(){
+      try{savePlayer();}
+      catch(error){
+        const message=error?.name==='QuotaExceededError'?
+          'Player checkpoint could not be saved. Device storage needs more space.':
+          'Player checkpoint could not be confirmed. Automatic saving will retry.';
+        if(playerIssue!==message){playerIssue=message;report(message);}
+      }
+    }
+    sandbox.onSavePlayer(()=>{if(canSave())checkpoint();});
     const save=()=>{
       if(canSave() && !sandbox.online && sandbox.housing.canAdvance){
-        sandbox.population.checkpoint();sandbox.mobile.checkpoint();sandbox.housing.checkpoint();savePlayer();
+        sandbox.population.checkpoint();sandbox.mobile.checkpoint();sandbox.housing.checkpoint();checkpoint();
         void flush();
       }
     };
@@ -260,5 +277,6 @@ export function createLocalDemoSave(browser,request=(revision,checkpoint)=>callL
     browser.location.reload();
   }
   return {initialize:()=>flush(true),start,enterDemo,enable,restoreFromDatabase,get conflict(){return blocked;},get enabled(){return enabled;},
-    get canEnable(){return publicTitle && !!storage && !enabled;},get status(){return status;},flush};
+    get canEnable(){return publicTitle && !!storage && !enabled;},retainPlayer,
+    get status(){return playerIssue?(blocked?playerIssue+' '+status:playerIssue):status;},flush};
 }
