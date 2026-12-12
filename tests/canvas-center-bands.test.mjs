@@ -80,3 +80,42 @@ test('duplicate rounded roots and clipped conics retain a single pitch at every 
     }
   }
 });
+
+test('a stationary observer can reuse live masks only for the exact projection and first face',t=>{
+  const oldPath=globalThis.Path2D,oldWeak=globalThis.WeakRef;
+  class Path {rows=[];rect(...row){this.rows.push(row);}}
+  globalThis.Path2D=Path;
+  t.after(()=>{if(oldPath)globalThis.Path2D=oldPath;else delete globalThis.Path2D;globalThis.WeakRef=oldWeak;});
+  const origin=new T.Vector3(),camera=new T.PerspectiveCamera(46,1,1,4000);
+  camera.position.set(4,30,20);camera.lookAt(origin);camera.updateMatrixWorld();
+  const view=cameraBasis(camera),args=[T,origin,40,4,view,71,71,1,1],history={};
+  const face=y=>({p:{wx:-100,wy:y,wz:-100},q:{wx:100,wy:y,wz:-100},r:{wx:0,wy:y,wz:100}});
+  function sample(cache,y=0){
+    const first=face(y),sibling=face(y+.00001);
+    const run=createCanvasCenterSampler(...args,cache);run(first);run(sibling);
+    assert.equal(first.surfacePlane,sibling.surfacePlane);
+    return first.surfacePlane;
+  }
+  let prior=sample(history);
+  assert.ok(prior.length>1);assert.equal(sample(history),prior);
+  // The old rounded key is identical despite the shifted first triangle.
+  const shifted=sample(history,.00002);
+  assert.notEqual(shifted,prior);assert.deepEqual(shifted,sample(null,.00002));
+  prior=sample(history);
+  for(const change of [
+    ()=>{origin.x++;},()=>{view.eye.y++;},()=>{view.fov++;},
+    ()=>{view.right.z+=.01;},()=>{view.up.y-=.02;},()=>{view.forward.x+=.01;},
+    ()=>{args[2]++;},()=>{args[3]++;},()=>{args[5]++;},()=>{args[6]++;},
+    ()=>{args[7]=1.2;},()=>{args[8]=1.3;}
+  ]){
+    change();
+    const current=sample(history);
+    assert.notEqual(current,prior);
+    assert.deepEqual(current,sample(null));
+    assert.equal(sample(history),current);
+    prior=current;
+  }
+  globalThis.WeakRef=undefined;
+  const rebuilt=sample(history);
+  assert.notEqual(rebuilt,prior);assert.deepEqual(rebuilt,prior);
+});

@@ -98,7 +98,20 @@ function surfaceMasks(normal,point,origin,radii,pitches,view,width,height,scaleX
   return bands;
 }
 
-export function createCanvasCenterSampler(T,origin,radius,core,view,w,h,sx,sy){
+function sameInputs(previous,current){
+  return previous && previous.length===current.length && current.every((v,i)=>Object.is(v,previous[i]));
+}
+
+export function createCanvasCenterSampler(T,origin,radius,core,view,w,h,sx,sy,history){
+  // A renderer owns one previous projection per observer. Never keep a
+  // native path alive beyond its normal queue or picking lifetime.
+  let previous,next;
+  if(history && typeof WeakRef==='function' && typeof Path2D==='function'){
+    const stamp=[Path2D,radius,core,w,h,sx,sy,view.fov];
+    for(const p of [origin,view.eye,view.forward,view.right,view.up])stamp.push(p.x,p.y,p.z);
+    if(sameInputs(history.stamp,stamp))previous=history.planes;
+    history.stamp=stamp;history.planes=next=new Map();
+  }
   const planes=new Map(),tri=new T.Triangle(),point=new T.Vector3(),normal=new T.Vector3(),line=new T.Line3();
   // Invert the same display-pitch selector used by the other Canvas objects.
   // The cuts only depend on the lens and the physical observer for this frame.
@@ -144,7 +157,16 @@ export function createCanvasCenterSampler(T,origin,radius,core,view,w,h,sx,sy){
     const key=[normal.x.toFixed(7),normal.y.toFixed(7),normal.z.toFixed(7),a.dot(normal).toFixed(3)].join('/');
     let masks=planes.get(key);
     if(!masks){
-      masks=surfaceMasks(normal,a,origin,radii,pitches,view,w,h,sx,sy);
+      // Rounding identifies coplanar siblings inside one frame only.
+      // The first triangle can change between frames, even for the same key.
+      const first=next && [normal.x,normal.y,normal.z,a.x,a.y,a.z];
+      let prior=previous?.get(key);
+      if(prior && sameInputs(prior.first,first))masks=prior.paths.deref();
+      if(!masks){
+        masks=surfaceMasks(normal,a,origin,radii,pitches,view,w,h,sx,sy);
+        if(next)prior={first,paths:new WeakRef(masks)};
+      }
+      if(next)next.set(key,prior);
       planes.set(key,masks);
     }
     f.surfaceBands=masks.slice(inner,outer+1);
