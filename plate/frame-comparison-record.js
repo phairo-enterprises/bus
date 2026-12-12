@@ -115,17 +115,18 @@ export async function decodeComparison(blob) {
   return record;
 }
 
-function database(browser,name) {
+function database(browser,name,create) {
   return new Promise((resolve,reject)=>{
     if(!browser.indexedDB)throw Error('Comparison storage is unavailable.');
     const request=browser.indexedDB.open(name,1);
-    let blocked=false;
+    let blocked=false,absent=false;
     request.onupgradeneeded=()=>{
+      if(!create){absent=true;request.transaction.abort();return;}
       request.result.createObjectStore('catalog',{keyPath:'id',autoIncrement:true});
       request.result.createObjectStore('packages');
     };
     request.onblocked=()=>{blocked=true;reject(Error('Comparison storage is blocked by another window.'));};
-    request.onerror=()=>reject(request.error);
+    request.onerror=()=>absent?resolve(null):reject(request.error);
     request.onsuccess=()=>{if(blocked)request.result.close();else resolve(request.result);};
   });
 }
@@ -133,6 +134,21 @@ function key(id) {
   const n=Number(id);
   if(!Number.isSafeInteger(n)||n<1||id!==String(n))throw Error('Choose a saved comparison.');
   return n;
+}
+
+// Local row numbers remain the normal reader's keys. A workspace identity
+// travels with its immutable record, independent of another device's counter.
+// Rows written before identities were introduced need no migration.
+function retainedId(row){return row.workspaceId??'local-'+row.id;}
+export function comparisonIdentity(id){
+  if(typeof id!=='string'||!(/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id)||
+    /^local-[1-9]\d{0,15}$/.test(id)&&Number.isSafeInteger(Number(id.slice(6)))))
+    throw Error('Invalid retained comparison identity.');
+}
+export function comparisonName(name){
+  if(typeof name!=='string'||!name.trim()||name.trim().length>100||!text(name.trim()))
+    throw Error('Enter a comparison name of 1–100 characters.');
+  return name.trim();
 }
 
 export function comparisonStore(browser=window) {
@@ -145,34 +161,74 @@ export function comparisonStore(browser=window) {
 // Pairs and sequences have separate private catalogs. Both commit an entire
 // payload and its small index row together in a single strict transaction.
 export function comparisonArchive(browser,databaseName,describe,decode) {
-  async function transact(mode,operation) {
-    const db=await database(browser,databaseName);
+  async function transact(mode,operation,missing) {
+    const db=await database(browser,databaseName,missing===undefined);
+    if(!db)return missing;
     try{
       return await new Promise((resolve,reject)=>{
         const tx=db.transaction(['catalog','packages'],mode,mode==='readwrite'?{durability:'strict'}:undefined);
-        let request;
+        let request,failure;
+        function fail(error){failure=error;tx.abort();}
         tx.oncomplete=()=>resolve(request.result);
-        tx.onabort=()=>reject(tx.error??Error('Comparison storage transaction interrupted.'));
-        try{request=operation(tx.objectStore('catalog'),tx.objectStore('packages'));}
-        catch(error){tx.abort();reject(error);}
+        tx.onabort=()=>reject(failure??tx.error??Error('Comparison storage transaction interrupted.'));
+        try{request=operation(tx.objectStore('catalog'),tx.objectStore('packages'),fail);}
+        catch(error){fail(error);}
       });
     }finally{db.close();}
+  }
+  function append(catalog,packages,entry,blob,workspaceId){
+    const add=catalog.add({...entry,workspaceId});
+    add.onsuccess=()=>packages.add(blob,add.result);
+    return add;
+  }
+  // Check identity in the same transaction that reads or adds the package.
+  // Only the small catalog is searched. No new index or database upgrade.
+  function selected(mode,id,visit){
+    return transact(mode,(catalog,packages,fail)=>{
+      const answer={result:null},lookup=catalog.getAll();
+      lookup.onsuccess=()=>{
+        try{
+          const matches=lookup.result.filter(row=>retainedId(row)===id);
+          if(matches.length>1)throw Error('Duplicate retained comparison identity.');
+          visit(matches[0],catalog,packages,value=>{answer.result=value;});
+        }catch(error){fail(error);}
+      };
+      return answer;
+    },mode==='readonly'?null:undefined);
   }
   return {
     async list() {
       const rows=await transact('readonly',catalog=>catalog.getAll());
-      return rows.reverse().map(row=>({...row,id:String(row.id)}));
+      return rows.reverse().map(({workspaceId,...row})=>({...row,id:String(row.id)}));
     },
     async save(name,blob) {
-      if(typeof name!=='string'||!name.trim()||name.trim().length>100||!text(name.trim()))
-        throw Error('Enter a comparison name of 1–100 characters.');
-      const entry={name:name.trim(),...await describe(blob)};
-      const id=await transact('readwrite',(catalog,packages)=>{
-        const add=catalog.add(entry);
-        add.onsuccess=()=>packages.add(blob,add.result);
-        return add;
-      });
+      const entry={name:comparisonName(name),...await describe(blob)};
+      const id=await transact('readwrite',(catalog,packages)=>
+        append(catalog,packages,entry,blob,globalThis.crypto?.randomUUID?.()));
       return {...entry,id:String(id)};
+    },
+    async retainedList(){
+      // An environment without IndexedDB can still export its other owners.
+      // Explicit comparison reads and writes still require the real store.
+      if(!browser.indexedDB)return [];
+      const rows=await transact('readonly',catalog=>catalog.getAll(),[]);
+      return rows.reverse().map(row=>({id:retainedId(row),name:row.name}));
+    },
+    retained(id){
+      return selected('readonly',id,(row,catalog,packages,done)=>{
+        if(!row)return;
+        const read=packages.get(row.id);
+        read.onsuccess=()=>done({row,blob:read.result});
+      });
+    },
+    async addRetained(id,name,blob){
+      comparisonIdentity(id);
+      if(comparisonName(name)!==name)throw Error('Invalid retained comparison.');
+      const entry={name,...await describe(blob)};
+      await selected('readwrite',id,(row,catalog,packages)=>{
+        if(row)throw Error('Saved comparison changed. Review workspace conflicts again.');
+        append(catalog,packages,entry,blob,id);
+      });
     },
     async open(id) {
       const blob=await transact('readonly',(_,packages)=>packages.get(key(id)));

@@ -6,16 +6,21 @@ const title=value=>{
   if(!text || text.length>80 || /[\x00-\x1f]/.test(text))throw Error('Enter a scene name of 1–80 characters.');
   return text;
 };
-function database(factory){
+function database(factory,readOnly){
   return new Promise((resolve,reject)=>{
     const request=factory.open(name,1);
-    request.onupgradeneeded=()=>request.result.createObjectStore('scenes');
-    request.onerror=()=>reject(request.error);
+    let absent=false;
+    request.onupgradeneeded=()=>{
+      // A workspace preview must not initialize a device catalog.
+      if(readOnly){absent=true;request.transaction.abort();return;}
+      request.result.createObjectStore('scenes');
+    };
+    request.onerror=()=>absent?resolve(null):reject(request.error);
     request.onsuccess=()=>resolve(request.result);
   });
 }
 export function sceneCatalog({storage,factory=globalThis.indexedDB,validate,makeId=()=>crypto.randomUUID()}){
-  function access(run){
+  function access(run,readOnly=false){
     function begin(index,read,write,finish){
       if(!index){
         index={rows:[],latest:null};
@@ -36,21 +41,23 @@ export function sceneCatalog({storage,factory=globalThis.indexedDB,validate,make
       if(!Array.isArray(index.rows))throw Error('Unreadable scene catalog.');
       run(index,read,write,finish);
     }
-    if(!factory){
-      // Storage-only environments commit one complete value or leave the old
-      // catalog intact. The browser normally uses IndexedDB for large scenes.
-      const data=JSON.parse(storage.getItem(name)??'{}');
+    // An empty read-only view can show the legacy slot without migrating it.
+    function local(prior){
+      const data=JSON.parse(prior??'{}');
       let result,dirty=false;
       begin(data[directory],(key,done)=>done(data[key]),(key,value)=>{dirty=true;data[key]=value;},v=>{result=v;});
-      if(dirty){
+      if(dirty && !readOnly){
         const value=JSON.stringify(data);
+        if((storage.getItem(name)??null)!==prior)throw Error('Scene catalog changed. Reopen before saving.');
         storage.setItem(name,value);
         if(storage.getItem(name)!==value)throw Error('Scene storage could not be confirmed. Reopen before saving.');
       }
       return result;
     }
-    return database(factory).then(db=>new Promise((resolve,reject)=>{
-      const tx=db.transaction('scenes','readwrite'),store=tx.objectStore('scenes');
+    if(!factory)return local(storage.getItem(name)??null);
+    return database(factory,readOnly).then(db=>new Promise((resolve,reject)=>{
+      if(!db)return resolve(local(null));
+      const tx=db.transaction('scenes',readOnly?'readonly':'readwrite'),store=tx.objectStore('scenes');
       let result,failure;
       tx.oncomplete=()=>{db.close();resolve(result);};
       tx.onabort=()=>{db.close();reject(failure??tx.error??Error('Scene storage interrupted.'));};
@@ -60,7 +67,10 @@ export function sceneCatalog({storage,factory=globalThis.indexedDB,validate,make
           try{done(request.result);}catch(error){failure=error;tx.abort();}
         };
       }
-      read(directory,index=>begin(index,read,(key,value)=>store.put(value,key),v=>{result=v;}));
+      read(directory,index=>{
+        if(readOnly && !index){result=local(null);return;}
+        begin(index,read,(key,value)=>store.put(value,key),v=>{result=v;});
+      });
     }));
   }
   function find(index,id,version){
@@ -69,19 +79,69 @@ export function sceneCatalog({storage,factory=globalThis.indexedDB,validate,make
     if(version!==undefined && row.version!==version)throw Error('Scene changed in another tab. Reopen before saving.');
     return row;
   }
+  function contents(row,read,done){
+    read('work/'+row.id,work=>{
+      if(typeof work!=='string')throw Error('Missing working snapshot for '+row.name+'.');
+      if(!row.sourceId)return done(work);
+      read('original/'+row.sourceId,file=>{
+        if(!file)throw Error('Missing original snapshot for '+row.name+'.');
+        done(work,file);
+      });
+    });
+  }
   return {
-    list:()=>access((index,read,write,done)=>done(index.rows)),
+    list:({readOnly=false}={})=>access((index,read,write,done)=>done(index.rows),readOnly),
     open:id=>access((index,read,write,done)=>{
       const row=find(index,id??index.latest);
-      read('work/'+row.id,text=>{
-        const branch=validate(text);
-        if(!row.sourceId)return done({...row,text,filename:row.name+'.json',branch});
-        read('original/'+row.sourceId,original=>{
-          if(!original)throw Error('Missing original snapshot for '+row.name+'.');
-          done({...row,...original,branch});
+      contents(row,read,(work,file)=>done({...row,branch:validate(work),
+        text:file?file.text:work,filename:file?file.filename:row.name+'.json'}));
+    }),
+    // Preserve original bytes separately from the exact, possibly edited work.
+    stage:id=>access((index,read,write,done)=>{
+      const row=index.rows.find(r=>r.id===id);
+      if(!row)return done(null);
+      contents(row,read,(work,file)=>{
+        const record={id:row.id,name:row.name,version:row.version,tick:row.tick,work};
+        if(file){
+          record.sourceId=file.originId??row.sourceId;
+          record.original={filename:file.filename,text:file.text};
+        }
+        done(record);
+      });
+    },true),
+    // Add only. Recheck the target and immutable source in the same
+    // transaction as both payload writes. Never update the player's latest.
+    insert({id,name,version,tick,work,sourceId,original},alternateId){
+      if(!id || !Number.isSafeInteger(version) || version<1 || validate(work).session.tick!==tick)
+        throw Error('Invalid saved scene revision.');
+      const row={id,name:title(name),tick,version};
+      return access((index,read,write,done)=>{
+        if(index.rows.some(r=>r.id===id))throw Error('Scene changed. Choose another copy.');
+        function commit(){
+          index.rows.push(row);
+          write('work/'+id,work);
+          write(directory,index);
+          done(row);
+        }
+        function attach(key,alternate){
+          read('original/'+key,file=>{
+            if(file===undefined && !index.rows.some(r=>r.sourceId===key)){
+              write('original/'+key,alternate?{...original,originId:sourceId}:original);
+            }else if(!file || (file.originId??key)!==sourceId ||
+                     file.filename!==original.filename || file.text!==original.text){
+              if(alternate)throw Error('Scene source identity is occupied.');
+              return attach(alternateId(),true);
+            }
+            row.sourceId=key;
+            commit();
+          });
+        }
+        read('work/'+id,prior=>{
+          if(prior!==undefined)throw Error('Scene working identity is occupied.');
+          if(sourceId)attach(sourceId,false);else commit();
         });
       });
-    }),
+    },
     save({id,version,name,text,sourceId,original,revisionOf}){
       const branch=validate(text);
       return access((index,read,write,done)=>{
@@ -89,7 +149,9 @@ export function sceneCatalog({storage,factory=globalThis.indexedDB,validate,make
         if(id)row=find(index,id,version);
         else{
           const key=makeId();
-          if(index.rows.some(r=>r.id===key))throw Error('Duplicate scene identity.');
+          // A selected sibling may be the only remaining reference to this original.
+          if(index.rows.some(r=>r.id===key || (original && !sourceId && r.sourceId===key)))
+            throw Error('Duplicate scene identity.');
           // Keep the prior working document addressable. The version check and
           // the fork share a transaction, including for imported originals.
           const prior=revisionOf && find(index,revisionOf.id,revisionOf.version);
