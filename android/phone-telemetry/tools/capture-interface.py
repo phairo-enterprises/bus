@@ -9,10 +9,12 @@ from pathlib import Path
 import re
 import shlex
 import socket
+import struct
 import subprocess
 import time
 from urllib.parse import urlsplit
 import xml.etree.ElementTree as ET
+import zlib
 
 PACKAGE = "com.backupstrats.telemetry"
 URL = "https://backupstrats.com/"
@@ -250,6 +252,84 @@ def key(command):
     activate('.command-board:not([hidden]) button[data-command="' + command + '"]', command_key=True)
 
 
+def green_rows(png, count):
+    # adb screencap emits non-interlaced RGB(A) PNGs. PNG's byte filters are
+    # independent by channel, so only decode green down to the last probe row.
+    w, h, bits, color, compression, method, interlace = struct.unpack_from(">IIBBBBB", png, 16)
+    if (bits, compression, method, interlace) != (8, 0, 0, 0) or color not in (2, 6) or count > h:
+        raise ValueError("Unsupported screenshot format")
+    data = bytearray()
+    offset = 8
+    while offset < len(png):
+        size, kind = struct.unpack_from(">I4s", png, offset)
+        end = offset + size + 8
+        if zlib.crc32(png[offset + 4:end]) != struct.unpack_from(">I", png, end)[0]:
+            raise ValueError("Damaged screenshot")
+        if kind == b"IDAT":
+            data.extend(png[offset + 8:end])
+        offset = end + 4
+    channels = 4 if color == 6 else 3
+    stride = 1 + w * channels
+    raw = zlib.decompressobj().decompress(data, stride * count)
+    if len(raw) != stride * count:
+        raise ValueError("Incomplete screenshot")
+    rows = []
+    prev = bytearray(w)
+    for pos in range(0, len(raw), stride):
+        mode = raw[pos]
+        if mode > 4:
+            raise ValueError("Invalid PNG filter")
+        row = bytearray(raw[pos + 2:pos + stride:channels])
+        if mode:
+            left = corner = 0
+            for i, above in enumerate(prev):
+                if mode == 4:  # Paeth predictor
+                    a, b = abs(above - corner), abs(left - corner)
+                    c = abs(left + above - 2 * corner)
+                    delta = left if a <= b and a <= c else above if b <= c else corner
+                else:
+                    delta = left if mode == 1 else above if mode == 2 else (left + above) // 2
+                row[i] = left = (row[i] + delta) & 255
+                corner = above
+        rows.append(row)
+        prev = row
+    return rows
+
+
+def panel_score(png, sample):
+    # Compare the actual panel ink, background and outside edge. Search only
+    # the system-bar inset, never the rest of the scene for a matching image.
+    if not sample or not png.startswith(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR") or png[-8:-4] != b"IEND":
+        return None
+    try:
+        w, h = struct.unpack_from(">II", png, 16)
+        vw, vh, left, top, dx, dy = sample["viewport"]
+        if not (0 < w <= 4096 and 0 < h <= 4096 and vw > 0 and vh > 0):
+            return None
+        scale = w / vw
+        inset = h - round(vh * scale)
+        if not -3 <= inset <= h // 5:
+            return None
+        groups = [[(int((left + (x + .5) * dx) * scale), int((top + (y + .5) * dy) * scale))
+                   for x, y in sample[k]] for k in ("ink", "fill", "edge")]
+        if any(len(group) < 16 for group in groups):
+            return None
+        if any(x < 0 or x >= w or y < 0 for group in groups for x, y in group):
+            return None
+        limit = max(0, inset) + 3
+        rows = green_rows(png, max(y for group in groups for x, y in group) + limit + 1)
+        ink, fill, edge = groups
+
+        def score(offset):
+            return min(sum(rows[y + offset][x] >= 120 for x, y in ink) / len(ink),
+                       sum(abs(rows[y + offset][x] - 23) <= 8 for x, y in fill) / len(fill),
+                       sum(abs(rows[y + offset][x] - 23) > 8 for x, y in edge) / len(edge))
+
+        return round(100 * max(map(score, range(limit + 1))))
+    except (ValueError, IndexError, KeyError, TypeError, OverflowError, struct.error, zlib.error):
+        return None
+
+
 def capture(name, world, *commands):
     view = "atlas" if world.startswith("android-atlas") else "recorder"
     observed = wait_for(name, lambda s: s.get("world") == world and s.get("privateViews") == [view]
@@ -257,36 +337,43 @@ def capture(name, world, *commands):
     assert observed.get("title") and observed["title"] == observed.get("build"), observed
     assert observed["url"] == URL and not observed["overlays"], observed
     # The compositor can lag behind the JS scene on a software GPU.
-    settle()
-    screenshot(name)
+    sample = settle(world=world)
     prior = evidence["captures"][-1] if evidence["captures"] else None
-    if prior and prior["world"] != world:
-        # The DOM and two animation callbacks can lead the software compositor.
-        # Keep the original image and repeat only the screenshot.
-        frame = args.output / (name + ".png")
-        previous = (args.output / (prior["name"] + ".png")).read_bytes()
-        if frame.read_bytes() == previous:
-            observed["duplicate"] = name + "-duplicate.png"
-            observed["sameAs"] = prior["name"]
-            (args.output / observed["duplicate"]).write_bytes(previous)
-            print("Waiting for compositor after identical captures:", prior["name"], name, flush=True)
-            for attempt, delay in enumerate((1, 4, 20), 1):
-                observed["resamples"] = attempt
-                time.sleep(delay)
-                screenshot(name)
-                if frame.read_bytes() != previous:
-                    observed["visual"] = "resampled"
-                    break
-            else:
-                # Off-screen controls can change without a visible pixel change.
-                # Keep the visual result separate from strict state and storage checks.
-                observed["visual"] = "inconclusive"
-                print("::warning::Inconclusive visual evidence for " + name +
-                      " after repeated matches with " + prior["name"], flush=True)
+    previous = ((args.output / (prior["name"] + ".png")).read_bytes()
+                if prior and prior["world"] != world else None)
+    observed["visual"] = "inconclusive"
+    observed["panelScores"] = []
+    # A stale panel can change while the next one is still in flight. Never
+    # replay commands. Preserve the initial image and distinct failed samples.
+    kept = set()
+    for attempt, delay in enumerate((0, 1, 4, 20)):
+        if delay:
+            time.sleep(delay)
+            observed["resamples"] = attempt
+        screenshot(name)
+        raw = (args.output / (name + ".png")).read_bytes()
+        score = panel_score(raw, sample)
+        observed["panelScores"].append(score)
+        # Allow for resampling at the device scale. Each of ink, fill and
+        # outside edge must agree at the same inset, including on the first shot.
+        if raw != previous and score is not None and score >= 85:
+            observed["visual"] = "resampled" if attempt else "confirmed"
+            break
+        if attempt == 3 or (score is None and raw != previous):
+            break
+        if raw not in kept:
+            file = name + ("-initial" if not attempt else "-sample-" + str(attempt)) + ".png"
+            if not attempt and raw == previous:
+                observed["sameAs"] = prior["name"]
+                observed["duplicate"] = file = name + "-duplicate.png"
+            (args.output / file).write_bytes(raw)
+            kept.add(raw)
+    if observed["visual"] == "inconclusive":
+        print("::warning::Inconclusive visual evidence for " + name, observed["panelScores"], flush=True)
     evidence["captures"].append({"name": name, **observed})
 
 
-def settle(label=None):
+def settle(label=None, *, world=None):
     # The game sets imageRendering only after claiming a drawing context.
     # Probe the displayed layer after two frames, never an uninitialized canvas.
     report = """(() => {
@@ -296,13 +383,49 @@ def settle(label=None):
             const ctx = surface.getContext('2d') || surface.getContext('webgl2') || surface.getContext('webgl');
             return ctx && {context:ctx.constructor.name, width:surface.width, height:surface.height};
         } catch { return null; }
-    })()""" if label else "true"
+    })()""" if label else """(() => {
+        try {
+            const canvas = document.querySelector('#scene + canvas.plate-world-fallback') || document.querySelector('#scene');
+            if (canvas?.style.imageRendering !== 'auto' ||
+                document.querySelector('[data-android-world]')?.dataset.androidWorld !== """ + json.dumps(world) + """) return null;
+            const ctx = canvas.getContext('2d'), rect = canvas.getBoundingClientRect();
+            if (!ctx || !rect.width || !rect.height) return null;
+            // The in-world text sheet has a solid #081716 backing. Read the
+            // upper half once, discard the pixels and keep sparse probes only.
+            const w = canvas.width, h = Math.ceil(canvas.height / 2);
+            const data = ctx.getImageData(0, 0, w, h).data;
+            const base = i => data[i] === 8 && data[i+1] === 23 && data[i+2] === 22;
+            let l = w, r = 0, t = h, b = 0;
+            for (let y = 0; y < h; y++) {
+                let start = w, end = 0, count = 0;
+                for (let x = 0; x < w; x++) if (base(4 * (y*w + x))) {
+                    start = Math.min(start, x); end = x; count++;
+                }
+                if (count < w / 12) continue;
+                l = Math.min(l,start); r = Math.max(r,end); t = Math.min(t,y); b = y;
+            }
+            if (r <= l || b <= t || t < 4 || b+4 >= h) return null;
+            const ink = [], fill = [], edge = [];
+            for (let y = t+1; y < b; y++) for (let x = l+1; x < r; x++) {
+                const i = 4 * (y*w + x);
+                if (data[i+1] >= 185 && data[i] >= 130 && data[i+2] >= 140) ink.push([x,y]);
+                if (!(x%4 || y%4) && base(i)) fill.push([x,y]);
+            }
+            for (const y of [t-4,b+4]) for (let x = l+1; x < r; x += 4)
+                if (Math.abs(data[4*(y*w+x)+1]-23) > 16) edge.push([x,y]);
+            const thin = a => a.filter((_,i) => !(i % Math.ceil(a.length/192)));
+            return {viewport:[innerWidth, innerHeight, rect.left, rect.top, rect.width/w, rect.height/canvas.height],
+                    ink:thin(ink), fill:thin(fill), edge:thin(edge)};
+        } catch { return null; }
+    })()"""
     result = page.call("Runtime.evaluate",
                        expression="new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(" + report + "))))",
                        awaitPromise=True, returnByValue=True)
     if label:
         evidence[label]["surface"] = result["result"].get("value")
         print("Mounted scene surface", label, evidence[label]["surface"], flush=True)
+    else:
+        return result["result"].get("value")
 
 
 def check_car_title():
