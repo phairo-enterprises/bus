@@ -8,7 +8,7 @@ export function createPeerTurns({race,request,now,linkHealthy,report}) {
   let pressureAt=-Infinity, playback=null, batch=null, localPlan=null;
   let contact=false,landed=[false,false],finished=false;
   let settings={size:500,automatic:true,choice:'continue',ability:'input',reaction:'continue',landing:'continue'};
-  let firstWindow=true,pendingRecovery=0;
+  let firstWindow=true,pendingRecovery=0,repairTurnUsed=false;
   function queue(value) {
     command=value;retryAt=0;
   }
@@ -28,7 +28,7 @@ export function createPeerTurns({race,request,now,linkHealthy,report}) {
     const recovery=current.recovery;
     const next=recovery && recovery.index<recovery.total?renderRecovery(recovery.total,recovery.index+1):null;
     command=current=localPlan=playback=batch=null;
-    if(resume && !pendingRecovery && !next){race.resume();pressureAt=-Infinity;firstWindow=true;}
+    if(resume && !pendingRecovery && !next){race.resume();pressureAt=-Infinity;firstWindow=true;repairTurnUsed=false;}
     else begin('network',round+1,next);
   }
   function observe(view) {
@@ -117,7 +117,13 @@ export function createPeerTurns({race,request,now,linkHealthy,report}) {
       current.phase='waiting';
       const recovery=current.recovery;
       const canResume=(!recovery || recovery.index===recovery.total) && !pendingRecovery;
-      queue({op:'turnDone',round,end:race.turnReceipt(),healthy:canResume && linkHealthy() && now()-pressureAt>=750});exchange();
+      const ready=canResume && linkHealthy() && now()-pressureAt>=750;
+      // A quick pong proves liveness even if its replay proof was lost.
+      // Vote for one more sealed turn before resume discards the gap.
+      // Bound this to one per direct generation for peers without repair.
+      const retry=ready && !repairTurnUsed && Boolean(race.missingProofs());
+      if(retry)repairTurnUsed=true;
+      queue({op:'turnDone',round,end:race.turnReceipt(),healthy:ready && !retry});exchange();
     }
   }
   return {

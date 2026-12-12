@@ -57,8 +57,11 @@ export function createNearbyPeers(browser,signal,readPose,readTariff,{visit,hear
         return;
       }
     }
-    if(!openRaceChannel(a) || now-a.probeAt<600)return;
-    a.probeAt=Math.floor(now);
+    // A manually submitted turn can finish before the next 600 ms ping.
+    // Give a pending repair one prompt probe on entry to a new turn.
+    const round=missing && a.turnDriver.state?.round;
+    if(!openRaceChannel(a) || (now-a.probeAt<600 && (!round || round===a.probeRound)))return;
+    a.probeRound=round;a.probeAt=Math.floor(now);
     for(const at of a.probes.keys())if(now-at>reconnectMs)a.probes.delete(at);
     a.probes.set(a.probeAt,missing);
     send(a,{t:'turn-ping',time:a.probeAt,missingProofs:missing});
