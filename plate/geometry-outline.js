@@ -13,7 +13,7 @@ export function outlineWidth(pitch,focal,depth,style=outlineStyle()){
 }
 
 const fragment=(precision,transferDepth)=>`
-  uniform sampler2D colors;
+  ${transferDepth?'uniform sampler2D colors;':''}
   uniform ${precision} sampler2D depths;
   uniform mat4 inverseLens;
   uniform vec2 texel,core;
@@ -23,28 +23,20 @@ const fragment=(precision,transferDepth)=>`
 
   // Window depth is affine across a planar face. Opposite differences
   // cancel a constant slope, even across the diagonal of an indexed quad.
-  // Keep the ink on the front side of a depth discontinuity. Where depth
-  // is continuous, a panel boundary shares its line between both sides.
-  float axis(vec2 uv,vec2 offset,vec3 base,float depth,float tolerance){
-    vec2 a=uv-offset,b=uv+offset;
-    float delta=(texture2D(depths,a).r-depth)+(texture2D(depths,b).r-depth);
-    vec3 contrast=abs((texture2D(colors,a).rgb-base)+(texture2D(colors,b).rgb-base));
-    float tint=smoothstep(.075,.25,max(max(contrast.r,contrast.g),contrast.b));
-    float ridge=smoothstep(tolerance,tolerance*3.,abs(delta));
-    return mix(tint*.5,step(0.,delta),ridge);
+  // Only depth can mark a surface. A glint or a ribbon painted on a
+  // billboard has the same depth as its neighbours and receives no ink.
+  float axis(vec2 uv,vec2 offset,float depth){
+    return (texture2D(depths,uv-offset).r-depth)+(texture2D(depths,uv+offset).r-depth);
   }
-  float edge(vec2 uv,vec3 base,float depth,float threshold,float span){
-    vec2 stepUV=texel*span;
-    return max(axis(uv,vec2(stepUV.x,0.),base,depth,threshold),
-               axis(uv,vec2(0.,stepUV.y),base,depth,threshold));
+  float edge(vec2 uv,float depth,float threshold,float span){
+    vec2 offset=texel*span;
+    float ridge=max(axis(uv,vec2(offset.x,0.),depth),axis(uv,vec2(0.,offset.y),depth));
+    return smoothstep(threshold,threshold*3.,ridge);
   }
   void main(){
     vec2 uv=gl_FragCoord.xy*texel;
-    vec4 paint=texture2D(colors,uv);
     float depth=texture2D(depths,uv).r;
-    ${transferDepth?'gl_FragDepthEXT=depth;':''}
-    gl_FragColor=paint;
-    if(depth>=1. || paint.a<=0.)return;
+    ${transferDepth?'gl_FragDepthEXT=depth;gl_FragColor=texture2D(colors,uv);if(depth>=1.)return;':'if(depth>=1.)discard;'}
     vec4 view=inverseLens*vec4(uv*2.-1.,depth*2.-1.,1.);
     vec3 p=view.xyz/view.w;
     vec2 fraction=clamp(vec2(distance(p,eyes[0]),distance(p,eyes[1]))/radius,0.,1.);
@@ -55,12 +47,12 @@ const fragment=(precision,transferDepth)=>`
     // Scale the rejection threshold by the local pitch and depth precision.
     float tolerance=max(0.00000036,(1.-depth+nearOverFar*depth)*max(.015,5.*pitch/focal));
     float whole=max(1.,floor(width));
-    float ink=edge(uv,paint.rgb,depth,tolerance,whole)*min(1.,width);
+    float ink=edge(uv,depth,tolerance,whole)*min(1.,width);
     if(width>whole){
-      float outer=edge(uv,paint.rgb,depth,tolerance,whole+1.);
+      float outer=edge(uv,depth,tolerance,whole+1.);
       ink=mix(ink,max(ink,outer),width-whole);
     }
-    gl_FragColor.rgb*=1.-.72*ink;
+    ${transferDepth?'gl_FragColor.rgb*=1.-.72*ink;':'gl_FragColor=vec4(0.,0.,0.,.72*ink);'}
   }`;
 
 // Resolve the completed world exactly once, after the Center crops and glass
@@ -88,9 +80,15 @@ export function createGeometryOutline(T,renderer,submit){
     target=new T.WebGLRenderTarget(width,height,{depthBuffer:true,stencilBuffer:copy,
       minFilter:T.NearestFilter,magFilter:T.NearestFilter,generateMipmaps:false,depthTexture});
     target.texture.encoding=renderer.outputEncoding;
-    uniforms.colors.value=target.texture;uniforms.depths.value=depthTexture;
+    if(!copy)uniforms.colors.value=target.texture;
+    uniforms.depths.value=depthTexture;
     const material=new T.ShaderMaterial({
-      uniforms,blending:T.NoBlending,toneMapped:false,depthTest:!copy,depthWrite:!copy,
+      uniforms,toneMapped:false,depthTest:!copy,depthWrite:!copy,
+      // Multiply destination RGB only. Preserve the exact alpha of every
+      // aperture and retain the original antialiased color in place.
+      transparent:copy,blending:copy?T.CustomBlending:T.NoBlending,
+      blendSrc:T.ZeroFactor,blendDst:T.OneMinusSrcAlphaFactor,
+      blendSrcAlpha:T.ZeroFactor,blendDstAlpha:T.OneFactor,
       depthFunc:T.AlwaysDepth,extensions:{fragDepth:!copy},
       vertexShader:'void main(){gl_Position=vec4(position,1.);}',
       fragmentShader:fragment(renderer.capabilities.precision??'highp',!copy)
@@ -109,7 +107,7 @@ export function createGeometryOutline(T,renderer,submit){
       renderer.setRenderTarget(target);
       if(copy){
         gl.bindFramebuffer(gl.READ_FRAMEBUFFER,null);
-        gl.blitFramebuffer(0,0,w,h,0,0,w,h,gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT,gl.NEAREST);
+        gl.blitFramebuffer(0,0,w,h,0,0,w,h,gl.DEPTH_BUFFER_BIT,gl.NEAREST);
       }else{
         // WebGL 1 has depth textures but no framebuffer blit. Draw straight
         // into the sampled attachments, then restore depth with the color.

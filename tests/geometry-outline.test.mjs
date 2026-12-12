@@ -39,16 +39,20 @@ for(const copy of [true,false])test((copy?'MSAA resolve':'depth texture')+' pres
     if(fail)throw Error('submit');
   });
   pass.draw(camera,field,paint);
-  assert.deepEqual(calls,copy?['world','capture',['bind',1,null],['blit',0,0,1280,720,0,0,1280,720,12,16],'screen']:
+  assert.deepEqual(calls,copy?['world','capture',['bind',1,null],['blit',0,0,1280,720,0,0,1280,720,8,16],'screen']:
     ['capture','world','screen']);
   assert.ok(renderer.autoClear && camera.projectionMatrix.equals(original));
   assert.equal(draws.length,1);
   const [{geometry,material:m}]=draws,u=m.uniforms;
   assert.equal(geometry.attributes.position.count,3);
-  assert.equal(m.blending,T.NoBlending);assert.equal(m.depthWrite,!copy);
+  assert.equal(m.blending,copy?T.CustomBlending:T.NoBlending);assert.equal(m.depthWrite,!copy);
   assert.equal(m.fragmentShader.includes('gl_FragDepthEXT=depth'),!copy);
-  assert.match(m.fragmentShader,/gl_FragColor=paint;/);
-  assert.match(m.fragmentShader,/gl_FragColor\.rgb\*=/);
+  assert.equal(m.fragmentShader.includes('texture2D(colors'),!copy);
+  if(copy){
+    assert.equal(m.blendSrc,T.ZeroFactor);assert.equal(m.blendDst,T.OneMinusSrcAlphaFactor);
+    assert.equal(m.blendSrcAlpha,T.ZeroFactor);assert.equal(m.blendDstAlpha,T.OneFactor);
+    assert.doesNotMatch(m.fragmentShader,/colors|contrast/);
+  }else assert.match(m.fragmentShader,/gl_FragColor\.rgb\*=/);
   assert.equal(u.depths.value.format,copy?T.DepthStencilFormat:T.DepthFormat);
   assert.deepEqual(u.texel.value.toArray(),[1/1280,1/720]);
   const pitch=centerPixelPitch(1280,720,camera.projectionMatrix.elements[5],240,348);
