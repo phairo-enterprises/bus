@@ -97,6 +97,7 @@ export function createAvatarClipPass(T,renderer,scene,volume) {
   // vary the active prefix/group lengths as data. Small WebGL1 implementations
   // and larger authored convex supports retain the compact variable-size path.
   const stableHardware=fixedClipCapacity(renderer);
+  const shareSprites=fixedClipCapacity(renderer,1),spriteHooks=new WeakMap();
   const worldSlots=volume.planes.slice(),worldCount={value:worldSlots.length},groupLengths={value:new T.Vector4()};
   // WebGL2 supports uniform loop bounds. Keep the active prefixes small
   // and evaluate each convex floor cut independently, in authored order.
@@ -124,7 +125,18 @@ export function createAvatarClipPass(T,renderer,scene,volume) {
     uniforms.avatarFloorLengths=groupLengths;
   }
   function compile(shader,renderer){
-    materials.get(this).compile.call(this,shader,renderer);
+    const state=materials.get(this);
+    state.compile.call(this,shader,renderer);
+    if(state.cutoff!==undefined){
+      // One-cell peers delegate the portrait hook but keep the proxy's own
+      // native alpha test. Only use the uniform without a native threshold.
+      shader.uniforms.avatarSpriteCutoff={value:state.cutoff};
+      shader.fragmentShader='uniform float avatarSpriteCutoff;\n'+shader.fragmentShader.replace('#include <alphatest_fragment>',
+        `#include <alphatest_fragment>
+#ifndef ALPHATEST
+  if(avatarSpriteCutoff>0.0 && diffuseColor.a<avatarSpriteCutoff)discard;
+#endif`);
+    }
     if(stable){
       bindLengths(shader.uniforms);
       shader.fragmentShader='uniform int avatarWorldCount;\nuniform vec4 avatarFloorLengths;\n'+shader.fragmentShader;
@@ -132,7 +144,18 @@ export function createAvatarClipPass(T,renderer,scene,volume) {
     shader.fragmentShader=shader.fragmentShader.replace('#include <clipping_planes_fragment>',worldClip)
       .replace(skyFloorClip,floorClip);
   }
-  function programKey(){return materials.get(this).key+'/floor:'+layout;}
+  function programKey(){
+    const state=materials.get(this);
+    return (state.cutoff===undefined?'':'cutoff/')+state.key+'/floor:'+layout;
+  }
+  function keepScriptedThreshold(material){
+    // A scripted sprite can share a material already seen on a stock sprite.
+    spriteHooks.set(material,null);
+    const state=materials.get(material);
+    if(state?.cutoff===undefined)return;
+    material.alphaTest=state.cutoff;state.cutoff=undefined;
+    updateDisplayProgram(material);lastLayout.set(material,layout);
+  }
   depthPreservingHook(compile,material=>materials.get(material)?.compile);
   function selectPlanes(active){
     if(!stable)return active;
@@ -200,12 +223,23 @@ export function createAvatarClipPass(T,renderer,scene,volume) {
       // r128 caches several programs but keeps only the most recently
       // compiled material uniforms. Returning from a map or optical face
       // can reuse the world program without calling onBeforeCompile.
+      const state={planes:material.clippingPlanes,intersection:material.clipIntersection};
+      materials.set(material,state);
       if(stable){
         const uniforms=renderer.properties?.get?.(material)?.uniforms;
         if(uniforms && uniforms.avatarFloorLengths!==groupLengths)bindLengths(uniforms);
+        // r128 otherwise keys each numeric alpha threshold as a separate shader.
+        // Only stock sprites use the uniform, and only during the clipped draw.
+        if(shareSprites && material.isSpriteMaterial && material.map && !material.alphaMap &&
+           !material.onBeforeRender && !material.onAfterRender && material.alphaTest>=0 && material.alphaTest<=1){
+          const known=spriteHooks.get(material),hook=material.onBeforeCompile;
+          if(known===hook || known!==null && authoredSurfaceProgram(material).compile===T.Material.prototype.onBeforeCompile){
+            if(known!==hook)spriteHooks.set(material,hook);
+            state.cutoff=material.alphaTest;material.alphaTest=0;
+            if(uniforms)(uniforms.avatarSpriteCutoff??={}).value=state.cutoff;
+          }
+        }
       }
-      const state={planes:material.clippingPlanes,intersection:material.clipIntersection};
-      materials.set(material,state);
       if(grouped){
         state.compile=material.onBeforeCompile;
         state.keyFunction=material.customProgramCacheKey;
@@ -215,9 +249,10 @@ export function createAvatarClipPass(T,renderer,scene,volume) {
       }
       // r128 notices a plane count change. Two different groupings can have
       // the same total, so invalidate that material's program selection too.
-      if(lastLayout.get(material)!==layout){
+      const signature=state.cutoff===undefined?layout:'fixed-sprite';
+      if(lastLayout.get(material)!==signature){
         if(grouped || lastLayout.has(material))updateDisplayProgram(material);
-        lastLayout.set(material,layout);
+        lastLayout.set(material,signature);
       }
       material.clippingPlanes=glassFloor && material.userData?.voidStars?starFloor:floor;material.clipIntersection=true;
     }
@@ -226,6 +261,8 @@ export function createAvatarClipPass(T,renderer,scene,volume) {
       renderer.localClippingEnabled=floor.length>0;
       if(floor.length)scene.traverseVisible(object=>{
         if(!object.material || !(object.layers.mask & mask))return;
+        if(object.isSprite && (object.onBeforeRender!==T.Object3D.prototype.onBeforeRender ||
+           object.onAfterRender!==T.Object3D.prototype.onAfterRender))keepScriptedThreshold(object.material);
         if(Array.isArray(object.material))object.material.forEach(bind);
         else bind(object.material);
       });
@@ -233,6 +270,7 @@ export function createAvatarClipPass(T,renderer,scene,volume) {
     }finally{
       for(const [m,state] of materials){
         m.clippingPlanes=state.planes;m.clipIntersection=state.intersection;
+        if(state.cutoff!==undefined)m.alphaTest=state.cutoff;
         if(state.compile){m.onBeforeCompile=state.compile;m.customProgramCacheKey=state.keyFunction;}
       }
       materials.clear();

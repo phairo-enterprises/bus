@@ -169,6 +169,73 @@ test('a single surface through the rim draws native fragments and keeps both Cen
   }finally{depth.dispose();pass.dispose();mesh.geometry.dispose();mesh.material.dispose();}
 });
 
+function spriteFixture(t,slots=256){
+  const camera=new T.PerspectiveCamera(),scene=new T.Scene(),texture=new T.Texture(),materials=new Set();
+  const volume={planes:[new T.Plane()],floorShadows:[[new T.Plane()]]};
+  const renderer={properties:new WeakMap(),capabilities:{isWebGL2:true,maxFragmentUniforms:slots}};
+  const clip=createAvatarClipPass(T,renderer,scene,volume);
+  function add(alphaTest,extra={}){
+    const material=new T.SpriteMaterial({map:texture,alphaTest,...extra});
+    materials.add(material);scene.add(new T.Sprite(material));
+    return material;
+  }
+  function compile(material){
+    const shader={...T.ShaderLib.sprite,uniforms:{}};
+    material.onBeforeCompile(shader,renderer);
+    renderer.properties.set(material,shader);
+    return shader;
+  }
+  t.after(()=>{texture.dispose();for(const m of materials)m.dispose();});
+  return {add,compile,texture,scene,draw:paint=>clip(camera,paint)};
+}
+
+test('sprite masks share the same clipped program without changing authored thresholds, depth or blending',t=>{
+  const {add,compile,draw}=spriteFixture(t);
+  const casts=[add(.25,{transparent:false}),add(.03,{depthWrite:false}),add(0,{depthWrite:false})];
+  const state=()=>casts.map(m=>[m.alphaTest,m.transparent,m.depthWrite,m.blending,m.clipIntersection,m.clippingPlanes]);
+  const authored=state();
+  let shaders;
+  draw(()=>{
+    shaders=casts.map(compile);
+    assert.equal(new Set(casts.map(m=>m.customProgramCacheKey())).size,1);
+    assert.equal(new Set(shaders.map(s=>s.fragmentShader)).size,1);
+    assert.deepEqual(shaders.map(s=>s.uniforms.avatarSpriteCutoff.value),[.25,.03,0]);
+    for(const m of casts){assert.equal(m.alphaTest,0);assert.equal(m.clippingPlanes.length,32);}
+    const text=shaders[0].fragmentShader;
+    assert.match(text,/#include <alphatest_fragment>\s*#ifndef ALPHATEST\s*if\(avatarSpriteCutoff>0\.0 && diffuseColor.a<avatarSpriteCutoff\)discard;\s*#endif/);
+    assert.ok(text.indexOf('#include <alphamap_fragment>')<text.indexOf('diffuseColor.a<avatarSpriteCutoff'));
+  });
+  assert.deepEqual(state(),authored);
+  const versions=casts.map(m=>m.version),flags=shaders.map(s=>s.uniforms.avatarSpriteCutoff);
+  for(let i=0;i<24;i++){
+    const values=i%2?[.03,.25,0]:[0,.03,.25];
+    casts.forEach((m,j)=>m.alphaTest=values[j]);
+    draw(()=>assert.deepEqual(flags.map(flag=>flag.value),values));
+    assert.deepEqual(casts.map(m=>m.alphaTest),values);
+    assert.deepEqual(casts.map(m=>m.version),versions);
+  }
+  const last=state();
+  assert.throws(()=>draw(()=>{throw Error('interrupted');}),/interrupted/);
+  assert.deepEqual(state(),last);
+});
+
+test('a scripted sprite keeps the original material even when a stock sprite bound the same material first',t=>{
+  const {add,compile,draw,scene,texture}=spriteFixture(t);
+  const shared=add(.25),custom=add(.03),masked=add(.25,{alphaMap:texture});
+  custom.onBeforeCompile=s=>{s.uniforms.custom={value:1};};
+  const other=new T.Sprite(shared);other.onBeforeRender=()=>{};scene.add(other);
+  for(let i=0;i<3;i++)draw(()=>{
+    assert.deepEqual([shared.alphaTest,custom.alphaTest,masked.alphaTest],[.25,.03,.25]);
+    for(const material of [shared,custom,masked])assert.equal(compile(material).uniforms.avatarSpriteCutoff,undefined);
+    assert.equal(compile(custom).uniforms.custom.value,1);
+  });
+  const limited=spriteFixture(t,232),full=limited.add(.25);
+  limited.draw(()=>{
+    assert.equal(full.alphaTest,.25);
+    assert.equal(limited.compile(full).uniforms.avatarSpriteCutoff,undefined);
+  });
+});
+
 test('a one-cell near peer retains body coverage independently of grid phase',()=>{
   const was=centerRasterMode();setCenterRaster('blob',false);
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(46,16/9,1,5000);
