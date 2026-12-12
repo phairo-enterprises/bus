@@ -148,12 +148,22 @@ const foundations=worldSpace.foundationCount;
 export const workshopSlabs=standalone?worldSpace.plates:
   [...worldSpace.plates.slice(0,foundations),...TERRAIN_OVERVIEW,...worldSpace.plates.slice(foundations)];
 
+// The walk surface stays on the authored plane. Recess the opaque backing
+// inside the original slab and bring the facets back to its four edges.
+// The transparent cover and the original underside bound the same volume.
+function insetCap(top,thickness,face){
+  const center=top[0].map((v,i)=>(v+top[2][i])*.5);
+  center[1]-=thickness*.55;
+  const tones=[.93,.65,1,.53];
+  for(let i=0;i<4;i++)face(top[i],top[(i+1)%4],center,tones[i]);
+}
+
 // The center and four arms share all meeting edges. Cut the glass apertures
 // out of the deck itself. Keep every piece in the same local coordinates so
 // WebGL rounds the positions on both sides of a joint identically.
-function courtPanels(T,own,w,d,h){
+function courtPanels(T,own,w,d,h,cover){
   const x=[-w/2,-w/3,w/3,w/2],z=[-d/2,-d/4,d/4,d/2];
-  const opaque=[],panes=[];
+  const opaque=[],panes=[],tones=[];
   function quad(vertices,a,b,c,d){vertices.push(...a,...b,...c,...a,...c,...d);}
   function build(vertices){
     const geometry=own(new T.BufferGeometry());
@@ -166,7 +176,13 @@ function courtPanels(T,own,w,d,h){
     const cap=[[x[i],z[j]],[x[i],z[j+1]],[x[i+1],z[j+1]],[x[i+1],z[j]]];
     const ring=y=>cap.map(([x,z])=>[x,y,z]);
     const top=ring(h/2),base=ring(-h/2);
-    quad(vertices,...top);quad(vertices,base[3],base[2],base[1],base[0]);
+    if(cover && !glass){
+      cover(top);
+      insetCap(top,h,(a,b,c,tone)=>{
+        tones.push([opaque.length,tone]);opaque.push(...a,...b,...c);
+      });
+    }else quad(vertices,...top);
+    quad(vertices,base[3],base[2],base[1],base[0]);
     // Omit interior faces. The deck owns the opaque walls around the glass.
     const outside=[i===0,j===2,i===2,j===0];
     for(let k=0;k<4;k++){
@@ -176,7 +192,13 @@ function courtPanels(T,own,w,d,h){
     }
     if(glass)panes.push([build(vertices),courtGlass[i/2]]);
   }
-  return {body:build(opaque),panes};
+  const body=build(opaque);
+  if(tones.length){
+    const shades=new Float32Array(opaque.length).fill(1);
+    for(const [start,tone] of tones)shades.fill(tone,start,start+9);
+    body.setAttribute('color',new T.BufferAttribute(shades,3));
+  }
+  return {body,panes};
 }
 // Preserve the shallow beveled profile of explicitly painted workshop blocks.
 function workshopTile(T){
@@ -248,7 +270,20 @@ export function buildPaving(T,stage,own,space,patches=platePatches(pavingPlates(
     return new T.Mesh(geometry,enclosureMaterials.get(tint));
   }
   const enclosureMesh=(geometry,plate)=>glassMesh(geometry,tesseractLook?terrainPaint(plate):enclosureColor);
-  function slabGeometry(plate,x0,x1,z0,z1,cx,cz,floor,cut,building){
+  // A long approach can be split across dozens of contact patches. Keep one
+  // clear sheet per plate, using local coordinates for the same shared edges.
+  const covers=new Map();
+  function addCover(plate,cx,cz,floor,top,tint){
+    let sheet=covers.get(plate.id);
+    if(!sheet){
+      sheet={x:cx,y:-floor,z:cz,tint,points:[],indices:[],grade:Boolean(plate.gradeX||plate.gradeZ)};
+      covers.set(plate.id,sheet);
+    }
+    const start=sheet.points.length/3;
+    for(const [x,y,z] of top)sheet.points.push(cx-sheet.x+x,-floor-sheet.y+y-plate.thickness/2,cz-sheet.z+z);
+    sheet.indices.push(start,start+1,start+2,start,start+2,start+3);
+  }
+  function slabGeometry(plate,x0,x1,z0,z1,cx,cz,floor,cut,building,walk){
     const solid={points:[],colors:[],indices:[]},panes={points:[],colors:[],indices:[]};
     const {points,colors,indices}=solid;
     const corners=[[x0,z0],[x0,z1],[x1,z1],[x1,z0]].map(([x,z])=>
@@ -274,7 +309,10 @@ export function buildPaving(T,stage,own,space,patches=platePatches(pavingPlates(
       for(let k=0;k<3;k++)colors.push(swatch.r*shade,swatch.g*shade,swatch.b*shade);
       indices.push(start,start+1,start+2);
     }
-    if(building){
+    if(walk){
+      addCover(plate,cx,cz,floor,corners,terrainPaint(plate));
+      insetCap(corners,plate.thickness,facet);
+    }else if(building){
       quad(...corners,1);
     }else if(tesseractLook && cut){
       // Carry the original diagonal's two colors through a long strip,
@@ -304,6 +342,7 @@ export function buildPaving(T,stage,own,space,patches=platePatches(pavingPlates(
     const outside=[x0===plate.minX,z1===plate.maxZ,x1===plate.maxX,z0===plate.minZ];
     for(let i=0;i<4;i++)if(outside[i]){
       const j=(i+1)%4;
+      if(walk){quad(corners[i],base[i],base[j],corners[j],.78);continue;}
       const width=Math.hypot(cap[j][0]-cap[i][0],cap[j][2]-cap[i][2]);
       const across=i%2?z1-z0:x1-x0;
       const along=(row,t)=>row[i].map((value,k)=>value+(row[j][k]-value)*t);
@@ -389,14 +428,19 @@ export function buildPaving(T,stage,own,space,patches=platePatches(pavingPlates(
     const building=buildingBodies.has(plate.id);
     const paint=terrainPaint(plate);
     const enclosure=isEnclosure(plate);
-    let material=cliff?rock:regionMaterials.get(paint);
+    // Stock paths only. Keep architect-painted blocks, walls, rooms and
+    // enclosures on the original material and retain every collision height.
+    const walk=originalCourtyard && !space.paving && !plate.workshop && !cliff && paint!==plate.color &&
+      (['concourse','arcade','museum-dock','creator-walk'].includes(plate.region) ||
+       plate.region==='starting-district' && ['west-cabinet-gallery','east-street-turn','newsroom-walk','axiom-hall-walk'].includes(plate.id));
+    let material=cliff || walk?rock:regionMaterials.get(paint);
     if(!enclosure && !material){
       material=own(new T.MeshStandardMaterial({color:paint,roughness:.91,flatShading:true}));
       regionMaterials.set(paint,material);
     }
     let geometry=tile;
-    if(cliff){
-      const {stone,glazing}=slabGeometry(plate,x0,x1,z0,z1,cx,cz,floor,cut,building);
+    if(cliff || walk){
+      const {stone,glazing}=slabGeometry(plate,x0,x1,z0,z1,cx,cz,floor,cut,building,walk);
       geometry=stone;
       if(glazing){
         // Only the windows change opacity. The same roof, sill, corner
@@ -555,7 +599,8 @@ export function buildPaving(T,stage,own,space,patches=platePatches(pavingPlates(
     if(courtFinish){
       const cx=(plate.minX+plate.maxX)/2,cz=(plate.minZ+plate.maxZ)/2;
       if(plate.id===courtPlate.id){
-        const {body,panes}=courtPanels(T,own,width,depth,plate.thickness);
+        const cover=originalCourtyard?top=>addCover(plate,cx,cz,plate.floor,top,courtGlass[0]):null;
+        const {body,panes}=courtPanels(T,own,width,depth,plate.thickness,cover);
         shadeFacets(body);
         mount(new T.Mesh(body,colors[0]),cx,cz);
         for(const [geometry,tint] of panes)mount(glassMesh(geometry,tint),cx,cz);
@@ -578,6 +623,19 @@ export function buildPaving(T,stage,own,space,patches=platePatches(pavingPlates(
       mesh.scale.set(w,plate.thickness,d);
       mount(mesh,plate.minX+(i+.5)*w,plate.minZ+(j+.5)*d);
     }
+  }
+  const filters=new Map();
+  for(const [id,{x,y,z,tint,points,indices,grade}] of covers){
+    const geometry=own(new T.BufferGeometry());
+    geometry.setAttribute('position',new T.Float32BufferAttribute(points,3));
+    geometry.setIndex(indices);geometry.computeVertexNormals();
+    if(!filters.has(tint))filters.set(tint,own(new T.MeshBasicMaterial({
+      color:tint,transparent:true,opacity:.44,depthWrite:false
+    })));
+    const cover=new T.Mesh(geometry,filters.get(tint));
+    cover.position.set(x,y,z);
+    Object.assign(cover.userData,{plateId:id,staticGround:true,surveySurface:true,terrainGrade:grade,walkGlass:true});
+    stage.add(cover);
   }
 }
 

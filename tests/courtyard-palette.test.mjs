@@ -48,7 +48,7 @@ test('4.0 and 5.0 switch the lighting on the same streamed geometry and restore 
   }finally{setGraphicsEdition(original);}
 });
 
-test('a single untextured deck fills the original court around four glazed corners',()=>{
+test('a clear walking panel covers the recessed deck between the four glazed corners',()=>{
   const rim=worldSpace.plates.find(p=>p.region==='mountain-rim');
   const basin=worldSpace.plates.find(p=>p.region==='basin-skin');
   const board=worldSpace.plates.find(p=>p.region==='spiral-boards');
@@ -74,9 +74,13 @@ test('a single untextured deck fills the original court around four glazed corne
   const foot=materialsFor(footing.id);
   assert(foot.length && foot.every(solid));
   const deck=stage.children.filter(mesh=>mesh.userData.plateId===courtPlate.id);
-  const panes=deck.filter(mesh=>mesh.material.transparent);
+  const panes=deck.filter(mesh=>mesh.material.transparent && !mesh.userData.walkGlass);
   assert.equal(panes.length,4);
-  assert.equal(deck.length,5);
+  assert.equal(deck.length,6);
+  const cover=deck.find(m=>m.userData.walkGlass);
+  assert.ok(cover.material.transparent && !cover.material.depthWrite && cover.material.depthTest);
+  assert.ok(cover.material.opacity>0 && cover.material.opacity<glass.opacity);
+  assert.equal(cover.geometry.index.count,30);
   const body=deck.find(mesh=>solid(mesh.material));
   assert.equal(body.material.color.getHex(),courtDeck);
   assert.ok(!body.material.map && !body.geometry.attributes.uv && !body.reliefLod);
@@ -88,14 +92,18 @@ test('a single untextured deck fills the original court around four glazed corne
   for(let i=0;i<24;i++)for(let j=0;j<16;j++){
     ray.ray.origin.set(minX+(i+.42)*w/4,5,minZ+(j+.29)*d/4);
     const hits=ray.intersectObjects(deck);
-    assert.equal(hits.length,1,'every point on the deck has exactly one upper surface');
-    const {object,point,face}=hits[0];
-    assert.equal(point.y,-floor);
     const corner=(i<4||i>=20)&&(j<4||j>=12);
-    assert.equal(object.material.transparent,corner);
-    if(!corner)tones.add(new T.Color().fromBufferAttribute(object.geometry.attributes.color,face.a).getHex());
+    assert.equal(hits.length,corner?1:2,'one visible surface, with recessed backing under the walkway only');
+    const {object,point}=hits[0];
+    assert.equal(point.y,-floor);
+    assert.ok(object.material.transparent);
+    if(corner){assert.ok(panes.includes(object));continue;}
+    assert.equal(object,cover);
+    const backing=hits[1];assert.equal(backing.object,body);
+    assert.ok(backing.point.y<point.y && backing.point.y>point.y-courtPlate.thickness);
+    tones.add(new T.Color().fromBufferAttribute(body.geometry.attributes.color,backing.face.a).getHex());
   }
-  assert.equal(tones.size,1);
+  assert.ok(tones.size>=4);
   for(const pane of panes){
     const {min,max}=new T.Box3().setFromObject(pane);
     assert(min.x===minX || max.x===maxX);
@@ -108,6 +116,36 @@ test('a single untextured deck fills the original court around four glazed corne
   buildPaving(T,painted,resource=>resource,{plates:[courtPlate],paving:[0x334455,0x667788,0x123456,0xabcdef]});
   assert(painted.children.every(mesh=>solid(mesh.material)));
   assert.deepEqual(new Set(painted.children.map(mesh=>mesh.material.color.getHex())),new Set([0x334455,0x667788]));
+});
+
+test('stock approaches use one clear sheet per plate above a sealed frame, including sloping and split paths',()=>{
+  const names=['peer-walk','arcade-gallery-ramp','creator-souls-approach','newsroom-walk','museum-halo-dock'];
+  for(const name of names){
+    const p=worldSpace.plates.find(plate=>plate.id===name),record=structuredClone(p);
+    const stage=new T.Group();buildPaving(T,stage,x=>x,{plates:[p]});
+    assert.deepEqual(p,record);stage.updateMatrixWorld(true);
+    const deck=stage.children.filter(o=>o.userData.surveySurface);
+    const panes=deck.filter(o=>o.userData.walkGlass);
+    assert.equal(panes.length,1);
+    const [cap]=panes;
+    assert.equal(cap.material.color.getHex(),terrainPaint(p));
+    assert.ok(cap.material.transparent && !cap.material.depthWrite && cap.material.opacity>0 && cap.material.opacity<1);
+    assert.equal(cap.geometry.index.count,6*(deck.length-1));
+    const ray=new T.Raycaster(new T.Vector3(),new T.Vector3(0,-1,0));
+    for(let i=0;i<13;i++){
+      const u=(i+.19)/13,v=(12.71-i)/13;
+      ray.ray.origin.set(p.minX+(p.maxX-p.minX)*u,100,p.minZ+(p.maxZ-p.minZ)*v);
+      const hits=ray.intersectObjects(deck);
+      assert.equal(hits.length,2,name);assert.equal(hits[0].object,cap);
+      const top=-p.floor-(p.gradeX??0)*u-(p.gradeZ??0)*v;
+      assert.ok(Math.abs(hits[0].point.y-top)<.0001,name);
+      assert.ok(hits[1].object.material.depthWrite && !hits[1].object.material.transparent);
+      assert.ok(hits[1].point.y<top && hits[1].point.y>top-p.thickness);
+    }
+    const changed=new T.Group();
+    buildPaving(T,changed,x=>x,{plates:[{...p,color:0xabc123}]});
+    assert.ok(changed.children.every(mesh=>!mesh.userData.walkGlass && !mesh.material.transparent));
+  }
 });
 
 test('the undercourt descent retains its authored grade and top-face color through the stream handoff',()=>{
