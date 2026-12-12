@@ -112,7 +112,19 @@ test('the complete Nook course keeps every index above the 16-bit boundary',t=>{
     assert.ok(vertex>65535);
     assert.equal(g.attributes.position.count,vertex);
     assert.equal(g.drawRange.count,corner);
+    g.index.updateRange.count=-1;
   });
+  const cell=cells.filter(o=>o.reliefLod).at(-1),full=cell.geometry;
+  const offset=cells.slice(0,cells.indexOf(cell)).reduce((s,c)=>s+c.geometry.index.count,0);
+  assert.ok(offset>65535);
+  for(const geometry of [cell.reliefLod.geometry,full]){
+    cell.geometry=geometry;
+    batches.draw(scene,camera,()=>{
+      const g=packed(stage)[0].geometry;
+      assert.deepEqual(g.index.updateRange,{offset,count:g.drawRange.count-offset});
+      g.index.updateRange.count=-1;
+    });
+  }
 });
 
 test('unmounted, edited, reflected and custom meshes stay out of the fixed buffers',t=>{
@@ -415,4 +427,79 @@ test('opaque, near and glass submissions recover after an interrupted two-materi
   draw(1,[],[0,3]);
   draw(1|near,[0,1,2,3,4],[0,1,2,3,4]);
   alternate.dispose();
+});
+
+// Match r128 allocation and partial updates, including the pending range
+// after initial bufferData. Verify inactive storage as well as drawRange.
+function mirror(){
+  const copies=new WeakMap();
+  return attr=>{
+    const {array,updateRange:r}=attr;
+    if(!copies.has(attr))copies.set(attr,array.slice());
+    else if(r.count>=0){
+      copies.get(attr).set(array.subarray(r.offset,r.offset+r.count),r.offset);
+      r.count=-1;
+    }
+    assert.deepEqual(copies.get(attr),array);
+  };
+}
+
+test('court updates retain pending index writes across interruption, shrinking and version boundaries',t=>{
+  const {scene,stage,camera,batches,items}=fixture(t,8);
+  for(const m of items)m.frustumCulled=false;
+  batches.build();
+  const upload=mirror(),unit=items[0].geometry.index.count;
+  let version=0xffffffff-1;
+  function draw(visible,start,count,abort=false){
+    items.forEach((m,i)=>m.visible=visible.includes(i));
+    const submit=()=>batches.draw(scene,camera,()=>{
+      const {index}=checkBatch(stage,visible.map(i=>items[i])).geometry;
+      if(version===0xffffffff-1)index.version=version;
+      else assert.equal(index.version,version);
+      assert.deepEqual(index.updateRange,{offset:start*unit,count:count*unit});
+      if(abort)throw Error('skip upload');
+      upload(index);
+    });
+    if(abort)assert.throws(submit,/skip upload/);else submit();
+    version++;
+  }
+  draw([0,1,2,3],0,4);
+  draw([0,1,3,4,5],0,5);
+  draw([0,1,3,4,6],4,1);
+  draw([1,2,3,4,6],0,5,true);
+  draw([1,2,3,5],0,5);
+  draw([1,2],0,2);
+  draw([1,2,7],2,1);
+});
+
+test('depth marking updates cover selected vertices and skipped faces, including holes and camera changes',t=>{
+  const {camera,batches,items}=fixture(t,9);
+  const eye=new T.Scene(),depth=new T.MeshDistanceMaterial(),upload=mirror();
+  for(const m of items){
+    m.terrainMarking=true;m.rotation.set(0,0,0);m.scale.set(1,1,1);
+  }
+  batches.build();
+  const writers=items.map(m=>{
+    const w=new T.Mesh(m.geometry,depth);
+    w.matrixWorld.copy(m.matrixWorld);w.frustumCulled=false;
+    batches.writer(m,w);eye.add(w);return w;
+  });
+  const size=3*items[0].geometry.attributes.position.count;
+  function draw(visible,start,end,skip=false){
+    writers.forEach((m,i)=>m.visible=visible.includes(i));
+    camera.position.x+=.125;camera.rotation.z-=.02;camera.updateMatrixWorld();
+    batches.draw(eye,camera,()=>{
+      const g=eye.children.at(-1).geometry,view=g.attributes.markView;
+      assert.deepEqual(view.updateRange,{offset:size*start,count:size*(end-start)});
+      if(skip)return;
+      upload(g.index);upload(view);
+    },true);
+  }
+  draw([2,3],2,4);
+  draw([4,5],2,6);
+  draw([6,7],6,8,true);
+  draw([2,3],2,8);
+  draw([4,5,7],4,8);
+  draw([2,3,4],2,5,true);
+  draw([2,3,4],2,5);
 });
