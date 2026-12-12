@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import test from 'node:test';
 import {createPinVisibilitySelector} from '../plate/pin-visibility.js';
+import {createMinimapPins} from '../plate/minimap-pins.js';
 import {PIN_REACH_MAX} from '../plate/pin-range.js';
 import {cabinetHologram} from '../plate/cabinet-hologram.js';
 import {addHollowSoulFloor, projectHollowSoulFloor} from '../plate/hollow-soul-floor.js';
@@ -10,6 +11,26 @@ const T = createRequire(import.meta.url)('../vendor/three-r128.min.js');
 const paint = new T.MeshBasicMaterial({side: T.DoubleSide});
 const eye = {type: 'directional', position: {x: 0, y: 16, z: 0}, yaw: 0, reach:256};
 const remoteLocal = {...eye, position: {x: 30000, y: 16, z: 0}};
+
+test('reopened point and directional pins reveal identical geometry with an independent map angle',()=>{
+  const root=new T.Group();
+  const marks=[marker(root,0,16,40),marker(root,500,16,-40),marker(root,900,16,40),marker(root,0,16,-45)];
+  const {queryGeometry}=source(root);
+  const pins=createMinimapPins();
+  for(const [i,x] of [0,500,900].entries()){
+    pins.create('hub',{...eye,type:i===1?'point':'directional',position:{x,y:16,z:0},enabled:i!==2,reach:120});
+  }
+  pins.setAngle('hub',1.75);
+  const rows=new Map(),storage={get length(){return rows.size;},key:i=>[...rows.keys()][i],
+    setItem:(k,v)=>rows.set(k,v),getItem:k=>rows.get(k)};
+  createMinimapPins({storage}).importSet('hub',JSON.parse(JSON.stringify(pins.exportSet('hub'))));
+  const reopened=createMinimapPins({storage});
+  const visible=store=>[...new Set(createPinVisibilitySelector(T)({map:{},pins:store.forMap('hub'),queryGeometry})
+    .map(part=>marks.indexOf(part.mesh)))].sort();
+  assert.deepEqual(visible(pins),[0,1]);
+  assert.deepEqual(visible(reopened),visible(pins));
+  assert.deepEqual(reopened.exportSet('hub'),pins.exportSet('hub'));
+});
 
 test('a point supplies each half-volume to model and visibility revision queries', () => {
   const select = createPinVisibilitySelector(T), headings = [];

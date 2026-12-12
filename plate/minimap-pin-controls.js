@@ -1,9 +1,46 @@
 import {PIN_REACH_MIN, pinReachLimit} from './pin-range.js';
+import {downloadScene} from '../world/scene-snapshots.js';
+
+export function acceptPinSet({store,mapId,packet,show,back,currentMap,done}){
+  const revision=store.revision;
+  function apply(choice){
+    if(currentMap()!==mapId)throw Error('Open pins on '+mapId+'.');
+    if(store.revision!==revision)throw Error('Pins changed. Reopen the pin set.');
+    const result=store.importSet(mapId,packet,choice);
+    if(result.committed)return done(result.unchanged?'Pin set already installed':'Imported pins and display angle');
+    show({id:'minimap-pin-conflict',title:'Pin conflicts · '+result.conflicts.length,
+      description:'Same ID, different pin · '+result.conflicts.join(', ')+'. Both choices import new pins and the display angle.',
+      back,items:[
+        {id:'keep',label:'Keep conflicting local pins',run:()=>apply('keep')},
+        {id:'replace',label:'Replace conflicting pins',run:()=>apply('replace')},
+        {id:'cancel',label:'Cancel import',run:back}
+      ]});
+  }
+  apply();
+}
 
 // All pages use the existing command keyboard. Source headings and display angle are independent.
-export function openMinimapPinControls({store,pose,show,back,onError}){
+export function openMinimapPinControls({store,pose,show,back,onError,isActive=()=>true}){
   const start=pose(),mapId=start.mapId,turn=Math.PI/12,pageSize=8;
-  let offset=0;
+  let offset=0,visit=0,request=0,note='';
+  function importFile(){
+    const owner=visit,serial=++request;
+    const current=()=>visit===owner && serial===request && isActive();
+    const input=document.createElement('input');
+    input.type='file';input.accept='.json,application/json';
+    input.onchange=async()=>{
+      try{
+        const file=input.files[0];
+        if(!file || !current())return;
+        if(file.size>8*1024*1024)throw Error('Choose a pin set up to 8 MiB.');
+        const text=await file.text();
+        if(!current())return;
+        acceptPinSet({store,mapId,packet:JSON.parse(text),show,back:()=>open(),
+          currentMap:()=>pose().mapId,done:message=>{note=message;open();}});
+      }catch(error){if(current())onError(error.message);}
+    };
+    input.click();
+  }
   function location(){
     const current=pose();
     if(current.mapId!==mapId)throw new Error('Open pins on the current map.');
@@ -15,6 +52,7 @@ export function openMinimapPinControls({store,pose,show,back,onError}){
     }};
   }
   function open(target=null,editing=false){
+    const owner=++visit;
     const pins=store.forMap(mapId);
     offset=Math.min(offset,Math.max(0,(Math.ceil(pins.length/pageSize)-1)*pageSize));
     const pin=pins.find(value=>value.id===target);
@@ -62,6 +100,10 @@ export function openMinimapPinControls({store,pose,show,back,onError}){
       items.push(item('edit','Edit pins',()=>open(null,true),{disabled:!pins.length}));
       items.push(item('rotate-left','Rotate map left',()=>{store.setAngle(mapId,store.angle(mapId)-turn);open();}),
         item('rotate-right','Rotate map right',()=>{store.setAngle(mapId,store.angle(mapId)+turn);open();}));
+      items.push(item('export-set','Export map pins',()=>{
+        location();
+        downloadScene(JSON.stringify(store.exportSet(mapId)),'max-pins-'+mapId+'.json');
+      }),item('import-set','Import map pins',importFile));
     }
     for(const pin of pins.slice(offset,offset+pageSize)){
       const key='pin-'+pin.id;
@@ -71,7 +113,7 @@ export function openMinimapPinControls({store,pose,show,back,onError}){
     if(offset>0)items.push(item('previous','Previous pins',()=>{offset-=pageSize;open(null,editing);}));
     if(offset+pageSize<pins.length)items.push(item('next','Next pins',()=>{offset+=pageSize;open(null,editing);}));
     show({id:editing?'minimap-pins-edit':'minimap-pins',title:editing?'Edit pins':'Minimap pins',items,
-      back:editing?()=>open():back});
+      description:note,onClose:()=>{if(visit===owner)visit++;},back:editing?()=>open():back});
   }
   open();
 }
