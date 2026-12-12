@@ -1590,6 +1590,18 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     if(trailPass.drawDrivingTrail(frame))dirty=true;
   }
   return {clearAvatarHud:avatarHud?.clear,draw,sphereComparison:sphereComparison.inspect,drawDrivingTrail,orbit,fly(...motion){observer.fly(...motion);dirty=true;},selectCameraMap:courseCamera.selectMap,setZoom,setCameraHeight,setLevelFollow,setSightline,setNearEndpoint,setView,fields,viewAngles:()=>[lensState.view,yaw,pitch,lensState.zoom,slotsByMap[mapId],observer.revision,scope,followHeight.at(lensState.zoom),followHeight.sightline,followHeight.nearEndpoint,cameraSmoothing()],frameSource:()=>surface,
+    get bookmarkMapId(){return mapId;},
+    usesBodyLook:map=>Boolean(map.space || map.room || map.depthCourse),
+    cameraHeightAt:followHeight.at,observerPose:()=>observer.pose(),
+    restoreObserverPose(value){
+      if(lensState.view!=='free' || !observer.restorePose(value))return false;
+      cameraInputRevision++;dirty=true;
+      return true;
+    },
+    restoreOrbitAngles(a,b){
+      if(!Number.isFinite(a) || !Number.isFinite(b))return;
+      yaw=a;pitch=b;cameraInputRevision++;dirty=true;
+    },
     get cameraInputRevision(){return cameraInputRevision;},
     mountAndroidWorld,
     projectSpeech:point=>volume.visibleFrom(camera.position,direction.set(point.x,-point.y+48,point.z))?projectSpeechPoint(T,camera,point):null,

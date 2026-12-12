@@ -23,7 +23,7 @@ test('Camera settings select the shoulder sightline, restore it on reload and pr
     fields:{inspect:()=>({configured:{center:12,outer:22,resolution:256}})}};
   const element=()=>Object.assign(new EventTarget(),{dataset:{},append(){},setAttribute(){},replaceChildren(){}});
   const open=runInNewContext(section('function openCameraViews()','let pendingFrameComparison=')+'\nopenCameraViews',{
-    preferences,save(){},syncWorldPointer(){},renderingSaveControls,
+    preferences,save(){},syncWorldPointer(){},renderingSaveControls,commandBoard:true,
     renderer,game:{getState:()=>({mapId:'course'})},hubId:'backup-strats',rendererOptions:{mouseTurn:()=>1},
     document:{createDocumentFragment:element,createElement:element},Option:class {},
     makeSelect(label,options,value){

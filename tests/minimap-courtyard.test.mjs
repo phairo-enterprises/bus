@@ -43,6 +43,33 @@ function graphics(t){
 }
 
 for(const [name,create] of [['WebGL',createPlateRenderer],['Canvas',createFallbackRenderer]]){
+  test(name+' bookmark pose uses the current display basis and never dispatches an avatar turn',async t=>{
+    const game=createPlateGame(null,{async readTerrainTile(id){
+      return JSON.parse(readFileSync(new URL('..'+TERRAIN_CHUNKS[id].url,import.meta.url)));
+    }});
+    t.after(()=>game.destroy());
+    game.start({mode:'play'});
+    for(let i=0;i<8;i++){game.step();await new Promise(done=>setImmediate(done));}
+    let renderer;
+    t.after(()=>renderer?.destroy());
+    renderer=create(graphics(t),{turnAvatar:()=>assert.fail('Unexpected avatar rotation')});
+    const paint=()=>renderer.draw(game.getState(),{reducedMotion:true,wakeMap:true,drawMap:()=>({visionOpacity:0})});
+    const state=game.getState(),before=structuredClone(state.actor);
+    renderer.setView('follow');paint();
+    assert.equal(renderer.bookmarkMapId,state.mapId);
+    assert.equal(renderer.usesBodyLook(state.map),true);
+    assert.equal(renderer.cameraHeightAt(1),renderer.viewState().cameraHeight);
+    renderer.setView('free');paint();renderer.orbit(78,-32);renderer.fly(.3,.1,.2,.15);
+    const pose=renderer.observerPose();
+    assert.ok(Math.hypot(pose.x,pose.y,pose.z)>0);
+    renderer.setView('follow');assert.equal(renderer.restoreObserverPose(pose),false);
+    renderer.setView('free');const revision=renderer.cameraInputRevision;
+    assert.equal(renderer.restoreObserverPose(pose),true);paint();
+    assert.ok(renderer.cameraInputRevision>revision);assert.deepEqual(renderer.observerPose(),pose);
+    renderer.setView('director','auto');renderer.restoreOrbitAngles(-.72,.333);paint();
+    assert.deepEqual(renderer.viewAngles().slice(1,3),[-.72,.333]);
+    assert.deepEqual(game.getState().actor,before);
+  });
   test(name+' paints and refreshes a pinned courtyard on a phone-sized minimap',async t=>{
     const game=createPlateGame(null,{async readTerrainTile(id){
       return JSON.parse(readFileSync(new URL('..'+TERRAIN_CHUNKS[id].url,import.meta.url)));

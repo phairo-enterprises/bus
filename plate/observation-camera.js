@@ -118,6 +118,11 @@ export function createProofCourseCamera(read,apply){
   return {selectMap,takeReturnPose,get active(){return Boolean(parked);}};
 }
 
+export function validObservationPose(pose){
+  return ['x','y','z'].every(k=>Number.isFinite(pose?.[k]) && Math.abs(pose[k])<Number.MAX_SAFE_INTEGER) &&
+    ['yaw','pitch'].every(k=>Number.isFinite(pose[k]) && Math.abs(pose[k])<=2*Math.PI);
+}
+
 // Offsets and orbit are in avatar-local space. The observer has no route
 // into physics or facing; external avatar motion carries the entire volume.
 export function createObservationCamera(){
@@ -164,5 +169,11 @@ export function createObservationCamera(){
       center.y+distance*sinPitch,center.z+distance*Math.cos(worldYaw)*cosPitch);
     return worldYaw;
   }
-  return {reset,orbit,pan,fly,frame,get revision(){return revision;}};
+  function restorePose(pose){
+    if(!validObservationPose(pose))return false;
+    ({x,y,z,yaw,pitch}=pose);
+    revision++;
+    return true;
+  }
+  return {reset,orbit,pan,fly,frame,pose:()=>({x,y,z,yaw,pitch}),restorePose,get revision(){return revision;}};
 }

@@ -11,6 +11,7 @@ import {openMinimapPinControls} from './minimap-pin-controls.js';
 import {createFeatureKeyboard} from './feature-keyboard.js';
 import {openCopyEvidenceCommands} from './copy-evidence-commands.js';
 import {openGeometryInspection} from './geometry-inspection.js';
+import {openCameraBookmarks} from './camera-bookmarks.js';
 import {openCarStoreCommands} from './car-store-commands.js';
 import {openWaitRoomCommands,openWaitTextCommands} from './wait-room-commands.js';
 import {workRecordApps} from './work-record-commands.js';
@@ -2625,6 +2626,12 @@ function buildGraphicsSettingsPage(present) {
   });
 }
 function openCameraViews(){return buildCameraViewsPage(openDialog);}
+function openSceneBookmarks(){
+  closeDialog();
+  openCameraBookmarks(startFeature('Camera bookmarks'),{renderer,back:openCameraViews,switchView:switchPlateView,
+    blocked:()=>program || isHollowSoul() || reviveActive() || raceSpectator || courtyardTour?.active ||
+      newsroom.expanded || savedSceneHolds.size || renderer.framingSelection});
+}
 function buildCameraViewsPage(present) {
   if (!renderer) return;
   const {view,modes,slots,slot,sightline,nearEndpoint}=renderer.viewState();
@@ -2768,7 +2775,8 @@ function buildCameraViewsPage(present) {
   const maneuvers=eyeManeuvers.map(([id,label])=>button(label,()=>performEyeManeuver(id)));
   present('camera','Camera',modeField,zoomField,nearField,railField,shoulderHelp,heightField,comparison,button('Compare this frame',requestFrameComparison),...comparisonStatus,optic,focusField,button('Graphics',openGraphicsSettings),reset,slotField,
     tex('p','Drag to look. For continuous look, select Lock look. Click the view or press Escape to release. In cinematic view, left-drag the camera and right-drag the avatar eye. Hold Shift and circle the eye to roll.'),
-    ...maneuvers,panHelp,centerField,rasterField,radiusFields,apply,farField,retention.status,retention.retry,observer);
+    ...maneuvers,panHelp,centerField,rasterField,radiusFields,apply,farField,retention.status,retention.retry,observer,
+    ...(commandBoard?[button('Camera bookmarks',openSceneBookmarks)]:[]));
 }
 let pendingFrameComparison=false;
 function requestFrameComparison(){
