@@ -1,6 +1,7 @@
 package com.backupstrats.telemetry;
 
 import android.content.Context;
+import android.net.Network;
 import android.content.pm.*;
 import android.os.SystemClock;
 import android.util.Log;
@@ -80,12 +81,12 @@ final class EngineStore {
             return original;
         }catch(IOException ex){throw new IllegalStateException("Installed MAX archive unavailable",ex);}
     }
-    static synchronized void check(Context app){
+    static synchronized void check(Context app,Network internet){
         if(checking||SystemClock.elapsedRealtime()<retryAt)return;
         checking=true;
         Thread worker=new Thread(()->{
             boolean success=false;
-            try {sync(app);success=true;}
+            try {sync(app,internet);success=true;}
             catch(Exception failed){Log.i("MAX","Offline game retained: "+failed.getClass().getSimpleName());}
             finally{synchronized(EngineStore.class){
                 retryAt=SystemClock.elapsedRealtime()+(success?300000:30000);
@@ -102,14 +103,14 @@ final class EngineStore {
             max-=count;out.write(buffer,0,count);
         }
     }
-    private static void fetch(String url,OutputStream out,int max)throws IOException{
+    private static void fetch(Network internet,String url,OutputStream out,int max)throws IOException{
         URL target=new URL(url);
         for(int redirects=0;redirects<4;redirects++){
             String host=target.getHost();
             if(!"https".equals(target.getProtocol())||target.getUserInfo()!=null||target.getPort()!=-1
                 ||!("api.github.com".equals(host)||"github.com".equals(host)||"release-assets.githubusercontent.com".equals(host)
                     ||"objects.githubusercontent.com".equals(host)))throw new IOException("Untrusted release host");
-            HttpsURLConnection conn=(HttpsURLConnection)target.openConnection();
+            HttpsURLConnection conn=(HttpsURLConnection)internet.openConnection(target);
             conn.setConnectTimeout(10000);conn.setReadTimeout(18000);
             conn.setUseCaches(false);conn.setInstanceFollowRedirects(false);
             conn.setRequestProperty("User-Agent","BackupStrats-MAX-Android");
@@ -131,7 +132,7 @@ final class EngineStore {
         if(!marker.contains("version=\""+hex(sha.digest(manifest))+"\""))throw new IOException("Mismatched site");
         JSONObject files=new JSONObject(new String(manifest,StandardCharsets.UTF_8)).getJSONObject("files");
         for(String name:new String[]{"/index.html","/plate/plate-ui.js","/plate/android-recorder.js",
-                "/plate/android-world.js","/plate/android-atlas.js"})files.getJSONObject(name);
+                "/plate/android-world.js","/plate/android-atlas.js","/plate/live-car.js","/plate/comma-input.js"})files.getJSONObject(name);
         long total=0;
         for(Iterator<String> names=files.keys();names.hasNext();){
             String name=names.next();
@@ -144,14 +145,14 @@ final class EngineStore {
                 throw new IOException("Invalid MAX content");
         }
     }
-    private static void sync(Context c)throws Exception{
+    private static void sync(Context c,Network internet)throws Exception{
         PackageInfo app=c.getPackageManager().getPackageInfo(c.getPackageName(),PackageManager.GET_SIGNING_CERTIFICATES);
         if(!signed(app))return;
         long best;
         try(ZipFile running=open(c)){best=revision(running);}
         Pattern pattern=Pattern.compile("MAX-Android-"+app.getLongVersionCode()+"-([0-9]{1,16})\\.apk");
         ByteArrayOutputStream feed=new ByteArrayOutputStream();
-        fetch(FEED,feed,2*1024*1024);
+        fetch(internet,FEED,feed,2*1024*1024);
         JSONArray releases=new JSONArray(feed.toString("UTF-8"));
         String link=null,digest=null;
         int size=0;
@@ -175,7 +176,7 @@ final class EngineStore {
         try {
             MessageDigest hash=MessageDigest.getInstance("SHA-256");
             try(FileOutputStream f=new FileOutputStream(staged);java.security.DigestOutputStream stream=new java.security.DigestOutputStream(f,hash)){
-                fetch(link,stream,size);stream.flush();f.getFD().sync();
+                fetch(internet,link,stream,size);stream.flush();f.getFD().sync();
             }
             if(staged.length()!=size||!digest.equals("sha256:"+hex(hash.digest()))||!compatible(c,staged))
                 throw new IOException("Release verification failed");

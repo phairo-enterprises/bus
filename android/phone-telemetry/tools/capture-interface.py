@@ -227,9 +227,41 @@ def settle():
               awaitPromise=True, returnByValue=True)
 
 
+def check_car_title():
+    # The emulator has no physical Comma. Feed one protocol fixture to the
+    # signed-title UI, check the touch target and expiry, then clear the fixture.
+    eventually(lambda: page.read("Boolean(window.maxAndroid?.directCar && document.querySelector('#live-car-entry'))"),
+               "Missing local vehicle bridge")
+    result = page.read("""(() => {
+        const entry = document.querySelector('#live-car-entry');
+        const button = entry.querySelector('button');
+        const emit = detail => window.dispatchEvent(new CustomEvent('max-android-car', {detail}));
+        const observedAtMs = Date.now();
+        const frame = {schema:'wf.comma.live.v1',state:'live',next:1,
+          chunk:{schema:'wf.comma.trail.v1',trip:'0a'.repeat(16),segment:0,start:0,
+            samples:[{tMs:10,xMm:0,yMm:0,zMm:0,yawMrad:0}]}};
+        const empty = entry.hidden && !button.offsetWidth;
+        emit({state:'frame',observedAtMs,frame});
+        const box=button.getBoundingClientRect();
+        const touch=box.height>=44 && document.elementFromPoint(box.x+box.width/2,box.y+box.height/2)===button;
+        const ready=button.textContent==='View Car' && entry.textContent.includes('Local origin');
+        emit({state:'frame',observedAtMs:observedAtMs-2000,frame});
+        const expired=entry.textContent.includes('Stale') && !button.offsetWidth;
+        emit({state:'disconnected'});
+        const lost=entry.textContent.includes('disconnected') && !button.offsetWidth;
+        for(const enabled of [false,true])
+          document.dispatchEvent(new CustomEvent('wf-comma-config',{detail:{enabled,details:false}}));
+        return {empty,ready,touch,expired,lost,reset:entry.hidden};
+    })()""")
+    evidence["carTitleFixture"] = result
+    assert result and all(result.values()), result
+    print("Verified the local View Car action with fixture input. Physical network verification remains separate.")
+
+
 def exercise():
     wait_for("native bridge", lambda s: s.get("title") and s.get("recording") is False)
     screenshot("01-title")
+    check_car_title()
     # Resume clicks and Export state reads can queue behind slow courtyard
     # frames on a software GPU. Use the two-frame allowance for in-flight
     # evaluations from launch onward. Never retry an unacknowledged click.
