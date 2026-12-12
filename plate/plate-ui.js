@@ -1790,7 +1790,8 @@ function openLocalPlay(commandId){
       return ticks?raceTime(ticks):null;
     },
     runCourse,snapshot,
-    resume:metadata.resume?()=>{
+    resume:metadata.resume || (demoSave?.pendingCheckpoint && savedLocalPlayer())?()=>{
+      if(!demoSave?.canCheckpoint)return;
       const snapshot=savedLocalPlayer();
       if(snapshot && world.restore(snapshot)){closeDialog();takeControl();rememberLocalPlayer=true;}
     }:null,

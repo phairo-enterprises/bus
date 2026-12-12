@@ -61,6 +61,7 @@ export function localPlayPanel(options){
       saveStatus.textContent=demoSave.status;
       controls.get('enable').hidden=!demoSave.canEnable;
       controls.get('restoreFromDatabase').hidden=!demoSave.conflict;
+      if(controls.has('resume'))controls.get('resume').hidden=!demoSave.canCheckpoint;
     }
     const best=bestTime();
     const description=courseDescription+(best?' · Local best '+best:'');
