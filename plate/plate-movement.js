@@ -698,7 +698,8 @@ export function wireSlopeContact(map,pose,pitch){
     }
   }
   for(const p of platesAtFixed(map,x,z,scale)){
-    if(!p.gradeZ && !p.gradeX && !p.nookTrack)continue;
+    // A flat landing above or below the courtyard can also lie between
+    // whole wire millimetres, and the centre can round past a flat rim.
     const top=plateHeight(p,x,z);
     if(top>=ly && top<=hy)return {x,y:top,z};
   }
@@ -706,7 +707,6 @@ export function wireSlopeContact(map,pose,pitch){
   // can also rise along both axes, with a different grade on either side
   // of the diagonal. Search the clipped cell only after a centre miss.
   for(const p of platesInBounds(map,lx/scale,hx/scale,lz/scale,hz/scale)){
-    if(!p.gradeZ && !p.gradeX && !p.nookTrack)continue;
     const left=Math.max(lx,Math.round(p.minX*scale)),right=Math.min(hx,Math.round(p.maxX*scale));
     const near=Math.max(lz,Math.round(p.minZ*scale)),far=Math.min(hz,Math.round(p.maxZ*scale));
     if(p.nookTrack){

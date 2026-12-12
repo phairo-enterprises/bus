@@ -129,6 +129,11 @@ test('restored millimetre poses stay in their signed wire cell on a grade, with 
 // Grounded lattice positions from the courtyard, before conversion to the
 // signed millimetre coordinates used by a local scene or a room handoff.
 for(const [id,x,z] of [
+  ['spiral',2167080,1077248],
+  ['rat',2623361,2265088],
+  ['north-landing',6201344,-8389157],
+  ['course-safeside-jungle-landing-2',7329137,8493302],
+  ['course-safeside-jungle-ravine-turn',6682983,8835727],
   ['nook-peer-1-0',3584000,2444024],
   ['nook-backup-strats-1-1',57651,2966984],
   ['basin-panel-1-1',-41561669,-58343347],
