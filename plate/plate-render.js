@@ -37,7 +37,7 @@ import {worldPixelRatio} from './plate-display.js';
 import {gpuPreference,webglDevice} from './graphics-settings.js';
 import {graphicsEdition} from './graphics-edition.js';
 import {createPlateFields, PLATE_UNITS_PER_METRE} from './plate-fields.js?v=void-20261202-1';
-import {createNearFieldPass,depthPreservingHook,surfacePassHook, NEAR_FIELD_LAYER} from './near-field-pass.js?v=bd36c08648c5';
+import {createNearFieldPass,authoredSurfaceProgram,depthPreservingHook,surfacePassHook, NEAR_FIELD_LAYER} from './near-field-pass.js?v=bd36c08648c5';
 import {PLATE_HZ, BASIS_SCALE} from './plate-movement.js?v=void-20261202-1';
 import {buildCourt} from './arcade-court.js?v=void-20261202-1';
 import {buildWorkshopMeshes} from './workshop-geometry.js';
@@ -245,13 +245,22 @@ export function createAvatarClipPass(T,renderer,scene,volume) {
 // uniforms only apply to the displayed world, never a minimap or cache capture.
 export function createEyeSurfacePass(T,stage,depth,eye,bindRimMaterial){
   const installed=new WeakSet(),enabled={value:false},drawToWorld={value:new T.Matrix4()};
+  const barrier={value:new T.Vector4(0,0,0,0)};
   function bind(material,face,ground){
     if(!material || installed.has(material))return;
     if(material.terrainMarkBatch)bind(material.terrainMarkBatch,face,ground);
     installed.add(material);
+    // Only a real solid can hide the geometry behind its rejected face.
+    // Custom shaders, cutouts and glass retain their own discard rules.
+    const solid=face && (material.isMeshBasicMaterial || material.isMeshStandardMaterial ||
+      material.isMeshPhongMaterial || material.isMeshLambertMaterial) && !material.transparent &&
+      material.depthWrite && material.depthTest && material.colorWrite && material.opacity===1 &&
+      !material.wireframe && !material.map && !material.alphaMap && !material.alphaTest &&
+      !material.polygonOffset && material.blending===T.NormalBlending &&
+      authoredSurfaceProgram(material).compile===T.Material.prototype.onBeforeCompile;
     bindRimMaterial(material);
     const compile=material.onBeforeCompile,key=material.customProgramCacheKey();
-    material.customProgramCacheKey=()=>key+'/avatar-surface/'+Number(face)+(ground?'/ground':'');
+    material.customProgramCacheKey=()=>key+'/avatar-surface/'+Number(face)+(ground?'/ground':'')+(solid?'/barrier':'');
     material.extensions??={};
     if(face)material.extensions.derivatives=true;
     material.onBeforeCompile=surfacePassHook(function(shader,renderer){
@@ -266,20 +275,39 @@ export function createEyeSurfacePass(T,stage,depth,eye,bindRimMaterial){
       shader.vertexShader='varying vec3 avatarWorldPoint;\nuniform mat4 avatarDrawToWorld;\n'+shader.vertexShader.replace(vertexHook,
         'avatarWorldPoint=(avatarDrawToWorld*mvPosition).xyz;\n'+vertexHook);
       shader.fragmentShader='varying vec3 avatarWorldPoint;\nuniform bool avatarSurfaceTest;\nuniform vec3 avatarSurfaceEye;\n'+shader.fragmentShader;
+      const clip='#include <clipping_planes_fragment>';
+      const hold=solid && shader.fragmentShader.includes(clip);
       if(face){
         shader.fragmentShader=shader.fragmentShader.replace(/void\s+main\s*\(\s*\)\s*\{/,main=>main+`
           #if __VERSION__ >= 300 || defined(GL_OES_standard_derivatives)
           vec3 eyeFace=cross(dFdx(avatarWorldPoint),dFdy(avatarWorldPoint));
-          if(avatarSurfaceTest && dot(eyeFace,avatarSurfaceEye-avatarWorldPoint)<0.0) discard;
+          if(avatarSurfaceTest && dot(eyeFace,avatarSurfaceEye-avatarWorldPoint)<0.0) ${hold?'avatarRejected=true;':'discard;'}
           #endif
         `);
       }
-      depth.patchShader(shader,'avatarWorldPoint',ground);
+      if(hold){
+        // Apply the rim, avatar and floor clips first. A rejected foreground
+        // pixel writes its own depth, with black ink or an aperture into the
+        // cinematic projection. No proxy geometry or second world draw.
+        shader.uniforms.avatarBarrier=barrier;
+        shader.fragmentShader='uniform vec4 avatarBarrier;\n'+shader.fragmentShader.replace(clip,clip+`
+          if(avatarRejected){
+            vec3 offset=avatarWorldPoint-avatarBarrier.xyz;
+            if(opacity<1. || dot(offset,offset)>=abs(avatarBarrier.w))discard;
+            gl_FragColor=vec4(0.,0.,0.,step(0.,avatarBarrier.w));
+            return;
+          }`);
+      }
+      depth.patchShader(shader,'avatarWorldPoint',ground,hold);
     },compile,key);
     updateDisplayProgram(material);
   }
-  return (test,paint,lens)=>{
+  return (test,paint,lens,radius=0,projection=false)=>{
     drawToWorld.value=lens.matrixWorld;
+    if(test && radius>0){
+      const m=lens.matrixWorld.elements;
+      barrier.value.set(m[12],m[13],m[14],(projection?-1:1)*radius*radius);
+    }else barrier.value.w=0;
     stage.traverseVisible(o=>{
       if(!o.material)return;
       const face=o.isMesh===true;
@@ -1480,7 +1508,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       if(!drawOuterSphere())paintInward(lens);
     }else{
       const centerProjection=fields.centerProjection();
-      const paintWorld=()=>drawEyeSurfaces(detached,()=>fields.drawVisible(()=>drawAvatarField(lens,()=>nearPass.draw(scene,lens,fields.hasVisibleNear() || Boolean(scope) || travelerVisible,selectWorldPlanes,centerProjection,camera))),lens);
+      const paintWorld=()=>drawEyeSurfaces(detached,()=>fields.drawVisible(()=>drawAvatarField(lens,()=>nearPass.draw(scene,lens,fields.hasVisibleNear() || Boolean(scope) || travelerVisible,selectWorldPlanes,centerProjection,camera,projection))),lens,options.compareFrame?0:centerProjection.radius,projection);
       if(options.compareFrame)paintWorld();
       else outline.draw(camera,centerProjection,paintWorld);
       if(!programsPrepared && hub && priorResidency)

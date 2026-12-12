@@ -411,10 +411,11 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
       renderer.xr.enabled=xr;renderer.autoClear=auto;renderer.clippingPlanes=planes;renderer.localClippingEnabled=local;
     }
   }
-  function patchShader(shader,worldPositionExpression,ground=false){
+  function patchShader(shader,worldPositionExpression,ground=false,hold=false){
     Object.assign(shader.uniforms,uniforms);
+    const test=`avatarDepthEnabled && avatarOccluded(${worldPositionExpression})`;
     shader.fragmentShader=shader.fragmentShader.replace(/\bvoid\s+main\s*\(\s*(?:void\s*)?\)\s*\{/,
-      `${ground?groundLookup:lookup}\nvoid main(){\nif(avatarDepthEnabled && avatarOccluded(${worldPositionExpression}))discard;`);
+      `${ground?groundLookup:lookup}\nvoid main(){\n${hold?`bool avatarRejected=${test};`:`if(${test})discard;`}`);
   }
   function dispose(){
     renderer.domElement?.removeEventListener('webglcontextrestored',invalidate);
