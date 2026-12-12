@@ -181,5 +181,20 @@ export function createRehearsals({storage,map,canWrite,available,report=()=>{}})
       return {id,ghost:true,x,y,z};
     }catch(error){active=null;warn(error);return null;}
   }
-  return {list,open,save,start,pause,remove,status,step,checkpoint,reload,sample};
+  function inspect(id){
+    const prior=read(key(id));
+    if(prior!==null)return decode(id,prior);
+    const raw=read(position);
+    if(raw!==null && JSON.parse(raw)?.checkpoint?.id===id)return {occupied:id};
+    return null;
+  }
+  const transfer={
+    read:inspect,validate:row=>readRehearsal(row,map()),
+    add(row){
+      local();
+      if(inspect(row.id)!==null)throw stale();
+      retain(row,null);
+    }
+  };
+  return {list,open,save,start,pause,remove,status,step,checkpoint,reload,sample,transfer};
 }
