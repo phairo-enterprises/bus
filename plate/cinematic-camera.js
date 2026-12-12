@@ -130,6 +130,8 @@ function inFrame({eye,target},at,aspect){
 
 // The entrance aisles span four separate activities and several closely
 // spaced cabinets. A shot covers the traversal, not a cabinet's nearest cell.
+const distance2=(a,b)=>(a.x-b.x)**2+(a.y-b.y)**2+(a.z-b.z)**2;
+const byFramingDistance=(a,b)=>distance2(a.eye,a.target)-distance2(b.eye,b.target);
 const courtAngles=[
   ['Court aisle',[390,94,810],[390,375,24]],
   ['East bank',[1104,38,482],[360,364,22]],
@@ -197,9 +199,8 @@ function zoneViews(map,zone){
     nearest=distance;
   }
   if(adjacent)shots.push(adjacent);
-  return shots.sort((a,b)=>distance2(a.eye,target)-distance2(b.eye,target));
+  return shots.sort(byFramingDistance);
 }
-const distance2=(a,b)=>(a.x-b.x)**2+(a.y-b.y)**2+(a.z-b.z)**2;
 function lookupZone(map,id){
   const [type,name,a,b]=id.split('/');
   if((type==='court' || type==='gallery') && map.id==='backup-strats')return {id:type};
@@ -249,7 +250,9 @@ export function createCinematicCamera(){
   }
   function choices(id){
     if(subject && map)refresh(subject);
-    const list=[...tracks,...nearby,...stations];
+    // The menu progresses from close framing to an overshot. Keep the
+    // automatic route's authored crossing order and saved ids intact.
+    const list=[...tracks,...nearby.slice().sort(byFramingDistance),...stations];
     if(id && id!=='auto' && !list.some(s=>s.id===id)){
       const fixed=lookup(id);
       if(fixed)list.push(fixed);

@@ -23,8 +23,8 @@ function fixture(state,aspect=16/9){
 }
 
 test('opening activities hold registered sightlines across cabinet boundaries in portrait and landscape',()=>{
-  for(const deviceId of [undefined,'subgame-8','drive-revive','propeller-ride']){
-    const game=createPlateGame(null,{openingActivities:true,demoRandom:()=>deviceId==='drive-revive'?.6:.3});
+  for(const [deviceId,route] of [[undefined,.3],['subgame-8',.3],['drive-revive',.6],['propeller-ride',.3],['propeller-ride',.96]]){
+    const game=createPlateGame(null,{openingActivities:true,demoRandom:()=>route});
     try{
       const initial=game.start({deviceId});
       const views=[16/9,390/844].map(aspect=>({...fixture(initial,aspect),seen:new Set()}));
@@ -145,6 +145,19 @@ test('the automatic view holds a level sightline through a low opening and fits 
     for(const i of [0,5])assert.ok(-body.z>=16*Math.hypot(1,camera.projectionMatrix.elements[i]));
     assert.equal(draw(state),shot);
   }
+});
+
+test('gallery shots proceed from the closest framing to the widest and keep their saved ids',()=>{
+  const game=createPlateGame(null);
+  try{
+    const state=game.start(),{cinema}=fixture(state);
+    const p=state.map.space.plates.find(p=>p.id==='west-cabinet-gallery');
+    cinema.observe({x:(p.minX+p.maxX)/2,y:p.floor,z:(p.minZ+p.maxZ)/2});
+    const shots=cinema.choices('auto').filter(s=>s.id.startsWith('gallery/'));
+    assert.deepEqual(shots.map(s=>s.id),['gallery/0','gallery/2','gallery/1']);
+    const lengths=shots.map(({eye,target})=>Math.hypot(eye.x-target.x,eye.y-target.y,eye.z-target.z));
+    assert.deepEqual(lengths,lengths.slice().sort((a,b)=>a-b));
+  }finally{game.destroy();}
 });
 
 test('zones offer ordered viewpoints and a recoverable cross-zone shot without a global camera scan',()=>{
