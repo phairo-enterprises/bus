@@ -38,6 +38,14 @@ A barrier report records an observed occupied rectangle and the side on which th
 
 ## Car and browser
 
+MAX 0.4 reads live motion from an already joined, dedicated World Trails Wi-Fi network. For parked setup, use the Wi-Fi code displayed by the Comma. Grant Android Wi-Fi access when requested. Android can also require precise location access and enabled location services to identify the connected network. A fresh reading adds **View Car** to the normal title. A single tap follows the existing vehicle on the MAX map. **Control second avatar** restores manual play.
+
+**Local origin** marks relative coordinates within a drive segment. The last measured pose stays fixed through a signal gap. **Stale** and **Comma disconnected** distinguish missing measurements from a live feed. Recordings remain on the device. The paired browser transfer can carry fresh hints alongside saved points. An ordinary public page never polls private Wi-Fi addresses.
+
+The Android reader uses only the dedicated Wi-Fi network socket factory and the World Trails service on port 12783. On supported devices, a local-only Wi-Fi request retains a matching approved association. Android controls network availability. Release downloads use a validated default connection or a validated cellular fallback. MAX leaves system routing and other apps unchanged. The Comma requires no internet access. No driving or monitoring commands enter the service.
+
+Parked or passenger verification on a Samsung phone requires a fresh reading, one-tap map entry, position and heading changes, simultaneous cellular internet access, loss and recovery, and a matching public MAX build. Emulator results cover the interface with fixture data only.
+
 On a compatible MAX driving screen, a fresh stationary Comma observation enables **Continue on foot with Android recorder**. Confirm **Attach parked Comma endpoint** in the active recording. The join records the trip, segment, car sample time and phone observation time. Each source retains its own axes and clock.
 
 **Export movement for MAX** saves a selected derived recording page through Android's file picker. In MAX open **World destinations → Restaurants & routing → Android walking and running**. The browser fits Plate Runner inputs, displays the path on a level surface, and reports the endpoint error. Vehicle motion and recording gaps stay separate. Live walking capture runs inside MAX for Android.

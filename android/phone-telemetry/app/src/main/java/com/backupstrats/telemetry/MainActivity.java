@@ -31,13 +31,7 @@ public final class MainActivity extends Activity {
     private boolean foreground, connected;
     private String lastRecorder = "";
     private JSONObject lastAtlas;
-    private ConnectivityManager network;
-    private final ConnectivityManager.NetworkCallback available = new ConnectivityManager.NetworkCallback() {
-        @Override public void onCapabilitiesChanged(Network net, NetworkCapabilities caps) {
-            if(caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED))
-                EngineStore.check(getApplicationContext());
-        }
-    };
+    private CommaConnection car;
 
     @Override @SuppressLint("SetJavaScriptEnabled")
     protected void onCreate(Bundle state) {
@@ -83,8 +77,12 @@ public final class MainActivity extends Activity {
                 return true;
             }
         });
+        car=new CommaConnection(this,payload->{
+            if(!connected||!foreground||channel==null)return;
+            try{channel.postMessage(new WebMessage(new JSONObject().put("car",payload).toString()));}
+            catch(JSONException|IllegalStateException ignored){}
+        });
         game.loadUrl(ORIGIN+"/");
-        network=getSystemService(ConnectivityManager.class);
     }
 
     private static boolean local(Uri u) {
@@ -144,7 +142,11 @@ public final class MainActivity extends Activity {
                         JSONObject data=new JSONObject(m.getData());
                         String action=data.getString("action");
                         JSONObject args=data.getJSONObject("args");
-                        if(action.startsWith("atlas.")){
+                        if(action.equals("car.watch")){
+                            car.watch(args.optBoolean("enabled",false),args.optBoolean("details",false));
+                        }else if(action.equals("car.permission")){
+                            car.authorize();
+                        }else if(action.startsWith("atlas.")){
                             if(!RecorderController.erasing())atlas.command(action,args);
                         } else recorder.command(action,args);
                         refreshEngine();
@@ -198,16 +200,17 @@ public final class MainActivity extends Activity {
     boolean resetAtlas(){return atlas.reset();}
     private void disconnect(){
         connected=false;main.removeCallbacks(update);
+        if(car!=null)car.watch(false,false);
         if(channel!=null){channel.close();channel=null;}
         lastRecorder="";lastAtlas=null;
     }
     @Override protected void onResume(){
         super.onResume();foreground=true;game.onResume();refreshEngine();
-        if(network!=null)network.registerDefaultNetworkCallback(available);
+        car.resume();
     }
     @Override protected void onPause(){
         foreground=false;main.removeCallbacks(update);
-        if(network!=null)network.unregisterNetworkCallback(available);
+        car.pause();
         game.onPause();super.onPause();
     }
     @Override protected void onNewIntent(Intent i){
@@ -218,7 +221,7 @@ public final class MainActivity extends Activity {
         super.onSaveInstanceState(out);recorder.save(out);atlas.save(out);
     }
     @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){
-        super.onRequestPermissionsResult(r,p,g);recorder.permissions(r,p,g);refreshEngine();
+        super.onRequestPermissionsResult(r,p,g);car.permissions(r);recorder.permissions(r,p,g);refreshEngine();
     }
     @Override protected void onActivityResult(int r,int code,Intent data){
         super.onActivityResult(r,code,data);
@@ -240,6 +243,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onDestroy(){
         disconnect();
+        car.destroy();
         if(picker!=null)picker.onReceiveValue(null);
         recorder.destroy();atlas.destroy();
         ((ViewGroup)game.getParent()).removeView(game);game.destroy();
