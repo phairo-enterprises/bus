@@ -103,23 +103,23 @@ export function createVisionVolume(T){
     worldShadows.push(clearance);
   }
   const slots=Array.from({length:1+neighborLimit},()=>({
-    planes:[],corners:[],eye:new T.Vector3(),thickness:NaN
+    planes:[],corners:[],eye:new T.Vector3(),center:new T.Vector3(),thickness:NaN
   }));
-  const floorShadowPlanes=slots[0].planes,floorShadows=[],starShadows=[],shadowCenter=new T.Vector3();
+  const floorShadowPlanes=slots[0].planes,floorShadows=[],starShadows=[];
   const cutPoints=[],cutPolygons=[],intersection=new T.Vector3(),uniformScale=new T.Vector3();
   // From above a convex support, the four rays through its top edges bound the
   // directions it blocks. Start the cut just below its parallel underside so
   // the physical plate retains the full thickness of its sides from any view.
   function updateFloorShadow(slot,support,x,y,z){
-    const {planes:floorShadowPlanes,corners:capCorners,eye:shadowEye}=slot;
+    const {planes:floorShadowPlanes,corners:capCorners,eye:shadowEye,center:shadowCenter}=slot;
     if(!support || glassRegions.has(support.region)){
       const changed=floorShadowPlanes.length!==0;
       floorShadowPlanes.length=0;
       return changed;
     }
     const count=support.corners?.length??4,depth=support.thickness??0;
-    let changed=floorShadowPlanes.length!==count+1 || depth!==slot.thickness ||
-      shadowEye.x!==x || shadowEye.y!==y || shadowEye.z!==z;
+    const track=count===4 && Boolean(support.nookTrack);
+    let changed=!floorShadowPlanes.length || slot.count!==count || slot.track!==track || depth!==slot.thickness;
     for(let i=0;i<count;i++){
       const cx=support.corners?support.corners[i][0]:i<2?support.minX:support.maxX;
       const cz=support.corners?support.corners[i][1]:i===1 || i===2?support.maxZ:support.minZ;
@@ -127,17 +127,29 @@ export function createVisionVolume(T){
       if(corner.x!==cx || corner.y!==cy || corner.z!==cz)changed=true;
       corner.set(cx,cy,cz);
     }
-    if(!changed)return false;
-    shadowEye.set(x,y,z);slot.thickness=depth;shadowCenter.set(0,0,0);
-    for(let i=0;i<count;i++)shadowCenter.add(capCorners[i]);
-    shadowCenter.multiplyScalar(1/count);
-    floorShadowPlanes.length=count+1;
-    const cap=floorShadowPlanes[0]??=new T.Plane();
-    cap.setFromCoplanarPoints(capCorners[0],capCorners[1],capCorners[2]);
-    if(cap.normal.y>0)cap.negate();
-    // Move the cap vertically down by the physical thickness, then one small
-    // world-space bias along its normal to keep its own underside drawable.
-    cap.constant+=cap.normal.y*depth-.01;
+    if(!changed && shadowEye.x===x && shadowEye.y===y && shadowEye.z===z)return false;
+    shadowEye.set(x,y,z);
+    if(changed){
+      slot.count=count;slot.track=track;slot.thickness=depth;
+      shadowCenter.set(0,0,0);
+      for(let i=0;i<count;i++)shadowCenter.add(capCorners[i]);
+      shadowCenter.multiplyScalar(1/count);
+      floorShadowPlanes.length=count+1;
+      const cap=floorShadowPlanes[0]??=new T.Plane();
+      cap.setFromCoplanarPoints(capCorners[0],capCorners[1],capCorners[2]);
+      if(cap.normal.y>0)cap.negate();
+      // A banked Nook bends on A-C. Where D falls below A-B-C, its
+      // extension clips the second triangle. Require both undersides
+      // before cutting the shadow, using the same thickness and bias.
+      if(track && cap.distanceToPoint(capCorners[3])>1e-7){
+        const bank=slot.bank??=new T.Plane();
+        bank.setFromCoplanarPoints(capCorners[0],capCorners[2],capCorners[3]);
+        if(bank.normal.y>0)bank.negate();
+        bank.constant+=bank.normal.y*depth-.01;
+        floorShadowPlanes.push(bank);
+      }
+      cap.constant+=cap.normal.y*depth-.01;
+    }
     for(let i=0;i<count;i++){
       const side=floorShadowPlanes[i+1]??=new T.Plane();
       side.setFromCoplanarPoints(shadowEye,capCorners[i],capCorners[(i+1)%count]);
