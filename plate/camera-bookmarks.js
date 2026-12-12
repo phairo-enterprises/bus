@@ -72,7 +72,7 @@ function apply(mark,context,{renderer,switchView}){
   if(!same(mark.secondary,secondary))throw Error('Secondary observer differs. Restore the original observer relationship first.');
   if(!view.modes.some(([mode])=>mode===lens.view)||basis!==basisFor(lens.view,spatial))
     throw Error('Camera basis unavailable in the current view.');
-  if(lens.view==='director'&&lens.slot!=='auto'&&!view.slots.some(slot=>slot.id===lens.slot))
+  if(lens.view==='director'&&lens.slot!=='auto'&&!(renderer.hasCameraStation?.(lens.slot)??view.slots.some(slot=>slot.id===lens.slot)))
     throw Error('Cinematic station unavailable.');
   if(basis==='free'&&(!renderer.restoreObserverPose||!renderer.observerPose))
     throw Error('Free camera offsets unavailable.');

@@ -51,6 +51,7 @@ import {cabinetArtwork, courtLabels} from './court-signage.js?v=hollow-cabinet-1
 import {cabinetBodies,cabinetGlass,mountCabinetBody,cabinetScreenAspect as logoAspect,cabinetScreenFrame,createCabinetScreenView} from './cabinet-shell.js';
 import {buildArcadeDistrict,cockpitBody,residentVehicles} from './arcade-district.js';
 import {arcadeColors,arcadeFinish,courtyardFinish,originalCourtyard,courseColors,sceneColors,stageColors,tesseractLook} from './arcade-palette.js';
+import {cameraStations,createCinematicCamera,cinematicFov} from './cinematic-camera.js';
 import {createCameraAim} from './camera-aim.js';
 import {createObservationCamera,createProofCourseCamera,pullBackToOverview} from './observation-camera.js';
 import {createVisionVolume,visionWallRadius} from './vision-volume.js';
@@ -58,7 +59,7 @@ import {createAvatarDepth,updateDisplayProgram} from './avatar-depth.js';
 import {createVoidSky,dataVoid} from './world-stars.js';
 import {addHollowSoulFloor} from './hollow-soul-floor.js';
 import {createHollowSoulTraveler} from './hollow-soul-traveler.js';
-import {buildBonusScene,buildBonusEntrance,bonusCameraStations,createBonusTraveler} from './bonus-scene.js';
+import {buildBonusScene,buildBonusEntrance,createBonusTraveler} from './bonus-scene.js';
 import {bonusEntrance} from './bonus-gallery.js';
 import {supportBelow} from './tectonic-plates.js?v=void-20261202-1';
 
@@ -380,6 +381,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   scene.background = new T.Color(sceneColors.void);
   const camera = new T.PerspectiveCamera(46,1,1,18000);
   const screenView=createCabinetScreenView(T);
+  const cinema=createCinematicCamera();
   const aimCamera = createCameraAim(T,camera);
   const aimNewsroom = createCameraAim(T,camera);
   const drawingCamera=createDrawingCamera(T),zoomAnchor=new T.Vector3();
@@ -747,7 +749,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   if(!transientView)try {stored=JSON.parse(localStorage.getItem(cameraStore)) || {};} catch {}
   let resetFraming=false,overviewProgress;
   const pins=Object.assign(Object.create(null),stored.slots);
-  let slots=[],shot=null;
+  let shot=null;
   let observer=createObservationCamera();
   function saveView(mode){
     if(transientView || courseCamera.active)return;
@@ -760,6 +762,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   );
   let cameraInputRevision=0;
   function setZoom(value){
+    if(lensState.view==='director' && shot && !shot.adjustable)return;
     const before=lensState.zoom;
     lensState.setZoom(value);
     if(before!==lensState.zoom)cameraInputRevision++;
@@ -769,32 +772,25 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const setCameraHeight=value=>followHeight.set(lensState.view,lensState.zoom,value);
   function viewState(){
     const {view,zoom,minZoom}=lensState;
-    return {modes:cameraModes,view,slots,slot:pins[stageId] || 'auto',active:shot?.name || '',zoom,minZoom,cameraHeight:followHeight.at(zoom),levelFollow:followHeight.level,sightline:followHeight.sightline,nearEndpoint:followHeight.nearEndpoint};
+    return {modes:cameraModes,view,get slots(){return cinema.choices(pins[stageId]);},slot:pins[stageId] || 'auto',active:shot?.name || '',zoom,minZoom,cameraHeight:followHeight.at(zoom),levelFollow:followHeight.level,sightline:followHeight.sightline,nearEndpoint:followHeight.nearEndpoint};
   }
   function setView(mode,slot){
     if(!cameraModes.some(([id])=>id===mode))return;
     if(mode!=='free' && courseCamera.restoreSelectionView())cameraInputRevision++;
     const previousMode=lensState.view,previousSlot=pins[stageId];
-    if(slot==='auto' || slots.some(s=>s.id===slot)){
+    if(slot==='auto' || cinema.has(slot)){
       pins[stageId]=slot;
       if(mode===lensState.view)saveView(mode);
     }
     lensState.select(mode);
-    if(previousMode!==lensState.view || previousSlot!==pins[stageId])cameraInputRevision++;
-    shot=null;
+    if(previousMode!==lensState.view || previousSlot!==pins[stageId]){
+      cinema.release();shot=null;cameraInputRevision++;
+    }
   }
   function resetView() {
     setView('follow');
     setZoom(1);
     resetFraming=true;
-  }
-  function findShot(x,y,z) {
-    const pinned=slots.find(s=>s.id===pins[stageId]);
-    if (pinned || !slots.length) return pinned || null;
-    const dist=s=>Math.hypot(x-s.x,y-s.y,z-(s.z??0));
-    let next=slots[0];
-    for(const s of slots) if(dist(s)<dist(next)) next=s;
-    return shot && dist(shot)<=dist(next)+12 ? shot : next;
   }
 
   let builtEdition,courtyardStage,priorResidency;
@@ -873,10 +869,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     drawHousing=hub && !map.waitRoom ? createHousingScene(T,stage,perMap,fields.trackObject,fields.untrackObject) : null;
     updateActivity=map.worldActivity ? buildWorldActivity(T,stage,perMap,box,map,canvas.ownerDocument) : null;
     if (!hub || stageId!==map.id) scopeBody=null;
-    slots=map.bonus ? bonusCameraStations(map) : hub ? state.devices.map(d=>({id:d.id,name:d.name,x:d.x,y:d.y,z:d.z}))
-      : [{id:'start',name:'Start',x:map.spawn[0],y:map.spawn[1]},
-         ...(map.checkpoints||[]).map((g,i)=>({id:'gate-'+i,name:g.label||'Gate '+(i+1),x:g.x,y:g.y})),
-         ...(map.exit?[{id:'finish',name:'Finish',x:map.exit[0],y:map.exit[1]}]:[])];
+    cinema.mount(map,cameraStations(state));
     shot=null;
     const beforeTerrain=stage.children.length;
     if (map.room) {
@@ -1010,6 +1003,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     if(inspectHologram?.(dx,dy))return;
     cameraInputRevision++;
     if((body || avatarCameraModes.has(lensState.view)) && turnAvatar?.(dx,dy,bank))return;
+    if(lensState.view==='director'){cinema.orbit(dx,dy);return;}
     if(lensState.view==='free'){observer.orbit(dx,dy);return;}
     if (Number.isFinite(dx)) yaw=(yaw-dx*.008)%(Math.PI*2);
     if (Number.isFinite(dy)) pitch=(pitch+dy*.006)%(Math.PI*2);
@@ -1225,7 +1219,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const portrait=w/h<.85;
     const advance=followHub?(portrait?84:64):0;
     // A tall viewport needs additional horizontal reach at the ordinary stop.
-    const fov=portrait && (followHub || (spatialStage && view==='first'))?58:46;
+    const fov=view==='director'?cinematicFov(w/h):portrait && (followHub || (spatialStage && view==='first'))?58:46;
     const hubDistance=followHub ? Math.max(376,255/Math.max(.34,w/h)) : 292;
     const distance=(spatialStage ? hubDistance : (portrait?300:255))*(view==='close'?.72:view==='wide'?1.48:1);
     const followLift=defaultFollowLift(distance-advance,fov,zoom,followHub?44:spatialStage?12:16);
@@ -1234,7 +1228,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const targetY=hasFollowHeight(view)?avatarCenter+followLift:-actor.y+(spatialStage?28:32);
     if(!inspecting){
       framed=true;
-      shot=view==='director'?findShot(actor.x,actor.y,actorZ):null;
+      cinema.observe(actor);
+      if(view!=='director')shot=null;
     }
     // Preserve a usable horizontal span on tall screens; a fixed vertical
     // field of view otherwise reduces the entire court to a single cabinet.
@@ -1247,11 +1242,9 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const cp=Math.cos(orbitPitch);
     center.set(targetX,targetY,targetZ);
     let viewYaw=yaw;
-    if (!inspecting && shot) {
-      const stationAngle=yaw-.95;
-      viewYaw=stationAngle;
-      camera.position.set(shot.x+distance*Math.sin(stationAngle)*cp,
-        -shot.y+48+distance*Math.sin(pitch+.12),(shot.z??0)+distance*Math.cos(stationAngle)*cp);
+    if (view==='director') {
+      shot=cinema.frame(camera,center,state,pins[stageId],Boolean(options.openingCamera),w/h);
+      viewYaw=Math.atan2(camera.position.x-center.x,camera.position.z-center.z);
     } else if (view==='first') {
       const look=inspecting?eyeHeading(actor):yaw+Math.PI;
       viewYaw=look+Math.PI;
@@ -1270,7 +1263,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     zoomAnchor.set(actor.x,avatarCenter,actorZ);
     overviewProgress=undefined;
     if(!hasFollowHeight(view) || inspecting || options.program)camera.userData.followShell=null;
-    if(view==='director')zoomAbout(camera,zoomAnchor,zoom);
+    if(view==='director')zoomAbout(camera,center,shot.adjustable?zoom:1);
     else if(hasFollowHeight(view)){
       const frame=!inspecting && !options.program?{zoom,arm:levelFollow?distance-advance:distance,
         advance:levelFollow?0:advance,lift:center.y-avatarCenter,
@@ -1567,7 +1560,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     for(const resource of fixed) resource.dispose();
     renderer.dispose();
   }
-  return {clearAvatarHud:avatarHud?.clear,draw,drawDrivingTrail,orbit,fly:(...motion)=>observer.fly(...motion),selectCameraMap:courseCamera.selectMap,destroy,viewState,overviewProgress:()=>overviewProgress,viewAngles:()=>[lensState.view,yaw,pitch,lensState.zoom,pins[stageId],observer.revision,scopeBody,resetFraming,followHeight.at(lensState.zoom),followHeight.sightline,followHeight.nearEndpoint,cameraSmoothing()],frameSource:()=>canvas,setView,setZoom,setCameraHeight,setLevelFollow:followHeight.setLevel,setSightline:followHeight.setSightline,setNearEndpoint:followHeight.setNearEndpoint,resetView,fields,toggleObserver,movementBasis,
+  return {clearAvatarHud:avatarHud?.clear,draw,drawDrivingTrail,orbit,fly:(...motion)=>observer.fly(...motion),selectCameraMap:courseCamera.selectMap,destroy,viewState,overviewProgress:()=>overviewProgress,viewAngles:()=>[lensState.view,lensState.view==='director'?cinema.yaw:yaw,lensState.view==='director'?cinema.pitch:pitch,lensState.zoom,pins[stageId],observer.revision,scopeBody,resetFraming,followHeight.at(lensState.zoom),followHeight.sightline,followHeight.nearEndpoint,cameraSmoothing()],frameSource:()=>canvas,setView,setZoom,setCameraHeight,setLevelFollow:followHeight.setLevel,setSightline:followHeight.setSightline,setNearEndpoint:followHeight.setNearEndpoint,resetView,fields,toggleObserver,movementBasis,
     actorLighting:bounceLighting.inspect,
     get bookmarkMapId(){return resetFraming?null:stageId;},
     usesBodyLook:map=>Boolean(map.space || map.room),
@@ -1577,9 +1570,12 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       cameraInputRevision++;
       return true;
     },
+    hasCameraStation:cinema.has,
     restoreOrbitAngles(a,b){
       if(!Number.isFinite(a) || !Number.isFinite(b))return;
-      yaw=a;pitch=b;cameraInputRevision++;
+      if(lensState.view==='director')cinema.restore(a,b);
+      else{yaw=a;pitch=b;}
+      cameraInputRevision++;
     },
     get framingSelection(){return courseCamera.framing;},
     frameSelection(bounds){courseCamera.frameSelection(bounds);cameraInputRevision++;},
