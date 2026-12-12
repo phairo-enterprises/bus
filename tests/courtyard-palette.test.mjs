@@ -100,7 +100,7 @@ test('a clear walking panel covers the recessed deck between the four glazed cor
     if(corner){assert.ok(panes.includes(object));continue;}
     assert.equal(object,cover);
     const backing=hits[1];assert.equal(backing.object,body);
-    assert.ok(backing.point.y<point.y && backing.point.y>point.y-courtPlate.thickness);
+    assert.ok(backing.point.y<=point.y-court.radius/8 && backing.point.y>point.y-courtPlate.thickness);
     tones.add(new T.Color().fromBufferAttribute(body.geometry.attributes.color,backing.face.a).getHex());
   }
   assert.ok(tones.size>=4);
