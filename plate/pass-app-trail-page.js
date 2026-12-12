@@ -14,17 +14,32 @@ export async function openSavedDrivePage(ctx,group,back,extraActions,range=longS
   pending.set(ctx,load);
   const current=()=>!load.signal.aborted && (!visit || visit());
   const open=options=>openSavedDrivePage(ctx,group,back,extraActions,options,selection);
-  if(!visit)ctx.show({id:'passapp-replay-loading',title,description:'Reading retained samples…',
-    items:[],back,onClose:()=>load.abort()});
+  // The current face remains mounted until the asynchronous drive list arrives.
+  // Back must retire its reads, bookmark jumps and any unreleased contacts now.
+  let returning=false;
+  function show(page){
+    const items=page.items.map(item=>({...item,run:(...args)=>{
+      if(!returning)return item.run(...args);
+    }}));
+    ctx.show({...page,items,back:async()=>{
+      if(returning)return;
+      returning=true;
+      pending.get(ctx)?.abort();
+      try{return await back();}
+      finally{returning=false;}
+    }});
+  }
+  if(!visit)show({id:'passapp-replay-loading',title,description:'Reading retained samples…',
+    items:[],onClose:()=>load.abort()});
   let viewer;
   try{
     viewer=await openSavedDriveViewer(group,load.signal,visit,range,
-      {selection,navigate:open,loading:()=>pending.has(ctx)});
+      {selection,navigate:open,loading:()=>returning||pending.has(ctx)});
   }catch(error){
     if(!current())return;
-    ctx.show({id:'passapp-replay-error',title,description:error.message,
+    show({id:'passapp-replay-error',title,description:error.message,
       items:[key('retry','Retry viewer',()=>open(range)),
-        key('first','First range',()=>open())],back});
+        key('first','First range',()=>open())]});
     return;
   }finally{
     if(pending.get(ctx)===load)pending.delete(ctx);
@@ -71,6 +86,6 @@ export async function openSavedDrivePage(ctx,group,back,extraActions,range=longS
     key('read-comparison','Open next comparison',viewer.analysis.reopen),
     key('older-forecast','Previous prediction',()=>viewer.history(-1)),
     key('newer-forecast','Next prediction',()=>viewer.history(1))]),...extraActions];
-  ctx.show({id:'passapp-replay',title,content:viewer.element,items,back,onClose:viewer.dispose,
+  show({id:'passapp-replay',title,content:viewer.element,items,onClose:viewer.dispose,
     description:[trip+'/'+segment,group.label?.notes,group.observed?.sources?.join(' · ')].filter(Boolean).join('\n')});
 }
