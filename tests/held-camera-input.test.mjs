@@ -83,3 +83,42 @@ test('camera input refreshes a planning or waiting image once without consuming 
   turns.reset();
   assert.equal(source.style.opacity,'.6');
 });
+
+test('a held turn repaints once per viewport change and cannot reuse a pre-rotation image',()=>{
+  const view={devicePixelRatio:1,requestIdleCallback:()=>1,cancelIdleCallback(){}};
+  const sizes=[],still={style:{},setAttribute(){},remove(){this.parentNode=null;},
+    getContext:()=>({clearRect(){},drawImage:s=>sizes.push([s.width,s.height])})};
+  const source={style:{opacity:'.7'},width:800,height:450,clientWidth:800,clientHeight:450,
+    after(node){node.parentNode=this;},ownerDocument:{createElement:()=>still,defaultView:view}};
+  const renderer={cameraInputRevision:0,frameSource:()=>source,viewAngles:()=>['follow',0,0]};
+  const turns=createTurnRendering(renderer),game={playTurn:null};
+  const state={map:{},actor:{x:1,y:2,z:3},tick:12};
+  let time=0;
+  const prepare=()=>turns.prepare(state,time+=16,game);
+  function repaint(){
+    assert.deepEqual(prepare(),{hold:true,paint:true});
+    assert.equal(source.style.opacity,'.7');
+    assert.ok(!still.parentNode);
+    source.width=source.clientWidth*view.devicePixelRatio;
+    source.height=source.clientHeight*view.devicePixelRatio;
+    turns.painted(state.map,true,false);
+    assert.deepEqual(prepare(),{hold:true,paint:false});
+    assert.equal(still.parentNode,source);
+    assert.equal(source.style.opacity,'0');
+  }
+  prepare();turns.painted(state.map,false,true);
+  source.clientWidth=390;source.clientHeight=844;
+  game.playTurn={source:'network',phase:'planning',round:4,serial:1};
+  repaint();
+  source.clientWidth=844;source.clientHeight=390;
+  repaint();
+  game.playTurn.phase='waiting';
+  view.devicePixelRatio=2;
+  repaint();
+  assert.deepEqual(sizes,[[800,450],[390,844],[844,390],[1688,780]]);
+  assert.equal(state.tick,12);
+  assert.equal(renderer.cameraInputRevision,0);
+  game.playTurn=null;
+  assert.deepEqual(prepare(),{hold:false,paint:true});
+  assert.equal(source.style.opacity,'.7');
+});

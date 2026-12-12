@@ -509,3 +509,171 @@ test('manual rejoin offers a parked profile after the player chose local play du
   assert.deepEqual(frames.map(value=>value.actor),[start]);
   assert.equal(client.state().connection,'connected');
 });
+
+const plateSeat=(pose,id)=>json({id,displayName:'Indigo',courtyardPose:1,admissionPose:pose,
+  frame:frame(pose),catalog:{version:0,linkPlates:[],support:{}}});
+const vote=id=>({op:'vote',id});
+const voted=(id,version=1)=>json({id,plateSeq:1,catalog:{version,linkPlates:[],support:{}}});
+const movement=call=>json({accepted:call.body.seq,frame:frame(call.body.pose??start)});
+
+test('an expired edit cuts off the older in-flight movement and holds the shared scene',async t=>{
+  const old=Promise.withResolvers();
+  let joins=0,syncs=0;
+  const {client,calls,frames,advance,move}=setup(t,call=>{
+    if(call.path==='world_join')return plateSeat(joins++?airborne:start,'seat-'+joins);
+    if(call.path==='world_plate_edit')return json({code:'seat_expired'},401);
+    if(++syncs===2)return old.promise;
+    return movement(call);
+  });
+  await client.join('Indigo',start);await advance(0);
+  move(moving);await advance(600);
+  const prior=calls.at(-1);
+  assert.deepEqual(prior.body.pose,moving);
+  assert.equal(client.action('enterHouse'),true);
+  await assert.rejects(client.editPlate(vote('halo')),{code:'seat_expired'});
+  assert.equal(client.state().mode,'interrupted');
+  assert.equal(client.state().restoreSaved,true);
+  assert.equal(client.action('enterRace'),false);
+  old.resolve(movement(prior));await settle();await advance(2000);
+  assert.equal(client.state().mode,'interrupted');
+  assert.deepEqual(frames.map(f=>f.actor),[start]);
+  assert.equal(calls.filter(c=>c.path==='world_leave').length,1);
+  assert.equal(syncs,2);
+  assert.equal(client.continueLocally().restoreSaved,true);
+  await client.join('Indigo',undefined,false,true);await advance(0);
+  assert.deepEqual(frames.map(f=>f.actor),[start,airborne]);
+  assert.equal(calls.at(-1).body.seq,1);
+  assert.equal(calls.at(-1).body.action,'');
+  move(start);await advance(600);
+  assert.deepEqual(calls.at(-1).body.pose,start);
+  assert.equal(client.state().connection,'connected');
+});
+
+for(const [code,status] of [['seat_expired',401],['plate_room',409]]){
+  test('a late '+code+' edit error belongs to the former seat while its replacement edits',async t=>{
+    const old=Promise.withResolvers(),current=Promise.withResolvers();
+    let edits=0,joins=0;
+    const {client,advance,calls,move}=setup(t,call=>{
+      if(call.path==='world_join')return plateSeat(joins++?airborne:start,'seat-'+joins);
+      if(call.path==='world_plate_edit')return edits++?current.promise:old.promise;
+      return movement(call);
+    });
+    await client.join('Indigo',start);await advance(0);
+    const original=assert.rejects(client.editPlate(vote('halo')),/shared plate session ended/i);
+    client.continueLocally();move(moving);
+    await client.join('Indigo',undefined,false,true);await advance(0);
+    const newer=client.editPlate(vote('gears'));
+    old.resolve(json({code},status));await original;
+    assert.equal(client.state().connection,'connected');
+    await assert.rejects(client.editPlate(vote('halo')),/awaiting acknowledgement/);
+    current.resolve(voted('gears',4));assert.equal(await newer,'gears');
+    await advance(600);
+    const requests=calls.filter(c=>c.path==='world_plate_edit');
+    assert.notEqual(requests[0].args[0],requests[1].args[0]);
+    assert.deepEqual(requests.map(r=>JSON.parse(r.args[1]).seq),[1,1]);
+    assert.equal(JSON.parse(calls.at(-1).args[2]).catalogVersion,4);
+    assert.deepEqual(calls.at(-1).body.pose,moving);
+  });
+}
+
+test('a plate throttle preserves the original edit until due while movement continues',async t=>{
+  let attempts=0;
+  const {client,advance,calls,move,frames}=setup(t,call=>{
+    if(call.path==='world_join')return plateSeat(start,'one');
+    if(call.path==='world_plate_edit')return attempts++?voted('halo'):
+      new Response('Slow down',{status:429,headers:{'Retry-After':'5'}});
+    return movement(call);
+  });
+  await client.join('Indigo',start);await advance(0);
+  const result=client.editPlate(vote('halo'));await settle();
+  move(moving);await advance(4999);
+  assert.equal(attempts,1);
+  assert.deepEqual(frames.at(-1).actor,moving);
+  await assert.rejects(client.editPlate(vote('gears')),/awaiting acknowledgement/);
+  await advance(1);assert.equal(await result,'halo');
+  const edits=calls.filter(c=>c.path==='world_plate_edit');
+  assert.equal(edits.length,2);
+  assert.deepEqual(edits[0].args,edits[1].args);
+});
+
+test('fallback cancels a sleeping plate edit and the new seat keeps the host deadline',async t=>{
+  let attempts=0,joins=0,ended;
+  const {client,advance,calls,frames}=setup(t,call=>{
+    if(call.path==='world_join')return plateSeat(joins++?moving:start,'seat-'+joins);
+    if(call.path==='world_plate_edit')return attempts++?voted('gears'):
+      new Response('Slow down',{status:429,headers:{'Retry-After':new Date(Date.now()+4000).toUTCString()}});
+    return movement(call);
+  });
+  await client.join('Indigo',start);await advance(0);
+  const original=client.editPlate(vote('halo')).catch(e=>{ended=e.message;});
+  await settle();client.continueLocally();await settle();
+  assert.match(ended??'',/shared plate session ended/i);
+  await original;
+  await client.join('Indigo',undefined,false,true);await advance(0);
+  assert.equal(client.state().connection,'connected');
+  assert.deepEqual(frames.at(-1).actor,moving);
+  const next=client.editPlate(vote('gears'));await settle();
+  await advance(3999);assert.equal(attempts,1);
+  await advance(1);assert.equal(await next,'gears');
+  const edits=calls.filter(c=>c.path==='world_plate_edit');
+  assert.notEqual(edits[0].args[0],edits[1].args[0]);
+  assert.deepEqual(edits.map(c=>JSON.parse(c.args[1]).id),['halo','gears']);
+});
+
+for(const [method,path,op] of [
+  ['waitRoom','world_wait_room','leave'],['portalCommand','world_portal','list'],['workRecord','world_work_record','contacts']
+]){
+  test('a terminal '+method+' receipt interrupts only the current live seat',async t=>{
+    let joins=0,requests=0;
+    const old=Promise.withResolvers(),expired=()=>json({status:401,error:'World seat expired.'});
+    const {client,advance,calls,move}=setup(t,call=>{
+      if(call.path==='world_join')return plateSeat(joins++?moving:start,'seat-'+joins);
+      if(call.path===path)return requests++?expired():old.promise;
+      return json({accepted:call.body.seq,frame:{...frame(call.body.pose),
+        waitRooms:{version:1,currentId:null},waitRoomId:null,waitRoomVersion:1}});
+    });
+    await client.join('Indigo',start);await advance(0);
+    const denied=assert.rejects(client[method]({op}),{status:401});
+    client.continueLocally();move(moving);
+    await client.join('Indigo',undefined,false,true);await advance(0);
+    old.resolve(expired());await denied;
+    assert.equal(client.state().mode,'live');
+    assert.equal(calls.filter(c=>c.path==='world_leave').length,1);
+    await assert.rejects(client[method]({op}),{status:401});
+    assert.equal(client.state().mode,'interrupted');
+    assert.equal(client.state().restoreSaved,true);
+    assert.equal(client.action('enterHouse'),false);
+    assert.equal(calls.filter(c=>c.path==='world_leave').length,2);
+  });
+}
+
+for(const problem of ['room_full','lost join','expired confirmation','delayed confirmation']){
+  test('local fallback keeps a requested saved position after '+problem,async t=>{
+    let joins=0,syncs=0;
+    const {client,calls,advance,move,frames}=setup(t,call=>{
+      if(call.path==='world_join'){
+        if(++joins===1){
+          if(problem==='room_full')return json({code:'room_full'},429);
+          if(problem==='lost join')throw new TypeError('Failed to fetch');
+        }
+        return joined(call.args[2]?JSON.parse(call.args[2]):moving,'seat-'+joins);
+      }
+      if(++syncs===1){
+        if(problem==='expired confirmation')return json({code:'seat_expired'},401);
+        if(problem==='delayed confirmation')return new Response('Unavailable',{status:503});
+      }
+      return movement(call);
+    });
+    await client.join('Indigo');await advance(0);
+    assert.equal(client.state().connection,'retrying');
+    const local=client.continueLocally();
+    move(airborne);await advance(6000);
+    assert.equal(joins,1);assert.equal(frames.length,0);
+    // Rejoin uses the session's restoreSaved choice after local play.
+    await client.join(local.name,local.restoreSaved?undefined:airborne,false,true);await advance(0);
+    assert.deepEqual(frames.map(f=>f.actor),[moving]);
+    assert.deepEqual(calls.filter(c=>c.path==='world_join').map(c=>c.args[2]),['','']);
+    assert.equal(local.restoreSaved,true);
+    assert.equal(client.state().connection,'connected');
+  });
+}

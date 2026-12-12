@@ -65,6 +65,8 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
       retained.add(peer.id);
       let track=approaches.get(peer.id);
       if(!track || track.plateId!==peer.plateId){
+        // A pending distance belongs to the same uninterrupted sector track.
+        forecastSeats.delete(peer.id);
         track={plateId:peer.plateId,updater:createStrawmanUpdater({actor:peer.id,kind:'pose',
           limit:1_000_000_000,rate:Math.ceil(WORLD_TOP_SPEED*1000/(3*16*unitsPerMetre)),horizon:PLATE_HZ})};
         approaches.set(peer.id,track);
@@ -75,7 +77,9 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
       track.last=peer;
       track.updater.observe(peer.id,peer.sectorTick,{x:peer.x,z:peer.z});
     }
-    for(const id of approaches.keys())if(!retained.has(id))approaches.delete(id);
+    for(const id of approaches.keys())if(!retained.has(id)){
+      approaches.delete(id);forecastSeats.delete(id);
+    }
   }
   function forecastPeers(point){
     if(!live() || !peers.length || frame?.app.room!=='world' || currentMapId()!==hub ||
@@ -953,7 +957,11 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
         }
       }
     }
-    game.placeActor(resumedCut?.arrival??mapPose('world',outer),{arrival:true});
+    // Scene coordinates use the same integer millimetres as live poses.
+    // Rebuild a supporting grade inside that cell after terrain is present.
+    // An authored relocation already has exact plate coordinates.
+    const restored=resumedCut?.arrival??{...mapPose('world',outer),grounded:outer.grounded,inVoid:outer.inVoid};
+    game.placeActor(restored,{arrival:true,wireMillimetres:!resumedCut});
     snapshotSource=snapshot;
     snapshotStart=activeTick();
     outerPose=room==='world'?null:{...outer};
@@ -987,7 +995,8 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     const local=state(), prior=snapshotSource, oldSession=prior?.session;
     const room=local.mapId===hub?'world':localRoom;
     const current=practice.snapshotApp();
-    const pose=room==='world'?outerCoordinates(local.actor):activityCoordinates(local.actor);
+    const pose=room==='world'?{...outerCoordinates(local.actor),grounded:local.actor.grounded,
+      inVoid:local.actor.inVoid}:activityCoordinates(local.actor);
     const elapsedTicks=elapsedSinceRestore();
     const tick=(oldSession?.tick ?? 0)+elapsedTicks;
     if (!Number.isSafeInteger(tick)) throw new Error('This scene exceeds the supported tick range.');

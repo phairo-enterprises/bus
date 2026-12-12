@@ -28,7 +28,12 @@ const legacyVisitPlaces=['spiral','rat','house','peer','halo','gears'];
 
 export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()=>{}, readPlayTurn=()=>null,
     readPose=()=>null, readSpeechPose, visitForUtterance, hearUtterance, saidUtterance, readScopeYaw=()=>null, readPeerVision=()=>null, restorePose=()=>{}, browser=globalThis}={}) {
-  const transport = createSpacetimeWorld(browser);
+  const transport = createSpacetimeWorld(browser,(token,error)=>{
+    // Initial confirmation retains its own admission and fallback rules.
+    if(seat?.token!==token || current.mode!=='live')return;
+    seat.endedBy=error;
+    interrupt(seat);
+  });
   const replay = createMotionReplay();
   let current = {mode:'idle', name:'', message:''};
   let seat = null, pendingJoin = null, released = Promise.resolve(), generation = 0;
@@ -101,8 +106,14 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     stopReconnect();
     const previous = seat;
     seat = null;
+    previous?.cancelEditRetry?.();
     reset();
     if (previous) released = release(previous.token);
+  }
+  function interrupt(owner) {
+    dropSeat();
+    publish('interrupted',owner.name,'Shared connection closed. Continue in the local demo or rejoin the shared world.',
+      {connection:'interrupted',restoreSaved:true});
   }
   function leave() {
     dropSeat();
@@ -110,7 +121,10 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
   }
   function continueLocally(){
     const {name,mode,restoreSaved}=current;
-    const restore=Boolean(restoreSaved || current.holdScene || mode==='live' || mode==='interrupted');
+    // Retain the player's resume choice before dropping a retry or a seat
+    // still waiting for its first movement confirmation.
+    const restore=Boolean(restoreSaved || reconnectResume || seat?.restoreSaved ||
+      current.holdScene || mode==='live' || mode==='interrupted');
     dropSeat();
     return publish('local',name,'Local demo active.',{connection:'manual',restoreSaved:restore});
   }
@@ -136,9 +150,15 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
         let receipt;
         try { receipt=await transport.editPlate(owner.token,packet); }
         catch(error) {
+          // Preserve the rejection that ended this seat, never a later one.
+          if (seat!==owner && owner.endedBy!==error) break;
           if (error.protocol || (error.status>=400 && error.status<500 && ![408,429].includes(error.status))) throw error;
-          if (seat!==owner) break;
-          await new Promise(resolve=>browser.setTimeout(resolve,delay));
+          await new Promise(resolve=>{
+            const wait=Math.min(maxTimerDelay,Math.max(delay,hostRetryDelay(error)));
+            const id=browser.setTimeout(resolve,wait);
+            owner.cancelEditRetry=()=>{browser.clearTimeout(id);resolve();};
+          });
+          owner.cancelEditRetry=null;
           delay=Math.min(2000,delay*2);
           continue;
         }
@@ -350,15 +370,10 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     } catch (error) {
       if (seat !== owner) return;
       if (error.protocol || [400,401,403,404,405,409,410,422].includes(error.status)) {
-        const confirmed=current.mode==='live';
+        if(current.mode==='live'){interrupt(owner);return;}
         seat = null;
         reset();
         released = release(owner.token);
-        if(confirmed){
-          publish('interrupted',owner.name,'Shared connection closed. Continue in the local demo or rejoin the shared world.',
-            {connection:'interrupted',restoreSaved:true});
-          return;
-        }
         if(owner.manual){
           publish(owner.holdScene?'interrupted':'local',owner.name,joinMessage(error),{connection:'manual',restoreSaved:owner.restoreSaved});
           return;

@@ -1,7 +1,10 @@
 import {PLATE_HZ,PLATE_SCALE,MOVEMENT_COMPONENTS,compileMovement,spawnPlateBody,stepPlateBody} from './plate-movement.js?v=void-20261202-1';
 import {readAttractBot,writeAttractBot} from './attract-bot-state.js';
 import {createResidentNavigation,residentPathBlocked} from './resident-navigation.js';
-import {plateFloorAt,platesAtFixed} from './tectonic-plates.js?v=void-20261202-1';
+import {WORLD_PLACES,plateToWorld} from './world-landmarks.js?v=void-20261202-1';
+import {restaurantCounter,restaurantServicePoint} from './restaurant-sections.js';
+import {nookMouthAt} from './nook-ride.js';
+import {plateFloorAt,plateFloorAtFixed,platesAtFixed} from './tectonic-plates.js?v=void-20261202-1';
 import {PROOF_COURSE,PROOF_MAP,proofPosition,readProofReplay,sampleAt} from './demo-proof-course.js';
 export {PROOF_COURSE,PROOF_MAP,proofPosition,buildProofCourseScene} from './demo-proof-course.js';
 
@@ -37,6 +40,45 @@ function makeBot(state,browser,local,canWrite) {
   const localRun=local();
   const court=map.id==='backup-strats' && map.space?.plates;
   const navigate=court && createResidentNavigation(court,map.space.solids??[]);
+  // A save can start behind the Peer counter, between the station and
+  // the rear ramp. The walking graph has no edge across the counter.
+  const peer=court && court.find(p=>p.id==='peer');
+  const place=peer && (map.worldLayout?.places??WORLD_PLACES).find(p=>p.id==='peer');
+  const service=place && restaurantCounter(restaurantServicePoint(place));
+  const counter=service && map.space.solids?.find(s=>s.x===service.x && s.z===service.z && s.top===service.top);
+  function leaveCounter(x,z){
+    if(!counter)return;
+    const left=Math.max(peer.minX,counter.x-counter.halfWidth-map.space.radius);
+    // Older bot checkpoints can be parked just off the board after a
+    // millimetre round trip. A normal vertical jump lets the sphere land
+    // under physics without editing the checkpoint or inventing support.
+    if(body.inVoid && !body.grounded && blocked>PLATE_HZ && !body.vy && !body.vx && !body.vz &&
+        z>=peer.maxZ && plan.leap && abilities?.groundJump){
+      const height=y=>Math.round(plateToWorld(x,y/scale,z).y*1000);
+      for(const p of platesAtFixed(map,body.x,body.z,scale))if(p.id==='nook-peer-1-0' &&
+          height(plateFloorAtFixed(p,body.x,body.z,scale))===height(body.y))return {jump:true};
+    }
+    // A local save or the final frame of a recent walk can be on the
+    // sloping entry, outside the deck's graph. Line up on the actual board
+    // and walk back to the deck before using the counter exit.
+    const entry=body.grounded && z>=peer.maxZ && nookMouthAt(map,body,scale);
+    if(entry?.id==='nook-peer-1-0'){
+      const dx=entry.nookTrack.from[0]-x,align=Math.abs(dx)>3;
+      const rim=peer.maxZ+map.space.radius;
+      if(align || z>peer.maxZ)return {left:dx< -3,right:dx>3,
+        backward:x>peer.maxX && z<rim,forward:!align || z>rim+Math.abs(dx),crawl:true};
+    }
+    if(x<left || x>peer.maxX ||
+        z>peer.maxZ || z<=counter.z-counter.halfDepth-map.space.radius ||
+        body.y>peer.floor*scale)return;
+    const rear=counter.z+counter.halfDepth+map.space.radius;
+    const floor=body.grounded && body.y===peer.floor*scale;
+    if(body.grounded && !floor && body.y!==counter.top*scale)return;
+    if(floor && (z<rear || !plan.leap || !abilities?.groundJump))return;
+    // Reach the rear face on foot. A jump from the ramp can land short.
+    // The saved pose alone determines the remaining input after a restart.
+    return {forward:true,jump:floor && z===rear};
+  }
   function approach(x,z,index){
     const [gx,gz,plate]=targets[index],target={x:gx,y:430,z:gz};
     const start={x,y:body.y/scale,z};
@@ -55,6 +97,21 @@ function makeBot(state,browser,local,canWrite) {
       for(const {point} of path){distance+=Math.hypot(prev.x-point.x,prev.z-point.z);prev=point;}
       if(distance<best){
         best=distance;next=path.find(s=>Math.hypot(s.point.x-x,s.point.z-z)>4)?.point??target;
+        // A close corner can still shield the next segment. Finish the bend
+        // before taking a shortcut through the expanded face of a cabinet.
+        const first=path[0].point,into=path[1]?.surface;
+        if(next!==first && residentPathBlocked(start,next,map.space.solids??[])){
+          next={...first,corner:true};
+        }else if(next!==first && into && into!==p){
+          // A join can be close without being crossed. Keep the missing
+          // axis until the next slab can support the sphere.
+          next={...next,enterX:x<into.minX || x>into.maxX,enterZ:z<into.minZ || z>into.maxZ};
+        }
+        // Use the existing crawl input for tight turns at an exposed edge.
+        if(into===p && Math.hypot(first.x-x,first.z-z)<map.space.radius &&
+            Math.min(first.x-p.minX,p.maxX-first.x,first.z-p.minZ,p.maxZ-first.z)<4){
+          next={...next,crawl:true};
+        }
       }
     }
     return next;
@@ -73,6 +130,42 @@ function makeBot(state,browser,local,canWrite) {
     writeAttractBot(browser,map,plan,abilities,body,index,blocked,elapsedTicks,nextTick);
     dirty=false;
   }
+  function tourInput(x,z){
+    const exit=leaveCounter(x,z);
+    if(exit)return exit;
+    const [goalX,goalZ]=targets[index];
+    const landed=body.grounded && body.y===430*scale;
+    const reached=landed && Math.hypot(goalX-x,goalZ-z)<12;
+    // Coast at the counter before returning. The saved stationary tick
+    // count also resumes the pause exactly after a reload.
+    const visiting=reached && (index===1 || index>=4) && blocked<PLATE_HZ/2;
+    if(!visiting && (reached || landed && blocked>PLATE_HZ)){
+      // Choose an open aisle from the saved simulation clock. Never consult
+      // frame time or a fresh random draw when resuming a parked tour.
+      const choice=Math.floor(elapsedTicks/(6*PLATE_HZ));
+      index=index<3?index+1:index===3 && targets.length>4?4+choice%(targets.length-4):0;
+      blocked=0;
+    }
+    const p=!visiting && approach(x,z,index);
+    if(!p)return {};
+    // The old single 38% threshold alternated adjacent digital headings
+    // on consecutive ticks. Keep a held axis through small changes of angle.
+    const dx=p.x-x,dz=p.z-z,span=Math.max(Math.abs(dx),Math.abs(dz));
+    // A diagonal just outside the four-unit waypoint radius can have
+    // both axes inside the ordinary three-unit steering dead zone.
+    const slack=p.corner || span<=3?0:3;
+    let sx=p.enterX?0:Math.max(slack,(body.lookX ? .30 : .46)*span);
+    let sz=p.enterZ?0:Math.max(slack,(body.lookZ ? .30 : .46)*span);
+    // Dropping the smaller component can turn a clear diagonal into a
+    // direct collision when skimming a counter. Check the digital line.
+    if(dx && dz && (Math.abs(dx)<=sx || Math.abs(dz)<=sz)){
+      const start={x,y:body.y/scale,z},step=Math.min(span,map.space.radius);
+      const end={x:x+(Math.abs(dx)>sx?Math.sign(dx)*step:0),y:start.y,
+        z:z+(Math.abs(dz)>sz?Math.sign(dz)*step:0)};
+      if(residentPathBlocked(start,end,map.space.solids??[]))sx=sz=0;
+    }
+    return {left:dx< -sx,right:dx>sx,forward:dz< -sz,backward:dz>sz,crawl:p.crawl};
+  }
   restore();
   function advance() {
     // A spectator can display the bot while the local engine belongs to a
@@ -83,30 +176,8 @@ function makeBot(state,browser,local,canWrite) {
     const previousIndex=index;
     const x=body.x/scale,z=body.z/scale;
     let input;
-    if(navigate){
-      const [goalX,goalZ]=targets[index];
-      const landed=body.grounded && body.y===430*scale;
-      const reached=landed && Math.hypot(goalX-x,goalZ-z)<12;
-      // Coast at the counter before returning. The saved stationary tick
-      // count also resumes the pause exactly after a reload.
-      const visiting=reached && (index===1 || index>=4) && blocked<PLATE_HZ/2;
-      if(!visiting && (reached || landed && blocked>PLATE_HZ)){
-        // Choose an open aisle from the saved simulation clock. Never consult
-        // frame time or a fresh random draw when resuming a parked tour.
-        const choice=Math.floor(elapsedTicks/(6*PLATE_HZ));
-        index=index<3?index+1:index===3 && targets.length>4?4+choice%(targets.length-4):0;
-        blocked=0;
-      }
-      const p=!visiting && approach(x,z,index);
-      if(!p)input={};
-      else{
-        // The old single 38% threshold alternated adjacent digital headings
-        // on consecutive ticks. Keep a held axis through small changes of angle.
-        const dx=p.x-x,dz=p.z-z,span=Math.max(Math.abs(dx),Math.abs(dz));
-        const sx=Math.max(3,(body.lookX ? .30 : .46)*span),sz=Math.max(3,(body.lookZ ? .30 : .46)*span);
-        input={left:dx< -sx,right:dx>sx,forward:dz< -sz,backward:dz>sz};
-      }
-    }else if(map.space) {
+    if(navigate)input=tourInput(x,z);
+    else if(map.space) {
       const [destX,destZ]=targets[index], dx=destX-x,dz=destZ-z;
       if((Math.abs(dx)<=12 && Math.abs(dz)<=12) || blocked>PLATE_HZ) {
         index=(index+1)%targets.length;

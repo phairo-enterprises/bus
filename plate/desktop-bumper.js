@@ -143,14 +143,18 @@
     const onTop=prefs.side!=='below';
     up.dataset.current=String(onTop);down.dataset.current=String(!onTop);
   }
-  const heldSlots=new Map();
+  const heldSlots=new Map(),releasedSlots=new Map();
   function endSlot(id,cancelled){
     const slot=heldSlots.get(id);if(!slot)return;
     heldSlots.delete(id);
+    // Only a completed contact may commit a pointer click on this shortcut.
+    if(!cancelled && slot.owner===board())releasedSlots.set(slot.button,id);
     clearTimeout(slot.timer);slot.owner?.bumperInput(slot.command,slot.token,'release');
-    if(cancelled || slot.long)slot.button.dataset.cancelClick='';
   }
-  function endSlots(){for(const id of heldSlots.keys())endSlot(id,true);}
+  function endSlots(preserve){
+    releasedSlots.clear();
+    for(const [id,slot] of heldSlots)if(slot.token!==preserve)endSlot(id,true);
+  }
   function attach(slot){
     const parent=docks.get(slot.edge)||docks.get('left');
     const icon=icons[slot.command]||slot.glyph||slot.label?.slice(0,2)||'•';
@@ -159,7 +163,7 @@
     if(slot.id==='back')el.title=slot.label+' · Hold to close bumper';
     el.addEventListener('pointerdown',event=>{
       if(bar.inert || event.button!==0 || heldSlots.has(event.pointerId))return;
-      delete el.dataset.cancelClick;
+      releasedSlots.delete(el);
       const owner=board(),token='bumper:'+event.pointerId;
       const contact={owner,token,command:slot.command,button:el};
       heldSlots.set(event.pointerId,contact);
@@ -167,7 +171,7 @@
       owner?.bumperInput(slot.command,token,'press');
       if(slot.id==='back')contact.timer=setTimeout(()=>{
         if(!heldSlots.has(event.pointerId))return;
-        contact.long=true;endSlot(event.pointerId,true);close();
+        endSlot(event.pointerId,true);close();
       },560);
     });
     el.addEventListener('pointerup',event=>{
@@ -175,8 +179,10 @@
     });
     for(const event of ['pointercancel','lostpointercapture'])el.addEventListener(event,e=>endSlot(e.pointerId,true));
     el.addEventListener('click',event=>{
-      if('cancelClick' in el.dataset){delete el.dataset.cancelClick;return;}
-      if(!event.detail && !event.pointerType){
+      if(event.detail || event.pointerType){
+        if(!releasedSlots.has(el) || (event.pointerId!=null && releasedSlots.get(el)!==event.pointerId))return;
+        releasedSlots.delete(el);
+      }else{
         const owner=board();owner?.bumperInput(slot.command,'bumper:key','press');
         owner?.bumperInput(slot.command,'bumper:key','release');
       }
@@ -413,7 +419,7 @@
     sizeBumper(entry);
     if(switched || rotated || Number.isFinite(entry.x) || Number.isFinite(entry.y))restore();
   }
-  window.MAXBumper={dock,sync,configure,applyLoadout,box,get keyboardBelow(){return prefs.side==='below';}};
+  window.MAXBumper={dock,sync,configure,applyLoadout,box,cancelShortcuts:endSlots,get keyboardBelow(){return prefs.side==='below';}};
   render();
   board()?.refresh(true);
   doc.body.classList.add('bumper-shell-ready');

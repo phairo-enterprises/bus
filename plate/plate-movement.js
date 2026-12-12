@@ -1,7 +1,7 @@
 import {airJumpBudget} from './zero-jumps.js';
 import {courseDepthSlice,courseHalfWidth} from './course-depth.js';
 import {wallProfiles,slideWalls,wallsAt} from './chamber-collision.js';
-import {platesAtFixed,plateFloorAtFixed,platesInBounds,solidsInBounds,boardEdges} from './tectonic-plates.js';
+import {platesAtFixed,plateFloorAtFixed,plateContains,platesInBounds,solidsInBounds,boardEdges} from './tectonic-plates.js';
 import {workshopVerticalSpan,slideWorkshopShape,workshopWireContact} from './workshop-contacts.js';
 import {catchNookEntry,stepNookRide} from './nook-ride.js';
 
@@ -581,16 +581,46 @@ function firstPlateRimAxis(p,x,z,dx,dz) {
   const zGap=Math.abs(Math.round((dz>0?p.maxZ:p.minZ)*scale)-z);
   return xGap*Math.abs(dz)<=zGap*Math.abs(dx)?'x':'z';
 }
+// Board ends can be diagonal. A switch joins only half of the wider edge.
+// Compare the actual shared interval at the common elevation before rounding
+// the foot position to a fixed point on either side of the join.
+function crossesNookJoin(outgoing,incoming,x,z,nextX,nextZ) {
+  if(outgoing.nookTrack.to[1]!==incoming.nookTrack.from[1])return false;
+  const [,a,b]=outgoing.corners,[c,,,d]=incoming.corners;
+  const ex=b[0]-a[0],ez=b[1]-a[1];
+  const side=(u,v)=>ex*(v-a[1]*scale)-ez*(u-a[0]*scale);
+  if(side(c[0]*scale,c[1]*scale) || side(d[0]*scale,d[1]*scale))return false;
+  const before=side(x,z),after=side(nextX,nextZ);
+  if(before && Math.sign(before)===Math.sign(after))return false;
+  const axis=Math.abs(ex)>=Math.abs(ez)?0:1;
+  const low=Math.max(Math.min(a[axis],b[axis]),Math.min(c[axis],d[axis]))*scale;
+  const high=Math.min(Math.max(a[axis],b[axis]),Math.max(c[axis],d[axis]))*scale;
+  if(low>=high)return false;
+  const start=axis?z:x,end=axis?nextZ:nextX;
+  if(!before && !after)return Math.min(start,end)<=high && Math.max(start,end)>=low;
+  const hit=start+(end-start)*before/(before-after);
+  return hit>=low && hit<=high;
+}
+function linkedNookJoin(from,to,x,z,nextX,nextZ) {
+  if(!from.corners || !to.corners)return null;
+  if(from.nookTrack.next?.includes(to.id))return crossesNookJoin(from,to,x,z,nextX,nextZ);
+  if(to.nookTrack.next?.includes(from.id))return crossesNookJoin(to,from,x,z,nextX,nextZ);
+  return null;
+}
 function walkAcrossSeam(from,to,x,z,nextX,nextZ) {
   if(!from || !to)return false;
   if(from===to)return true;
+  if(from.nookTrack && to.nookTrack){
+    const joined=linkedNookJoin(from,to,x,z,nextX,nextZ);
+    if(joined!==null)return joined;
+  }
   const dx=nextX-x,dz=nextZ-z;
   const tx=dx ? ((dx>0?from.maxX:from.minX)*scale-x)/dx : Infinity;
   const tz=dz ? ((dz>0?from.maxZ:from.minZ)*scale-z)/dz : Infinity;
   const exit=Math.min(1,tx,tz);
   return matchingPlateSeam(from,to,Math.round(x+dx*exit),Math.round(z+dz*exit));
 }
-function slidePlateRims(from,to,cross,axis,other,plates,y,radius,support) {
+function slidePlateRims(from,to,cross,axis,other,plates,y,radius,support,otherEnd) {
   for (const plate of plates) {
     if (cross<=(plate['min'+other]-radius)*scale || cross>=(plate['max'+other]+radius)*scale) continue;
     const edges=plate.corners?boardEdges(plate,cross,axis,scale):null;
@@ -602,6 +632,13 @@ function slidePlateRims(from,to,cross,axis,other,plates,y,radius,support) {
     const edge=forward?lowerEdge:upperEdge;
     const x=axis==='X'?edge:cross,z=axis==='Z'?edge:cross,top=plateHeight(plate,x,z);
     if(y<=top || y>=top+(plate.thickness+bodyHeight)*scale || matchingPlateSeam(support,plate,x,z))continue;
+    // A radius test along one axis can hit the extended part of a split lip
+    // even as the full step crosses the shared part into the next board.
+    if(support?.nookTrack && plate.nookTrack){
+      const nextX=axis==='X'?to:cross,nextZ=axis==='X'?otherEnd:to;
+      if(plateContains(plate,nextX,nextZ,scale) && linkedNookJoin(support,plate,
+          axis==='X'?from:otherEnd,axis==='X'?cross:from,nextX,nextZ))continue;
+    }
     to=forward?Math.max(from,low):Math.min(from,high);
   }
   return to;
@@ -657,32 +694,72 @@ export function restsOnSurface(map,body) {
     Boolean(slice.slopes?.some(s=>onSlope(s,body.x) && slopeHeight(s,body.x)===body.y));
 }
 
-// The wire rounds all three world coordinates independently to millimetres.
-// A legitimate contact can be recovered only inside that same encoded cell.
-// Keep the central horizontal position where possible; on a grade, examine
-// the few neighbouring lattice points along its rise before changing the pose.
+// World axes round toward positive infinity at exactly half a millimetre.
+// Plate Y runs in the opposite direction. Recover integral thousandths
+// before splitting the cell so a floating-point tie cannot change its ID.
+function wireBounds(center,half,down=false){
+  const lo=Math.round((center-half)*1000)/1000,hi=Math.round((center+half)*1000)/1000;
+  return down?[Math.floor(lo)+1,Math.floor(hi)]:[Math.ceil(lo),Math.ceil(hi)-1];
+}
+function* nearestLattice(center,lo,hi){
+  if(lo>hi)return;
+  const mid=Math.min(hi,Math.max(lo,center));
+  yield mid;
+  for(let d=1;mid-d>=lo || mid+d<=hi;d++){
+    if(mid-d>=lo)yield mid-d;
+    if(mid+d<=hi)yield mid+d;
+  }
+}
+// A nook board has two planar triangles separated by AC. The height
+// changes perpendicular to BC or AD. Bound the change over the whole
+// saved cell using the steeper plane, including a crossing of AC.
+function boardHeightReach(p,radius){
+  const [a,b,c,d]=p.corners,dx=c[0]-a[0],dz=c[1]-a[1];
+  const gradient=([x1,z1],[x2,z2])=>(Math.abs(x2-x1)+Math.abs(z2-z1))/
+    Math.abs(dx*(z2-z1)-dz*(x2-x1));
+  const rise=Math.abs(p.nookTrack.to[1]-p.nookTrack.from[1]);
+  return Math.ceil(rise*radius*Math.max(gradient(b,c),gradient(a,d)))+1;
+}
+// A legitimate contact can be recovered only inside the encoded cell.
 export function wireSlopeContact(map,pose,pitch){
   const x=Math.round(pose.x*scale),z=Math.round(pose.z*scale);
   const y=pose.y*scale,half=pitch*scale/2;
+  const [lx,hx]=wireBounds(pose.x*scale,half),[lz,hz]=wireBounds(pose.z*scale,half);
+  const [ly,hy]=wireBounds(y,half,true);
   if(map.space?.roundSolids){
     const radius=map.space.radius,reach=radius+pitch/2;
     for(const solid of solidsInBounds(map,pose.x-reach,pose.x+reach,pose.z-reach,pose.z+reach,map.space.roundSolids)){
       const contact=workshopWireContact(solid,pose,radius*scale,scale,half);
-      if(contact)return contact;
+      if(contact && contact.x>=lx && contact.x<=hx && contact.y>=ly && contact.y<=hy &&
+          contact.z>=lz && contact.z<=hz)return contact;
     }
   }
   for(const p of platesAtFixed(map,x,z,scale)){
-    const grade=p.gradeZ||p.gradeX;
-    if(!grade)continue;
+    // A flat landing above or below the courtyard can also lie between
+    // whole wire millimetres, and the centre can round past a flat rim.
     const top=plateHeight(p,x,z);
-    const direction=Math.sign(y-top)*Math.sign(grade);
-    const coordinate=p.gradeZ?z:x, intended=(p.gradeZ?pose.z:pose.x)*scale;
-    const low=(p.gradeZ?p.minZ:p.minX)*scale,high=(p.gradeZ?p.maxZ:p.maxX)*scale;
-    for(let step=0;step<=Math.ceil(half);step++){
-      const along=coordinate+step*direction;
-      if(along<low || along>high || Math.abs(along-intended)>=half)break;
-      const sx=p.gradeZ?x:along,sz=p.gradeZ?along:z,sy=plateHeight(p,sx,sz);
-      if(Math.abs(sy-y)<half)return {x:sx,y:sy,z:sz};
+    if(top>=ly && top<=hy)return {x,y:top,z};
+  }
+  // A rounded centre can miss a narrow edge entirely. Crooked boards
+  // can also rise along both axes, with a different grade on either side
+  // of the diagonal. Search the clipped cell only after a centre miss.
+  for(const p of platesInBounds(map,lx/scale,hx/scale,lz/scale,hz/scale)){
+    const left=Math.max(lx,Math.round(p.minX*scale)),right=Math.min(hx,Math.round(p.maxX*scale));
+    const near=Math.max(lz,Math.round(p.minZ*scale)),far=Math.min(hz,Math.round(p.maxZ*scale));
+    if(p.nookTrack){
+      const {from,to}=p.nookTrack;
+      if(Math.min(from[1],to[1])*scale>hy || Math.max(from[1],to[1])*scale<ly)continue;
+      if(p.corners && Math.abs(plateHeight(p,x,z)-y)>half+boardHeightReach(p,Math.ceil(half)))continue;
+    }else if(plateHeight(p,p.gradeX<0?right:left,p.gradeZ<0?far:near)>hy ||
+             plateHeight(p,p.gradeX<0?left:right,p.gradeZ<0?near:far)<ly)continue;
+    for(const sx of nearestLattice(x,left,right)){
+      const span=p.corners?boardEdges(p,sx,'Z',scale):[near,far];
+      if(!span)continue;
+      const lo=Math.max(near,span[0]),hi=Math.min(far,span[1]);
+      for(const sz of nearestLattice(z,lo,hi)){
+        const sy=plateHeight(p,sx,sz);
+        if(sy>=ly && sy<=hy && plateContains(p,sx,sz,scale))return {x:sx,y:sy,z:sz};
+      }
     }
   }
   return null;
@@ -858,11 +935,11 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
     const blockers=roundContacts?.length && (advanceX || advanceZ)
       ? roundContacts.filter(s=>!body.grounded || workshopVerticalSpan(s,body.x,body.z,reach,scale)?.top!==previousY) : null;
     // Finish clipping X against every collider before sweeping Z at the final X.
-    if(nearbyPlates)x=slidePlateRims(body.x,x,body.z,'X','Z',nearbyPlates,previousY,radius,support);
+    if(nearbyPlates)x=slidePlateRims(body.x,x,body.z,'X','Z',nearbyPlates,previousY,radius,support,nextZ);
     if(rectangles)x=slide(body.x,x,body.z,'x','z',contactSolids,previousY,radius);
     if(walls)x=slideWalls(body.x,x,body.z,0,walls,previousY,bodyHeight*scale);
     if(blockers)for(const s of blockers)x=slideWorkshopShape(s,body.x,x,body.z,0,previousY,bodyHeight*scale,reach,scale);
-    if(nearbyPlates)nextZ=slidePlateRims(body.z,nextZ,x,'Z','X',nearbyPlates,previousY,radius,support);
+    if(nearbyPlates)nextZ=slidePlateRims(body.z,nextZ,x,'Z','X',nearbyPlates,previousY,radius,support,body.x);
     if(rectangles)nextZ=slide(body.z,nextZ,x,'z','x',contactSolids,previousY,radius);
     if(walls)nextZ=slideWalls(body.z,nextZ,x,1,walls,previousY,bodyHeight*scale);
     if(blockers)for(const s of blockers)nextZ=slideWorkshopShape(s,body.z,nextZ,x,2,previousY,bodyHeight*scale,reach,scale);

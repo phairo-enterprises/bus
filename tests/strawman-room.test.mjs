@@ -2,7 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {webcrypto as crypto} from 'node:crypto';
 import {createStrawmanRoom,verifiedPost} from '../plate/strawman-room.js';
+import {createRoomPredictor,projectStrawman} from '../plate/strawman-prediction.js';
+import {WORLD_TOP_SPEED} from '../plate/plate-movement.js?v=void-20261202-1';
 import {encodeSignal,verifySignal} from '../plate/strawman-identity.js';
+
+import {strawmanPanel} from '../plate/strawman-panel.js';
+import {IDBFactory} from 'fake-indexeddb';
 
 const keyOptions={name:'ECDSA',namedCurve:'P-256'};
 async function device(name){
@@ -327,3 +332,512 @@ test('closing the room while a pin is being saved cannot insert it into a later 
   assert.equal(visitor.state().room,two.id);
   assert.equal(visitor.state().pins.length,0);
 });
+
+// Only value and click bookkeeping. No browser, real clipboard or profile.
+function controls(seat){
+  const nodes=[],copied=[];
+  let refresh;
+  const panel={...seat.local,crypto,indexedDB:new IDBFactory(),setTimeout(fn){refresh=fn;},
+    navigator:{clipboard:{async writeText(text){copied.push(text);}}},
+    document:{cookie:'wf-guest-name=Guest',createElement(tag){
+      const node={tag,isConnected:true,value:'',append(){},replaceChildren(){},setAttribute(){}};
+      nodes.push(node);return node;
+    }}};
+  strawmanPanel(seat.room,panel);
+  return {click:text=>nodes.find(n=>n.textContent===text).onclick(),copied,
+    has:text=>nodes.some(n=>n.textContent===text),refresh:()=>refresh(),
+    input:length=>nodes.find(n=>n.tag==='input' && n.maxLength===length),
+    disabled:text=>nodes.find(n=>n.textContent===text).disabled,
+    incoming:nodes.find(n=>n.tag==='textarea' && !n.readOnly)};
+}
+
+// Hold a single asynchronous boundary. Restore the original method before
+// opening the next room, so later sessions always take the ordinary path.
+function delayOnce(target,method,{after=false}={}){
+  const entered=Promise.withResolvers(),release=Promise.withResolvers();
+  const original=target[method];
+  target[method]=async function(...args){
+    target[method]=original;
+    const value=after?await original.apply(this,args):undefined;
+    entered.resolve();await release.promise;
+    return after?value:original.apply(this,args);
+  };
+  return {ready:entered.promise,finish:release.resolve};
+}
+function waitDelivery(){return new Promise(setImmediate);}
+const roomScene=(x,mapId='court')=>({mode:'play',mapId,actor:{x,y:10,z:4}});
+async function transitionSeats(t,count=2){
+  const packets=[],net=directNetwork(data=>{packets.push(JSON.parse(data));return data;});
+  const people=await Promise.all(['Owner','Guest','Friend','Fourth'].slice(0,count).map(device));
+  const seats=people.map(user=>{
+    const pcs=[];
+    const local=browser(class extends net{constructor(){super();pcs.push(this);}});
+    const subtle=crypto.subtle;
+    local.crypto={randomUUID:()=>crypto.randomUUID(),subtle:{
+      digest:(...a)=>subtle.digest(...a),importKey:(...a)=>subtle.importKey(...a),verify:(...a)=>subtle.verify(...a)
+    }};
+    let now=0;
+    local.performance={now:()=>now};
+    const room=createStrawmanRoom(local,local.pinStore);
+    return {user,room,pcs,local,move:(x,time=0,scope='court')=>{now=time;return room.view(roomScene(x,scope));}};
+  });
+  t.after(()=>seats.forEach(s=>s.room.leave()));
+  async function join(host,guest){
+    const offer=await host.room.invite(host.user);
+    await host.room.accept(await guest.room.answer(guest.user,offer));
+    await waitDelivery();
+  }
+  return {seats,packets,join};
+}
+
+for(const action of ['Create invitation','Answer invitation']){
+  test(action+' cannot revive a room after page hide during identity unlock',async t=>{
+    const {seats:[a,b],packets}=await transitionSeats(t);
+    const panel=controls(b);
+    if(action==='Answer invitation')panel.incoming.value=await a.room.invite(a.user);
+    const started=panel.click(action);
+    b.room.leave();
+    const closed=structuredClone(b.room.state());
+    await started;
+    assert.deepEqual(b.room.state(),closed);
+    assert.equal(b.pcs.length,0);
+    assert.equal(packets.length,0);
+  });
+}
+
+test('leave while verifying an offer cannot reserve a seat or produce a reply',async t=>{
+  const {seats:[a,b],packets}=await transitionSeats(t);
+  const code=await a.room.invite(a.user);
+  const gate=delayOnce(b.local.crypto.subtle,'verify',{after:true});
+  const answer=b.room.answer(b.user,code);
+  await gate.ready;b.room.leave();
+  const before=b.room.version;
+  gate.finish();
+  await assert.rejects(answer,/closed/);
+  assert.equal(b.room.version,before);
+  assert.equal(b.room.active,false);
+  assert.equal(b.pcs.length,0);
+  assert.equal(b.room.state().output,'');
+  assert.equal(packets.length,0);
+});
+
+test('a replaced outgoing code cannot be copied between panel refreshes',async t=>{
+  const {seats:[a]}=await transitionSeats(t);
+  const old=await a.room.invite(a.user),panel=controls(a);
+  a.room.cancel(JSON.parse(old)[3]);
+  const current=await a.room.invite();
+  await panel.click('Copy outgoing code');
+  assert.equal(panel.copied.length,0);
+  await panel.click('Copy outgoing code');
+  assert.deepEqual(panel.copied,[current]);
+});
+
+test('only the matching cancelled, consumed or failed ticket retires the displayed code',async t=>{
+  const {seats:[a,b]}=await transitionSeats(t);
+  const first=await a.room.invite(a.user),second=await a.room.invite();
+  a.room.cancel(JSON.parse(first)[3]);
+  assert.equal(a.room.state().output,second);
+  a.room.cancel(JSON.parse(second)[3]);
+  assert.equal(a.room.state().output,'');
+  const code=await a.room.invite(),reply=await b.room.answer(b.user,code);
+  assert.equal(b.room.state().output,reply);
+  const newer=await a.room.invite();
+  await a.room.accept(reply);
+  assert.equal(a.room.state().output,newer);
+  assert.equal(b.room.state().output,'');
+  const pc=a.pcs.at(-1);
+  pc.connectionState='failed';pc.onconnectionstatechange();
+  assert.equal(a.room.state().output,'');
+  assert.equal(a.room.state().members.length,2);
+  assert.equal(a.room.state().pending.length,0);
+});
+
+test('cancelling offer creation stops discovery and signing without replacing a newer output',async t=>{
+  const {seats:[a],packets}=await transitionSeats(t);
+  const gate=delayOnce(a.local.RTCPeerConnection.prototype,'createOffer',{after:true});
+  const pending=a.room.invite(a.user);
+  await gate.ready;
+  const pc=a.pcs[0],calls=[];
+  pc.setLocalDescription=async d=>{calls.push('gather');pc.localDescription=d;};
+  a.room.cancel(a.room.state().pending[0]);
+  await a.room.invite();
+  const before=structuredClone(a.room.state()),sign=a.user.sign;
+  a.user.sign=async fields=>{calls.push('sign');return sign(fields);};
+  gate.finish();await assert.rejects(pending,/closed/);
+  assert.deepEqual(calls,[]);
+  assert.deepEqual(a.room.state(),before);
+  assert.equal(packets.length,0);
+});
+
+test('an answer superseded by a rejoin on the same ticket cannot continue discovery',async t=>{
+  const {seats:[a,b],packets}=await transitionSeats(t);
+  const code=await a.room.invite(a.user);
+  const gate=delayOnce(b.local.RTCPeerConnection.prototype,'setRemoteDescription',{after:true});
+  const old=b.room.answer(b.user,code);
+  await gate.ready;
+  const pc=b.pcs[0],calls=[];
+  pc.createAnswer=async()=>{calls.push('answer');return pc.description('answer');};
+  b.room.leave();
+  await a.room.accept(await b.room.answer(b.user,code));
+  await waitDelivery();
+  const before=structuredClone(b.room.state()),sent=packets.length;
+  gate.finish();await assert.rejects(old,/closed/);
+  assert.deepEqual(calls,[]);
+  assert.deepEqual(b.room.state(),before);
+  assert.equal(b.room.state().members.length,2);
+  assert.equal(packets.length,sent);
+});
+
+for(const role of ['host','guest']){
+  test('old admission cannot overwrite a new '+role+' session, its pose, pins or seats',async t=>{
+    const {seats:[a,b,c],join,packets}=await transitionSeats(t,4);
+    const offer=await a.room.invite(a.user),reply=await b.room.answer(b.user,offer);
+    const gate=delayOnce(a.pcs[0],'setRemoteDescription',{after:true});
+    const admission=a.room.accept(reply);
+    await gate.ready;await waitDelivery();a.room.leave();
+    if(role==='host')await join(a,c);else await join(c,a);
+    a.move(14);c.move(72);
+    await waitDelivery();
+    const latest=a.move(65,60);
+    assert.deepEqual(latest.peers.map(p=>p.x),[72]);
+    if(role==='host')await a.room.invite();
+    const before=structuredClone(a.room.state()),sent=packets.length;
+    gate.finish();await assert.rejects(admission,/closed/);
+    await waitDelivery();
+    assert.deepEqual(a.room.state(),before);
+    assert.equal(packets.length,sent);
+    assert.equal(before.members.length,2);
+    assert.equal(before.pending.length,role==='host'?1:0);
+    assert.equal(before.room,role==='host'?a.user.id:c.user.id);
+    assert.deepEqual(a.move(65,60).peers.map(p=>p.x),[72]);
+    await a.room.publish('pin','Latest');
+    for(let i=0;i<100 && !a.room.state().pins.length;i++)await new Promise(resolve=>setTimeout(resolve,3));
+    assert.deepEqual(a.room.state().pins.map(p=>p.pose.x),[65]);
+    assert.deepEqual(a.move(65,60).markers.map(p=>p.x),[65]);
+  });
+}
+
+test('a four-seat shutdown sends no partial rosters and releases all seats',async t=>{
+  const {seats,join}=await transitionSeats(t,4);
+  const [a,b,c,d]=seats;
+  for(const g of [b,c,d])await join(a,g);
+  assert.ok(seats.every(s=>s.room.state().members.length===4));
+  const sent=[];
+  for(const pc of a.pcs){
+    const send=pc.channel.send.bind(pc.channel);
+    pc.channel.send=data=>{sent.push(JSON.parse(data).type);send(data);};
+  }
+  a.room.leave();await waitDelivery();
+  assert.deepEqual(sent,[]);
+  assert.ok(seats.every(s=>!s.room.state().joined && !s.room.state().members.length));
+  assert.ok(seats.every(s=>!s.room.state().pending.length && !s.room.state().output));
+});
+
+for(const boundary of ['empty read','last pin verification']){
+  test('a previous host history '+boundary+' cannot change a replacement room',async t=>{
+    const {seats:[a,b],packets,join}=await transitionSeats(t);
+    if(boundary==='last pin verification'){
+      await a.room.invite(a.user);a.move(45);
+      await a.room.publish('pin','Earlier room');a.room.leave();
+    }
+    const gate=boundary==='empty read'
+      ?delayOnce(a.local.pinStore,'load',{after:true}):delayOnce(a.local.crypto.subtle,'verify',{after:true});
+    const old=a.room.invite(a.user);
+    await gate.ready;
+    const pc=a.pcs.at(-1),create=pc.createDataChannel.bind(pc);
+    let opened=0;
+    pc.createDataChannel=label=>{opened++;return create(label);};
+    a.room.leave();await join(b,a);
+    b.move(80);await waitDelivery();a.move(20);await waitDelivery();
+    const before=structuredClone(a.room.state()),sent=packets.length;
+    gate.finish();await assert.rejects(old,/closed/);
+    assert.equal(opened,0);
+    assert.deepEqual(a.room.state(),before);
+    assert.equal(packets.length,sent);
+    const view=a.move(20,20);
+    assert.deepEqual(view.peers.map(p=>p.x),[80]);
+    assert.equal(view.markers.length,0);
+  });
+}
+
+test('a guest losing the route during a history read ignores its late pins until a fresh join',async t=>{
+  const {seats:[a,b],packets}=await transitionSeats(t);
+  const code=await a.room.invite(a.user);
+  a.move(76);await a.room.publish('pin','Saved');
+  const entry=a.room.state().pins[0];
+  b.local.pinStore.load=async()=>[entry];
+  const gate=delayOnce(b.local.pinStore,'load',{after:true});
+  const old=b.room.answer(b.user,code);
+  await gate.ready;
+  const pc=b.pcs[0];
+  pc.connectionState='failed';pc.onconnectionstatechange();
+  const before=structuredClone(b.room.state());
+  gate.finish();await assert.rejects(old,/closed/);
+  assert.equal(b.room.state().pins.length,0);
+  assert.equal(b.move(18).markers?.length??0,0);
+  assert.deepEqual(b.room.state(),before);
+  assert.equal(packets.length,0);
+  b.room.leave();
+  await a.room.accept(await b.room.answer(b.user,code));await waitDelivery();
+  assert.deepEqual(b.move(25).markers.map(p=>p.x),[76]);
+  assert.equal(b.room.state().members.length,2);
+});
+
+for(const scope of ['court/inside',null]){
+  test('admission uses the latest measured host frame with scope '+scope,async t=>{
+    const {seats:[a,b],packets}=await transitionSeats(t);
+    const code=await a.room.invite(a.user);
+    a.move(34);a.move(94,60,scope);
+    await a.room.accept(await b.room.answer(b.user,code));await waitDelivery();
+    const poses=packets.filter(p=>p.type==='pose' && p.from===a.user.id);
+    assert.deepEqual(poses.map(p=>p.pose),scope?[{map:scope,x:94,y:10,z:4}]:[]);
+    assert.equal(b.move(25).peers?.length??0,0);
+    if(scope){
+      assert.equal(poses[0].sampledTick,7);
+      assert.equal(poses[0].motion,undefined);
+      assert.deepEqual(b.move(25,0,scope).peers.map(p=>p.x),[94]);
+    }
+  });
+}
+
+test('editing the invitation during unlock needs a fresh click for the replacement code',async t=>{
+  const {seats:[a,b,c],packets}=await transitionSeats(t,4);
+  const ui=controls(b);
+  const intended=await a.room.invite(a.user),replacement=await c.room.invite(c.user);
+  ui.incoming.value=intended;
+  const first=ui.click('Answer invitation');
+  ui.incoming.value=replacement;await first;
+  assert.equal(b.room.active,false);
+  assert.equal(b.pcs.length,0);
+  assert.equal(ui.incoming.value,replacement);
+  assert.equal(packets.length,0);
+  await ui.click('Answer invitation');
+  assert.equal(b.room.state().room,c.user.id);
+  assert.equal(b.room.state().pending.length,1);
+  assert.equal(ui.incoming.value,'');
+});
+
+test('Leave interrupts the panel while a second host offer is pending',async t=>{
+  const {seats:[a],packets}=await transitionSeats(t);
+  await a.room.invite(a.user);
+  const ui=controls(a);
+  const gate=delayOnce(a.local.RTCPeerConnection.prototype,'createOffer',{after:true});
+  const offer=ui.click('Create invitation');
+  await gate.ready;
+  await ui.click('Leave room');
+  const left=a.room.state();
+  gate.finish();await offer;
+  assert.equal(left.room,null);
+  assert.equal(left.pending.length,0);
+  assert.equal(left.output,'');
+  assert.deepEqual(a.room.state(),left);
+  assert.equal(packets.length,0);
+});
+
+test('admission finishing in the panel preserves a new incoming guest reply',async t=>{
+  const {seats:[a,b,c]}=await transitionSeats(t,4);
+  const one=await b.room.answer(b.user,await a.room.invite(a.user));
+  const two=await c.room.answer(c.user,await a.room.invite());
+  const ui=controls(a);
+  const gate=delayOnce(a.local.crypto.subtle,'verify',{after:true});
+  ui.incoming.value=one;
+  const first=ui.click('Admit guest reply');
+  await gate.ready;ui.incoming.value=two;gate.finish();
+  await first;
+  assert.equal(ui.incoming.value,two);
+  assert.equal(a.room.state().members.length,2);
+  await ui.click('Admit guest reply');
+  assert.equal(a.room.state().members.length,3);
+  assert.equal(ui.incoming.value,'');
+});
+
+test('same-tick host transfer does not attach motion from the previous map',async t=>{
+  const {seats:[a,b,c],packets,join}=await transitionSeats(t,4);
+  await join(a,b);
+  a.move(0);a.move(20,700);a.move(24,750);a.move(80,751,'court/other');
+  await waitDelivery();
+  assert.deepEqual(packets.at(-1).motion,[60,0]);
+  packets.length=0;
+  await join(a,c);
+  const poses=packets.filter(p=>p.type==='pose' && p.from===a.user.id);
+  assert.equal(poses.length,1);
+  assert.equal(poses[0].motion,undefined);
+  assert.equal(poses[0].pose.map,'court/other');
+  assert.equal(poses[0].pose.x,80);
+});
+
+test('a cancelled reservation is silent but a departing live seat updates both survivors',async t=>{
+  const {seats:[a,b,c,d],packets,join}=await transitionSeats(t,4);
+  await join(a,b);await join(a,c);
+  const code=await a.room.invite();
+  packets.length=0;
+  a.room.cancel(JSON.parse(code)[3]);await waitDelivery();
+  assert.equal(packets.length,0);
+  await join(a,d);
+  assert.equal(c.room.state().members.length,4);
+  b.move(134);await waitDelivery();
+  assert.ok(c.move(15).peers.some(p=>p.x===134));await waitDelivery();
+  packets.length=0;
+  b.room.leave();await waitDelivery();
+  assert.deepEqual(packets.map(p=>[p.type,p.members.length]),[['roster',3],['roster',3]]);
+  for(const s of [a,c,d]){
+    assert.equal(s.room.state().members.length,3);
+    assert.equal(s.room.prediction(b.user.id),null);
+    assert.ok(!s.move(15).peers?.some(p=>p.x===134));
+  }
+});
+
+test('a panel cancellation releases only its ticket while another offer is gathering',async t=>{
+  const {seats:[a]}=await transitionSeats(t);
+  const first=await a.room.invite(a.user),ticket=JSON.parse(first)[3];
+  const ui=controls(a),gate=delayOnce(a.local.RTCPeerConnection.prototype,'createOffer',{after:true});
+  const pending=ui.click('Create invitation');
+  await gate.ready;
+  await ui.click('Cancel invitation '+ticket.slice(0,8));
+  const active=a.room.state();
+  const gathering=ui.disabled('Create invitation');
+  gate.finish();await pending;
+  assert.ok(gathering,'the other reservation is still gathering');
+  assert.equal(ui.disabled('Create invitation'),false);
+  assert.equal(active.pending.length,1);
+  assert.ok(!active.pending.includes(ticket));
+  assert.equal(active.output,'');
+  assert.equal(JSON.parse(a.room.state().output)[3],active.pending[0]);
+});
+
+test('a new host reservation is cancellable before its offer is ready',async t=>{
+  const {seats:[a]}=await transitionSeats(t);
+  const first=await a.room.invite(a.user),ticket=JSON.parse(first)[3];
+  const ui=controls(a),gate=delayOnce(a.local.RTCPeerConnection.prototype,'createOffer',{after:true});
+  const pending=ui.click('Create invitation');
+  await gate.ready;
+  const second=a.room.state().pending.find(id=>id!==ticket);
+  ui.refresh();
+  const label='Cancel invitation '+second.slice(0,8);
+  const visible=ui.has(label);
+  if(visible)await ui.click(label);
+  const canInvite=!ui.disabled('Create invitation');
+  gate.finish();await pending;
+  assert.ok(visible);
+  assert.ok(canInvite,'cancelling the active reservation releases its button immediately');
+  assert.deepEqual(a.room.state().pending,[ticket]);
+  assert.equal(a.room.state().output,first);
+  assert.equal(a.room.state().note,'Invitation cancelled.');
+});
+
+for(const [label,length,kind] of [['Send room message',400,'transcript'],['Place pin at current position',60,'pins']]){
+  test(label+' keeps an edited draft while signing the original text',async t=>{
+    const {seats:[a]}=await transitionSeats(t);
+    await a.room.invite(a.user);a.move(20);
+    const ui=controls(a),field=ui.input(length),gate=delayOnce(a.user,'sign');
+    field.value='Original';
+    const posted=ui.click(label);
+    await gate.ready;
+    field.value='Next draft';
+    gate.finish();await posted;
+    assert.deepEqual(a.room.state()[kind].map(p=>p.text),['Original']);
+    assert.equal(field.value,'Next draft');
+    await ui.click(label);
+    assert.deepEqual(a.room.state()[kind].map(p=>p.text),['Original','Next draft']);
+    assert.equal(field.value,'');
+  });
+}
+
+test('cancelling an unused invitation cannot re-enable a message still being signed',async t=>{
+  const {seats:[a]}=await transitionSeats(t);
+  const ticket=JSON.parse(await a.room.invite(a.user))[3];
+  const ui=controls(a),gate=delayOnce(a.user,'sign'),send='Send room message';
+  ui.input(400).value='Single delivery';
+  const posted=ui.click(send);
+  await gate.ready;
+  await ui.click('Cancel invitation '+ticket.slice(0,8));
+  const disabled=ui.disabled(send);
+  if(!disabled)await ui.click(send);
+  gate.finish();await posted;
+  assert.deepEqual(a.room.state().pending,[]);
+  assert.deepEqual(a.room.state().transcript.map(e=>e.text),['Single delivery']);
+  assert.equal(disabled,true);
+  assert.equal(ui.disabled(send),false);
+});
+
+for(const boundary of ['transfer','gap','relocation']){
+  test('display timing starts with the current observations after a '+boundary,async t=>{
+    const {seats:[a,b],packets,join}=await transitionSeats(t);
+    await join(a,b);
+    const actor=a.user.id;
+    async function report(ms,x,delay=0,scope='court'){
+      b.move(0,ms+delay,scope);a.move(x,ms,scope);
+      await waitDelivery();
+      const report=packets.findLast(p=>p.type==='pose' && p.from===actor);
+      assert.equal(report.pose.x,x);
+      return report;
+    }
+    await report(0,0);await report(750,90);
+    const scope=boundary==='transfer'?'court/inside':'court';
+    const start=boundary==='gap'?3000:1500;
+    const origin=boundary==='relocation'?9000000:100;
+    const fresh=createRoomPredictor({actor,horizon:90,rate:Math.ceil(WORLD_TOP_SPEED/48),limit:10000000});
+    for(const [ms,x] of [[start,origin],[start+800,origin+96],[start+1590,origin+126]]){
+      const {pose,sampledTick,motion}=await report(ms,x,500,scope);
+      const receive=Math.floor((ms+500)*120/1000);
+      fresh.observe(sampledTick,pose,motion,receive);
+      const before=b.room.prediction(actor);
+      assert.equal(before.fields.x.value,x);
+      for(const extra of [0,125,375]){
+        const seen=b.move(0,ms+500+extra,scope).peers.find(p=>p.name===a.user.name);
+        const expected=fresh.at(sampledTick+extra*120/1000);
+        assert.deepEqual([seen.x,seen.z],[expected.x,expected.z]);
+      }
+      assert.deepEqual(b.room.prediction(actor),before,'drawing never trains the track');
+    }
+  });
+}
+
+test('the room retires stale delivery offsets on irregular reports but keeps recent delay',async t=>{
+  const {seats:[a,b],join}=await transitionSeats(t);
+  await join(a,b);
+  const times=[0,750,1525,2300,3100,3850,4750,5500,6310,7200,8050,8850,9730,10500];
+  for(const [i,ms] of times.entries()){
+    const receive=ms+(i?1000:0);
+    b.move(0,receive);a.move(70*i,ms);await waitDelivery();
+    const measured=b.room.prediction(a.user.id);
+    const expected=projectStrawman(measured,measured.fields.x.tick+(i<12?90:0));
+    assert.equal(b.move(0,receive).peers[0].x,expected.x,'observation '+i);
+    assert.equal(measured.fields.x.value,70*i);
+  }
+});
+
+for(const scope of ['court/annex',null]){
+  test('a same-tick '+(scope?'transfer':'exit')+' after admission replaces the old scope even without further movement',async t=>{
+    const {seats:[a,b,c],packets,join}=await transitionSeats(t,3);
+    await join(a,b);
+    const actor=a.user.id;
+    a.move(0,0);a.move(22,750);await waitDelivery();
+    await join(a,c);
+    // Opening the channel makes the next report due immediately. It can
+    // still share the 120 Hz timestamp of the original position.
+    a.move(123,754,scope);a.move(123,1600,scope);a.move(123,2400,scope);
+    await waitDelivery();
+    const frames=packets.filter(p=>p.type==='pose' && p.from===actor);
+    assert.deepEqual(frames.slice(-4).map(p=>[p.sampledTick,p.pose?.map??null]),
+      [[90,'court'],[90,'court'],[90,scope],[90,scope]]);
+    for(const seat of [b,c]){
+      const seen=map=>seat.move(0,2500,map).peers?.find(p=>p.name===a.user.name);
+      assert.equal(seen('court'),undefined);
+      if(!scope){assert.equal(seat.room.prediction(actor),null);continue;}
+      assert.equal(seen(scope).x,123);
+      const measured=seat.room.prediction(actor);
+      assert.equal(measured.fields.x.status,'unknown');
+      assert.equal(measured.fields.x.value,123);
+    }
+    if(scope){
+      const before=b.room.prediction(actor),last=frames.at(-1);
+      // Same-space duplicates and older transfers still cannot mutate it.
+      for(const [sampledTick,map] of [[90,scope],[89,'court']]){
+        a.pcs[0].channel.send(JSON.stringify({...last,sampledTick,pose:{...last.pose,x:999,map}}));
+      }
+      await waitDelivery();
+      assert.deepEqual(b.room.prediction(actor),before);
+    }
+  });
+}

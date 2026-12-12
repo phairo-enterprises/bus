@@ -40,7 +40,7 @@ function fixture(){
     assert.deepEqual(camera.matrixWorld.toArray(),matrix);
     return camera;
   }
-  return {draw,hud,scene,eye,state,widget,key,map,status,nodes,h,w};
+  return {draw,hud,scene,eye,state,widget,key,map,status,nodes,h,w,root};
 }
 
 test('avatar vehicle owns projected widgets, status and map, leaving keyboard, bumper and pressure controls alone',()=>{
@@ -101,4 +101,18 @@ test('pullback, removal and view switches leave no stale vehicle faces or dock f
     assert.equal(status.matrix(),undefined);assert.equal(map.matrix(),undefined);
   }
   hud.destroy();
+});
+
+test('cinematic widget projection remembers an empty crop only while the vehicle can display keys',async()=>{
+  const {hasAvatarHudProjection}=await import('../plate/avatar-hud.js');
+  const {draw,hud,nodes,root,widget}=fixture();
+  for(const list of Object.values(nodes))list.length=0;
+  draw(.5);assert.equal(hud.vehicle.visible,false);
+  assert.equal(hasAvatarHudProjection(root),true);
+  nodes['.cb-widgets .cb-widget'].push(widget);
+  draw(.5);assert.ok(hud.vehicle.visible);
+  draw(.5,'director',false);assert.equal(hasAvatarHudProjection(root),false);
+  draw(.5);hud.clear();assert.equal(hasAvatarHudProjection(root),false);
+  draw(.5,'follow');assert.equal(hasAvatarHudProjection(root),false);
+  draw(.5);hud.destroy();assert.equal(hasAvatarHudProjection(root),false);
 });

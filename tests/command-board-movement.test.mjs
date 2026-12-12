@@ -93,7 +93,7 @@ function fixture(memory=new Map(),onControl,apps=[],discover,extraActions=[]) {
     board.close();
   };
   const start=(id=1)=>stick.emit('pointerdown',{pointerId:id,clientX:80,clientY:80});
-  return {win,doc,root,canvas,board,panel,stick,cap,command,reformat,chooseMode,start,moves,keys,memory,
+  return {win,doc,root,canvas,actions,board,panel,stick,cap,command,reformat,chooseMode,start,moves,keys,memory,
     context:value=>{context={...context,...value};board.refresh();},active:value=>{active=value;board.refresh();}};
 }
 
@@ -317,6 +317,156 @@ test('per-game bumper attachments preserve simultaneous action holds and release
   assert.equal(f.bar.querySelectorAll('.bumper-shortcut').length,1);
   f.context({id:'arcade',inputContext:'courtyard'});
   assert.equal(f.bar.querySelectorAll('.bumper-shortcut').length,3);
+});
+
+function ownershipFixture(){
+  const memory=customHud(),layouts={arcade:{slots:[
+    {id:'back',command:'board.back',edge:'left',label:'Back'},
+    {id:'slot-1',command:'play.up',edge:'right',label:'Forward'},
+    {id:'slot-2',command:'play.use',edge:'bottom',label:'Use'}]}};
+  memory.set('backup-strats.desktop-bumper.v1',JSON.stringify({layouts}));
+  const f=bumperFixture(memory);
+  f.wake(120,500,'touch');
+  const slot=id=>f.bar.querySelector('button[data-command="'+id+'"]');
+  const tap=(button,pointerId=31)=>{
+    const e={pointerId,detail:1,pointerType:'touch'};
+    f.doc.hit=button;
+    for(const event of ['pointerdown','pointerup','click'])button.emit(event,e);
+  };
+  return {...f,back:slot('board.back'),up:slot('play.up'),use:slot('play.use'),tap};
+}
+
+test('bumper ownership respects nested commands, blocked play, and the layout editor',()=>{
+  const f=ownershipFixture();
+  const inner={id:'inner',title:'Inner',items:[],back:()=>f.board.close()};
+  f.board.openPage({id:'outer',title:'Outer',items:[{id:'next',label:'Next',run:()=>f.board.openPage(inner)}]});
+  f.win.emit('keydown',{code:'KeyQ',target:f.canvas});f.win.emit('keyup',{code:'KeyQ',target:f.canvas});
+  assert.equal(f.board.pageId,'inner');
+  f.tap(f.up);f.tap(f.use);
+  assert.equal(f.board.pageId,'inner');assert.deepEqual(f.keys,[]);
+  f.tap(f.back);assert.equal(f.board.blocking,false);
+  f.context({blocked:true});f.tap(f.up);f.tap(f.use);
+  f.context({blocked:false});f.board.openLayout();f.tap(f.up);f.tap(f.use);
+  assert.deepEqual(f.keys,[]);
+});
+
+test('bumper ownership keeps hidden keys usable but honors removal and restoration',()=>{
+  const f=ownershipFixture(),g=f.win.MAXCommandBoard;
+  g.changeLoadout('keyboard',{visible:false});g.changeLoadout('play.up',{visible:false});
+  f.tap(f.up);assert.equal(f.keys.length,2);
+  g.changeLoadout('play.up',{removed:true});f.tap(f.up);
+  assert.equal(f.keys.length,2);
+  g.changeLoadout('play.up',{removed:false});g.changeLoadout('keyboard',{removed:true});f.tap(f.up);
+  assert.equal(f.keys.length,2);
+  g.changeLoadout('keyboard',{removed:false});f.tap(f.up);
+  assert.deepEqual(f.keys.map(([id,down])=>[id,down]),[['up',true],['up',false],['up',true],['up',false]]);
+});
+
+test('bumper ownership cancels a pending Back on a page change, including its hold timer',()=>{
+  const f=ownershipFixture(),e={pointerId:72,pointerType:'touch',detail:1};
+  f.board.openPage({id:'outer',title:'Outer',items:[]});
+  f.back.emit('pointerdown',e);
+  f.board.openPage({id:'inner',title:'Inner',items:[],back:()=>f.board.close()});
+  f.hold();assert.equal(f.bar.hidden,false);
+  f.doc.hit=f.back;f.back.emit('pointerup',e);f.back.emit('click',e);
+  assert.equal(f.board.pageId,'inner');
+  f.tap(f.back);assert.equal(f.board.blocking,false);
+});
+
+test('bumper ownership accepts the first keyboard activation after a cancelled pointer',()=>{
+  for(const end of ['pointercancel','lostpointercapture','blur']){
+    const f=ownershipFixture();
+    f.up.emit('pointerdown',{pointerId:45});
+    if(end==='blur')f.win.emit('blur');else f.up.emit(end,{pointerId:45});
+    f.win.emit('focus');f.up.emit('click',{detail:0});
+    assert.deepEqual(f.keys.map(([,down,token])=>[down,token]),[
+      [true,'bumper:45'],[false,'bumper:45'],[true,'bumper:key'],[false,'bumper:key']
+    ],end);
+  }
+});
+
+test('bumper ownership tracks two contacts on one shortcut independently',()=>{
+  const f=ownershipFixture(),a={pointerId:51,pointerType:'touch',detail:1},b={...a,pointerId:52};
+  f.board.openPage({id:'outer',title:'Outer',items:[],back:()=>f.board.close()});
+  f.back.emit('pointerdown',a);f.back.emit('pointerdown',b);
+  f.back.emit('pointercancel',a);f.doc.hit=f.back;
+  f.back.emit('pointerup',b);f.back.emit('lostpointercapture',b);f.back.emit('click',b);
+  assert.equal(f.board.blocking,false);
+});
+
+test('bumper ownership drops a delayed click if the page changed after pointerup',()=>{
+  const f=ownershipFixture(),e={pointerId:71,pointerType:'touch',detail:1};
+  f.doc.hit=f.back;f.back.emit('pointerdown',e);f.back.emit('pointerup',e);
+  f.board.openPage({id:'inner',title:'Inner',items:[],back:()=>f.board.close()});
+  f.back.emit('click',e);assert.equal(f.board.pageId,'inner');
+});
+
+test('the first blocked frame keeps a new command contact and still clears gameplay',()=>{
+  const ui=readFileSync(new URL('../plate/plate-ui.js',import.meta.url),'utf8').replace(/\r\n/g,'\n');
+  const section=(from,to)=>{
+    const a=ui.indexOf(from),b=ui.indexOf(to,a+1);
+    assert.ok(a>=0 && b>a,from);return ui.slice(a,b);
+  };
+  for(const kind of ['grid','bumper','lesson']){
+    const f=ownershipFixture(),calls=[];
+    const frame=runInNewContext([
+      section('function clearMovementInputs(', 'const startOrUse ='),
+      section('const controlsBlocked=()=>', 'const textNavigation=createTextNavigation('),
+      'let commandsBlocked=false; ()=>{',section('  const blocked=controlsBlocked();','  pollPad(time);'),'}'
+    ].join('\n'),{
+      touchDeck:f.board,lessonOpen:kind==='lesson',lookLock:{release:()=>calls.push('release')},
+      game:{clearInput:()=>calls.push('clear')},world:{clear(){}},reviveActive:()=>false,
+      heldSources:new Map(),pressedKeys:new Map(),flightStick:{},reviveStick:{},document:{querySelectorAll:()=>[]}
+    });
+    f.win.emit('keydown',{target:f.canvas,code:'KeyW'});
+    if(kind!=='lesson'){
+      const choose=()=>calls.push('selected');
+      f.board.openPage({id:'inner',title:'Inner',items:[{id:'choice',label:'Choice',run:choose}],back:choose});
+    }
+    const button=kind==='grid'?f.cap('KeyQ'):f.back,host=kind==='grid'?f.panel:f.back;
+    const e={pointerId:91,detail:1,pointerType:'touch',target:button};
+    if(kind!=='lesson')host.emit('pointerdown',e);
+    frame();frame();
+    assert.deepEqual(f.keys.map(([id,down])=>[id,down]),[['up',true],['up',false]]);
+    f.doc.hit=button;
+    if(kind==='grid')f.win.emit('pointerup',e);
+    if(kind==='bumper'){button.emit('pointerup',e);button.emit('click',e);}
+    assert.deepEqual(calls,kind==='lesson'?['release','clear']:['release','clear','selected'],kind);
+  }
+});
+
+test('automatic movement keeps its source through a handoff unless the new layout removes it',()=>{
+  const ui=readFileSync(new URL('../plate/plate-ui.js',import.meta.url),'utf8').replace(/\r\n/g,'\n');
+  const section=(from,to)=>{
+    const a=ui.indexOf(from),b=ui.indexOf(to,a+1);
+    assert.ok(a>=0 && b>a,from);return ui.slice(a,b);
+  };
+  for(const removed of [false,true]){
+    const f=fixture(customHud()),calls=[];
+    runInNewContext(readFileSync(new URL('../plate/observation-map.js',import.meta.url),'utf8'),f.win);
+    const {ObservationMap}=f.win;
+    assert.equal(ObservationMap.automatic,true);
+    f.win.MAXCommandBoard.changeLoadout('play.up',{visible:false,removed});
+    let flight=true;
+    const controls=runInNewContext([
+      section('const bindings = new Map(', 'function clearMovementInputs('),
+      section('function movement(label,short,action)', 'const textNavigation=createTextNavigation('),
+      section('function enterMovementView(){', 'function cycleMapView(){'),
+      '({directions,heldSources})'
+    ].join('\n'),{
+      game:{getState:()=>({mode:'play'}),mapId:'game',press:(action,down)=>calls.push([action,down])},
+      hubId:'hub',world:{input(){}},isHollowSoul:()=>false,reviveActive:()=>false,extraViewVisible:true,
+      freeFlight:()=>flight,renderer:{setView(mode){flight=mode==='free';}},ObservationMap,
+      refreshMapPresentation(){f.context({inputContext:'courtyard'});}
+    });
+    f.actions.up=controls.directions.up;f.context({inputContext:'free-camera'});
+    f.win.emit('keydown',{code:'KeyW',target:f.canvas});
+    assert.equal(f.panel.dataset.loadout,'arcade.second');
+    assert.deepEqual(calls,removed?[]:[['forward',true]]);
+    f.win.emit('keyup',{code:'KeyW',target:f.canvas});
+    assert.equal(controls.heldSources.get('forward')?.size||0,0);
+    assert.deepEqual(calls,removed?[]:[['forward',true],['forward',false]]);
+  }
 });
 
 test('F4 and the bumper search live modal controls without changing form values or submitting',t=>{
@@ -588,6 +738,36 @@ test('a hidden keyboard loadout keeps physical movement until release or a block
   press();release();
   assert.equal(f.keys.length,6);
   assert.equal(f.panel.hidden,true);
+});
+
+for(const interruption of ['dialog','blocked'])test('a resize during '+interruption+' restores the active orientation before the first play input',()=>{
+  const prefs={hud:{
+    portrait:{'arcade.second':{keyboard:{visible:true},bumper:{x:.17,w:.28},'widget-1':{keys:['play.up']}}},
+    landscape:{'arcade.second':{keyboard:{visible:false},bumper:{x:.78,w:.2},'widget-1':{keys:['play.right']}}}
+  }};
+  const f=bumperFixture(new Map([['max.command-board.v1',JSON.stringify(prefs)]]));
+  f.doc.querySelectorAll=selector=>f.root.querySelectorAll(selector);
+  f.wake(22,420,'touch');f.board.refresh(true);
+  const before=[...f.memory];
+  const pause=on=>interruption==='dialog'?f.active(!on):f.context({blocked:on});
+  const verify=(width,height,center,scale,hidden,code,action)=>{
+    pause(true);
+    resizeBumper(f,width,height);
+    assert.ok(f.panel.hidden);
+    pause(false);
+    assert.equal(f.panel.hidden,hidden);
+    assert.equal(f.board.loadoutVisible('keyboard'),!hidden);
+    assert.equal(f.bar.style.width,width*scale+'px');
+    assert.ok(Math.abs(parseFloat(f.bar.style.left)+f.bar.offsetWidth/2-width*center)<.001);
+    assert.deepEqual(f.root.querySelectorAll('.cb-widget-face').map(face=>face.dataset.code),[code]);
+    const begin=f.keys.length;
+    for(const type of ['keydown','keyup'])f.win.emit(type,{code,target:f.canvas});
+    assert.deepEqual(f.keys.slice(begin),[[action,true,'key:'+code],[action,false,'key:'+code]]);
+    assert.equal(f.root.querySelectorAll('.cb-grid').length,1);
+    assert.deepEqual([...f.memory],before);
+  };
+  verify(1280,720,.78,.2,true,'KeyD','right');
+  verify(390,844,.17,.28,false,'KeyW','up');
 });
 
 test('a key released while a dialog owns input stays released on return to the hidden board and its widget',()=>{
@@ -1463,6 +1643,74 @@ test('map size changes immediately place the saved dock without a resize or prof
     check(120);
     assert.equal(memory.get('max.command-board.v1'),raw);
   }
+});
+
+test('cinematic widget projections survive unchanged keyboard refreshes and opening the full grid',()=>{
+  const f=fixture(customHud()),board=f.win.MAXCommandBoard;
+  board.changeLoadout('widget-1',{keys:['play.up','play.down'],x:.2,y:.4});
+  board.changeLoadout('widget-2',{keys:['play.right'],x:1.08,y:.9});
+  const [group,other]=f.root.querySelectorAll('.cb-widget'),[w,s]=group.children;
+  group.dataset.avatarPlane='12';group.style.setProperty('--avatar-transform','matrix(.5,0,0,.5,3,4)');
+  const before=f.memory.get('max.command-board.v1');
+  f.board.openFull();f.win.emit('resize');f.board.refresh(true);
+  assert.ok(f.root.querySelectorAll('.cb-widget')[0]===group,'projected group detached');
+  assert.ok(group.children[0]===w&&group.children[1]===s);
+  assert.equal(group.dataset.avatarPlane,'12');
+  assert.equal(group.style['--avatar-transform'],'matrix(.5,0,0,.5,3,4)');
+  assert.equal(f.memory.get('max.command-board.v1'),before);
+  f.context({keys:['down','left','right']});
+  const live=f.root.querySelectorAll('.cb-widget');
+  assert.deepEqual(live.flatMap(node=>node.children.map(key=>key.dataset.code)),['KeyS','KeyD']);
+  assert.ok(live[1]===other,'unrelated crop was rebuilt');
+  assert.equal(f.root.querySelectorAll('.command-board').length,1);
+});
+
+test('cinematic widget presses refresh a held image only when a projected key face changes',()=>{
+  const f=fixture(customHud()),board=f.win.MAXCommandBoard;
+  board.changeLoadout('widget-1',{keys:['play.up','play.down']});
+  const ui=readFileSync(new URL('../plate/plate-ui.js',import.meta.url),'utf8').replace(/\r\n/g,'\n');
+  const section=(start,end)=>{
+    const a=ui.indexOf(start),b=ui.indexOf(end,a+1);
+    assert.ok(a>=0 && b>a,start);return ui.slice(a,b);
+  };
+  const lens={view:'director',zoom:.5};
+  const renderer={viewState:()=>lens,cameraInputRevision:7};
+  let previous;
+  const createTurnRendering=display=>({
+    holding:true,reset(){assert.fail('a key face must not reset the turn');},
+    prepare(){
+      const current=display.cameraInputRevision,paint=previous!==current;
+      previous=current;return {hold:true,paint};
+    }
+  });
+  const prepare=runInNewContext([
+    section('let paintedPinRevision=', 'root.dataset.graphicsEdition='),
+    '(time,paint=false)=>{',section('  const renderTurns=', '  if(paint || pendingFrameComparison)'), 'const requested=paint||loadoutRepaint;const wake=loadoutRepaint;loadoutRepaint=false;return {requested,wake};}'
+  ].join('\n'),{
+    renderer,createTurnRendering,showTurnForecast(){},hasAvatarHudProjection:()=>lens.view==='director'&&lens.zoom<1,touchDeck:f.board,commandBoard:board,root:f.root,
+    program:false,raceSpectator:null,hollow:{visible:false},campaign:false,practice:{visible:false},
+    courtyardTour:null,obscured:false,transfer:false,state:{mode:'play'},game:{},textViewActive:()=>false,
+    pendingFrameComparison:false,showMap:false,scoped:false
+  });
+  function present(expected,message){
+    const {requested,wake}=prepare(10);
+    assert.equal(requested,expected,message);
+    assert.equal(wake,expected,'fallback wake for '+message);
+    assert.equal(renderer.cameraInputRevision,7,'camera input unchanged');
+  }
+  const key=(event,code='KeyW')=>f.win.emit(event,{code,target:f.canvas});
+  present(true,'initial image');present(false,'idle');
+  key('keydown');present(true,'W pressed');present(false,'unchanged hold');
+  const widgets=f.root.querySelector('.cb-widgets'),w=widgets.querySelector('[data-code=KeyW]');
+  widgets.emit('pointerdown',{pointerId:80,target:w});
+  key('keyup');present(false,'the second source still holds W');
+  f.win.emit('lostpointercapture',{pointerId:80});present(true,'last contact released');
+  f.board.openFull();present(false,'identical crop');
+  key('keydown','KeyD');present(false,'key outside this crop');key('keyup','KeyD');
+  board.changeLoadout('widget-1',{visible:false});present(true,'removed faces');
+  board.changeLoadout('widget-1',{visible:true});present(true,'restored faces');
+  lens.zoom=1;key('keydown');present(false,'full scale uses live buttons');key('keyup');
+  lens.view='follow';lens.zoom=.4;key('keydown');present(false,'ordinary follow view');
 });
 
 test('a live cropped widget shares press tokens, persists, and respects hidden keyboard and loadout changes',()=>{

@@ -77,7 +77,10 @@ export function createViewPrediction(){
     }
     time=now;lastYaw=y;lastPitch=p;
     if(Math.hypot(dy,dp)<=.0006*elapsed){
-      if(!dy && !dp)yaw.rate=yaw.filtered=yaw.streak=pitch.rate=pitch.filtered=pitch.streak=0;
+      // Tiny pointer steps can continue after every earlier projection
+      // has matured. Keep the scores, but start the next stroke at its
+      // measured speed instead of blending in a long-finished pan.
+      if((!dy && !dp) || !count)yaw.rate=yaw.filtered=yaw.streak=pitch.rate=pitch.filtered=pitch.streak=0;
       return still;
     }
     const offset=(count<capacity?(first+count)%capacity:capacity)*stride;
