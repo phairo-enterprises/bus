@@ -40,8 +40,9 @@ export function resolvePinSet(packet,mapId){
 
 // Each pin occupies its own storage key, so edits to different pins in separate tabs coexist.
 // Positions use absolute, Y-up plate geometry units. All angles are radians.
-export function createMinimapPins({storage,events,makeId=()=>crypto.randomUUID()}={}){
-  const maps=new Map(),angles=new Map(),epochs=new Map(),setText=new Map();
+export function createMinimapPins(options){return openPins(options);}
+function openPins({storage,events,makeId=()=>crypto.randomUUID()}={},selectedMap){
+  const maps=new Map(),angles=new Map(),epochs=new Map(),setText=new Map(),editText=new Map();
   let revision=0;
   function forMap(mapId){return maps.get(mapId)??empty;}
   function apply(mapId,id,pin){
@@ -54,8 +55,12 @@ export function createMinimapPins({storage,events,makeId=()=>crypto.randomUUID()
     revision++;
     return pin;
   }
+  function remember(key,text){
+    if(text==null)editText.delete(key);else editText.set(key,text);
+  }
   function readKey(key,value){
     if(!key?.startsWith(prefix))return;
+    remember(key,value);
     try{
       const [mapId,id]=JSON.parse(key.slice(prefix.length));
       idText(mapId);
@@ -82,42 +87,71 @@ export function createMinimapPins({storage,events,makeId=()=>crypto.randomUUID()
   }
   // A replacement set and display angle commit in one write. Per-pin edits
   // stay independent across tabs. Ignore edits made before the last import.
-  function load(){
-    maps.clear();angles.clear();epochs.clear();setText.clear();
-    const edits=[];
+  function load(only){
+    // Read first. A failed storage event must leave the last usable map in
+    // place. JSON quoting plus the comma keeps map prefixes independent.
+    const scoped=only!==undefined,edits=[],sets=[];
+    const rows=scoped?prefix+'['+JSON.stringify(only)+',':prefix;
     for(let i=0;i<storage.length;i++){
       const key=storage.key(i);
-      if(key?.startsWith(prefix))edits.push(key);
-      if(!key?.startsWith(setPrefix))continue;
+      if(key?.startsWith(rows))edits.push([key,storage.getItem(key)]);
+      if(scoped?key!==setPrefix+only:!key?.startsWith(setPrefix))continue;
       try{
         const raw=storage.getItem(key);
-        setText.set(key.slice(setPrefix.length),raw);
+        if(raw==null)continue;
         const {set,epoch}=JSON.parse(raw);
-        install(resolvePinSet(set,key.slice(setPrefix.length)),idText(epoch));
-      }catch{/* Leave legacy pins available after unreadable storage. */}
+        sets.push([resolvePinSet(set,key.slice(setPrefix.length)),idText(epoch),raw]);
+      }catch(error){
+        if(scoped)throw error;
+        // Leave legacy pins available on first open after unreadable storage.
+      }
     }
-    for(const key of edits)readKey(key,storage.getItem(key));
+    if(scoped){
+      maps.delete(only);angles.delete(only);epochs.delete(only);setText.delete(only);
+      for(const key of editText.keys())if(key.startsWith(rows))editText.delete(key);
+    }else{
+      maps.clear();angles.clear();epochs.clear();setText.clear();editText.clear();
+    }
+    for(const [set,epoch,raw] of sets){install(set,epoch);setText.set(set.mapId,raw);}
+    for(const [key,value] of edits)readKey(key,value);
     revision++;
   }
-  if(storage)load();
+  if(storage)load(selectedMap);
   events?.addEventListener('storage',event=>{
     if(event.storageArea!==storage)return;
-    if(event.key===null || event.key.startsWith(setPrefix)){load();return;}
-    readKey(event.key,storage.getItem(event.key));
+    try{
+      if(event.key===null)load();
+      else if(event.key.startsWith(setPrefix))load(event.key.slice(setPrefix.length));
+      else if(event.key.startsWith(prefix))readKey(event.key,storage.getItem(event.key));
+    }catch{/* An unavailable update leaves the last confirmed view intact. */}
   });
   function confirmedWrite(key,text){
     if(text===null)storage.removeItem(key);
     else storage.setItem(key,text);
     if((storage.getItem(key)??null)!==text)throw Error('Pin save could not be confirmed. Reopen pins.');
   }
+  function checkRecord(key,expected){
+    if((storage.getItem(key)??null)!==(expected??null))throw Error('Pin set changed in another tab. Reopen pins.');
+  }
+  function checkMap(mapId,set,text){
+    // A newer tab can edit one pin under the same imported epoch. Compare
+    // the effective set as well as the replacement record on readback.
+    checkRecord(setPrefix+mapId,text);
+    const latest=openPins({storage},mapId).exportSet(mapId);
+    if(JSON.stringify(latest)!==JSON.stringify(set))throw Error('Pin set changed in another tab. Reopen pins.');
+    checkRecord(setPrefix+mapId,text);
+  }
   function persist(mapId,id,value){
     if(!storage)return;
-    // Storage events run later. Stale per-pin writes would otherwise
-    // overwrite newer edits with a record from an inactive epoch.
-    if((storage.getItem(setPrefix+mapId)??null)!==(setText.get(mapId)??null))
-      throw Error('Pin set changed in another tab. Reopen pins.');
-    const epoch=epochs.get(mapId);
-    confirmedWrite(address(mapId,id),!epoch && value===null?null:JSON.stringify(epoch?{epoch,value}:value));
+    // Events arrive later. Only guard this pin (or angle) and its enclosing
+    // replacement, so simultaneous edits to different pins still coexist.
+    const key=address(mapId,id),epoch=epochs.get(mapId),base=setText.get(mapId);
+    const text=!epoch && value===null?null:JSON.stringify(epoch?{epoch,value}:value);
+    checkRecord(key,editText.get(key));
+    checkRecord(setPrefix+mapId,base);
+    confirmedWrite(key,text);
+    checkRecord(setPrefix+mapId,base);
+    remember(key,text);
   }
   function put(record){
     const pin=normalized(record);
@@ -135,10 +169,7 @@ export function createMinimapPins({storage,events,makeId=()=>crypto.randomUUID()
   }
   function importSet(mapId,value,choice){
     const source=resolvePinSet(value,mapId);
-    if(storage){
-      const latest=createMinimapPins({storage}).exportSet(mapId);
-      if(JSON.stringify(latest)!==JSON.stringify(exportSet(mapId)))throw Error('Pin set changed in another tab. Reopen pins.');
-    }
+    if(storage)checkMap(mapId,exportSet(mapId),setText.get(mapId));
     const merged=new Map(forMap(mapId).map(p=>[p.id,p])),conflicts=[];
     for(const pin of source.pins){
       const prior=merged.get(pin.id);
@@ -155,6 +186,7 @@ export function createMinimapPins({storage,events,makeId=()=>crypto.randomUUID()
     if(storage){
       const text=JSON.stringify({set,epoch});
       confirmedWrite(setPrefix+mapId,text);
+      checkMap(mapId,set,text);
       setText.set(mapId,text);
     }
     install(set,epoch);
