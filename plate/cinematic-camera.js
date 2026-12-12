@@ -154,9 +154,12 @@ const withinCourt=(map,p)=>map.id==='backup-strats' && !map.waitRoom && p.x>=-24
 const cellSize=480;
 const cell=(v,start,end)=>Math.max(0,Math.min(Math.ceil((end-start)/cellSize)-1,Math.floor((v-start)/cellSize)));
 const midpoint=(start,end,i)=>(start+cellSize*i+Math.min(end,start+cellSize*(i+1)))/2;
-function zoneAt(map,actor){
+function zoneAt(map,actor,support){
   if(withinCourt(map,actor))return {id:'court'};
-  const p=supportBelow(map,actor);
+  // Rounded X and Z can place grounded feet just under a graded surface.
+  // Start from the sphere centre to keep the actual supporting station.
+  const p=support===undefined?
+    supportBelow(map,actor.grounded?{x:actor.x,y:actor.y-avatarRadius,z:actor.z}:actor):support;
   if(map.id==='backup-strats' && !map.waitRoom && (p?.id==='west-cabinet-gallery'||p?.region==='arcade'))
     return {id:'gallery'};
   if(p && typeof p.id==='string' && !p.drifting){
@@ -201,6 +204,21 @@ function zoneViews(map,zone){
   if(adjacent)shots.push(adjacent);
   return shots.sort(byFramingDistance);
 }
+// A saved view can point back across an unloaded courtyard tile. Rebuild
+// the same sightlines from the stable catalog, including the source grade
+// and slab thickness. Only a remote manual lookup needs this index.
+const catalogPlates=new WeakMap();
+function stationMap(map){
+  const sites=map.space?.populationSites;
+  if(!sites)return map;
+  let plates=catalogPlates.get(sites);
+  if(!plates){
+    plates=sites.map(p=>p.owner?{...p,thickness:p.previewThickness??p.thickness,
+      gradeX:p.previewGradeX??p.gradeX,gradeZ:p.previewGradeZ??p.gradeZ}:p);
+    catalogPlates.set(sites,plates);
+  }
+  return {...map,space:{...map.space,plates}};
+}
 function lookupZone(map,id){
   const [type,name,a,b]=id.split('/');
   if((type==='court' || type==='gallery') && map.id==='backup-strats')return {id:type};
@@ -208,7 +226,7 @@ function lookupZone(map,id){
     return {id,name:map.name??map.id,x:name*cellSize,y:a*cellSize,z:b*cellSize};
   if(type!=='plate' || !Number.isSafeInteger(+a) || !Number.isSafeInteger(+b))return null;
   const match=p=>encodeURIComponent(p.id)===name;
-  const p=map.space?.plates?.find(match)??map.space?.populationSites?.find(match);
+  const p=map.space?.plates?.find(match);
   if(!p || +a<0 || +b<0 || +a>=Math.ceil((p.maxX-p.minX)/cellSize) || +b>=Math.ceil((p.maxZ-p.minZ)/cellSize))return null;
   const x=midpoint(p.minX,p.maxX,+a),z=midpoint(p.minZ,p.maxZ,+b);
   return {id,sourceId:p.id,name:p.name??p.id,x,y:plateFloorAt(p,x,z),z,across:p.maxZ-p.minZ>p.maxX-p.minX};
@@ -236,8 +254,8 @@ export function createCinematicCamera(){
       id,name,adjustable:true,eye:{x:x+normalX*610,y:y-263,z:z+normalZ*610},target:{x,y:y-42,z}
     }));
   }
-  function refresh(actor){
-    const zone=zoneAt(map,actor);
+  function refresh(actor,support){
+    const zone=zoneAt(map,actor,support);
     if(zone.id===zoneId)return;
     zoneId=zone.id;nearby=zoneViews(map,zone);
   }
@@ -245,8 +263,13 @@ export function createCinematicCamera(){
     if(typeof id!=='string' || !id || id==='auto' || !map)return null;
     const existing=tracks.find(s=>s.id===id)??stations.find(s=>s.id===id)??nearby.find(s=>s.id===id);
     if(existing)return existing;
-    const zone=lookupZone(map,id.slice(0,id.lastIndexOf('/')));
-    return zone && zoneViews(map,zone).find(s=>s.id===id);
+    const key=id.slice(0,id.lastIndexOf('/'));
+    const source=stationMap(map);
+    const zone=lookupZone(source,key);
+    if(zone)return zoneViews(source,zone).find(s=>s.id===id);
+    // Runtime additions such as a chat slab only exist in the live map.
+    const live=source!==map && lookupZone(map,key);
+    return live && zoneViews(map,live).find(s=>s.id===id);
   }
   function choices(id){
     if(subject && map)refresh(subject);
@@ -260,7 +283,7 @@ export function createCinematicCamera(){
     return list;
   }
   function select(state,id,opening,aspect){
-    const {actor}=state;
+    const {actor}=state,previous=subject;
     observe(actor,opening);
     map=state.map;
     if(!opening && id && id!=='auto'){
@@ -268,12 +291,13 @@ export function createCinematicCamera(){
       if(shot)return current=shot.frames?atTick(shot,state.mapTick??0):shot;
     }
     const at={x:actor.x,y:actor.y-avatarRadius,z:actor.z??0};
-    const usable=s=>inFrame(s,at,aspect) && clearCameraSight(map,s.eye,at);
+    const usable=(s,p=at)=>inFrame(s,p,aspect) && clearCameraSight(map,s.eye,p);
     const route=opening && state.openingActivity;
     const change=route && lastRoute && route.finished!==lastRoute.finished;
     if(route)lastRoute=route;
     if(current && !change && usable(current))return current;
-    refresh(actor);
+    const floor=supportBelow(map,at);
+    refresh(actor,actor.grounded?floor:undefined);
     const options=nearby;
     if(zoneId==='court' && change){
       const i=entranceRoute.get(route.last?.name??route.name);
@@ -283,25 +307,55 @@ export function createCinematicCamera(){
     }
     // Prefer cover of the incoming leg. A nearer view of a single point
     // must not cause rapid cuts when crossing adjacent cabinet boundaries.
-    const next=route?.target && {...route.target,y:430-avatarRadius};
-    let candidate;
-    for(const shot of options){
-      if(!usable(shot))continue;
-      candidate??=shot;
-      if(!next || inFrame(shot,next,aspect) && clearCameraSight(map,shot.eye,next))return current=shot;
+    let near,next=route?.target && {...route.target,y:430-avatarRadius};
+    if(!opening && current && previous){
+      // At a forced cut check the actual travel direction, including ramps.
+      // A shot covering one or two ball diameters past a boundary avoids
+      // an immediate reverse cut. Never pan a held eye or extrapolate a warp.
+      const x=actor.x-previous.x,y=actor.y-previous.y,z=at.z-(previous.z??0);
+      const distance=Math.hypot(x,y,z);
+      if(distance && distance<=cellSize){
+        const ahead=k=>({x:at.x+x*k,y:at.y+y*k,z:at.z+z*k});
+        near=ahead(2*avatarRadius/distance);
+        next=ahead(4*avatarRadius/distance);
+      }
     }
-    if(candidate)return current=candidate;
+    const ramp=floor && (floor.gradeX || floor.gradeZ || floor.nookTrack)?floor:null;
+    const height=ramp && plateFloorAt(ramp,at.x,at.z);
+    // A rounded pose can just clear a lip for one frame. At a cut also
+    // verify the centre ray at the continuous support height.
+    const contact=near && ramp && actor.grounded!==false && height!==actor.y && Math.abs(height-actor.y)<avatarRadius
+      ?{...at,y:height-avatarRadius}:null;
+    let candidate,leg;
+    const covers=shot=>{
+      candidate??=shot;
+      if((near && !usable(shot,near)) || (contact && !usable(shot,contact)))return false;
+      leg??=shot;
+      return !next || usable(shot,next);
+    };
+    for(const shot of options)if(usable(shot) && covers(shot))return current=shot;
+    if(leg)return current=leg;
     // In a cramped passage, acquire a fixed eye *inside* the opening.
     // Keep that pose on subsequent frames until the subject leaves it.
     // Under a low bridge the horizontal shoulder ray may be the only
     // opening. Even the last resort must frame a complete 32-unit sphere.
+    // On an uphill exit the far end of a level eye can be buried under
+    // the ramp. Measure lift from the higher floor within that same slab.
     for(const reach of [224,96,3*avatarRadius])for(const lift of [reach/3,0]){
       for(const [dx,dz] of [[0,1],[1,0],[0,-1],[-1,0]]){
         const eye={x:at.x+reach*dx,y:at.y-lift,z:at.z+reach*dz};
-        if(clearCameraSight(map,eye,at))return current={id:'passage',name:map.name,eye,target:at,adjustable:true};
+        if(ramp && plateContains(ramp,eye.x,eye.z)){
+          eye.y+=Math.min(0,plateFloorAt(ramp,eye.x,eye.z)-height);
+        }
+        if(!clearCameraSight(map,eye,at))continue;
+        const shot={id:'passage',name:map.name,eye,target:at,adjustable:true};
+        if(!near || covers(shot))return current=shot;
       }
     }
-    return current=options[0];
+    // No eye can see a centre inside a solid. Keep a framed view while
+    // crossing the overlap instead of alternating blind stations.
+    if(!candidate && current && inFrame(current,at,aspect))return current;
+    return current=leg??candidate??options.find(s=>inFrame(s,at,aspect))??options[0];
   }
   function frame(camera,center,state,id,opening,aspect){
     const shot=select(state,id,opening,aspect);

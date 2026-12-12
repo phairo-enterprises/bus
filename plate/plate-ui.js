@@ -1790,7 +1790,8 @@ function openLocalPlay(commandId){
       return ticks?raceTime(ticks):null;
     },
     runCourse,snapshot,
-    resume:metadata.resume?()=>{
+    resume:metadata.resume || (demoSave?.pendingCheckpoint && savedLocalPlayer())?()=>{
+      if(!demoSave?.canCheckpoint)return;
       const snapshot=savedLocalPlayer();
       if(snapshot && world.restore(snapshot)){closeDialog();takeControl();rememberLocalPlayer=true;}
     }:null,
@@ -4135,7 +4136,10 @@ function frame(time) {
   const sceneInterval=state.mode==='play'?courtyardInterval(time,state,renderer.viewAngles(),[canvas.clientWidth,canvas.clientHeight,
     devicePixelRatio,ObservationMap.mode,ObservationMap.visibility,scoped,reviveOptics.power,reviveOptics.focus,
     reducedMotion.matches,obscured,liveFeed,game.driving.revision]):0;
-  const interval=courtyardTour?.active?32:program || liveFeed?0:obscured?100:regularCourt?sceneInterval:0;
+  // Keep the opening camera live behind the transparent keyboard.
+  const interval=courtyardTour?.active?32:
+    program || liveFeed || openingCamera && !panel.open && !lessonOpen && !newsroom.expanded?0:
+    obscured?100:regularCourt?sceneInterval:0;
   // Keep the displayed courtyard behind a static menu. A software GPU can
   // otherwise spend every available frame repainting it while a player types.
   // Camera changes preview immediately; live sources and program views run on.
@@ -4153,7 +4157,8 @@ function frame(time) {
   if(!hollow.visible)updateHud(local);
   // A cinematic uses the vision layer's exact lens for the gaps. The
   // movable dock, its saved pins and per-pane zoom belong to ordinary play.
-  const film=!program && !hollow.visible && !obscured && !scoped && !newsroom.expanded &&
+  // The transparent keyboard owns input. Only a separate screen or lesson hides the director layer.
+  const film=!program && !hollow.visible && !panel.open && !lessonOpen && !scoped && !newsroom.expanded &&
     (mapAvailable || state.mode==='demo') && renderer.viewState().view==='director';
   if(root.dataset.cinematicProjection!==String(film)){
     root.dataset.cinematicProjection=String(film);

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createLocalDemoSave} from '../plate/local-demo-save.js';
+import {createLocalDemoSave,localPlayerKey} from '../plate/local-demo-save.js';
+import {acceptAndroidPort} from '../plate/live-car.js';
 import {createWorldSandbox} from '../plate/world-sandbox.js';
 import {createPlateGame} from '../plate/plate-runtime.js';
 
@@ -166,5 +167,46 @@ test('an existing hosted native checkpoint resumes without opting into the local
     assert.equal(db.reads,0);
     assert.equal(browser.localStorage.getItem('max.local-demo.enabled.v1'),null);
     if(continuing)assert.equal(browser.localStorage.getItem(key),'{"tick":6}');
+  }
+});
+
+test('a late Android port restores local progress once, without local-server opt-in or implicit writes',async()=>{
+  for(const timing of ['before start','after start','deleted','fresh','disabled storage']){
+    let timers=0,subscriptions=0,checkpoint;
+    const db=service(),browser=Object.assign(new EventTarget(),device('https://backupstrats.com'),{
+      document:new EventTarget(),setInterval(){return ++timers;}
+    });
+    browser.top=browser;
+    browser.location.pathname='/';
+    const original='{"tick":5}';
+    if(timing!=='fresh')browser.localStorage.setItem(localPlayerKey,original);
+    const save=createLocalDemoSave(browser,db.call);
+    await save.initialize();
+    const start=()=>save.start({onSavePlayer(fn){subscriptions++;checkpoint=fn;}},()=>save.retainPlayer({tick:6}));
+    if(timing!=='before start')start();
+    if(timing==='deleted')browser.localStorage.removeItem(localPlayerKey);
+    const getItem=browser.localStorage.getItem;
+    if(timing==='disabled storage')browser.localStorage.getItem=()=>{throw Error('unavailable');};
+    const offer={isTrusted:true,source:null,data:'max.android.v1',ports:[{postMessage(){}}]};
+    assert.equal(acceptAndroidPort(browser,{...offer,isTrusted:false}),false);
+    browser.dispatchEvent(new Event('max-android-ready'));
+    assert.equal(save.canCheckpoint,false);
+    assert.equal(save.pendingCheckpoint,timing!=='fresh');
+    assert.equal(timers,0);
+    assert.equal(acceptAndroidPort(browser,offer),true);
+    if(timing==='before start')start();
+    assert.equal(acceptAndroidPort(browser,offer),false);
+    const resumes=timing==='before start' || timing==='after start';
+    assert.equal(save.canCheckpoint,resumes,timing);
+    assert.equal(save.pendingCheckpoint,false);
+    assert.equal(save.enabled,false);
+    assert.equal(timers,Number(resumes));
+    assert.equal(subscriptions,Number(resumes));
+    assert.equal(getItem(localPlayerKey),['fresh','deleted'].includes(timing)?null:original);
+    checkpoint?.();
+    await save.flush();
+    if(resumes)assert.equal(getItem(localPlayerKey),'{"tick":6}');
+    assert.equal(getItem('max.local-demo.enabled.v1'),null);
+    assert.equal(db.reads,0);
   }
 });

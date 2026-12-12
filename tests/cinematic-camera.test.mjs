@@ -1,7 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
+import {readFileSync} from 'node:fs';
+import {TERRAIN_CHUNKS} from '../plate/courtyard-catalog.js';
 import {createPlateGame} from '../plate/plate-runtime.js';
+import {BASIS_SCALE} from '../plate/plate-movement.js';
+import {plateFloorAt} from '../plate/tectonic-plates.js';
 import {cameraStations,createCinematicCamera,cinematicFov,clearCameraSight} from '../plate/cinematic-camera.js';
 import {createCameraAim} from '../plate/camera-aim.js';
 import {createCameraViewState,pixelPose} from '../plate/plate-camera.js';
@@ -22,6 +26,14 @@ function fixture(state,aspect=16/9){
   return {cinema,camera,center,draw};
 }
 
+function assertVisible(camera,{x,y,z}){
+  const body=new T.Vector3(x,16-y,z).applyMatrix4(camera.matrixWorldInverse);
+  for(const [coordinate,f] of [[body.x,0],[body.y,5]]){
+    const p=camera.projectionMatrix.elements[f];
+    assert.ok(-body.z-Math.abs(coordinate*p)>=16*Math.hypot(1,p),'whole sphere in frame');
+  }
+}
+
 test('opening activities hold registered sightlines across cabinet boundaries in portrait and landscape',()=>{
   for(const [deviceId,route] of [[undefined,.3],['subgame-8',.3],['drive-revive',.6],['propeller-ride',.3],['propeller-ride',.96]]){
     const game=createPlateGame(null,{openingActivities:true,demoRandom:()=>route});
@@ -37,11 +49,7 @@ test('opening activities hold registered sightlines across cabinet boundaries in
           const pose=view.camera.matrixWorld.elements;
           assert.ok(clearCameraSight(state.map,shot.eye,{x,y:y-16,z}));
           assert.ok(view.camera.position.distanceTo(new T.Vector3(x,16-y,z))>500);
-          const body=new T.Vector3(x,16-y,z).applyMatrix4(view.camera.matrixWorldInverse);
-          for(const [coordinate,f] of [[body.x,0],[body.y,5]]){
-            const p=view.camera.projectionMatrix.elements[f];
-            assert.ok(-body.z-Math.abs(coordinate*p)>=16*Math.hypot(1,p),'whole sphere in frame');
-          }
+          assertVisible(view.camera,state.actor);
           if(view.id===shot.id){
             assert.deepEqual(pose,view.previous,'shot eye and aim remain stationary while the actor moves');
           }else{
@@ -182,4 +190,110 @@ test('zones offer ordered viewpoints and a recoverable cross-zone shot without a
   assert.deepEqual(other.camera.position.toArray(),origin);
   assert.equal(other.cinema.has('plate/removed/0/0/0'),false);
   assert.equal(other.cinema.has({}),false);
+});
+
+test('fixed stations recover the same neighbour and ramp grade after courtyard tiles unload',async t=>{
+  let reads=0;
+  const game=createPlateGame(null,{readTerrainTile:async id=>{
+    reads++;
+    return JSON.parse(readFileSync(new URL('..'+TERRAIN_CHUNKS[id].url,import.meta.url)));
+  }});
+  t.after(()=>game.destroy());
+  game.start({mode:'play'});
+  async function visit(x){
+    game.placeActor({x,y:430,z:6730},{arrival:true});
+    await new Promise(resolve=>setImmediate(resolve));
+    game.step();
+    return game.getState();
+  }
+  const origin=await visit(-5057),view=fixture(origin);
+  view.draw(origin);
+  const neighbour=view.cinema.choices().find(s=>s.name==='From hollow-K3-PORT_C2-x-1');
+  assert.ok(neighbour);
+  const ramp=view.draw(origin,'plate/quarry-descent/0/0/0');
+  assert.equal(ramp.id,'plate/quarry-descent/0/0/0');
+  const away=await visit(2000),restored=fixture(away),before=reads;
+  for(const id of ['hollow-K3-PORT_C2-x-1','quarry-descent']){
+    assert.ok(origin.map.space.plates.some(p=>p.id===id));
+    assert.ok(!away.map.space.plates.some(p=>p.id===id));
+  }
+  for(const saved of [neighbour,ramp]){
+    assert.ok(restored.cinema.has(saved.id));
+    const shot=restored.draw(away,saved.id);
+    assert.equal(shot.id,saved.id);
+    assert.deepEqual(shot.eye,saved.eye);
+    assert.deepEqual(shot.target,saved.target);
+  }
+  assert.equal(reads,before);
+});
+
+test('forced cuts cover the approaching deck or passage through real zone crossings',t=>{
+  for(const id of ['creator-edge-promenade','mountain-window-floor','undercourt-back-bank']){
+    const across=id==='undercourt-back-bank';
+    const game=createPlateGame(null,{cameraBasis:()=>across?{rightX:BASIS_SCALE,rightZ:0}:{rightX:0,rightZ:BASIS_SCALE}});
+    t.after(()=>game.destroy());
+    const initial=game.start({mode:'play'}),p=initial.map.space.plates.find(p=>p.id===id);
+    const x=across?p.minX:(p.minX+p.maxX)/2,z=across?(p.minZ+p.maxZ)/2:p.minZ;
+    game.placeActor({x,y:p.floor,z},{arrival:true});
+    game.step();game.press('right');
+    const views=[16/9,390/844].map(aspect=>({...fixture(initial,aspect),cuts:0}));
+    const end=across?p.maxX:p.maxZ;
+    for(let i=0;i<1600;i++){
+      const state=game.getState();
+      state.actor=pixelPose(state.actor);
+      const {x,y,z}=state.actor,distance=across?x:z;
+      if(distance>end)break;
+      assert.equal(y,p.floor);
+      for(const view of views){
+        const shot=view.draw(state);
+        assertVisible(view.camera,state.actor);
+        assert.ok(clearCameraSight(state.map,shot.eye,{x,y:y-16,z}));
+        if(shot===view.previous)continue;
+        if(view.previous){
+          assert.ok(distance-view.start>=32,id+' holds for a whole avatar diameter');
+          view.cuts++;
+        }
+        view.start=distance;view.previous=shot;
+      }
+      game.step();
+    }
+    for(const view of views)assert.ok(view.cuts>=3,id+' traversed several stations');
+  }
+});
+
+test('uphill exits keep a framed camera through solid overlaps and rounded tunnel seams',t=>{
+  for(const [id,x,z,rightX,rightZ,ticks] of [
+    ['basin-panel-1-1',-10028.5,-13525,0,-BASIS_SCALE,155],
+    ['nook-split-mountain-horn-1-2',-3482,-6590,43,-1023,370]
+  ]){
+    const game=createPlateGame(null,{cameraBasis:()=>({rightX,rightZ})});
+    t.after(()=>game.destroy());
+    const initial=game.start({mode:'play'}),p=initial.map.space.plates.find(p=>p.id===id);
+    game.placeActor({x,y:plateFloorAt(p,x,z),z},{arrival:true});
+    game.step();game.press('right');
+    const views=[16/9,390/844].map(aspect=>fixture(initial,aspect));
+    for(let i=0;i<ticks;i++){
+      game.step();
+      const state=game.getState();
+      state.actor=pixelPose(state.actor);
+      const {actor}=state,at={x:actor.x,y:actor.y-16,z:actor.z};
+      assert.equal(actor.grounded,true);
+      for(const view of views){
+        const shot=view.draw(state);
+        assertVisible(view.camera,actor);
+        if(clearCameraSight(state.map,at,at)){
+          assert.ok(clearCameraSight(state.map,shot.eye,at));
+        }else{
+          // The basin trace starts inside a rim wall. No visible centre
+          // ray exists inside the wall. Avoid picking a new blind angle.
+          assert.equal(id,'basin-panel-1-1');
+          if(view.previous)assert.equal(shot,view.previous);
+        }
+        if(shot===view.previous)continue;
+        if(view.previous)assert.ok(view.z-actor.z>=32,id+' crosses the seam without a reverse cut');
+        view.z=actor.z;view.previous=shot;
+      }
+    }
+    for(const view of views)assert.ok(view.z<z-32);
+  }
 });

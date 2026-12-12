@@ -73,9 +73,12 @@ export function createRenderBorders(T) {
     }
     n.children.length=object.children.length;
   }
-  function cluster(children) {
-    if(children.length===1)return children[0];
+  // A wholly rejected static branch is a contiguous range in traversal
+  // order. Skip the interior nodes and visit each root exactly once.
+  function cluster(children,roots=[]) {
+    if(children.length===1){roots.push(children[0].object);return children[0];}
     const n=node(null);
+    n.roots=roots;n.first=roots.length;
     for(const child of children){n.box.union(child.box);n.screenSized||=child.screenSized;}
     if(children.length>8){
       n.box.getSize(span);
@@ -83,8 +86,12 @@ export function createRenderBorders(T) {
       const mid=c=>c.box.min[axis]+c.box.max[axis];
       children.sort((a,b)=>mid(a)-mid(b));
       const half=Math.floor(children.length/2);
-      n.children=[cluster(children.slice(0,half)),cluster(children.slice(half))];
-    }else n.children=children;
+      n.children=[cluster(children.slice(0,half),roots),cluster(children.slice(half),roots)];
+    }else{
+      n.children=children;
+      for(const child of children)roots.push(child.object);
+    }
+    n.end=roots.length;
     return n;
   }
   function add(object,dynamic=true) {
@@ -249,8 +256,9 @@ export function createRenderBorders(T) {
     return mask;
   }
   function exclude(n){
-    if(n.object)rejected.add(n.object);
-    else for(const child of n.children)exclude(child);
+    if(n.object){rejected.add(n.object);return;}
+    const {roots,end}=n;
+    for(let i=n.first;i<end;i++)rejected.add(roots[i]);
   }
   function view(camera,w,h,includeFar=true,volume=null) {
     rejected.clear();
