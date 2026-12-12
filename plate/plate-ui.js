@@ -1709,7 +1709,7 @@ function openLinkPlates(selectedId) {
 function openSnapshots() {
   if(commandBoard){
     if(panel.open)closeDialog();
-    openDevelopmentCommands(startFeature('Saved work'));
+    openDevelopmentCommands({...startFeature('Saved work'),movementLibrary});
     return;
   }
   openDialog('snapshots','Scene snapshots',createSnapshotPanel(snapshot=>{

@@ -122,7 +122,7 @@ export function createPlateGame(canvas, options={}) {
   let loadingMap=null,failedMap=null;
   let controller='demo', actorName='Gravy Guy', tick=0, mapTick=0;
   let admitLocalStep=options.admitLocalStep, movementTick=0;
-  let movementSample=null, parkedMovement=null, steppingBranch=false, runningBranch=false;
+  let movementSample=null, prepareMovement=null, parkedMovement=null, steppingBranch=false, runningBranch=false;
   let selected=deviceById.get('subgame-0');
   let boarded=null,seatTicks=0;
   function positionAtSeat() {
@@ -1180,9 +1180,10 @@ export function createPlateGame(canvas, options={}) {
       if(!climbing && (!spy || !stepSpyWeb(actor,input,activeHeld,skills,plan,map,scale,frame))){
         const sharedInput=spy && !actor.grounded && input.dash?{...stepInput,dash:false}:stepInput;
         const wasGrounded=actor.grounded;
+        const sample=localRider && prepareMovement?.(actor,plan,map,limitX,skills,basis,frame,tick);
         stepPlateBody(actor,sharedInput,plan,map,limitX,skills,basis,frame,tick,playbackScript?turnOutcome:null);
         if(playbackScript)turnOutcome.landing ||= !wasGrounded && actor.grounded;
-        if(localRider)movementSample?.(tick,actor,sharedInput);
+        if(localRider)movementSample?.(tick,actor,sharedInput,sample);
         if(spy)catchSpySurface(actor,map,scale,[x,y,z]);
       }
     }
@@ -1425,7 +1426,7 @@ export function createPlateGame(canvas, options={}) {
     warmTerrain,finishPreparation:playClock.prepared,get preparingTerrain(){return Boolean(stream?.loading || warmCourse || loadingMap);},
     get preparationPending(){return playClock.preparationPending;},
     getMovementSource:()=>structuredClone(sources.get(worldFlight ? worldFlightPlan : movement)), setCourtyardGravity,setWorldFlight,setClutchForced,
-    freezeMovement,stepMovementBranch,runMovementBranch,get runningMovementBranch(){return runningBranch;},returnMovement,onMovementSample(fn){movementSample=fn;},
+    freezeMovement,stepMovementBranch,runMovementBranch,get runningMovementBranch(){return runningBranch;},returnMovement,onMovementSample(fn,prepare){movementSample=fn;prepareMovement=prepare;},
     advanceCityDrift,onBeforePlateDeparture,visitForUtterance,capturePlateBody,validPlateBody,spawnPlateBodyAt,resumePlateBody,
     standingOnCityWorkshop:id=>supportingWorkshop()?.travel?.city.exampleId===id};
 }

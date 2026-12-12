@@ -94,6 +94,20 @@ export function openDevelopmentCommands(ctx,note=''){
         const {openComparisonSequences}=await import('./frame-comparison-sequence-commands.js');
         if(current() && selectedScene()===file)openComparisonSequences(ctx,scene,()=>refresh());
       }},
+      ...(scene?.sharedPlate?.nativeRecording?.details?.length?[{
+        id:'native-analysis',label:'Inspect replay divergence',run:async()=>{
+          const here=ctx.currentVisit();
+          const {openNativeAnalysis}=await import('./native-analysis-commands.js');
+          if(here() && selectedScene()===file)openNativeAnalysis(ctx,scene,refresh,()=>selectedScene()===file);
+        }
+      }]:[]),
+      ...(scene?.sharedPlate?.nativeRecording?.format==='wf-courtyard-movement-2'?[{
+        id:'native-trials',label:'Compare movement variants',run:async()=>{
+          const here=ctx.currentVisit();
+          const {openNativeTrials}=await import('./native-trial-commands.js');
+          if(here() && selectedScene()===file)openNativeTrials(ctx,scene,refresh,file);
+        }
+      }]:[]),
       {id:'pins',label:'Edit minimap pins',disabled:!ctx.pinsAvailable(),run:()=>ctx.openPins(()=>refresh())}
     ]});
 }

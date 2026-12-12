@@ -1,0 +1,259 @@
+import {PLATE_HZ,PLATE_SCALE,BASIS_SCALE,GRAVY_PHYSICS_REVISION,MOVEMENT_COMPONENTS,compileMovement,stepPlateBody} from './plate-movement.js';
+import {sceneEnvironment} from './scene-environment.js';
+import {replayDigest} from './replay-digest.js';
+import {captureNativeWindow,nativeGeometry,requireNativeWindow} from './native-replay-geometry.js';
+
+const plan=compileMovement(MOVEMENT_COMPONENTS.gravy);
+const abilities={groundJump:true,airJump:true,groundDash:true,airDash:true};
+const identity={
+  environment:sceneEnvironment('backup-strats'),
+  component:{id:plan.id,revision:GRAVY_PHYSICS_REVISION,definition:replayDigest(JSON.stringify(plan)),abilities},
+  numeric:{hz:PLATE_HZ,positionScale:PLATE_SCALE,basisScale:BASIS_SCALE}
+};
+export function nativeReplayIdentity(){return structuredClone(identity);}
+export const poseKeys=Object.freeze(['x','y','z','vx','vy','vz','lookX','lookZ']);
+const eyeKeys=['lookX','lookZ','facing','lookPitch','lookRoll','eyeManeuver','clutchForced'];
+const rollingSeed=Symbol('rolling native seed');
+const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+const integer=Number.isSafeInteger;
+const time=n=>integer(n)&&n>=0;
+const supportedBody=body=>body && poseKeys.every(key=>integer(body[key])) &&
+  !body.nookRide && !body.nookCatch && !body.voidTrail && !body.pendingLip;
+
+// A partial seed is missing evidence. Letting the simulator default one of
+// these values could turn missing data into a misleading first difference.
+function requireSeed(body){
+  const boolean=value=>typeof value==='boolean';
+  const check=(value,names,valid,prefix='')=>{
+    for(const name of names){
+      if(!value || !Object.hasOwn(value,name))throw Error('Missing authoritative seed field '+prefix+name+'.');
+      if(!valid(value[name]))throw Error('Invalid authoritative seed field '+prefix+name+'.');
+    }
+  };
+  check(body,[...poseKeys,'facing','coyote','rollRemainderX','rollRemainderZ','dashTicks'],integer);
+  check(body,['grounded','clutchActive','clutchForced','airJumpSpent','airDashSpent'],boolean);
+  check(body,['motion'],m=>m===null || (typeof m==='object' && !Array.isArray(m)));
+  if(body.dashTicks)check(body,['dashX','dashZ'],integer);
+  if(body.motion){
+    check(body.motion,['speed','gainBlend','gear','retainedSpeed','retainedGear','retentionTicks',
+      'dirX','dirZ','remainderX','remainderZ','scanLength','activeCode','retainUntil','nextAdmission','blendLength'],integer,'motion.');
+    check(body.motion,['samples','pending','followup'],Array.isArray,'motion.');
+    check(body.motion,['startup','scanStartup','steering'],boolean,'motion.');
+    check(body.motion,['sampleStick','activeStick'],stick=>stick===null ||
+      [stick?.x,stick?.z,stick?.strength].every(integer),'motion.');
+  }
+}
+
+// A pose change from a camera gesture is an admitted event. A relocation,
+// velocity edit or gear change cannot silently become an input to replay.
+export function applyView(body,view) {
+  for(const key of eyeKeys){
+    if(Object.hasOwn(view,key))body[key]=view[key];
+    else delete body[key];
+  }
+}
+function viewChange(previous,seed){
+  const body=JSON.parse(previous),next=JSON.parse(seed);
+  const view=Object.fromEntries(eyeKeys.filter(k=>Object.hasOwn(next,k)).map(k=>[k,next[k]]));
+  applyView(body,view);
+  return same(body,next)?view:null;
+}
+
+function incompatible(value){
+  if(!same(value?.environment,identity.environment))
+    return 'Missing courtyard environment '+(value?.environment?.mapId??'map')+' · '+(value?.environment?.revision??'revision')+'.';
+  if(!same(value?.component,identity.component))
+    return 'Missing native movement component '+(value?.component?.id??'identity')+' · revision '+(value?.component?.revision??'unknown')+
+      ' · definition '+(value?.component?.definition??'unknown')+'.';
+  if(!same(value?.numeric,identity.numeric))return 'Unsupported native timebase or fixed-point scale.';
+}
+
+// The proof covers the complete pre/post body (including pending blends and
+// integer remainders), the accepted input row and the exact sweep identity.
+function proof(step,row,before,after){
+  return replayDigest(JSON.stringify([step.frame,step.worldTick,step.basis,step.nookEngage,step.collision,row,before,after]));
+}
+// Both paths enter the same native primitive with private data. The outcome
+// is the runtime contact signal. A landing requires a transition to grounded.
+export function stepNativeReplay(step,row,body,geometry,inputFromRow,component=plan,trial=false){
+  if(!geometry)throw Error('Missing collision dependency '+(step.collision??'identity')+'.');
+  if(!supportedBody(body))throw Error('Missing or unsupported authoritative seed.');
+  if(!row)throw Error('Missing retained input.');
+  if(!time(step.frame) || !time(step.worldTick) || typeof step.nookEngage!=='boolean')throw Error('Missing native admission clocks or clutch event.');
+  const basis=step.basis;
+  if(!basis || ![basis.rightX,basis.rightZ].every(n=>integer(n) && Math.abs(n)<=BASIS_SCALE) ||
+      typeof basis.invertedPitch!=='boolean')throw Error('Missing input basis.');
+  if(step.view)applyView(body,step.view);
+  const before=JSON.stringify(body);
+  const input=inputFromRow(row);
+  input.nookEngage=step.nookEngage;
+  requireNativeWindow(geometry,body,input,component,trial);
+  const grounded=body.grounded,outcome={contact:false};
+  stepPlateBody(body,input,component,geometry.map,geometry.maxX,abilities,basis,step.frame,step.worldTick,outcome);
+  if(!supportedBody(body))throw Error('Unsupported rail, lip transfer or void transition.');
+  const events={contact:outcome.contact,landing:!grounded && body.grounded};
+  if(trial)return events;
+  if(typeof step.proof!=='string' || !step.proof)throw Error('Missing authoritative proof.');
+  const actual=proof(step,row,before,JSON.stringify(body));
+  if(!poseKeys.every((key,i)=>body[key]===row[i+1]) || step.proof!==actual){
+    // Keep a failed simulation outside the verified body path. A later seek
+    // can repeat the dependency message but cannot present this pose as exact.
+    const error=Error('Native simulation diverged from the authoritative state or accepted inputs.');
+    error.divergence={tick:step.tick,pose:poseKeys.map(key=>body[key]),proof:actual,events};
+    throw error;
+  }
+  return events;
+}
+
+export function nativeExactReplay(saved,details,inputFromRow) {
+  const steps=new Map(),collisions=new Map(),verified=new Map();
+  let previous=null, lastSweep=null, lastGeometry=null;
+  let geometryBytes=0,foreign=null;
+  const budget=16*1024*1024;
+  function prepare(actor,component,map,maxX,skills,basis,frame,worldTick){
+    // The observer is read-only and cannot veto admission or alter movement.
+    try{
+      const clocks={frame,worldTick,basis:basis && {
+        rightX:basis.rightX,rightZ:basis.rightZ,invertedPitch:Boolean(basis.invertedPitch)}};
+      if(foreign)return {...clocks,boundary:foreign.reason};
+      if(map.id!==identity.environment.mapId)return {...clocks,boundary:'Unsupported native environment '+map.id+'.'};
+      if(!same(component,plan) || !same(skills,abilities))
+        return {...clocks,boundary:'Unsupported movement component '+component.id+' or abilities.',
+          component:{id:component.id,definition:replayDigest(JSON.stringify(component)),abilities:structuredClone(skills)}};
+      if(!supportedBody(actor) || !map.space?.plates || map.depthCourse || map.slopes?.length)
+        return {...clocks,boundary:'Unsupported native interaction, rail, lip transfer or void history.'};
+      const sweep=captureNativeWindow(map,maxX,actor);
+      if(sweep!==lastSweep){
+        const size=new TextEncoder().encode(sweep).length;
+        if(size>65536)return {boundary:'Native collision window exceeds the recording limit.'};
+        const digest=replayDigest(sweep);
+        lastSweep=sweep;lastGeometry={digest,data:JSON.parse(sweep),size};
+      }
+      if(!collisions.has(lastGeometry.digest) && geometryBytes+lastGeometry.size>budget)
+        return {boundary:'Native collision history exceeds the retention limit.'};
+      return {...clocks,pre:JSON.stringify(actor),geometry:lastGeometry};
+    }catch(error){return {boundary:'Native capture unavailable · '+error.message};}
+  }
+  function retain(step,geometry){
+    if(geometry){
+      let item=collisions.get(geometry.digest);
+      if(!item){
+        const size=geometry.size??new TextEncoder().encode(JSON.stringify(geometry.data)).length;
+        collisions.set(geometry.digest,item={...geometry,size,count:0});
+        geometryBytes+=size;
+      }
+      item.count++;
+    }
+    steps.set(step.tick,step);
+  }
+  function record(row,body,input,sample){
+    const tick=row[0];
+    const boundary=reason=>{
+      previous=null;
+      const {frame,worldTick,basis,component}=sample;
+      retain({tick,boundary:reason,frame,worldTick,basis,nookEngage:Boolean(input.nookEngage),...(component?{component}:{})});
+    };
+    if(sample.boundary)return boundary(sample.boundary);
+    if(!sample.geometry || !supportedBody(body))return boundary('Unsupported rail, lip transfer or void transition.');
+    const {pre,frame,worldTick,basis,geometry}=sample;
+    const step={tick,frame,worldTick,basis,nookEngage:Boolean(input.nookEngage),collision:geometry.digest};
+    if(!previous || previous.tick+1!==tick)step.seed=JSON.parse(pre);
+    else if(previous.frame+1!==frame || previous.worldTick+1!==worldTick)return boundary('Native admission clock changed.');
+    else if(previous.after!==pre){
+      step.view=viewChange(previous.after,pre);
+      if(!step.view)return boundary('External body change before movement.');
+    }
+    const after=JSON.stringify(body);
+    step.proof=proof(step,row,pre,after);
+    // Retain the rolling seed locally. Files only need one seed per interval.
+    Object.defineProperty(step,rollingSeed,{value:pre});
+    retain(step,geometry);
+    previous={tick,frame,worldTick,after};
+  }
+  function geometryFor(step){
+    const entry=collisions.get(step.collision);
+    if(!entry)return null;
+    if(entry.conflicts)throw Error('Ambiguous collision dependency '+entry.digest+'.');
+    if(!entry.resolved){
+      if(replayDigest(JSON.stringify(entry.data))!==entry.digest)throw Error('Changed collision dependency '+entry.digest+'.');
+      entry.resolved=nativeGeometry(entry.data,identity.environment.mapId);
+    }
+    return entry.resolved;
+  }
+  function inspect(tick){
+    const target=steps.get(tick);
+    if(!target)return null;
+    if(verified.has(tick))return verified.get(tick);
+    let start=tick;
+    while(start>0 && !steps.get(start).seed && !steps.get(start).boundary && steps.has(start-1) && !verified.has(start-1))start--;
+    for(let at=start;at<=tick;at++){
+      const step=steps.get(at), prior=verified.get(at-1);
+      try{
+        if(foreign && at<=foreign.through)throw Error(foreign.reason);
+        if(step.boundary)throw Error(step.boundary);
+        if(!step.seed && prior?.dependency){verified.set(at,prior);continue;}
+        if(!step.seed && !prior)throw Error('Missing seed or retention gap after tick '+(at-1)+'.');
+        if(!step.seed && (step.frame!==steps.get(at-1).frame+1 || step.worldTick!==steps.get(at-1).worldTick+1))
+          throw Error('Native admission clock gap.');
+        if(step.seed)requireSeed(step.seed);
+        const body=structuredClone(step.seed??prior.body);
+        const events=stepNativeReplay(step,details.get(at),body,geometryFor(step),inputFromRow);
+        verified.set(at,{body,events,start:step.seed?at:prior.start});
+      }catch(error){verified.set(at,{dependency:'Exact replay stopped at tick '+at+' · '+error.message,
+        ...(error.divergence?{divergence:error.divergence}:{})});}
+    }
+    return verified.get(tick);
+  }
+  function expire(cutoff){
+    // Advance an imported interval to the new retention edge before deleting
+    // its old prefix. A local run already has the next pre-step body in RAM.
+    const next=steps.get(cutoff);
+    if(foreign && cutoff>foreign.through)foreign=null;
+    if(!foreign && next && !next.seed && !next.boundary && steps.has(cutoff-1)){
+      if(next[rollingSeed])next.seed=JSON.parse(next[rollingSeed]);
+      else {
+        const last=inspect(cutoff-1);
+        if(last?.body)next.seed=structuredClone(last.body);
+        else next.boundary=last?.dependency??'Retention gap.';
+      }
+      verified.clear();
+    }
+    for(const [tick,step] of steps){
+      if(tick>=cutoff)break;
+      const entry=collisions.get(step.collision);
+      if(entry && !--entry.count){collisions.delete(step.collision);geometryBytes-=entry.size;}
+      steps.delete(tick);verified.delete(tick);
+    }
+    if(!steps.size){previous=lastSweep=lastGeometry=null;}
+  }
+  if(saved?.format==='wf-courtyard-movement-2'){
+    const exact=saved.exact,problem=incompatible(exact?.identity);
+    if(problem && details.size)foreign={identity:structuredClone(exact?.identity),reason:problem,through:[...details.keys()].at(-1)};
+    const available=new Map();
+    if(Array.isArray(exact?.collisions) && exact.collisions.length<=PLATE_HZ*30){
+      for(const item of exact.collisions)if(typeof item?.digest==='string'){
+        const prior=available.get(item.digest),data=structuredClone(item.data);
+        if(prior)(prior.conflicts??=[]).push(data);
+        else available.set(item.digest,{digest:item.digest,data});
+      }
+    }
+    if(Array.isArray(exact?.steps)){
+      if(exact.steps.length>PLATE_HZ*30)throw Error('Invalid native replay length.');
+      let last=-1;
+      for(const value of exact.steps){
+        if(!time(value?.tick) || value.tick<=last)throw Error('Invalid native replay tick.');
+        last=value.tick;
+        if(!details.has(value.tick))continue;
+        const step=structuredClone(value);
+        retain(step,available.get(step.collision));
+      }
+    }else for(const tick of details.keys())retain({tick,boundary:problem??'Missing native replay steps.'});
+  }
+  function save(){
+    if(!steps.size)return {format:'wf-courtyard-movement-1'};
+    return {format:'wf-courtyard-movement-2',exact:structuredClone({identity:foreign?foreign.identity:identity,steps:[...steps.values()],
+      collisions:[...collisions.values()].flatMap(({digest,data,conflicts=[]})=>[data,...conflicts].map(value=>({digest,data:value})))})};
+  }
+  return {prepare,record,expire,save,inspect,
+    starts:()=>Array.from(steps.values()).filter(step=>step.seed && !step.boundary && inspect(step.tick)?.body).map(step=>step.tick)};
+}
