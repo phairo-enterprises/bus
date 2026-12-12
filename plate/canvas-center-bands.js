@@ -28,24 +28,24 @@ export function integrateBillboardCells(high,integrated,samples){
 // The projected intersection of a plane and a sphere is a conic. Intersect
 // one display scanline at a time to partition it without antialiasing a new
 // seam between translucent draws. Visible triangles keep their own masks.
-function surfaceMasks(normal,point,origin,radii,pitches,view,width,height,scaleX,scaleY){
+function surfaceMasks(first,origin,radii,paths,view,width,height,scaleX,scaleY){
+  const [x,y,z,px,py,pz]=first,normal={x,y,z};
   const {eye,forward,right,up,fov}=view;
   const focal=height/(2*Math.tan(fov*Math.PI/360));
   const dot=(v,w)=>v.x*w.x+v.y*w.y+v.z*w.z;
   const offset={x:eye.x-origin.x,y:eye.y-origin.y,z:eye.z-origin.z};
   const ox=dot(offset,right),oy=dot(offset,up),oz=dot(offset,forward);
   const nx=dot(normal,right),ny=dot(normal,up),nz=dot(normal,forward);
-  const k=(point.x-eye.x)*normal.x+(point.y-eye.y)*normal.y+(point.z-eye.z)*normal.z;
+  const k=(px-eye.x)*x+(py-eye.y)*y+(pz-eye.z)*z;
   // An optical ray (x,y,1) meets the face at depth k/(nx*x+ny*y+nz).
   // Multiplying the sphere equation by this denominator squared gives
   // a*x*x + 2*b*x + c = 0 for each radius on this scanline.
   const ax=ox*nx+k,ay=oy*nx,az=oz*nx;
   const widthPx=Math.round(width*scaleX),heightPx=Math.round(height*scaleY);
-  const bands=pitches.map(pitch=>({pitch,clip:new Path2D()}));
   const squared=radii.map(r=>r*r),quadratic=squared.map(r2=>ax*ax+ay*ay+az*az-r2*nx*nx);
   // Two conic intersections per radius, plus the outside span. Reuse the
   // integer endpoints and band numbers across all display scanlines.
-  if(!widthPx)return bands;
+  if(!widthPx)return;
   const roots=new Float64Array(2*radii.length+2);
   let count=0,lastCount=0,start=0;
   let spans=new Float64Array(2*roots.length),last=new Float64Array(spans.length);
@@ -62,7 +62,7 @@ function surfaceMasks(normal,point,origin,radii,pitches,view,width,height,scaleX
     let x=0;
     for(let i=0;i<lastCount;i++){
       const end=last[2*i],band=last[2*i+1];
-      bands[band].clip.rect(x/scaleX,start/scaleY,(end-x)/scaleX,(row-start)/scaleY);
+      paths[band]?.rect(x/scaleX,start/scaleY,(end-x)/scaleX,(row-start)/scaleY);
       x=end;
     }
   }
@@ -95,7 +95,6 @@ function surfaceMasks(normal,point,origin,radii,pitches,view,width,height,scaleX
     const previous=last;last=spans;spans=previous;
   }
   close(heightPx);
-  return bands;
 }
 
 function sameInputs(previous,current){
@@ -129,7 +128,16 @@ export function createCanvasCenterSampler(T,origin,radius,core,view,w,h,sx,sy,hi
   }
   const set=(v,p)=>v.set(p.wx,p.wy,p.wz);
   const band=d=>{let i=0;while(i<radii.length && d>=radii[i]**2)i++;return i;};
-  return f=>{
+  function resolve(entry){
+    const {pending,masks,first}=entry;
+    if(!pending)return;
+    // Publish after all rows succeed. A partial path must never be reused.
+    const paths=pending.map(()=>new Path2D());
+    surfaceMasks(first,origin,radii,paths,view,w,h,sx,sy);
+    for(let i=0;i<paths.length;i++)if(paths[i])masks[i].clip=paths[i];
+    entry.pending=null;
+  }
+  function classify(f,defer){
     if(!f.p || !Number.isFinite(f.p.wx) || !radii.length)return;
     const a=set(tri.a,f.p),b=set(tri.b,f.q),c=set(tri.c,f.r??f.q);
     const max=Math.max(a.distanceToSquared(origin),b.distanceToSquared(origin),c.distanceToSquared(origin));
@@ -155,21 +163,35 @@ export function createCanvasCenterSampler(T,origin,radius,core,view,w,h,sx,sy,hi
     if(!normal.lengthSq())return;
     if((Math.abs(normal.x)>.5?normal.x:Math.abs(normal.y)>.5?normal.y:normal.z)<0)normal.negate();
     const key=[normal.x.toFixed(7),normal.y.toFixed(7),normal.z.toFixed(7),a.dot(normal).toFixed(3)].join('/');
-    let masks=planes.get(key);
-    if(!masks){
+    let entry=planes.get(key);
+    if(!entry){
       // Rounding identifies coplanar siblings inside one frame only.
       // The first triangle can change between frames, even for the same key.
-      const first=next && [normal.x,normal.y,normal.z,a.x,a.y,a.z];
-      let prior=previous?.get(key);
+      const first=[normal.x,normal.y,normal.z,a.x,a.y,a.z];
+      let prior=previous?.get(key),masks;
       if(prior && sameInputs(prior.first,first))masks=prior.paths.deref();
       if(!masks){
-        masks=surfaceMasks(normal,a,origin,radii,pitches,view,w,h,sx,sy);
+        masks=pitches.map(pitch=>({pitch,clip:null}));
         if(next)prior={first,paths:new WeakRef(masks)};
       }
       if(next)next.set(key,prior);
-      planes.set(key,masks);
+      entry={first,masks,pending:null};
+      planes.set(key,entry);
     }
+    // Adjacent triangles may use disjoint bands on the same plane. Keep
+    // the first face's exact conic and union the requested bands before paint.
+    const {masks}=entry,limit=defer?outer+1:masks.length;
+    for(let i=defer?inner:0;i<limit;i++){
+      if(masks[i].clip)continue;
+      entry.pending??=[];
+      entry.pending[i]=true;
+    }
+    if(!defer)resolve(entry);
     f.surfaceBands=masks.slice(inner,outer+1);
     f.surfacePlane=masks;
-  };
+  }
+  const sample=f=>classify(f,false);
+  sample.defer=f=>classify(f,true);
+  sample.resolve=()=>{for(const entry of planes.values())resolve(entry);};
+  return sample;
 }

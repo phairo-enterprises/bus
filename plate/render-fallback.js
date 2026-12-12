@@ -1435,8 +1435,9 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         if(owner==null || !f.item.centerField || !f.p)continue;
         const sample=surfaceSamplers[owner]??=createCanvasCenterSampler(T,origins[owner],centerDistance*unit,
           corePitches[owner],cameraBasis,w,h,bufferWidth/w,bufferHeight/h,surfaceHistory[owner]??={});
-        sample(f);
+        sample.defer(f);
       }
+      for(const sample of surfaceSamplers)sample?.resolve();
       paintFields(queue,w,h,referenceRatio,centerRasterPitch(corePitches[0],0),inspecting,capturePair?0:focalPixels);
     }
     cutPath=null;

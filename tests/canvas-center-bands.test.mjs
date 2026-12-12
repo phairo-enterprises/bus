@@ -119,3 +119,57 @@ test('a stationary observer can reuse live masks only for the exact projection a
   const rebuilt=sample(history);
   assert.notEqual(rebuilt,prior);assert.deepEqual(rebuilt,prior);
 });
+
+test('deferred bands union disjoint faces, retain ties and complete only newly selected paths',t=>{
+  const previous=globalThis.Path2D;
+  let fail=false,paths=0;
+  class Path {
+    rows=[];
+    constructor(){paths++;}
+    rect(...row){this.rows.push(row);if(fail)throw Error('interrupt path');}
+  }
+  globalThis.Path2D=Path;
+  t.after(()=>{if(previous)globalThis.Path2D=previous;else delete globalThis.Path2D;});
+  const triangle=(x,to,y=0)=>({p:{wx:x,wy:y,wz:0},q:{wx:to,wy:y,wz:0},r:{wx:x,wy:y,wz:3}});
+  const origin=new T.Vector3(),camera=new T.PerspectiveCamera(52,1,1,4000);
+  for(const height of [14,1e-7,0,-14]){
+    camera.position.set(2,height,54);camera.lookAt(origin);camera.updateMatrixWorld();
+    const args=[T,origin,40,8,cameraBasis(camera),113,121,1.5,1.75],history={};
+    const controls=[triangle(0,5),triangle(32,54),triangle(9,28,.00001)];
+    const eager=createCanvasCenterSampler(...args);
+    controls.forEach(eager);
+    const frame=(count,pool=history)=>{
+      const draw=createCanvasCenterSampler(...args,pool);
+      const faces=controls.slice(0,count).map(({p,q,r})=>({p,q,r}));
+      faces.forEach(draw.defer);
+      draw.resolve();draw.resolve();
+      faces.forEach((f,i)=>{
+        assert.equal(f.surfacePlane,faces[0].surfacePlane);
+        assert.deepEqual(f.surfaceBands,controls[i].surfaceBands);
+      });
+      return faces;
+    };
+    assert.deepEqual(frame(0),[]);
+    const [near,far]=frame(2);
+    assert.ok(near.surfacePlane.some(b=>!b.clip));
+    assert.ok(!near.surfaceBands.some(b=>far.surfaceBands.includes(b)));
+    const selected=near.surfacePlane.filter(b=>b.clip).length;
+    paths=0;
+    const [expanded]=frame(3);
+    assert.equal(expanded.surfacePlane,near.surfacePlane);
+    assert.equal(paths,expanded.surfacePlane.filter(b=>b.clip).length-selected);
+    assert.ok(paths>0);
+    paths=0;frame(3);assert.equal(paths,0);
+    const interrupted={};
+    fail=true;assert.throws(()=>frame(3,interrupted),/interrupt path/);fail=false;
+    frame(3,interrupted);
+    const retry=createCanvasCenterSampler(...args,{}),again=triangle(0,40);
+    retry.defer(again);
+    fail=true;assert.throws(()=>retry.resolve(),/interrupt path/);fail=false;
+    retry.resolve();
+    const baseline=triangle(0,40);eager(baseline);
+    assert.deepEqual(again.surfaceBands,baseline.surfaceBands);
+    const native=createCanvasCenterSampler(T,origin,40,1,...args.slice(4),history),plain=triangle(0,5);
+    native.defer(plain);native.resolve();assert.equal(plain.surfaceBands,undefined);
+  }
+});
