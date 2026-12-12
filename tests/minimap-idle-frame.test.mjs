@@ -65,7 +65,7 @@ test('holographic view coasts at courtyard cadence, survives first person and pa
   // Exercise the real display loop, including the idle timer and input wakeup.
   const renderer={
     viewState:()=>lens,viewAngles:()=>[lens.view,lens.pitch,lens.zoom],setCinematic:idle,overviewProgress:()=>0,
-    mapAnchor:idle,fields:{inspect:()=>({configured:{outer:1}}),farResolution:()=>1,mapFrame:idle},
+    mapAnchor:idle,fields:{displayState:()=>({outer:1}),inspect:()=>({configured:{outer:1}}),farResolution:()=>1,mapFrame:idle},
     draw(_scene,{drawMap}){
       submissions.push(Boolean(drawMap));
       if(drawMap)mapCanvas.hidden=false;
@@ -87,7 +87,7 @@ test('holographic view coasts at courtyard cadence, survives first person and pa
     heldSources:new Map(),flightStick:{x:0,y:0},
     reducedMotion:{matches:false},ObservationMap:{mode:'second',visibility:0,layer:{normal:1,hologram:.74},hide:canvas=>{canvas.hidden=true;}},
     worldRasterMode:idle,centerRasterMode:idle,cabinetDetail:idle,textViewActive:off,pendingFrameComparison:false,
-    newsroom:{view:idle},reviveOptics:{draw:idle},tutorialRoomAt:idle,renderTutorialCaptions:idle,
+    avatarHud:{update:idle},newsroom:{view:idle},reviveOptics:{draw:idle},tutorialRoomAt:idle,renderTutorialCaptions:idle,
     renderSpiralMarker:idle,updateHud:idle,isHollowSoul:off,reviveActive:off,localCourtyard:on,
     localPortalWalk:idle,renderPortalNetwork:idle,ARCHITECT_GATES:[],renderSpeech:idle,nearbyRoom:null,
     renderWaitRooms:idle,broadcast:null,requestAnimationFrame:idle
@@ -146,6 +146,19 @@ test('holographic view coasts at courtyard cadence, survives first person and pa
   assert.equal(runtime.root.dataset.mapSize,'small');
   assert.equal(submissions.length,beforeHold+2);
 
+  // With no forward layer a compact dock must not become a full projection.
+  runtime.ObservationMap.layer={normal:0,hologram:1};
+  frame(659.6);
+  assert.equal(runtime.root.dataset.viewLayout,'second');
+  runtime.ObservationMap.size='off';
+  frame(659.7);
+  assert.equal(runtime.root.dataset.dockOff,'true');
+  assert.equal(mapCanvas.hidden,true);
+  assert.equal(submissions.at(-1),false);
+  runtime.ObservationMap.size='large';
+  frame(659.8);
+  assert.equal(runtime.root.dataset.dockOff,'false');
+  assert.equal(runtime.root.dataset.viewLayout,'second');
   // A projection-only loadout must restore the ordinary picture when removed,
   // even during a held render turn. Re-enabling recovers the saved projection.
   Object.assign(runtime.ObservationMap,{mode:'projection',layer:{normal:0,hologram:1}});

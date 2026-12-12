@@ -273,6 +273,71 @@
   .command-board[data-layout-edit] .cb-key[data-bound] .cb-key-name {display:block;font:9px/1 monospace;}
 }
 .cb-layout-editor [hidden] { display:none !important; }
+:root body [data-avatar-plane] {
+  transform-origin:0 0 !important;
+  transform:var(--avatar-transform) !important;
+  transform-style:preserve-3d;
+}
+:root body [data-avatar-plane] :is(.cb-key,.cb-widget-face) {
+  box-shadow:0 0 6px #49ece450,inset 0 0 5px #55eae31f;
+}
+:root body [data-avatar-plane] :is(kbd,.cb-key-name){transform:translateZ(3px);text-shadow:0 0 4px #44fffc}
+:root body [data-avatar-plane] :is([data-physical],[data-held]) :is(kbd,.cb-key-name){transform:translateZ(0)}
+.cb-layout-stage {
+  background-image:linear-gradient(#65d7d230 1px, transparent 1px),linear-gradient(90deg,#65d7d230 1px,transparent 1px),
+    linear-gradient(#65d7d211 1px, transparent 1px),linear-gradient(90deg,#65d7d211 1px,transparent 1px);
+  background-size:10% 10%,10% 10%,2% 2%,2% 2%;
+}
+.cb-widget-tools {
+  position:absolute; left:50%; top:max(42px,calc(env(safe-area-inset-top) + 40px)); transform:translateX(-50%);
+  display:flex; flex-wrap:wrap; justify-content:center; gap:4px; width:max-content; max-width:100%;
+  pointer-events:none;
+}
+.cb-widget-tools .cb-widget-tool {
+  background:#123139; color:#dbfffc; border:1px solid #58b6b8; border-radius:4px;
+  font:600 12px/1.2 system-ui,sans-serif; padding:7px; cursor:pointer; pointer-events:auto;
+}
+.cb-widget-tools select.cb-widget-tool{max-width:min(185px,42vw);min-width:0;text-overflow:ellipsis}
+@media (max-width:640px){
+  .cb-widget-tools{top:max(54px,calc(env(safe-area-inset-top) + 52px));gap:3px}
+  .cb-widget-tools .cb-widget-tool{padding:5px;font-size:11px}
+}
+.cb-widget-tools .cb-widget-tool:disabled{color:#91a9ac;border-color:#405c60;cursor:default}
+.cb-widget-tools .cb-widget-tool:not(:disabled):hover{background:#205556}
+.cb-widgets{position:absolute;inset:0;pointer-events:none;z-index:21}
+.cb-widgets .cb-widget{
+  position:absolute;left:var(--hud-x);top:var(--hud-y);width:var(--hud-w);height:var(--hud-h);
+  transform:translate(-50%,-50%);pointer-events:none;
+}
+.cb-layout-stage .cb-widget{padding:0;z-index:3;background:#17474975;overflow:visible}
+.cb-widget-grip{
+  position:absolute;bottom:-9px;right:-9px;width:20px;height:20px;cursor:nwse-resize;
+  background:#123139;border:1px solid #65e8dd;border-radius:4px;touch-action:none;
+}
+.cb-widget-grip::after{content:"";position:absolute;inset:5px;border-right:2px solid #b8fff9;border-bottom:2px solid #b8fff9}
+:root .cb-widget .cb-widget-face{
+  position:absolute; left:var(--cell-x); top:var(--cell-y); width:calc(var(--cell-w) - 2px); height:calc(var(--cell-h) - 2px);
+  display:flex;flex-direction:column;justify-content:center;align-items:center;container:widget-key / size;
+  margin:0;min-width:0;min-height:0;box-sizing:border-box;overflow:hidden;cursor:pointer;touch-action:none;
+  appearance:none;padding:1px;gap:2px;border:1px solid #81e6e6;border-bottom-width:2px;border-radius:3px;
+  background:linear-gradient(#103745dc,#061823de);color:#e6ffff;user-select:none;
+}
+.cb-widgets .cb-widget-face{pointer-events:auto}
+.cb-layout-stage .cb-widget-face{pointer-events:none}
+.cb-widget-face kbd{font:600 clamp(9px,36cqmin,24px)/1 "Locus Bitmap",monospace;white-space:nowrap;color:#99fcfa}
+.cb-widget-face .cb-key-name{font:500 clamp(9px,16cqmin,16px)/1.1 system-ui;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+@container widget-key (max-height:35px) or (max-width:42px){.cb-widget-face .cb-key-name{display:none}}
+@container widget-key (max-height:20px){.cb-widget-face kbd{font-size:10px}}
+:root .cb-widgets .cb-widget-face:is([data-physical],[data-held],:active,[aria-pressed=true]){
+  translate:0 2px;background:#25675cde;border-color:#aeffab;box-shadow:inset 0 2px 4px #071e22;
+}
+:root .cb-widgets .cb-widget-face:focus-visible{outline:2px solid #fff5c2}
+:root .command-board .cb-row > .cb-key[data-loadout-key]{container:cap / size}
+@container cap (max-height:23px){.command-board .cb-key .cb-key-name{display:none!important}}
+@container cap (min-width:70px) and (min-height:60px){
+  :root .command-board .cb-row > .cb-key .cb-key-name{font-size:clamp(11px,17cqmin,18px)}
+  :root .command-board .cb-row > .cb-key kbd:not([data-word]){font-size:clamp(16px,32cqmin,32px)}
+}
 
 .cave-bumper {
   position:fixed; z-index:122; display:grid;

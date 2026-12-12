@@ -53,6 +53,9 @@
     panel.append(inputs,feedback);
     root.append(panel);
     const caps=layout.buildGrid(grid);
+    // Widget controls dispatch into the same command tables and token map.
+    // Keep the keyboard slots intact, including hidden and unavailable keys.
+    const widgets=createElement('div','cb-widgets');
     const space=caps.get('Space').cap;
     space.parentElement.append(fieldSlot);
     const spaceKey=physical.find(key=>key.code==='Space');
@@ -160,7 +163,7 @@
       if(!item)return;
       held.delete(token);item.up?.(token);
       const stillHeld=[...held.values()].some(other=>other.id===item.id);
-      if(!stillHeld)for(const b of panel.querySelectorAll('[data-held]'))if(b.dataset.command===item.id)b.removeAttribute('data-held');
+      if(!stillHeld)for(const b of [...panel.querySelectorAll('[data-held]'),...widgets.querySelectorAll('[data-held]')])if(b.dataset.command===item.id)b.removeAttribute('data-held');
     }
     function releaseAll(preserve=null) {
       for(const token of [...held.keys()])if(token!==preserve)release(token);
@@ -630,16 +633,43 @@
         cap.toggleAttribute('data-selected',!!item&&item.id===selected);
       }
     }
+    function drawWidgets(profile){
+      widgets.replaceChildren();
+      if(view!=='play'||hud.editing||hud.entries(profile).keyboard?.removed)return;
+      for(const id of hud.widgets(profile)){
+        const b=hud.box(profile,id);
+        if(!b.visible||b.removed)continue;
+        const group=createElement('section','cb-widget');
+        group.setAttribute('aria-label','Keyboard widget '+id.slice(7));
+        group.dataset.id=id;hud.place(group,b);
+        for(const key of hud.widgetKeys(profile,id)){
+          const original=caps.get(key.code)?.cap;
+          if(!original||original.hidden||original.disabled||original.dataset.command!==key.command)continue;
+          const face=createElement('button','cb-widget-face');face.type='button';
+          face.dataset.code=key.code;face.dataset.command=key.command;face.dataset.kind=original.dataset.kind;
+          face.setAttribute('aria-label',original.getAttribute('aria-label'));face.title=original.title;
+          const legend=createElement('kbd',''),name=createElement('span','cb-key-name');
+          legend.textContent=key.label;name.textContent=original.querySelector('.cb-key-name').textContent;
+          face.append(legend,name);
+          for(const attr of ['data-held','data-physical','aria-pressed']){
+            if(original.hasAttribute(attr))face.setAttribute(attr,original.getAttribute(attr));
+          }
+          hud.placeWidgetKey(face,key);group.append(face);
+        }
+        if(group.children.length)widgets.append(group);
+      }
+      if(widgets.children.length&&widgets.parentElement!==mount)mount.append(widgets);
+    }
     function openLayout(backTo,target) {
       if(hud.editing){hud.close();return;}
-      releaseAll();panel.hidden=true;onKeyboardChange?.(false);
+      releaseAll();widgets.replaceChildren();panel.hidden=true;onKeyboardChange?.(false);
       hud.open(currentProfile(),target,backTo);
       syncLoadout(currentProfile());
     }
     function openMapSize(backTo) {
       const map=win.ObservationMap;
       if(!map?.setSize)return;
-      const choices=['small','medium','large'];
+      const choices=['off','small','medium','large'];
       const items=choices.map(size=>({...builtin('map-size.'+size,size[0].toUpperCase()+size.slice(1),()=>{
         map.setSize(size);close();
       }),pressed:map.size===size}));
@@ -659,7 +689,7 @@
       const context=gameContext();
       if(!isActive()||context.blocked) {
         if(signature || !panel.hidden){releaseAll();panel.hidden=true;onKeyboardChange?.(false);}
-        hud.close(false);signature='';return;
+        widgets.replaceChildren();hud.close(false);signature='';return;
       }
       if(hud.editing)return;
       const profile=hud.profile(context);
@@ -701,7 +731,7 @@
       if(signature===sig && !force && !panel.hidden)return;
       signature=sig;
       panel.hidden=Boolean(entries.keyboard?.removed || view==='play' && !full && (mode==='cave' || !loadout.visible('keyboard')));
-      if(entries.keyboard?.removed){releaseAll();onKeyboardChange?.(false);return;}
+      if(entries.keyboard?.removed){widgets.replaceChildren();releaseAll();onKeyboardChange?.(false);return;}
       const isExpanded=expanded();
       win.MAXBumper?.sync(context,isExpanded);
       onKeyboardChange?.(isExpanded);
@@ -763,6 +793,7 @@
           if(geometryId)placeKey(fieldSlot,profile,geometryId,code);
         }
       }
+      drawWidgets(profile);
       positionBoard();
     }
     function firstChoice(){
@@ -808,7 +839,7 @@
       const item=activeTable.get(code);
       if(kind==='key'&&view==='play'&&item?.down) {
         held.set(token,item);
-        for(const b of panel.querySelectorAll('[data-command]'))if(b.dataset.command===item.id)b.dataset.held='';
+        for(const b of [...panel.querySelectorAll('[data-command]'),...widgets.querySelectorAll('[data-command]')])if(b.dataset.command===item.id)b.dataset.held='';
         if(win.ObservationMap?.mode==='cinematic'&&['up','down','left','right','jump','dive'].includes(item.id.slice(5)))enteringSource=token;
         try{item.down(token);}finally{enteringSource=null;}
       } else pending.set(token,{code,kind,command:(kind==='tool'?toolTable:activeTable).get(code)?.id});
@@ -818,11 +849,11 @@
       pending.delete(token);release(token);
       if(press&&commit&&press.command===(press.kind==='tool'?toolTable:activeTable).get(press.code)?.id)activate(press.code,press.kind);
     }
-    panel.addEventListener('pointerdown',e=>{
+    for(const host of [panel,widgets])host.addEventListener('pointerdown',e=>{
       const b=e.target.closest('button[data-code]');
-      if(hud.editing||!b||b.disabled||b.hidden||b.dataset.qkey||e.button!==0||panel.hidden||b.hasAttribute('data-concealed'))return;
+      if(hud.editing||!b||b.disabled||b.hidden||b.dataset.qkey||e.button!==0||host.hidden||b.hasAttribute('data-concealed'))return;
       e.preventDefault();
-      try{panel.setPointerCapture(e.pointerId);}catch{}
+      try{host.setPointerCapture(e.pointerId);}catch{}
       press(b.dataset.code,b.dataset.kind,'pointer:'+e.pointerId);
     });
     win.addEventListener('pointerup',e=>{
@@ -832,9 +863,9 @@
       finish(token,!!end && end.dataset.code===cmd.code && end.dataset.kind===cmd.kind);
     });
     for(const type of ['pointercancel','lostpointercapture'])win.addEventListener(type,e=>finish('pointer:'+e.pointerId,false));
-    panel.addEventListener('click',e=>{
+    for(const host of [panel,widgets])host.addEventListener('click',e=>{
       const b=e.target.closest('button[data-code]');
-      if(hud.editing||!b||b.hidden||b.disabled||b.dataset.qkey||e.detail!==0||e.pointerType||panel.hidden||b.hasAttribute('data-concealed'))return;
+      if(hud.editing||!b||b.hidden||b.disabled||b.dataset.qkey||e.detail!==0||e.pointerType||host.hidden||b.hasAttribute('data-concealed'))return;
       press(b.dataset.code,b.dataset.kind,'assistive');finish('assistive',true);
     });
     function ownsCode(code) {
@@ -850,6 +881,7 @@
       if(down && code==='F2' && e.altKey && !e.repeat){e.preventDefault();e.stopImmediatePropagation();openLayout();return;}
       if(hud.entries(loadout?.profile).keyboard?.removed)return;
       caps.get(code)?.cap.toggleAttribute('data-physical',down);
+      for(const key of widgets.querySelectorAll('[data-code]'))if(key.dataset.code===code)key.toggleAttribute('data-physical',down);
       if(!down&&(held.has(token)||pending.has(token))){
         e.preventDefault();e.stopImmediatePropagation();finish(token,true);return;
       }
@@ -895,7 +927,7 @@
       endField();
       if(scopedSearch){query=scopedSearch.previousQuery;scopedSearch=null;}
       if(expanded() && !panel.hidden)win.MAXBumper?.sync(gameContext(),false);
-      hud.close(false);releaseAll();view='play';full=false;page=null;remap=null;launcher=null;discovered=null;signature='';panel.hidden=true;onKeyboardChange?.(false);
+      widgets.replaceChildren();hud.close(false);releaseAll();view='play';full=false;page=null;remap=null;launcher=null;discovered=null;signature='';panel.hidden=true;onKeyboardChange?.(false);
     }
     function setMount(container){
       const destination=container||root;
@@ -914,7 +946,7 @@
       mount.append(panel);
       refresh(true);
     }
-    function clearPhysical(){for(const {cap} of caps.values())cap.removeAttribute('data-physical');releaseAll();}
+    function clearPhysical(){for(const key of widgets.querySelectorAll('[data-physical]'))key.removeAttribute('data-physical');for(const {cap} of caps.values())cap.removeAttribute('data-physical');releaseAll();}
     function locateCommand(pageId,id){
       if(view!=='page'||page.id!==pageId)return false;
       if(pageCount>1){

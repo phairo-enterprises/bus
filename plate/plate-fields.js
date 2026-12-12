@@ -342,6 +342,9 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
     beginFrame(now,displayGap) { timedFrame=true; panorama.beginFrame(now,displayGap); },
     endFrame(now) { borders.restore();timedFrame=false; panorama.endFrame(now); },
     objectLods:()=>objectLodChoices(stage),
+    // The speech range and program feed do not require a survey of each
+    // active LOD mesh, parcel and streamed tile on every display callback.
+    displayState:()=>({outer:comparison.configured.outer,observer:lastScope&&{...lastScope}}),
     inspect() { return {near:entries.length-middleCount-farCount-hiddenCount, middle:middleCount, far:farCount, proxies:proxies.inspect(),
       hidden:hiddenCount, culledBorders:borders.rejectedCount(), centerDistance,middleDistance, outerComparison:comparison.active(),configured:{...comparison.configured},cache:panorama.inspect(),
       plateSnapshots:snapshots.inspect(), observer:lastScope && {...lastScope}}; }

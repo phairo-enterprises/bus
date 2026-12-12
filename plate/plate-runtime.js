@@ -1,3 +1,4 @@
+import {createCourtyardActivities} from './courtyard-activities.js';
 import {createMovementQueue} from './movement-queue.js';
 import {PLATE_DEVICES} from './plate-devices.js';
 export {PLATE_DEVICES} from './plate-devices.js';
@@ -324,6 +325,7 @@ export function createPlateGame(canvas, options={}) {
     const avatarColor=map.tagPad && cast.active!=='gravy'?ZERO_CAST[cast.active].color:plan.color;
     return {
       map, mapId:map.id, mode:controller, tick, mapTick, revision, arrival,
+      ...(openingActivities&&map.id===hubId?{openingActivity:openingActivities.view()}:{}),
       bonus:bonus?.view(bonusPosition())??null,
       arcadeRide:boarded?{id:boarded.id,tick:seatTicks}:null,
       actor:{...(avatarColor!==undefined?{color:avatarColor}:{}),x:actor.x/scale,y:actor.y/scale,z:actor.z/scale,vx:actor.vx/scale,vy:actor.vy/scale,
@@ -954,10 +956,9 @@ export function createPlateGame(canvas, options={}) {
     stick=strength ? {x:Math.round(x*BASIS_SCALE/length),z:Math.round(y*BASIS_SCALE/length),strength} : null;
     if(stick && playClock.state)turnStick=stick;
   }
+  let openingActivities=null;
   function demoInput() {
-    // The title actor watches the selected cabinet. Its live screen may carry
-    // an OBS feed. Taking control continues from that same position.
-    if (map.id===hubId) return cleanInput();
+    if(map.id===hubId)return {...cleanInput(),...openingActivities?.input(actor,movementTick)};
     // Attract input is put through the same program and collision rules.
     const x=actor.x/scale;
     const edge=map.platforms.find(([left,top,width]) => actor.y===top*scale &&
@@ -1132,7 +1133,8 @@ export function createPlateGame(canvas, options={}) {
       (map.campaign==='Subgame Zero' || available.groundJump ? available : {...available,groundJump:true}) :
       abilities.groundDash || abilities.airDash;
     const basis=playbackScript?.basis ?? (map.space && controller==='play' ?
-      options.cameraBasis?.(map.id,arrival) ?? eyeBasis() : null);
+      options.cameraBasis?.(map.id,arrival) ?? eyeBasis() : openingActivities && map.id===hubId ?
+        {rightX:BASIS_SCALE,rightZ:0}:null);
     // Gear transitions use exact step deadlines. Waiting for an admitted
     // step must not skip one of those deadlines or consume a pending jump.
     if (!admitLocalStep) movementTick=tick-1;
@@ -1251,6 +1253,8 @@ export function createPlateGame(canvas, options={}) {
     actorName=name; selected=deviceById.get(deviceId)??PLATE_DEVICES[0];
     actor=spawnPlateBody(...hub.spawn,hub);
     cast=readZeroCast(storyFile,readStoryAbilities);
+    openingActivities=mode==='demo' && mapId===hubId && options.openingActivities?
+      createCourtyardActivities(options.demoRandom):null;
     controller=mode==='play'?'play':'demo'; unlocked=Boolean(found); abilities=cast.members.gravy;
     warpSequence=0; warpDistance=0; lastWarpWasRecall=false;
     active=true; paused=false; tick=0; movementTick=0; playClock.reset();boarded=null;seatTicks=0;
@@ -1271,9 +1275,11 @@ export function createPlateGame(canvas, options={}) {
     return getState();
   }
   function takeControl() {
+    openingActivities=null;
     controller='play'; clearInput(); emit();
   }
   function demo() {
+    openingActivities=null;
     beforeDeparture();
     setWorldFlight(false);
     leaveSeat();

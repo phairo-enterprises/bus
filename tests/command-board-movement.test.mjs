@@ -1000,3 +1000,57 @@ test('default board geometry leaves room for the bumper in portrait and landscap
     }
   }
 });
+
+test('legacy height and placement stay in the bottom strip across loadouts and resize cycles',()=>{
+  const profile={extraView:{x:.5,y:-1,w:1,h:.91}};
+  const raw=JSON.stringify({hud:{portrait:{'arcade.second':profile},landscape:{'arcade.second':profile}}});
+  const memory=new Map([['max.command-board.v1',raw]]);
+  const f=fixture(memory);
+  f.win.ObservationMap={mode:'second',size:'large'};
+  for(let n=0;n<50;n++){
+    for(const [w,h] of [[1280,720],[390,844],[844,390],[320,240],[3840,2160]]){
+      f.win.innerWidth=f.root.clientWidth=w;f.win.innerHeight=f.root.clientHeight=h;
+      for(const [size,cap] of [['small',36],['medium',54],['large',72]]){
+        f.win.ObservationMap.size=size;
+        f.win.emit('resize');
+        const b=f.win.MAXCommandBoard.loadoutBox('extraView');
+        assert.ok(b.h<=cap/720&&b.h*h<=cap+1e-6);
+        assert.ok(b.y-b.h/2>=.775&&b.y+b.h/2<=1);
+      }
+    }
+  }
+  assert.equal(memory.get('max.command-board.v1'),raw);
+  f.win.MAXCommandBoard.changeLoadout('extraView',{y:.96,h:.03});
+  assert.equal(f.win.MAXCommandBoard.loadoutBox('extraView').y,.96);
+});
+
+test('a live cropped widget shares press tokens, persists, and respects hidden keyboard and loadout changes',()=>{
+  const memory=new Map(),f=fixture(memory),hit=code=>f.win.emit('keydown',{code,target:f.canvas});
+  f.board.openLayout();
+  hit('F12');
+  const editor=f.root.querySelector('.cb-layout-editor');
+  const choose=id=>{for(let i=0;i<55&&editor.dataset.selected!==id;i++)hit('F4');assert.equal(editor.dataset.selected,id);};
+  choose('play.down');hit('Insert');choose('widget-1');hit('F6');hit('F8');
+  const before=JSON.parse(memory.get('max.command-board.v1')).hud.portrait['arcade.second']['widget-1'];
+  assert.deepEqual(before.keys,['play.up','play.down']);
+  hit('Escape');
+  f.win.MAXCommandBoard.changeLoadout('keyboard',{visible:false});
+  const widgets=f.root.querySelector('.cb-widgets');
+  assert.equal(widgets.querySelectorAll('button').length,2);
+  const key=widgets.querySelector('[data-code=KeyW]');
+  widgets.emit('pointerdown',{target:key,pointerId:12});
+  hit('KeyW');assert.ok(key.hasAttribute('data-physical'));
+  f.win.emit('pointerup',{pointerId:12});assert.ok(key.hasAttribute('data-held'));
+  f.win.emit('keyup',{code:'KeyW',target:f.canvas});
+  assert.equal(key.hasAttribute('data-held'),false);
+  assert.deepEqual(f.keys,[['up',true,'pointer:12'],['up',true,'key:KeyW'],['up',false,'pointer:12'],['up',false,'key:KeyW']]);
+  f.context({id:'course'});assert.equal(widgets.children.length,0);
+  const restored=fixture(memory);
+  assert.equal(restored.root.querySelectorAll('.cb-widget-face').length,2);
+  restored.board.openLayout();
+  const select=restored.root.querySelector('.cb-layout-editor');
+  for(let i=0;i<55&&select.dataset.selected!=='widget-1';i++)restored.win.emit('keydown',{code:'F4',target:restored.canvas});
+  restored.win.emit('keydown',{code:'Delete',target:restored.canvas});
+  restored.win.emit('keydown',{code:'Escape',target:restored.canvas});
+  assert.equal(restored.root.querySelectorAll('.cb-widget-face').length,0);
+});

@@ -1,4 +1,5 @@
 import {EngineLessons} from '../tutorial-catalog.js';
+import {createAvatarHud} from './avatar-hud.js';
 import {createPinMapFrame} from './pin-map-frame.js';
 import {eyeHeading,eyeManeuvers} from './avatar-eye.js';
 import {createPlayTurnClock} from './play-turn-clock.js';
@@ -233,6 +234,7 @@ const rendererOptions = {
 };
 const gpuRenderer=createPlateRenderer(canvas,rendererOptions);
 const renderer = gpuRenderer ?? createFallbackRenderer(canvas, rendererOptions);
+const avatarHud=createAvatarHud(root,renderer);
 const reviveOptics=renderer && createReviveOptics(renderer.frameSource(),sensor=>createFallbackRenderer(sensor,{canControl:()=>false}));
 const scopeControls=renderer && createScopeControls(renderer,reviveOptics,()=>{
   ObservationMap.moved();
@@ -333,6 +335,7 @@ function openWorkshop(){
   backgroundWorkshopRead();
 }
 const game = createPlateGame(canvas, {
+  openingActivities:!program && !params.has('open') && !params.has('play') && !params.has('preview'),
   onCopyEvidenceRequired(gameId, message, retryEntry) {
     if (touchDeck && shellActive()) openCopyEvidence(gameId, retryEntry);
     toast(message);
@@ -3930,16 +3933,22 @@ function frame(time) {
   }else if(settingsFrame){settingsFrame=null;paint=true;}
   const viewMode=extraViewVisible && mapAvailable && !obscured?(scoped?'second':ObservationMap.mode):'cinematic';
   const {normal,hologram}=scoped?ObservationMap.layers[0]:ObservationMap.layer;
-  const showMap=viewMode!=='cinematic' && hologram>0;
-  const layout=showMap && viewMode==='second' && normal>0?'second':showMap?'projection':'cinematic';
+  const dockOff=mapAvailable && !obscured && !scoped && (!extraViewVisible ||
+    ObservationMap.mode==='second' && (ObservationMap.size==='off'||!hologram));
+  if(root.dataset.dockOff!==String(dockOff)){
+    root.dataset.dockOff=String(dockOff);loadoutRepaint=true;
+  }
+  const showMap=!dockOff && viewMode!=='cinematic' && hologram>0;
+  // A dimmed or hidden forward layer cannot promote a dock into a projection.
+  const layout=showMap?viewMode:'cinematic';
   if(root.dataset.viewLayout!==layout){
-    root.dataset.viewLayout=layout;paint=true;
+    root.dataset.viewLayout=layout;loadoutRepaint=true;
   }
   if(layout==='second' && root.dataset.mapSize!==ObservationMap.size){
     root.dataset.mapSize=ObservationMap.size;
     loadoutRepaint=true;
   }
-  const showForwardVision=()=>viewMode==='cinematic' || normal>0;
+  const showForwardVision=()=>!showMap || normal>0;
   let mapWork=null;
   function drawMap(){
     const started=performance.now(),compact=layout==='second';
@@ -3970,7 +3979,10 @@ function frame(time) {
   }
   if(showMap!==mapRequested)paint=true;
   mapRequested=showMap;
-  if(!showMap)ObservationMap.hide(observationMap);
+  if(!showMap){
+    ObservationMap.hide(observationMap);
+    lastPinSample=null;
+  }
   // The text table polls the same running simulation. Its opaque surface only
   // needs the scene primed when changing maps. Keep published program feeds live.
   if(textViewActive() && !liveFeed)paint=state.map!==paintedMap;
@@ -4026,11 +4038,12 @@ function frame(time) {
     reviveOptics.draw(state,renderer,time,mapAvailable && !obscured && !practice.visible && showForwardVision(),{
       screenFeed:screenFeeds.drawable,screenFeedRevision:screenFeeds.revision,cabinetStills:transfer?.stills,
       reducedMotion:reducedMotion.matches});
+    avatarHud.update(state.actor,!program && !panel.open && !commandBoard?.editing && !scoped && !textViewActive());
     renderTutorialCaptions(tutorialRoomAt(state.map,state.actor),renderer.projectSpeech);
     const showSpiral=mapAvailable && state.mapId===hubId && !panel.open && !world.live();
     renderSpiralMarker(showSpiral && spiralPortals.active,showSpiral && spiralPortals.nearbyPoint,renderer.projectSpeech);
     globalThis.maxDesktopBenchmarkFrame?.({time,cost:performance.now()-paintStart,mode:state.mode,mapId:state.mapId,mapWork:showMap?mapWork:null,
-      x:state.actor.x,z:state.actor.z,adapter:renderer.graphicsDevice?.()??'Canvas 2D',actorLight:renderer.actorLighting?.(),draw:renderer.drawSubmissions?.()});
+      x:state.actor.x,y:state.actor.y,z:state.actor.z,activity:state.openingActivity,adapter:renderer.graphicsDevice?.()??'Canvas 2D',actorLight:renderer.actorLighting?.(),draw:renderer.drawSubmissions?.()});
     loadoutRepaint=false;
     if(showMap)paintedPinRevision=minimapPins.revision;
     paintedMap=state.map;lastPaint=time;
@@ -4058,16 +4071,17 @@ function frame(time) {
   const showPortals=local.mapId===hubId && !world.waitRooms.state().currentRoom && !program && !isHollowSoul() && !reviveActive() && !raceSpectator;
   localPortalWalk(showPortals && !world.live() && localCourtyard(local,world.status()) && local.mode==='play'?local:null);
   renderPortalNetwork(world.live()?(world.portalState?.gates??[]):ARCHITECT_GATES,renderer.projectSpeech,showPortals&&showWorldLabels);
-  const outerMetres=renderer.fields.inspect().configured.outer;
+  const {outer:outerMetres,observer}=renderer.fields.displayState();
   renderSpeech(world,renderer.projectSpeech,local.actor,outerMetres,showWorldLabels);
   nearbyRoom=renderWaitRooms(world,renderer.projectSpeech,local.actor,outerMetres,showWorldLabels,time);
   if (!program && broadcast?.frameDue(time)) {
-    const source=courtyardTour?.active?local:state,scope=courtyardTour?.active?null:renderer.fields.inspect().observer;
+    const source=courtyardTour?.active?local:state,scope=courtyardTour?.active?null:observer;
     broadcast.send({...source, observationAvatar:scope && {...scope,mapId:source.mapId}});
   }
   displayFrame=requestAnimationFrame(frame);
 }
 function syncShell() {
+  avatarHud.clear();
   if (!shellActive() && lessonOpen)EngineLessonPanel.close();
   if (!shellActive() && isHollowSoul()) hollowScene.close();
   const active=shellActive() && !document.hidden;

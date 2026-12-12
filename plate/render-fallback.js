@@ -1458,6 +1458,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   }
   const fields={
     objectLods:()=>objectLodChoices(worldStage),farStartMetres:()=>middle,
+    displayState:()=>({outer:comparison.configured.outer,observer:mapScope}),
     inspect:()=>({...counts,environment:environmentProxies.inspect(),culledBorders:borders.rejectedCount(),centerDistance,middleDistance:middle,outerComparison:comparison.active(),configured:{...comparison.configured},observer:mapScope,panorama:panorama.inspect()}),
     ...comparison.controls,
     setOuterComparison(enabled){
