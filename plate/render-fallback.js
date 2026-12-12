@@ -769,6 +769,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
 
   // Hold disjoint patches until something must paint over them. Overlapping
   // pixels retain painter order across opaque surfaces and glass.
+  const surfaceHistory=[];
   let cutPath=null;
   function paintFields(queue,w,h,referenceRatio,corePitch,inspecting,focalPixels) {
     const budget=centerBufferSize(w*referenceRatio,h*referenceRatio);
@@ -1433,9 +1434,10 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         const owner=f.item?.surfaceOwner;
         if(owner==null || !f.item.centerField || !f.p)continue;
         const sample=surfaceSamplers[owner]??=createCanvasCenterSampler(T,origins[owner],centerDistance*unit,
-          corePitches[owner],cameraBasis,w,h,bufferWidth/w,bufferHeight/h);
-        sample(f);
+          corePitches[owner],cameraBasis,w,h,bufferWidth/w,bufferHeight/h,surfaceHistory[owner]??={});
+        sample.defer(f);
       }
+      for(const sample of surfaceSamplers)sample?.resolve();
       paintFields(queue,w,h,referenceRatio,centerRasterPitch(corePitches[0],0),inspecting,capturePair?0:focalPixels);
     }
     cutPath=null;

@@ -47,7 +47,7 @@ test('the cave and command captions keep the reading face while physical legends
   for(const [,list,face] of game.matchAll(/:where\(([^(){}]+)\)\s*\{\s*--game-face:\s*var\(([^)]+)\)/g)){
     for(const selector of list.split(','))routes.set(selector.trim(),face);
   }
-  for(const selector of ['button','kbd','.world-name','.cb-title','.max-game-key'])
+  for(const selector of ['button','kbd','.world-name','.court-marquee','.cb-title','.max-game-key'])
     assert.equal(routes.get(selector),'--locus-display',selector);
   for(const selector of ['input','textarea','output','.cb-key-name','.cb-binding','.world-speech','#race'])
     assert.equal(routes.get(selector),'--immersion-reading',selector);

@@ -117,3 +117,23 @@ test('far, hidden, offscreen and overlapping seats cannot paint over a displayed
   assert.equal(canvases.length,1);
   badges.clear();
 });
+
+test('seat labels preserve placement widths and shape unsupported names as a complete line',()=>{
+  const {badges,seat,frame}=setup();
+  const body=seat(0,0,-650,{name:'First',kind:'player'});
+  frame();
+  const {ctx}=body.children[0].material.map.image,stamps=[];
+  const ink={fillRect(){}};
+  ctx.canvas={ownerDocument:{createElement(){return {getContext:()=>ink};}}};
+  ctx.drawImage=(canvas,...args)=>stamps.push(args);
+  ctx.imageSmoothingEnabled=true;
+  badges.update(body,{name:'West',kind:'player'});frame();
+  assert.deepEqual(ctx.bounds,[214.5,9,83,46]);
+  assert.deepEqual(stamps,[[224,22,65,24]]);
+  assert.equal(ctx.imageSmoothingEnabled,true);
+  frame();assert.equal(stamps.length,1);
+  const complex='زين · 2';
+  badges.update(body,{name:complex,kind:'player'});frame();
+  assert.equal(ctx.text,complex);assert.equal(stamps.length,1);
+  assert.deepEqual(ctx.args,[256,32,490]);
+});

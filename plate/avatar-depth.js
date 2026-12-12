@@ -217,6 +217,22 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
     return depth;
   }
 
+  function beyondView(record){
+    // The side cube faces straddle the avatar's rear clipping plane. A
+    // solid entirely behind it cannot occlude a displayed fragment. Retain
+    // a cube texel of angular margin at the plane for nearest filtering.
+    const {min,max}=record.box,eye=uniforms.avatarDepthEye.value;
+    const farthest=Math.max(Math.abs(min.x-eye.x),Math.abs(max.x-eye.x),Math.abs(min.y-eye.y),
+      Math.abs(max.y-eye.y),Math.abs(min.z-eye.z),Math.abs(max.z-eye.z));
+    const fringe=2*farthest/size;
+    for(const p of capturePlanes){
+      const n=p.normal;
+      const support=n.x*(n.x>=0?max.x:min.x)+n.y*(n.y>=0?max.y:min.y)+n.z*(n.z>=0?max.z:min.z)+p.constant;
+      if(support < -fringe*(Math.abs(n.x)+Math.abs(n.y)+Math.abs(n.z)))return true;
+    }
+    return false;
+  }
+
   function sync(object){
     if(!object.isMesh)return;
     const source=object.material;
@@ -260,13 +276,22 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
     const shapeChanged=record.attribute!==attribute || record.revision!==revision || proxy.geometry!==geometry;
     const moved=!proxy.matrixWorld.equals(object.matrixWorld);
     changed||=shapeChanged || moved || proxy.material!==depth || proxy.frustumCulled!==object.frustumCulled;
+    const uncertain=deformed || !attribute || attribute.itemSize<3 || attribute.normalized ||
+      attribute.isGLBufferAttribute || attribute.isFloat16BufferAttribute;
+    // Recheck excluded writers against the current planes before updating
+    // index and UV state. An unchanged box can stay out even as the eye
+    // moves. Rebuild cube membership on return, including a stationary turn.
+    if(!changed && !sameCuts && !uncertain && record.faces===0 && record.box &&
+       !Array.isArray(source) && capturePlanes.length && beyondView(record)){
+      proxy.layers.mask=0;
+      record.allFaces=null;
+      return;
+    }
     const indexRevision=geometry.index?.version;
     changed||=record.index!==geometry.index || record.indexRevision!==indexRevision ||
       record.start!==geometry.drawRange.start || record.count!==geometry.drawRange.count;
     const uv=geometry.attributes.uv,uvRevision=uv?.version??uv?.data?.version;
     changed||=record.uv!==uv || record.uvRevision!==uvRevision;
-    const uncertain=deformed || !attribute || attribute.itemSize<3 || attribute.normalized ||
-      attribute.isGLBufferAttribute || attribute.isFloat16BufferAttribute;
     proxy.matrixWorld.copy(object.matrixWorld);
     // Material and geometry revisions are still live. Reuse just the box's
     // face membership, including zero, after proving all cuts identical.
@@ -310,7 +335,7 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
         }
         (record.box??=new T.Box3()).copy(local.box).applyMatrix4(object.matrixWorld);
         record.allFaces=cubeFaces(record.box,uniforms.avatarDepthEye.value);
-      }else if(eyeMoved)record.allFaces=cubeFaces(record.box,uniforms.avatarDepthEye.value);
+      }else if(eyeMoved || record.allFaces===null)record.allFaces=cubeFaces(record.box,uniforms.avatarDepthEye.value);
     }
     record.faces=record.allFaces;
     // Classify only the portion of this writer inside the clearance box.
@@ -329,20 +354,7 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
     }
     if(writerChanged && (cut==='partial' || cut!==record.cut))changed=true;
     record.cut=cut;
-    if(record.box && capturePlanes.length){
-      // The side cube faces straddle the avatar's rear clipping plane. A
-      // solid entirely behind it cannot occlude a displayed fragment. Retain
-      // a cube texel of angular margin at the plane for nearest filtering.
-      const {min,max}=record.box,eye=uniforms.avatarDepthEye.value;
-      const farthest=Math.max(Math.abs(min.x-eye.x),Math.abs(max.x-eye.x),Math.abs(min.y-eye.y),
-        Math.abs(max.y-eye.y),Math.abs(min.z-eye.z),Math.abs(max.z-eye.z));
-      const fringe=2*farthest/size;
-      for(const p of capturePlanes){
-        const n=p.normal;
-        const support=n.x*(n.x>=0?max.x:min.x)+n.y*(n.y>=0?max.y:min.y)+n.z*(n.z>=0?max.z:min.z)+p.constant;
-        if(support < -fringe*(Math.abs(n.x)+Math.abs(n.y)+Math.abs(n.z))){record.faces=0;break;}
-      }
-    }
+    if(record.box && capturePlanes.length && beyondView(record))record.faces=0;
     proxy.layers.mask=record.faces;
     if(changed || previous!==record.faces)validFaces &= ~(previous|record.faces);
   }

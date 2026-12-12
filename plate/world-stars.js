@@ -92,6 +92,12 @@ export function createVoidSky(T,own,volume){
       positions.setXYZ(n,pos.x,pos.y,pos.z);colors.setXYZ(n,color.r,color.g,color.b);
       if(++n===capacity)break;
     }
+    // The visible samples always fill a prefix. Keep larger writes pending
+    // until r128 consumes each attribute, including after skipped draws.
+    if(n){
+      positions.updateRange.count=Math.max(positions.updateRange.count,3*n);
+      colors.updateRange.count=Math.max(colors.updateRange.count,3*n);
+    }
     positions.needsUpdate=true;colors.needsUpdate=true;geometry.setDrawRange(0,n);
   }
   return {points,update};

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import test from 'node:test';
-import {cacheAddress,chunkCache,readMapResource} from '../plate/map-storage.js';
+import {assetCache,cacheAddress,chunkCache,readMapResource} from '../plate/map-storage.js';
 import {loadMapChunk} from '../plate/map-stream.js';
 import {readNetworkReceipts} from '../plate/network-receipts.js';
 
@@ -29,12 +29,13 @@ function network(t,path,replies) {
 }
 globalThis.location=new URL(origin);
 
-function chunks(t,cache){
+function chunks(t,cache){storage(t,chunkCache,cache);}
+function storage(t,expected,cache){
   const previous=Object.getOwnPropertyDescriptor(globalThis,'caches');
   Object.defineProperty(globalThis,'caches',{value:{match:async (key,options)=>{
-    assert.equal(options.cacheName,chunkCache);return cache.match(key);
+    assert.equal(options.cacheName,expected);return cache.match(key);
   },open:async name=>{
-    assert.equal(name,chunkCache);return cache;
+    assert.equal(name,expected);return cache;
   }},configurable:true});
   t.after(()=>previous?Object.defineProperty(globalThis,'caches',previous):delete globalThis.caches);
 }
@@ -220,4 +221,76 @@ test('the HTTP status from a failed retry reaches the caller',async t=>{
   const calls=network(t,'/gone.js',[404,410]);
   await assert.rejects(readMapResource('/gone.js',asset),/Map resource returned 410/);
   assert.equal(calls.length,2);
+});
+
+test('a streamed script reaches joined readers after storage without reopening its body',async t=>{
+  const path='/joined-script.js',address=cacheAddress(integrity),calls=network(t,path,[body]);
+  let stored,reads=0,writes=0,finished=false;
+  const entered=Promise.withResolvers(),allowed=Promise.withResolvers();
+  storage(t,assetCache,{
+    async match(key){reads++;assert.equal(key,address);return stored?.clone();},
+    async put(key,data){
+      writes++;assert.equal(key,address);
+      const copy=await data.arrayBuffer();
+      entered.resolve();await allowed.promise;
+      stored=new Response(copy,{headers:data.headers});
+    }
+  });
+  const first=readMapResource(path,asset).then(r=>{finished=true;return r;});
+  await entered.promise;
+  const second=readMapResource(path,asset);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(finished,false);
+  assert.equal((await readNetworkReceipts()).rows.find(r=>r.resource===path).outcome,'pending');
+  allowed.resolve();
+  const a=await first,b=await second;
+  assert.equal(reads,2,'one lookup per reader and no read after the write');
+  assert.equal(writes,1);
+  for(const r of [a,b,stored]){
+    assert.equal(r.status,200);
+    assert.equal(r.url,'');assert.equal(r.redirected,false);
+    assert.equal(r.headers.get('content-type'),'text/plain');
+    assert.equal(r.bodyUsed,false);
+  }
+  a.headers.set('x-independent','a');
+  assert.ok(!b.headers.has('x-independent')&&!stored.headers.has('x-independent'));
+  assert.equal(await a.text(),body);
+  assert.equal(await b.text(),body);
+  assert.equal(await (await readMapResource(path,asset)).text(),body);
+  assert.equal(reads,3);assert.equal(calls.length,1);
+  const rows=(await readNetworkReceipts()).rows.filter(r=>r.resource===path);
+  assert.equal(rows.length,1);assert.equal(rows[0].outcome,'ok');assert.equal(rows[0].responseBytes,asset.bytes);
+});
+
+test('a failed shell write still supplies the complete response to the first reader',async t=>{
+  const path='/full-storage.css',calls=network(t,path,[body]);
+  const attempted=[];
+  storage(t,assetCache,{async match(){},async put(key,data){
+    attempted.push([key,await data.text()]);
+    throw Error('Storage quota');
+  }});
+  assert.equal(await (await readMapResource(path,asset)).text(),body);
+  assert.deepEqual(attempted,[[cacheAddress(integrity),body]]);assert.equal(calls.length,1);
+  const rows=(await readNetworkReceipts()).rows.filter(r=>r.resource===path);
+  assert.equal(rows.length,1);assert.equal(rows[0].outcome,'ok');assert.equal(rows[0].responseBytes,asset.bytes);
+});
+
+test('an interrupted script stream preserves the partial receipt and cannot complete a cache write',async t=>{
+  const path='/partial-script.js',parts=Promise.withResolvers();
+  let count=0,committed=false,partial;
+  storage(t,assetCache,{async match(){},async put(key,data){
+    const reader=data.body.getReader();
+    partial=(await reader.read()).value.length;parts.resolve();
+    await reader.read();committed=true;
+  }});
+  const fetch=t.mock.method(globalThis,'fetch',async()=>new Response(new ReadableStream({
+    async pull(controller){
+      if(!count++){controller.enqueue(new Uint8Array([1,2,3]));return;}
+      await parts.promise;controller.error(new TypeError('Interrupted'));
+    }
+  })));
+  await assert.rejects(readMapResource(path,asset),/Interrupted/);
+  assert.equal(fetch.mock.callCount(),1);assert.equal(partial,3);assert.equal(committed,false);
+  const rows=(await readNetworkReceipts()).rows.filter(r=>r.resource===path);
+  assert.equal(rows.length,1);assert.equal(rows[0].outcome,'failed');assert.equal(rows[0].responseBytes,3);
 });

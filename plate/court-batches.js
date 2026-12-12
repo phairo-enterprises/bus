@@ -176,6 +176,18 @@ vec4 worldPosition = world * vec4(transformed, 1.0);`);
       (g.index===part.index || g===part.prefix && g.index===part.prefixIndex && g.index.version===part.prefixVersion) && part.iv===part.index.version &&
       g.drawRange.start===0 && g.drawRange.count>=g.index.count;
   }
+  // Three r128 clears a partial range only after bufferSubData returns.
+  // Merge pending writes across skipped or interrupted submissions. Initial
+  // allocations still copy the entire buffer, including inactive vertices.
+  function updateSpan(attribute,start,end){
+    const range=attribute.updateRange;
+    if(range.count>=0){
+      end=Math.max(end,range.offset+range.count);
+      start=Math.min(start,range.offset);
+    }
+    range.offset=start;range.count=end-start;
+    attribute.needsUpdate=true;
+  }
   function draw(scene,camera,submit,depth=false){
     if(!groups.length || !depth && (scene!==stage.parent || !(camera.layers.mask&1) || !stage.visible || scene.overrideMaterial) ||
         !stage.matrixWorld.equals(identity))return submit(scene,camera);
@@ -219,26 +231,33 @@ vec4 worldPosition = world * vec4(transformed, 1.0);`);
         }
         if(selected.length<2)continue;
         const index=mesh.geometry.index,origins=mesh.geometry.attributes.markView;
-        let changed=last.length!==selected.length,end=0;
+        let first=-1,end=0,low=Infinity,high=0;
         for(let j=0;j<selected.length;j++){
           const part=selected[j],source=sources[j],length=source.geometry.index.count;
           if(mark){
+            const start=3*part.base,stop=start+3*part.position.count;
+            low=Math.min(low,start);high=Math.max(high,stop);
             const lens=view.multiplyMatrices(camera.matrixWorldInverse,part.matrix).elements;
             const x=lens[12],y=lens[13],z=lens[14],values=origins.array;
-            for(let k=3*part.base,n=k+3*part.position.count;k<n;k+=3){
+            for(let k=start;k<stop;k+=3){
               values[k]=x;values[k+1]=y;values[k+2]=z;
             }
           }
-          if(part!==last[j] || part.lastCount!==length)changed=true;
+          // A count change can shift every later index, even with the same
+          // members. Copy from the first changed part through the new end.
+          if(first<0 && (part!==last[j] || part.lastCount!==length))first=end;
           last[j]=part;part.lastCount=length;
-          if(changed)index.array.set(length===part.indices.length?part.indices:part.indices.subarray(0,length),end);
+          if(first>=0)index.array.set(length===part.indices.length?part.indices:part.indices.subarray(0,length),end);
           end+=length;
           source.visible=false;
         }
+        if(first>=0 || last.length!==selected.length){
+          updateSpan(index,Math.max(0,first),end);
+          mesh.geometry.setDrawRange(0,end);
+        }
         last.length=selected.length;
-        if(changed){index.updateRange.count=end;index.needsUpdate=true;mesh.geometry.setDrawRange(0,end);}
         mesh.layers.mask=camera.layers.mask;
-        if(mark)origins.needsUpdate=true;
+        if(mark)updateSpan(origins,low,high);
         mesh.material=mark?markWriter(sources[0].material):depth?sources[0].material:material;
         mesh.parent=root;children.push(mesh);
       }
