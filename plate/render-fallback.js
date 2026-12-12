@@ -1350,11 +1350,13 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     // clipping its primitives. Prepare the ordinary pass last to retain its
     // object selections, picking geometry and minimap at the end of the pair.
     let referenceContext;
+    try{
     if(capturePair){
       comparisonSurface??=canvas.ownerDocument.createElement('canvas');
       if(comparisonSurface.width!==bufferWidth)comparisonSurface.width=bufferWidth;
       if(comparisonSurface.height!==bufferHeight)comparisonSurface.height=bufferHeight;
       referenceContext=comparisonSurface.getContext('2d',{willReadFrequently:true});
+      if(!referenceContext)throw Error('Outer sphere canvas allocation failed.');
       referenceContext.resetTransform();referenceContext.drawImage(surface,0,0);
       referenceContext.setTransform(bufferWidth/w,0,0,bufferHeight/h,0,0);
       usingSource=true;
@@ -1376,7 +1378,6 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     if(visionOpacity===0 && !mapPlacement?.regularFeed){
       targets=[];cutPath=null;
       if(capturePair){
-        comparisonSurface.width=comparisonSurface.height=1;comparisonSurface=null;
         options.compareFrame('fields',null);options.compareFrame('sphere',null);
       }
       lastWork=performance.now()-now;return;
@@ -1427,10 +1428,13 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       options.compareFrame('fields',surface);
       const ready=sphereComparison.draw(referenceContext,referenceContext,camera);
       options.compareFrame('sphere',ready?comparisonSurface:null);
-      // Paired snapshots are one-shot. Release the optional CPU atlas and its
-      // native backing store after both synchronous copies.
-      sphereComparison.clear();comparisonSurface.width=comparisonSurface.height=1;comparisonSurface=null;
     }else if(sphereOnly)sphereComparison.draw(ctx,ctx,camera);
+    }finally{
+      // Release the one-shot atlas even after a failed allocation or readback.
+      if(capturePair&&comparisonSurface){
+        sphereComparison.clear();comparisonSurface.width=comparisonSurface.height=1;comparisonSurface=null;
+      }
+    }
     avatarHud?.paint(ctx,camera,w,h);
     onFrameVertices?.(frameVertices,opaqueFaces,transparentFaces,texturedFaces);
     lastWork=performance.now()-now;
@@ -1590,6 +1594,18 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     if(trailPass.drawDrivingTrail(frame))dirty=true;
   }
   return {clearAvatarHud:avatarHud?.clear,draw,sphereComparison:sphereComparison.inspect,drawDrivingTrail,orbit,fly(...motion){observer.fly(...motion);dirty=true;},selectCameraMap:courseCamera.selectMap,setZoom,setCameraHeight,setLevelFollow,setSightline,setNearEndpoint,setView,fields,viewAngles:()=>[lensState.view,yaw,pitch,lensState.zoom,slotsByMap[mapId],observer.revision,scope,followHeight.at(lensState.zoom),followHeight.sightline,followHeight.nearEndpoint,cameraSmoothing()],frameSource:()=>surface,
+    get bookmarkMapId(){return mapId;},
+    usesBodyLook:map=>Boolean(map.space || map.room || map.depthCourse),
+    cameraHeightAt:followHeight.at,observerPose:()=>observer.pose(),
+    restoreObserverPose(value){
+      if(lensState.view!=='free' || !observer.restorePose(value))return false;
+      cameraInputRevision++;dirty=true;
+      return true;
+    },
+    restoreOrbitAngles(a,b){
+      if(!Number.isFinite(a) || !Number.isFinite(b))return;
+      yaw=a;pitch=b;cameraInputRevision++;dirty=true;
+    },
     get cameraInputRevision(){return cameraInputRevision;},
     mountAndroidWorld,
     projectSpeech:point=>volume.visibleFrom(camera.position,direction.set(point.x,-point.y+48,point.z))?projectSpeechPoint(T,camera,point):null,

@@ -52,6 +52,8 @@ function equal(a, b) {
   return keys.length === Object.keys(b).length && keys.every(k => Object.hasOwn(b, k) && equal(a[k], b[k]));
 }
 
+export {equal as sameDeclaration};
+
 function union(prior = [], incoming = []) {
   const values = prior.slice();
   for (const value of incoming) if (!values.some(item => equal(item, value))) values.push(value);
@@ -167,6 +169,29 @@ export async function readDriveObservations(trip, segment, start, count, maxRows
     read(tx.objectStore('samples').getAll(range, maxRows), finish));
 }
 
+// Reverse cursors cross sparse offsets without scanning missing integer keys.
+// Check the owning visit between reads so a later selection cancels old work.
+export async function readObservationWindow({trip,segment,firstIndex,lastIndex},offset,reverse,limit,check) {
+  const db=await database();
+  check();
+  const lo=reverse?firstIndex:offset,hi=reverse?offset:lastIndex;
+  const range=IDBKeyRange.bound([trip,segment,lo],[trip,segment,hi]);
+  return transaction(db,'samples','readonly',(tx,read,finish)=>{
+    const store=tx.objectStore('samples');
+    if (!reverse) {
+      read(store.getAll(range,limit),rows=>{check();finish(rows);});
+      return;
+    }
+    const rows=[];
+    read(store.openCursor(range,'prev'),cursor=>{
+      check();
+      if (cursor) rows.push(cursor.value);
+      if (cursor && rows.length<limit) cursor.continue();
+      else finish(rows.reverse());
+    });
+  });
+}
+
 function prefixRange(prefix) {
   return IDBKeyRange.bound(prefix, [...prefix, []]);
 }
@@ -195,7 +220,11 @@ export async function visitObservationRecords(trip, visit) {
 
 // Only staged records are visible while the decoder checks the entire file.
 // Promotion, merging and staging cleanup share one transaction across segments.
-export async function stageObservationImport(decode) {
+export async function stageObservationImport(decode,current) {
+  function checkVisit() {
+    if (current && !current()) throw new DOMException('Observation import superseded.','AbortError');
+  }
+  checkVisit();
   const db = await database();
   const started = Date.now();
   let staged = 0;
@@ -218,6 +247,7 @@ export async function stageObservationImport(decode) {
         if (meta) segments.put(mergeSegment(prior, meta, segmentAdded));
       }
       read(scratch.openCursor(range), cursor => {
+        checkVisit();
         if (!cursor) {
           if (sequence !== staged) throw Error('Staged observation import is incomplete.');
           finishSegment();

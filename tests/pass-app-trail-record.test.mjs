@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createReplaySampler, fitReplayPage, forecastReplayPage} from '../plate/character-path-replay.js';
-import {recentDriver} from '../plate/pass-app-driver.js';
+import {recentDriver, strawmanDriver, pairing} from '../plate/pass-app-driver.js';
+import {driveBoundaries,residualTrace} from '../plate/pass-app-inspect.js';
+import {predictionRequests} from '../plate/pass-app-predictions.js';
 import {createSavedTrailRecord} from '../plate/pass-app-trail-record.js';
 import {createTrailPlayback} from '../plate/comma-trail-view.js';
 
@@ -117,6 +119,19 @@ test('separate indexed observations survive backwards and duplicate clocks', () 
   }
 });
 
+test('a sparse gap exposes each known cause and heading wraps without inventing missing altitude',()=>{
+  const raw=[row(1,pose(0,0)),{...row(4,pose(2000,100,0,null,-3141)),metadata:{gapReason:'power loss'}}];
+  const fit=fitReplayPage([pose(2000,100,0,0,3141)]);
+  const record=createSavedTrailRecord(raw,[{start:0,artifact:fit}]);
+  const [gap]=driveBoundaries(record,raw);
+  assert.equal(gap.index,1);
+  const reasons=[...gap.reasons].join(' · ');
+  assert.match(reasons,/2 missing offsets/);assert.match(reasons,/2000 ms between observations/);
+  assert.match(reasons,/power loss/);
+  const [residual]=residualTrace(record);
+  assert.deepEqual(residual.error,{horizontalMm:0,verticalMm:null,headingMrad:1});
+});
+
 test('direct Comma continuity allows unexported device events without bridging missing motion', () => {
   const raw = [0,749,1499].map((ms, index) => ({...row(index, pose(ms, index)),source:'Comma capture'}));
   assert.deepEqual(createSavedTrailRecord(raw, []).paths.observed.map(run => run.length), [2,1]);
@@ -133,4 +148,33 @@ test('an invalid replay cannot erase valid raw observations or leave partial fit
   assert.deepEqual(record.sampleTimes, [10]);
   assert.equal(record.at(10).observed.xMm, 1000);
   assert.throws(() => createSavedTrailRecord([], pages), /hash/i);
+});
+
+test('driver identity survives independent CMC parameter changes and fitted limits bind proposals',()=>{
+  const slow=fitReplayPage([pose(0,0),pose(100,10)]);
+  const fast=fitReplayPage([pose(0,0),pose(100,1010)]);
+  const a=pairing(slow.component,strawmanDriver.id), b=pairing(fast.component,strawmanDriver.id);
+  assert.notEqual(a.cmc.parameterHash,b.cmc.parameterHash);
+  assert.deepEqual(a.driver,b.driver);
+  assert.throws(()=>pairing(slow.component,'missing'),/Unsupported MAX driver/);
+  assert.throws(()=>pairing({kind:'missing'}),/Unsupported vehicle CMC/);
+  assert.throws(()=>forecastReplayPage(slow,{propose:()=>[1000,2,100,0,0,0]},1000),/authority/);
+  assert.throws(()=>forecastReplayPage(slow,{propose:()=>[1001,1,100,0,0,0]},1000),/horizon/);
+  assert.deepEqual(forecastReplayPage(slow,strawmanDriver,1000).input,[1000,...slow.inputs.at(-1).slice(1)]);
+});
+
+test('delayed A cannot replace A → B → A or a newer source revision',async()=>{
+  const gate=predictionRequests();
+  let resolve,shown;
+  const first=gate.begin('v1','A');
+  const pending=new Promise(done=>{resolve=done;}).then(value=>{if(first('v1','A'))shown=value;});
+  gate.begin('v1','B');
+  const latest=gate.begin('v1','A');
+  if(latest('v1','A'))shown='current';
+  resolve('old');await pending;
+  assert.equal(shown,'current');
+  assert.equal(latest('v2','A'),false);
+  assert.equal(latest('v1','B'),false);
+  gate.close();
+  assert.equal(latest('v1','A'),false);
 });

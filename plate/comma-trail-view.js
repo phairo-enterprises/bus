@@ -8,15 +8,30 @@ export function createTrailPlayback() {
   let samples = [], trip, segment, live = false, preview = null;
   let playing = false, time = 0, previousFrame = null, firstTime = 0, updatedAt = 0, poseAt;
   let more = false, bounds = null, record = null, selectedIndex = null;
+  let loop = null;
   const length = () => record ? record.sampleTimes.length : samples.length;
   const sampleTime = index => record ? record.sampleTimes.at(index) : samples.at(index).tMs;
   const endTime = () => record?.endTime ?? sampleTime(-1);
-  function seek(value) {
+  function seek(value, index=null) {
     if (!length()) return;
-    selectedIndex = null;
+    selectedIndex = index;
     time = Math.max(sampleTime(0), Math.min(endTime(), value));
     if (time >= endTime()) playing = false;
     previousFrame = null;
+  }
+  function select(index) {
+    if (!Number.isInteger(index) || index<0 || index>=length()) throw Error('Sample unavailable.');
+    playing=false;
+    seek(sampleTime(index),index);
+  }
+  function repeat(first,last) {
+    if (first==null) { loop=null; return; }
+    if (!record || !Number.isInteger(first) || !Number.isInteger(last) ||
+        first<0 || last>=length() || first>=last || sampleTime(first)>=sampleTime(last))
+      throw Error('Select a forward interval with distinct sample times.');
+    select(first);
+    loop={first,last,start:sampleTime(first),end:sampleTime(last),jumps:0};
+    playing=true;
   }
   function step(direction) {
     if (live || !length()) return;
@@ -32,15 +47,19 @@ export function createTrailPlayback() {
       }
       index = direction > 0 ? lo : lo-1;
     }
-    index = Math.max(0, Math.min(length()-1,index));
-    playing = false;
-    seek(sampleTime(index));
-    selectedIndex = index;
+    // Test the requested index before clamping. While playing, selectedIndex
+    // can still name the first sample even after the clock has moved on.
+    if (loop && (index<loop.first || index>loop.last)) {
+      index=direction>0?loop.first:loop.last;
+      loop.jumps++;
+    }
+    select(Math.max(0, Math.min(length()-1,index)));
   }
   function receive(data, now = performance.now()) {
     updatedAt = now;
     const continuation = !record && !data?.record && data?.append && trip === data.trip && segment === data.segment;
     record = data?.record ?? null;
+    loop = null;
     if (!continuation) {
       samples = [];
       bounds = null;
@@ -85,9 +104,15 @@ export function createTrailPlayback() {
     previousFrame = now;
     const start = firstTime, end = endTime();
     const nextPart = more && playing && time >= end;
-    if (time >= end) { time = end; playing = false; more = false; }
+    if (loop && playing && time>loop.end) {
+      // Land on the exact first observation, even at a duplicated clock.
+      time=loop.start;
+      selectedIndex=loop.first;
+      loop.jumps++;
+    } else if (loop && time===loop.end) selectedIndex=loop.last;
+    if (!loop && time >= end) { if (!record || playing) time = end; playing = false; more = false; }
     // The saved view shares this clock, but its three sources keep their own poses.
-    if (record) return {record, start, end, time, playing, state:record.at(Math.floor(time),selectedIndex)};
+    if (record) return {record, start, end, time, playing, loop, selectedIndex:sampleTime(selectedIndex)===time?selectedIndex:null, state:record.at(Math.floor(time),selectedIndex)};
     let lo = 0, hi = samples.length;
     while (lo + 1 < hi) {
       const mid = Math.floor((lo + hi) / 2);
@@ -120,10 +145,20 @@ export function createTrailPlayback() {
       telemetry:a.telemetry, preview:plan, planOrigin,
       car};
   }
-  return {receive, frame, seek, step, suspend(){ previousFrame = null; },
+  // Revised saved trails keep the displayed clock, even when the new fit has
+  // less coverage. A missing forecast becomes an empty interval.
+  function revise(next) {
+    if (!record || !next.sampleTimes.length) throw Error('No saved drive to revise.');
+    record = next;
+    loop = null;
+    firstTime = next.sampleTimes[0];
+    selectedIndex = previousFrame = null;
+    if (time >= endTime()) playing = false;
+  }
+  return {receive, revise, frame, seek, select, repeat, step, suspend(){ previousFrame = null; },
     toggle() {
       if (live || length() < 2) return;
-      if (time >= endTime()) {
+      if (!loop && time >= endTime()) {
         seek(sampleTime(0));
         selectedIndex = 0;
       }

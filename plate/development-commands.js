@@ -45,6 +45,11 @@ export function openDevelopmentCommands(ctx,note=''){
         const {openRecording}=await import('./saved-scene-playback.js');
         if(current() && selectedScene()===file)openRecording(ctx,scene,refresh);
       }},
+      {id:'comparison-sequences',label:'Comparison sequences',run:async()=>{
+        const current=ctx.currentVisit();
+        const {openComparisonSequences}=await import('./frame-comparison-sequence-commands.js');
+        if(current() && selectedScene()===file)openComparisonSequences(ctx,scene,()=>refresh());
+      }},
       {id:'pins',label:'Edit minimap pins',disabled:!ctx.pinsAvailable(),run:()=>ctx.openPins(()=>refresh())}
     ]});
 }

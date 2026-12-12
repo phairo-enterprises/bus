@@ -1544,6 +1544,18 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   }
   return {clearAvatarHud:avatarHud?.clear,draw,drawDrivingTrail,orbit,fly:(...motion)=>observer.fly(...motion),selectCameraMap:courseCamera.selectMap,destroy,viewState,overviewProgress:()=>overviewProgress,viewAngles:()=>[lensState.view,yaw,pitch,lensState.zoom,pins[stageId],observer.revision,scopeBody,resetFraming,followHeight.at(lensState.zoom),followHeight.sightline,followHeight.nearEndpoint,cameraSmoothing()],frameSource:()=>canvas,setView,setZoom,setCameraHeight,setLevelFollow:followHeight.setLevel,setSightline:followHeight.setSightline,setNearEndpoint:followHeight.setNearEndpoint,resetView,fields,toggleObserver,movementBasis,
     actorLighting:bounceLighting.inspect,
+    get bookmarkMapId(){return resetFraming?null:stageId;},
+    usesBodyLook:map=>Boolean(map.space || map.room),
+    cameraHeightAt:followHeight.at,observerPose:()=>observer.pose(),
+    restoreObserverPose(value){
+      if(lensState.view!=='free' || !observer.restorePose(value))return false;
+      cameraInputRevision++;
+      return true;
+    },
+    restoreOrbitAngles(a,b){
+      if(!Number.isFinite(a) || !Number.isFinite(b))return;
+      yaw=a;pitch=b;cameraInputRevision++;
+    },
     get cameraInputRevision(){return cameraInputRevision;},
     mountAndroidWorld,
     newsroomAt:(x,y)=>pickCabinet(x,y,true),setCinematic:(active,opening)=>lensState.setCinematic(active,opening),

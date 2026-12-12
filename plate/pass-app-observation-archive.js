@@ -1,5 +1,5 @@
 import {maxRecordChars, readFileBlocks, readRecords} from './comma-archive-reader.js';
-import {cleanPreview} from './comma-trail-store.js';
+import {cleanPreview,trailObservationContext,MAX_CHUNK_SAMPLES} from './comma-trail-store.js';
 import {stageObservationImport, visitObservationRecords} from './pass-app-observations.js';
 
 export const observationArchiveSchema = 'wf.max.passapp.observations.v1';
@@ -49,7 +49,8 @@ function checkJson(value) {
 function checkPoint(point) {
   requireValue(object(point), 'sample point');
   integer(point.tMs, 0, Number.MAX_SAFE_INTEGER, 'sample timestamp');
-  for (const axis of ['xMm','yMm']) integer(point[axis], -0x80000000, 0x7fffffff, axis);
+  for (const axis of ['xMm','yMm']) optionalInteger(point,axis,-0x80000000,0x7fffffff);
+  requireValue(['xMm','yMm','zMm','yawMrad','telemetry'].some(field=>point[field]!=null),'empty observation');
   optionalInteger(point, 'zMm', -0x80000000, 0x7fffffff);
   optionalInteger(point, 'yawMrad', -3142, 3142);
   const telemetry = point.telemetry;
@@ -230,16 +231,58 @@ export async function exportDriveObservations(trip) {
   return {trip, blob:new Blob(parts, {type:'application/json'})};
 }
 
-export async function importObservationFile(file) {
+export async function importObservationFile(file,selected,current) {
   const check = verifier();
-  let summary;
+  let summary, take = !selected, matched=false;
   const added = await stageObservationImport(async append => {
     await readRecords(readFileBlocks(file), observationArchiveSchema, async record => {
       check.accept(record);
-      if (record.kind !== 'end') await append(record);
+      if (selected && record.kind==='segment') {
+        take = record.meta.trip===selected.trip && record.meta.segment===selected.segment;
+        if (take) matched=true;
+      }
+      if (take && record.kind !== 'end') await append(record);
       return {added:0};
     }, false, {strictEnvelope:true});
     summary = check.finish();
-  });
+    if (selected && !matched) throw Error('Delayed observations belong to a different trip or segment.');
+  },current);
   return {...summary, added};
+}
+
+// Admit only the selected vehicle. Do not send delayed data to the live pose
+// setter or the append-only legacy fitter. Partial fields remain absent.
+export async function importDelayedObservations(file,selected,current) {
+  const prefix = await file.slice(0,4096).text();
+  if (/^\s*\{\s*"schema"\s*:\s*"wf\.max\.passapp\.observations\.v1"/.test(prefix))
+    return importObservationFile(file,selected,current);
+  requireValue(file.size<=maxRecordChars,'delayed chunk size');
+  const raw=JSON.parse(await file.text());
+  checkJson(raw);
+  const {trip,segment,start,samples}=raw;
+  if (trip!==selected.trip || segment!==selected.segment)
+    throw Error('Delayed observations belong to a different trip or segment.');
+  requireValue(raw.schema==='wf.comma.trail.v1' && Array.isArray(samples) && samples.length &&
+    samples.length<=MAX_CHUNK_SAMPLES,'choose an observation archive or a Comma trail chunk');
+  integer(start,0,maxIndex-samples.length+1,'sample offset');
+  const metadata=trailObservationContext(raw);
+  const source=typeof raw.source==='string' && raw.source ? raw.source : 'Delayed Comma capture';
+  const rows=samples.map((point,i)=>{
+    checkPoint(point);
+    const fields=['tMs','xMm','yMm','zMm','yawMrad','telemetry'];
+    const keep = (value,names)=>Object.fromEntries(names.filter(k=>Object.hasOwn(value,k)).map(k=>[k,value[k]]));
+    const evidence={...keep(point,fields),...trailObservationContext(point)};
+    if (point.telemetry) evidence.telemetry={...keep(point.telemetry,['speedMmps','pitchMrad','gear','standstill',
+      'steeringMdeg','accelMmps2','commandAccelMmps2','brakePressed','gasPressed','preview']),
+      ...trailObservationContext(point.telemetry)};
+    return {index:start+i,point:evidence,source,metadata};
+  });
+  const times=rows.map(row=>row.point.tMs);
+  const meta={trip,segment,count:rows.length,firstIndex:start,lastIndex:start+rows.length-1,
+    firstMs:Math.min(...times),lastMs:Math.max(...times),sources:[source],contexts:[{source,metadata}]};
+  const added=await stageObservationImport(async append=>{
+    await append({kind:'segment',meta});
+    for(let i=0;i<rows.length;i+=maxPage) await append({kind:'samples',rows:rows.slice(i,i+maxPage)});
+  },current);
+  return {trip,observations:rows.length,added};
 }

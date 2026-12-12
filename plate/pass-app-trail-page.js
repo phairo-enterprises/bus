@@ -1,37 +1,76 @@
+import {longSegment} from './pass-app-trail-load.js';
+import {localDrivers} from './pass-app-driver.js';
 import {openSavedDriveViewer} from './pass-app-trail-viewer.js';
 
 const key=(id,label,run,disabled=false)=>({id,label,run,disabled});
 
 const pending=new WeakMap();
 
-export async function openSavedDrivePage(ctx,group,back,extraActions){
+export async function openSavedDrivePage(ctx,group,back,extraActions,range=longSegment(group)?{}:null,selection={}){
   const {trip,segment}=group.observed??group.replay;
-  const title='Drive '+trip.slice(0,8)+' · segment '+segment;
+  const title=(group.label?.name?group.label.name+' · ':'')+'Drive '+trip.slice(0,8)+' · segment '+segment;
   const visit=ctx.currentVisit?.(),load=new AbortController();
   pending.get(ctx)?.abort();
   pending.set(ctx,load);
   const current=()=>!load.signal.aborted && (!visit || visit());
+  const open=options=>openSavedDrivePage(ctx,group,back,extraActions,options,selection);
   if(!visit)ctx.show({id:'passapp-replay-loading',title,description:'Reading retained samples…',
     items:[],back,onClose:()=>load.abort()});
   let viewer;
   try{
-    viewer=await openSavedDriveViewer(group,load.signal,visit);
+    viewer=await openSavedDriveViewer(group,load.signal,visit,range,
+      {selection,navigate:open,loading:()=>pending.has(ctx)});
   }catch(error){
     if(!current())return;
     ctx.show({id:'passapp-replay-error',title,description:error.message,
-      items:[key('retry','Retry viewer',()=>openSavedDrivePage(ctx,group,back,extraActions))],back});
+      items:[key('retry','Retry viewer',()=>open(range)),
+        key('first','First range',()=>open())],back});
     return;
   }finally{
     if(pending.get(ctx)===load)pending.delete(ctx);
   }
   if(!current()){viewer.dispose();return;}
   const turn=Math.PI/12;
-  const items=[key('play','Play / pause',viewer.toggle,!viewer.canStep),
-    key('previous','Previous sample',viewer.previous,!viewer.canStep),key('next','Next sample',viewer.next,!viewer.canStep),
+  const window=viewer.rangeInfo;
+  const samples=window?.fitted?'fitted samples':'originals';
+  const ranges=window?[
+    key('previous-range','Previous 512 '+samples,()=>open({offset:window.start-1,reverse:true}),window.start<=window.first),
+    key('next-range','Next 512 '+samples,()=>open({offset:window.end+1}),window.end>=window.last),
+    key('find-offset',window.fitted?'Go to fitted offset':'Go to original offset',()=>ctx.edit('Absolute offset · '+window.first+'–'+window.last,String(window.start),value=>{
+      const offset=Number(value);
+      if(!/^\d+$/.test(value.trim()) || !Number.isSafeInteger(offset) || offset<window.first || offset>window.last)
+        throw Error('Enter an offset in the retained range.');
+      return open({offset,exact:true});
+    },()=>open(range))),
+    key('full-segment','Open complete segment and simulation',()=>open(null))
+  ]:longSegment(group)?[key('ranges',group.observed?'Browse original ranges':'Browse fitted ranges',()=>open({}))]:[];
+  const items=[...ranges,key('play','Play / pause',viewer.toggle),
+    key('previous','Previous sample',viewer.previous),key('next','Next sample',viewer.next),
     key('orbit-left','Orbit left',()=>viewer.orbit(-turn,0)),key('orbit-right','Orbit right',()=>viewer.orbit(turn,0)),
     key('orbit-up','Orbit up',()=>viewer.orbit(0,turn)),key('orbit-down','Orbit down',()=>viewer.orbit(0,-turn)),
     key('zoom-in','Zoom in',()=>viewer.zoom(1.25)),key('zoom-out','Zoom out',()=>viewer.zoom(1/1.25)),
-    key('fit','Fit recording',viewer.fit),...extraActions];
+    key('fit','Fit recording',viewer.fit),
+    key('filter-boundaries','Boundary filter',viewer.inspector.filter),
+    key('previous-boundary','Previous boundary',()=>viewer.inspector.boundary(-1)),
+    key('next-boundary','Next boundary',()=>viewer.inspector.boundary(1)),
+    key('inspect-evidence','Inspect source lineage',viewer.inspector.inspect),
+    key('previous-mismatch','Previous CMC mismatch',()=>viewer.inspector.mismatch(-1)),
+    key('next-mismatch','Next CMC mismatch',()=>viewer.inspector.mismatch(1)),
+    ...(window?.fitted?[]:[key('bookmark','Bookmark sample',viewer.marks.sample),
+    key('start-interval','Start interval',viewer.marks.begin),
+    key('save-interval','Save interval',viewer.marks.finish),
+    key('previous-bookmark','Previous bookmark',()=>viewer.marks.browse(-1)),
+    key('next-bookmark','Next bookmark',()=>viewer.marks.browse(1)),
+    key('export-interval','Export interval excerpt',viewer.excerpt),
+    key('loop','Loop interval on / off',()=>viewer.marks.repeat())]),
+    ...(window?[]:[...localDrivers.map(driver=>key(driver.id,driver.label,()=>viewer.choose(driver.id))),
+    key('forecast','Show forecast',viewer.showForecast),
+    key('late-observations','Import delayed samples',viewer.importLate),
+    key('score-forecast','Score retained prediction',viewer.analysis.score),
+    key('compare-drivers','Compare and save drivers',viewer.analysis.compare),
+    key('read-comparison','Open next comparison',viewer.analysis.reopen),
+    key('older-forecast','Previous prediction',()=>viewer.history(-1)),
+    key('newer-forecast','Next prediction',()=>viewer.history(1))]),...extraActions];
   ctx.show({id:'passapp-replay',title,content:viewer.element,items,back,onClose:viewer.dispose,
-    description:group.observed?.sources?.join(' · ')});
+    description:[trip+'/'+segment,group.label?.notes,group.observed?.sources?.join(' · ')].filter(Boolean).join('\n')});
 }

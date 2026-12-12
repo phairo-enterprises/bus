@@ -1,5 +1,6 @@
 import {createReplaySampler, createForecastSampler, maximumReplayIntervalMs} from './character-path-replay.js';
-import {recentDriver} from './pass-app-driver.js';
+import {restoreEvent} from './pass-app-predictions.js';
+import {selectDriver,pairing} from './pass-app-driver.js';
 
 const positioned = p => Number.isFinite(p?.xMm) && Number.isFinite(p.yMm);
 
@@ -14,7 +15,7 @@ function upperBound(entries, value, key) {
   return low;
 }
 
-function recordedControls(telemetry) {
+export function recordedControls(telemetry) {
   const fields = [];
   if (!telemetry) return fields;
   if (typeof telemetry.gear === 'string') fields.push('gear ' + telemetry.gear);
@@ -50,7 +51,7 @@ function collectObservations(rows, times) {
     // unexported event may be 249 ms after the previous archived sample.
     const direct = row.source === 'Comma capture' && previous?.row.source === 'Comma capture';
     const maximumInterval = direct ? 500 + 249 : maximumReplayIntervalMs;
-    const continued = previous && row.index === previous.row.index + 1 && time > previous.time &&
+    const continued = previous && row.gapAfter==null && (row.order ?? row.index) === (previous.row.order ?? previous.row.index) + 1 && time > previous.time &&
       time - previous.time <= maximumInterval;
     if (continued) previous.until = time;
     if (positioned(point)) {
@@ -106,13 +107,19 @@ function fitAt(spans, time) {
     {fromMs:toMs - input[0], toMs, input} : null};
 }
 
-function terminalForecast(spans, lastTime, lastRawIndex) {
+function terminalForecast(spans, lastTime, lastRawIndex, {driverId,event,vehicle}) {
+  if (event) return predictionPath(restoreEvent(vehicle,event));
   const span = spans.at(-1);
   if (!span || span.end !== lastTime || span.start + span.sampler.samples.length - 1 < lastRawIndex) return null;
-  const sampler = createForecastSampler(span.artifact, recentDriver, 1000);
+  const modules = pairing(span.artifact.component,driverId);
+  const sampler = createForecastSampler(span.artifact, selectDriver(driverId), 1000);
   if (!sampler) return null;
+  return predictionPath({...sampler,modules,page:span.artifact});
+}
+
+function predictionPath(sampler) {
   const forecast = sampler.forecast;
-  const path = [span.sampler.samples.at(-1)];
+  const path = [sampler.at(forecast.fromMs)];
   if (forecast.input[3]) {
     for (let ms = 100; ms < forecast.input[0]; ms += 100)
       path.push(sampler.at(forecast.fromMs + ms));
@@ -140,7 +147,7 @@ function extents(paths, entries) {
 
 // Observation offsets and replay pages are already ordered by their storage keys.
 // Keep original samples intact, even when a later fit accepted competing observations.
-export function createSavedTrailRecord(observations, pages) {
+export function createSavedTrailRecord(observations, pages, options={}) {
   const retainedTimes = new Set();
   const raw = collectObservations(observations, retainedTimes);
   let fits, fitError, terminal, forecastError;
@@ -164,13 +171,16 @@ export function createSavedTrailRecord(observations, pages) {
     } while (raw.entries[rawIndex]?.time === time);
   }
   try {
-    terminal = terminalForecast(fits.spans, sampleTimes.at(-1), observations.at(-1)?.index ?? -1);
+    if(!options.rangeOnly)
+      terminal = terminalForecast(fits.spans, sampleTimes.at(-1), observations.at(-1)?.order!=null ? -1 : observations.at(-1)?.index ?? -1, options);
   } catch (error) {
     // A valid fitted endpoint near a coordinate limit can have no admissible future.
     forecastError = error.message;
   }
   const paths = {observed:raw.paths, fitted:fits.paths, predicted:terminal ? [terminal.path] : []};
-  return {paths, sampleTimes, times:sampleTimes, endTime:terminal?.forecast.predicted.tMs ?? sampleTimes.at(-1),
+  return {sampleRow:index=>selectedEntries[index]?.row,
+    fitIntervals:fits.spans.map(({first,end,artifact})=>({first,end,hash:artifact.hash})),
+    paths, terminal, pairing:terminal?.modules, forecast:terminal?.forecast, sampleTimes, times:sampleTimes, endTime:Math.max(terminal?.forecast.predicted.tMs ?? 0,sampleTimes.at(-1)),
     fitSampleCount:fits.count, fitError, forecastError, conflicts:raw.conflicts, ...extents(paths, raw.entries),
     at(clock, sampleIndex) {
       const time = Math.floor(clock);

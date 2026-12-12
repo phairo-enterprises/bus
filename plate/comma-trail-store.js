@@ -1,5 +1,5 @@
 import {extendReplayPage, fitReplayPage, measureReplayAlignment, prefixReplayPage, replayPage, verifyReplayContinuation} from './character-path-replay.js';
-import {retainDriveObservations} from './pass-app-observations.js';
+import {readDriveObservations, retainDriveObservations} from './pass-app-observations.js';
 import {replayDigest} from './replay-digest.js';
 import {replayChainStart, replayChainNext} from './replay-archive.js';
 
@@ -100,7 +100,7 @@ export function parseTrailChunk(raw) {
 const segmentContextFields = ['segmentMetadata', 'units', 'frame', 'coordinateFrame',
   'referenceFrame', 'timeBase', 'timeOrigin', 'clock', 'source', 'sources', 'sourceId',
   'sourceLineage', 'lineage'];
-const contextFields = [...segmentContextFields, 'metadata', 'timestamp', 'timestampMs', 'observedAtMs'];
+const contextFields = [...segmentContextFields, 'metadata', 'timestamp', 'timestampMs', 'observedAtMs', 'gapReason', 'breakReason'];
 
 export function trailObservationContext(raw, names = contextFields) {
   const context = {};
@@ -278,6 +278,103 @@ function extendAlignment(prior, artifact, observed, start, pageOffset) {
   return {count:start + observed.length, originMm, maximum, endpointErrorMm, observedDisplacementMm, replayedDisplacementMm};
 }
 
+// A native replay can be the only source. A locally fitted page also has
+// receipts for every original input. Its chain hash covers the exact CMC,
+// seed and admitted inputs. Keep one proof per bounded range after removal.
+function fitProof(records) {
+  return replayDigest(JSON.stringify(records.map(({receipts,after})=>[receipts,after])));
+}
+function sameFit(row,expected) {
+  return row && row.next===expected.next && row.replayNext===row.next && row.replayHash===expected.replayHash;
+}
+function requireVisit(current) {
+  if (!current()) throw Error('The saved drive page closed.');
+}
+async function fitRanges(row,current,visit) {
+  const {trip,segment,next}=row;
+  let previous=null;
+  for (let base=0;base<next;base+=MAX_CHUNK_SAMPLES) {
+    requireVisit(current);
+    const count=Math.min(next-base,MAX_CHUNK_SAMPLES);
+    const raw=await readDriveObservations(trip,segment,base,count,count);
+    requireVisit(current);
+    if (raw.length!==count || raw.some((r,i)=>r.index!==base+i))
+      throw Error('Fit protected. Exact original offsets are unavailable.');
+    const records=[];
+    try {
+      for (let i=0;i<count;i+=pageSamples) {
+        const points=raw.slice(i,i+pageSamples).map(r=>parseSample(r.point));
+        const before=previous?.after??replayChainStart(trip,segment);
+        previous=capturePage(null,previous,points,0,before,base+i);
+        records.push(previous);
+      }
+    } catch { throw Error('Fit protected. The original inputs cannot reproduce this component revision.'); }
+    if (base+count===next && previous.after!==row.replayHash)
+      throw Error('Fit protected. Original data or component revision changed.');
+    await visit(base,records,fitProof(records));
+  }
+}
+
+export async function reclaimDriveFit(expected,current=()=>true) {
+  const key=segmentKey(expected.trip,expected.segment),db=await database();
+  const row=await transaction(db,'readonly',(segments,pages,read,result)=>read(segments.get(key),result));
+  if (!sameFit(row,expected) || row.reclaimed) throw Error('Fit changed or not fully migrated. Reopen the drive.');
+  const proofs=[];
+  await fitRanges(row,current,(base,records,proof)=>{proofs.push(proof);});
+  return transaction(db,'readwrite',(segments,pages,read,result)=>{
+    read(segments.get(key),latest=>{
+      if (!sameFit(latest,row) || latest.reclaimed) throw Error('Fit changed. Reopen the drive.');
+      let prior=null;
+      function check(base) {
+        requireVisit(current);
+        const first=pageNumber(base),end=Math.min(row.next,base+MAX_CHUNK_SAMPLES);
+        const last=pageNumber(end-1);
+        read(range(pages,key,first,last),records=>{
+          if (records.length!==last-first+1) throw Error('Fit protected. Missing replay pages.');
+          for (const [i,record] of records.entries()) {
+            const start=base+i*pageSamples;
+            verifyStored(record,start,key,prior,Math.min(pageSamples,row.next-start));
+            prior=record;
+          }
+          if (fitProof(records)!==proofs[base/MAX_CHUNK_SAMPLES])
+            throw Error('Fit protected. Imported replay or missing original input receipts.');
+          if (end<row.next) return check(end);
+          requireVisit(current);
+          pages.delete(IDBKeyRange.bound([...key,0],[...key,last]));
+          segments.put({...latest,reclaimed:{version:1,id:crypto.randomUUID(),proofs}});
+          result(last+1);
+        });
+      }
+      check(0);
+    });
+  });
+}
+
+// Refit lazily on demand. No partial result is visible to readers or writers.
+// A retry after interruption starts at zero and rechecks every bounded block.
+async function restoreDriveFit(db,key,row) {
+  const {version,id,proofs}=row.reclaimed;
+  if (version!==1 || !Array.isArray(proofs) || proofs.length!==Math.ceil(row.next/MAX_CHUNK_SAMPLES))
+    throw Error('Missing source or component revision for the reclaimed fit.');
+  await fitRanges(row,()=>true,async(base,records,proof)=>{
+    const block=base/MAX_CHUNK_SAMPLES;
+    if (proof!==proofs[block]) throw Error('Rebuild requires the exact original source and component revision.');
+    await transaction(db,'readwrite',(segments,pages,read)=>{
+      read(segments.get(key),latest=>{
+        if (!sameFit(latest,row)) throw Error('Fit changed during rebuild. Reopen the drive.');
+        if (!latest.reclaimed) return;
+        if (latest.reclaimed.id!==id || latest.reclaimed.version!==version || latest.reclaimed.proofs[block]!==proof)
+          throw Error('Fit revision changed during rebuild.');
+        records.forEach((record,i)=>pages.put(record,[...key,pageNumber(base)+i]));
+        if (block+1===proofs.length) {
+          const {reclaimed,...ready}=latest;
+          segments.put(ready);
+        }
+      });
+    });
+  });
+}
+
 // Old drives can be many hours long. Serialize small, independently retryable
 // conversion batches with other tabs and downloads. Never expose a mixed page.
 async function migrate(db, key, through) {
@@ -287,6 +384,7 @@ async function migrate(db, key, through) {
     // migrate concurrently, so only convert through this saved batch.
     const originals=await transaction(db,'readonly',(segments,pages,read,result)=>{
       read(segments.get(key),row=>{
+        if (row?.reclaimed) {result({restore:row});return;}
         const offset=row?.replayNext??0,end=Math.min(through,row?.next??0);
         if(offset>=end){result([]);return;}
         const first=pageNumber(offset),last=Math.min(first+15,pageNumber(end-1));
@@ -297,6 +395,7 @@ async function migrate(db, key, through) {
         });
       });
     });
+    if (originals.restore) {await restoreDriveFit(db,key,originals.restore);continue;}
     if(!originals.length)return;
     await retainDriveObservations(originals,'Legacy Comma capture');
     const savedThrough=originals.at(-1).start+originals.at(-1).samples.length;
@@ -373,6 +472,7 @@ async function saveChunks(chunks) {
       const points = native ? chunk.points : chunk.samples;
       const start = chunk.start, end = start + points.length;
       read(segments.get(key), row => {
+        if (row?.reclaimed) throw Error('Fit changed. Reopen the drive.');
         const oldNext = row?.next ?? 0;
         if (start > oldNext) throw Error('Driving trail is missing samples before offset ' + start + '.');
         if (row && row.replayNext !== oldNext) throw Error('Driving replay migration is incomplete.');
@@ -456,6 +556,7 @@ async function readRange(trip, segment, start, limit) {
   await migrate(db, key, start + limit);
   return transaction(db, 'readonly', (segments, pages, read, result) => {
     read(segments.get(key), row => {
+      if (row?.reclaimed) throw Error('Fit changed. Reopen the drive.');
       if (!row || start >= row.next) { result([]); return; }
       const first = pageNumber(start), last = pageNumber(Math.min(start + limit, row.next) - 1);
       const from = Math.max(0, first - 1);

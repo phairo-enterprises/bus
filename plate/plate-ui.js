@@ -11,6 +11,7 @@ import {openMinimapPinControls} from './minimap-pin-controls.js';
 import {createFeatureKeyboard} from './feature-keyboard.js';
 import {openCopyEvidenceCommands} from './copy-evidence-commands.js';
 import {openGeometryInspection} from './geometry-inspection.js';
+import {openCameraBookmarks} from './camera-bookmarks.js';
 import {openCarStoreCommands} from './car-store-commands.js';
 import {openWaitRoomCommands,openWaitTextCommands} from './wait-room-commands.js';
 import {workRecordApps} from './work-record-commands.js';
@@ -29,7 +30,9 @@ import {OBJECT_LOD_KEY,lodDistance,reloadLodDistances,setLodDistance} from './ob
 import {syncCityGeometry} from './community-drift.js';
 import {loadTerrainTemplates,hasTerrainTemplate} from './courtyard-stream.js';
 import {createPlateGame, PLATE_DEVICES, MOVEMENT_COMPONENTS} from './plate-runtime.js?v=void-20261202-1';
-import {copyComparisonFrame,comparisonPanel} from './frame-comparison.js';
+import {captureComparison} from './frame-comparison.js';
+import {openFrameComparison} from './frame-comparison-commands.js';
+import {sceneEnvironment} from './scene-environment.js';
 import {createTurnRendering} from './turn-rendering.js';
 import {createPlateRenderer} from './plate-render.js?v=void-20261202-1';
 import {graphicsTiers,currentGraphicsTier,applyGraphicsTier,gpuChoices,gpuPreference,saveGpuPreference,playingRelease} from './graphics-settings.js';
@@ -867,13 +870,12 @@ function openDialog(id, title, ...children) {
   panelJumpButton = null;
   $('panel-title').textContent = title;
   panelBody.replaceChildren(...children);
-  if (commandBoard && id!==newsroomId && id!=='race-spectator' && !['strawman-room','vtuber-stage','runner-board','movement','frame-comparison','car','comma','courtyard-tour','cards','online','snapshots','world-session','spatial-chat','text-world','link-plates','receipts','textme','axiom-gauge','museum-assessments','museum-comparison','outside-works','community-maps','bonus-story','bonus-ending','bonus-menu','world-host','gravy-globs','plate-editor','course-inventory','sandbox','housing','restaurant','routing','local-play','spiral-boards','portal-network','light-survey'].includes(id)) { showDialogKeys(id, title); return; }
+  if (commandBoard && id!==newsroomId && id!=='race-spectator' && !['strawman-room','vtuber-stage','runner-board','movement','car','comma','courtyard-tour','cards','online','snapshots','world-session','spatial-chat','text-world','link-plates','receipts','textme','axiom-gauge','museum-assessments','museum-comparison','outside-works','community-maps','bonus-story','bonus-ending','bonus-menu','world-host','gravy-globs','plate-editor','course-inventory','sandbox','housing','restaurant','routing','local-play','spiral-boards','portal-network','light-survey'].includes(id)) { showDialogKeys(id, title); return; }
   if (commandBoard) touchDeck.close();
   if (!panel.open) panel.showModal();
 }
 function closeDialog() {
   dialogSearch?.dismiss();
-  if(currentDialog==='frame-comparison')panelBody.replaceChildren();
   if(newsroom.expanded)newsroom.close();
   if(currentDialog==='comma')suspendDrivingView();
   leaveTextWorld();
@@ -2625,6 +2627,12 @@ function buildGraphicsSettingsPage(present) {
   });
 }
 function openCameraViews(){return buildCameraViewsPage(openDialog);}
+function openSceneBookmarks(){
+  closeDialog();
+  openCameraBookmarks(startFeature('Camera bookmarks'),{renderer,back:openCameraViews,switchView:switchPlateView,
+    blocked:()=>program || isHollowSoul() || reviveActive() || raceSpectator || courtyardTour?.active ||
+      newsroom.expanded || savedSceneHolds.size || renderer.framingSelection});
+}
 function buildCameraViewsPage(present) {
   if (!renderer) return;
   const {view,modes,slots,slot,sightline,nearEndpoint}=renderer.viewState();
@@ -2768,12 +2776,28 @@ function buildCameraViewsPage(present) {
   const maneuvers=eyeManeuvers.map(([id,label])=>button(label,()=>performEyeManeuver(id)));
   present('camera','Camera',modeField,zoomField,nearField,railField,shoulderHelp,heightField,comparison,button('Compare this frame',requestFrameComparison),...comparisonStatus,optic,focusField,button('Graphics',openGraphicsSettings),reset,slotField,
     tex('p','Drag to look. For continuous look, select Lock look. Click the view or press Escape to release. In cinematic view, left-drag the camera and right-drag the avatar eye. Hold Shift and circle the eye to roll.'),
-    ...maneuvers,panHelp,centerField,rasterField,radiusFields,apply,farField,retention.status,retention.retry,observer);
+    ...maneuvers,panHelp,centerField,rasterField,radiusFields,apply,farField,retention.status,retention.retry,observer,
+    ...(commandBoard?[button('Camera bookmarks',openSceneBookmarks)]:[]));
 }
 let pendingFrameComparison=false;
 function requestFrameComparison(){
-  pendingFrameComparison=true;
-  closeDialog();
+  if(!commandBoard)return toast('The comparison requires the MAX keyboard.');
+  releaseInputs();
+  openFrameComparison(startFeature('Frame comparison'),{
+    request:visit=>{pendingFrameComparison=visit;},back:openCameraViews
+  });
+}
+function drawFrameComparison(visit,state,options){
+  try{
+    const pair=captureComparison(renderer,state,options,{
+      titleBuild:document.body.dataset.titleBuild,plateBuild:root.dataset.titleBuild,screenId:root.dataset.screenId,
+      environmentRevision:sceneEnvironment(state.mapId??state.map?.id).revision,
+      renderer:'Canvas 2D · MAX fallback',viewportWidth:canvas.clientWidth,viewportHeight:canvas.clientHeight,
+      devicePixelRatio,graphicsEdition:graphicsEdition(),worldRaster:worldRasterMode(),centerRaster:centerRasterMode(),
+      lighting:lightingMode(),cabinetDetail:cabinetDetail()
+    });
+    visit.complete(pair);
+  }catch(error){visit.fail(error);}
 }
 function toggleOuterComparison(){
   const active=renderer.fields.setOuterComparison(!renderer.fields.inspect().outerComparison);
@@ -3905,7 +3929,7 @@ function dockBounds(){
 }
 
 let settingsFrame=null;
-const staticMenus=new Set(['','camera','graphics','settings','minimap','frame-comparison','receipts','textme','housing','local-play','spatial-chat','online','world-session','world-host','link-plates']);
+const staticMenus=new Set(['','camera','graphics','settings','minimap','receipts','textme','housing','local-play','spatial-chat','online','world-session','world-host','link-plates']);
 const courtyardInterval=courtyardCadence();
 let commandsBlocked = false;
 function syncDisplayLoadout(){
@@ -4136,6 +4160,7 @@ function frame(time) {
   // needs the scene primed when changing maps. Keep published program feeds live.
   if(textViewActive() && !liveFeed)paint=state.map!==paintedMap;
   let hold=false;
+  if(pendingFrameComparison&&!pendingFrameComparison.current())pendingFrameComparison=false;
   const campaign=hollow.visible && isNativeCampaign(hollow.mode,hollow.view) && hollow.plate;
   const renderTurns=!program && !raceSpectator && (!hollow.visible || campaign) && !practice.visible && !courtyardTour?.active &&
       !obscured && !transfer && state.mode==='play' && !textViewActive() && !pendingFrameComparison;
@@ -4162,29 +4187,19 @@ function frame(time) {
     const cameraState=newsroom.expanded?newsroomInspection(state,canvas.clientWidth,canvas.clientHeight):state;
     const compare=pendingFrameComparison;
     pendingFrameComparison=false;
-    let normal,sphere;
-    const restoreReference=compare && renderer.fields.inspect().outerComparison;
-    if(restoreReference)renderer.fields.setOuterComparison(false);
     const paintStart=performance.now();
-    try{
-      // A fitted walk is display-only. Keep the world roster and comparison sources intact.
-      const ghost=!compare && !program && !newsroom.expanded && traversalScene.sample(state);
-      renderer.draw(cameraState,{observeCabinet:screenFeeds.observe,screenFeed:screenFeeds.drawable,screenFeedRevision:screenFeeds.revision,
+    // A fitted walk is display-only. Keep the world roster and comparison sources intact.
+    const ghost=!compare && !program && !newsroom.expanded && traversalScene.sample(state);
+    const drawOptions={observeCabinet:screenFeeds.observe,screenFeed:screenFeeds.drawable,screenFeedRevision:screenFeeds.revision,
         peers:ghost?[...(state.peers??[]),ghost]:undefined,
         avatarHud:!program && !panel.open && !commandBoard?.editing && !scoped && !textViewActive() && !compare,
         newsroom:forecast,newsroomExpanded:newsroom.expanded,newsroomSelected:newsroom.selected,
         newsroomPoint:newsroom.point,newsroomScale:cameraState.newsroomScale,
         reducedMotion:reducedMotion.matches,program,displayGap:interval?displayGap:undefined,cabinetStills:transfer?.stills,
         openingCamera,scoped,wakeMap:loadoutRepaint || showMap && paintedPinRevision!==minimapPins.revision,
-        drawMap:showMap && !compare?drawMap:null,projection:showMap && viewMode==='projection',
-        compareFrame:compare?(mode,source)=>{
-          if(!source)return;
-          if(mode==='fields')normal=copyComparisonFrame(source);
-          if(mode==='sphere')sphere=copyComparisonFrame(source);
-        }:null});
-    }finally{
-      if(restoreReference)renderer.fields.setOuterComparison(true);
-    }
+        drawMap:showMap?drawMap:null,projection:showMap && viewMode==='projection'};
+    if(compare)drawFrameComparison(compare,cameraState,drawOptions);
+    else renderer.draw(cameraState,drawOptions);
     if(feeds.length)dockViews.draw(feeds,state,renderer,{screenFeed:screenFeeds.drawable,
       screenFeedRevision:screenFeeds.revision,reducedMotion:reducedMotion.matches},ObservationMap.paintFeed);
     if(renderTurns){
@@ -4193,10 +4208,6 @@ function frame(time) {
       if(!hold)clock.notePaint(time,paintCost,displayGap,playBudget().rendering,
         courtyardInterval.changed && !local.terrainLoading && !local.courseLoading,state.mapId??state.map.id);
       turnRendering.painted(state.map,hold,clock.preparationPending);
-    }
-    if(compare){
-      if(normal && sphere)openDialog('frame-comparison','Frame comparison',comparisonPanel(normal,sphere,button));
-      else toast('Outer sphere capture unavailable for this frame.');
     }
     reviveOptics.draw(state,renderer,time,mapAvailable && !obscured && !practice.visible && showForwardVision(),{
       scopePeers:world.scopePeers,

@@ -8,7 +8,8 @@ import {WORLD_ACTIVITY_MAPS,houseResults} from './activities-world.js?v=local-wo
 
 // A private map and observation lens. No participant, movement driver, editable
 // workshop, network seat, or shared renderer camera is installed in this view.
-export function createSavedScenePresentation(scene,canvas,onChange){
+export function createSavedScenePresentation(scene,canvas,onChange,
+  {makeStream=createCourtyardStream,makeCanvas=createFallbackRenderer}={}){
   let renderer,host,gpu,hub,stream,layout,lastFrame,anchor,anchorRoom;
   let terrainTimer=null,disposed=false,layoutError='';
   const {app}=scene;
@@ -30,7 +31,7 @@ export function createSavedScenePresentation(scene,canvas,onChange){
       plates.setExamples(roster);
     }
     layout=plates.layout??{places:WORLD_PLACES,space:worldSpace,signature:'courtyard'};
-    stream=createCourtyardStream(()=>{hub=createCourtyardMap(stream.layout(layout),true);});
+    stream=makeStream(()=>{hub=createCourtyardMap(stream.layout(layout),true);});
     hub=createCourtyardMap(stream.layout(layout),true);
   }
 
@@ -66,7 +67,7 @@ export function createSavedScenePresentation(scene,canvas,onChange){
       // Older renderer builds can retain a first-person or free working lens.
       if(gpu && gpu.viewState().view!=='follow')releaseGPU();
     }
-    renderer=gpu??createFallbackRenderer(canvas,{canControl:()=>false,transientView:'follow'});
+    renderer=gpu??makeCanvas(canvas,{canControl:()=>false,transientView:'follow'});
   }
   function showSurface(visible){
     canvas.hidden=!visible;
@@ -88,7 +89,8 @@ export function createSavedScenePresentation(scene,canvas,onChange){
       facing:-1,fov:52};
   }
 
-  function draw(frame){
+  let comparisonSource,comparisonMap;
+  function draw(frame,compare){
     if(disposed)return '';
     lastFrame=frame;
     const {actor,room,tick}=frame;
@@ -107,7 +109,12 @@ export function createSavedScenePresentation(scene,canvas,onChange){
         catch(error){layoutError='Saved courtyard layout unavailable · '+error.message;}
       }
       if(layoutError){showSurface(false);return layoutError;}
+      if(compare && attachmentCities.length)throw Error('Saved workshop geometry is unavailable for comparison.');
       const ready=stream.around(actor.x,actor.z,960);
+      if(compare && !ready){
+        if(stream.loading)return null;
+        throw Error('Required courtyard terrain is unavailable.');
+      }
       map=hub; // Installing a completed terrain apron replaces the private map.
       description=map.name+' · saved courtyard layout';
       if(!ready){
@@ -125,11 +132,23 @@ export function createSavedScenePresentation(scene,canvas,onChange){
     startRenderer();
     if(!renderer){showSurface(false);return 'Renderer dependency unavailable · WebGL or Canvas 2D';}
     showSurface(true);
+    if(compare){
+      // A normal replay can share the immutable room templates. Never hand a
+      // paired renderer the application's own activity, terrain or device data.
+      if(comparisonSource!==map){
+        comparisonMap=structuredClone(map);
+        comparisonSource=map;
+      }
+      map=comparisonMap;
+    }
     const pose={lookX:0,lookZ:-1024,facing:1,...actor,id:'recorded-body'};
     const worldActivity=room===app.room?{completedGates:app.gate??0,turn:app.turn??0,witness:app.witness===true,
       lastMove:app.lastMove??'',houseResults:room==='house'?houseResults(app):null}:null;
     if(room!=='world' && room!==app.room)description+=' · activity state unavailable';
     const state={tick,map,mapId:map.id,mode:'replay',actor:pose,devices:map.devices??[],worldActivity};
+    // The ordinary Canvas preview uses an optical pass without a Fields pair.
+    // Comparisons use the private renderer’s paired follow view on both paths.
+    if(compare)return compare(renderer,state,canvas,description);
     if(gpu)gpu.draw(state,{reducedMotion:true});
     else{
       const w=Math.max(1,canvas.clientWidth||canvas.width),h=Math.max(1,canvas.clientHeight||canvas.height);
@@ -141,7 +160,16 @@ export function createSavedScenePresentation(scene,canvas,onChange){
     }
     return description+' · standard sphere';
   }
-  return {draw,destroy(){
+  async function compareFrame(frame,compare,current){
+    while(current() && !disposed){
+      const result=draw(frame,compare);
+      if(result===null){await new Promise(resolve=>setTimeout(resolve,100));continue;}
+      if(typeof result==='string')throw Error(result || 'Replay image unavailable.');
+      return result;
+    }
+    throw Error('Replay capture closed.');
+  }
+  return {draw:frame=>draw(frame),compareFrame,destroy(){
     disposed=true;
     clearTimeout(terrainTimer);terrainTimer=null;lastFrame=null;
     if(gpu)releaseGPU();else renderer?.destroy();
