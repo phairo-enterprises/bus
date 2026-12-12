@@ -124,3 +124,19 @@ test('a second file picker cannot change the owner of the cabinet already walkin
   assert.equal(shell.activeFile,'Blue');
   assert.equal(JSON.stringify(shell.preferences.files),before);
 });
+
+test('a still-open Practice panel cannot enter the previous file after Teal arrives',async t=>{
+  const f=fixture(t,true),{shell,game}=f;
+  const paint=selectFile(f,'Teal',(_device,enter)=>enter());
+  assert.equal(shell.globPracticeFile,'Blue');
+  f.jobs[0].resolve(ZERO_MAPS.find(m=>m.id==='dupeland'));
+  await settle();paint();
+  assert.equal(shell.activeFile,'Teal');
+  const before=JSON.stringify(shell.preferences.files);
+  f.resume();
+  if(f.jobs[1]){f.jobs[1].resolve(checkpoint);await settle();}
+  paint();
+  assert.equal(game.mapId,'dupeland');
+  assert.equal(f.jobs.length,1);
+  assert.equal(JSON.stringify(shell.preferences.files),before);
+});
