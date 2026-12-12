@@ -4135,7 +4135,10 @@ function frame(time) {
   const sceneInterval=state.mode==='play'?courtyardInterval(time,state,renderer.viewAngles(),[canvas.clientWidth,canvas.clientHeight,
     devicePixelRatio,ObservationMap.mode,ObservationMap.visibility,scoped,reviveOptics.power,reviveOptics.focus,
     reducedMotion.matches,obscured,liveFeed,game.driving.revision]):0;
-  const interval=courtyardTour?.active?32:program || liveFeed?0:obscured?100:regularCourt?sceneInterval:0;
+  // Keep the opening camera live behind the transparent keyboard.
+  const interval=courtyardTour?.active?32:
+    program || liveFeed || openingCamera && !panel.open && !lessonOpen && !newsroom.expanded?0:
+    obscured?100:regularCourt?sceneInterval:0;
   // Keep the displayed courtyard behind a static menu. A software GPU can
   // otherwise spend every available frame repainting it while a player types.
   // Camera changes preview immediately; live sources and program views run on.

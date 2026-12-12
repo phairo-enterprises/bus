@@ -54,6 +54,24 @@ test('the opening keyboard blocks input without removing the full-window directo
   assert.equal(draw(c).showMap,false);
 });
 
+test('the opening animation keeps the display cadence over the keyboard, leaving menu throttling intact',()=>{
+  const a=source.indexOf('const interval=courtyardTour'),b=source.indexOf('// Keep the displayed courtyard',a);
+  assert.ok(a>0 && b>a);
+  const interval=runInNewContext(`({openingCamera=true,commandsBlocked=true,panel={open:false},lessonOpen=false,
+    newsroom={},courtyardTour,program=false,liveFeed=false,regularCourt=false,sceneInterval=48}={})=>{
+    const obscured=panel.open || commandsBlocked;
+    ${source.slice(a,b)}return interval;
+  }`);
+  assert.equal(interval(),0);
+  assert.equal(interval({commandsBlocked:false}),0);
+  assert.equal(interval({panel:{open:true}}),100);
+  assert.equal(interval({lessonOpen:true}),100);
+  assert.equal(interval({openingCamera:false,regularCourt:true}),100);
+  assert.equal(interval({openingCamera:false,regularCourt:true,commandsBlocked:false}),48);
+  assert.equal(interval({openingCamera:false,liveFeed:true}),0);
+  assert.equal(interval({courtyardTour:{active:true}}),32);
+});
+
 test('programs, dialogs, lessons, scopes and separate interiors retain their own display',()=>{
   for(const patch of [{program:true},{panel:{open:true}},{newsroom:{expanded:true}},
     {lessonOpen:true},{scoped:true},{hollow:{visible:true}}]){
