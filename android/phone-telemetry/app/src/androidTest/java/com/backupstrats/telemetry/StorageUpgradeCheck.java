@@ -42,9 +42,12 @@ public final class StorageUpgradeCheck extends Instrumentation {
                 finish(ready ? Activity.RESULT_OK : Activity.RESULT_CANCELED, result);
                 return;
             }
-            if (!"seed".equals(mode) && !"verify".equals(mode) && !"before".equals(mode))
+            if (!"seed".equals(mode) && !"verify".equals(mode) && !"before".equals(mode) && !"pending".equals(mode))
                 throw new AssertionError("Missing mode");
             boolean seed = "seed".equals(mode);
+            boolean complete = new java.io.File(getTargetContext().getNoBackupFilesDir(), "hosted-storage-v1").exists();
+            result.putBoolean("migration_confirmed", complete);
+            if (complete != "verify".equals(mode)) throw new AssertionError("Unexpected migration receipt");
             if ("before".equals(mode)) {
                 android.content.Context context = getTargetContext();
                 android.content.pm.PackageInfo info = context.getPackageManager().getPackageInfo(context.getPackageName(), 0);
@@ -140,7 +143,7 @@ public final class StorageUpgradeCheck extends Instrumentation {
                 @Override public void onPageFinished(WebView v, String url) {
                     if (v != view) return;
                     String code = "self.origin === '" + origin + "' && (() => {const old=" +
-                        PREVIOUS.equals(origin) + ",verified=" + "verify".equals(mode) + ";" + """
+                        PREVIOUS.equals(origin) + ",verified=" + ("pending".equals(mode) || "verify".equals(mode)) + ";" + """
                         const race='max.plate.race-best.v1/upgrade-test/123';
                         const edition='max.world.graphics-edition.v1';
                         const identity='max.spacetime.identity.v1:upgrade-test';

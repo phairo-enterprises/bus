@@ -41,17 +41,38 @@
     return Object.keys(value).every(k => !sensitive.test(k.replace(/[-_ ]/g,'')) && safe(value[k]));
   }
   function keyboard(data) {
-    // A command identifier in a sorted menu or saved page is not evidence.
-    // Only the documented command and an assignable keyboard slot qualify.
-    function bindings(map) {
-      const code = map?.['app.copy-evidence'];
-      if (typeof code === 'string' &&
-          /^(?:Key[A-Z]|Digit[0-9]|F(?:1|[5-9]|1[0-2])|Backquote|Minus|Equal|Backspace|Insert|Home|PageUp|BracketLeft|BracketRight|Backslash|Delete|End|PageDown|CapsLock|Semicolon|Quote|Enter|ShiftLeft|ShiftRight|Comma|Period|Slash|Space|Arrow(?:Up|Right|Down|Left))$/.test(code))
-        delete map['app.copy-evidence'];
+    // Only documented commands and assignable slots qualify. The command
+    // selector can also contain private game IDs, never eligible for import.
+    const pages = {
+      'page.copy-evidence':['choose-game'],
+      'page.copy-evidence-game':['capture','import','retry-entry','reopen','export','remove'],
+      'page.copy-evidence-error':['retry']
+    };
+    function slot(code) {
+      return typeof code === 'string' &&
+        /^(?:Key[A-Z]|Digit[0-9]|F(?:1|[5-9]|1[0-2])|Backquote|Minus|Equal|Backspace|Insert|Home|PageUp|BracketLeft|BracketRight|Backslash|Delete|End|PageDown|CapsLock|Semicolon|Quote|Enter|ShiftLeft|ShiftRight|Comma|Period|Slash|Space|Arrow(?:Up|Right|Down|Left))$/.test(code);
     }
-    for (const map of Object.values(data.layouts || {})) bindings(map);
-    for (const book of Object.values(data.keyPages || {}))
-      if (Array.isArray(book?.copies)) for (const copy of book.copies) bindings(copy?.bindings);
+    function binding(map) {
+      if (slot(map?.['app.copy-evidence'])) delete map['app.copy-evidence'];
+    }
+    function page(scope,map) {
+      return Object.prototype.hasOwnProperty.call(pages,scope) && map && typeof map === 'object' &&
+        !Array.isArray(map) && Object.keys(map).every(key => pages[scope].includes(key) && slot(map[key]));
+    }
+    for (const [scope,map] of Object.entries(data.layouts || {})) {
+      if (page(scope,map)) delete data.layouts[scope];
+      else binding(map);
+    }
+    for (const [scope,book] of Object.entries(data.keyPages || {})) {
+      if (!Array.isArray(book?.copies)) continue;
+      if (Object.prototype.hasOwnProperty.call(pages,scope) &&
+          Object.keys(book).every(k => ['active','copies'].includes(k)) &&
+          (book.active === undefined || Number.isSafeInteger(book.active) && book.active >= 0 && book.active <= book.copies.length) &&
+          book.copies.every(copy => copy && Object.keys(copy).every(k => ['name','bindings'].includes(k)) &&
+            typeof copy.name === 'string' && safe(copy.name) && page(scope,copy.bindings))) {
+        delete data.keyPages[scope];
+      } else for (const copy of book.copies) binding(copy?.bindings);
+    }
   }
   function movement(record,tick) {
     if (record?.format !== 'wf-courtyard-movement-1' || ![0,5,30].includes(record.retention) ||

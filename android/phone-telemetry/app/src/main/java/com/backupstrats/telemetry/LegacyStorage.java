@@ -16,6 +16,9 @@ import org.json.JSONObject;
 /** Additive, offline compatibility for installs that predate the hosted game. */
 final class LegacyStorage {
     private static final String PREVIOUS = "https://appassets.androidplatform.net";
+    // Renderer readback confirms an in-memory write only. Defer the durable
+    // receipt until a new app process sees all destination slots occupied.
+    private static boolean wroteThisProcess;
     private final Activity activity;
     private final String destination;
     private final Runnable launch;
@@ -32,7 +35,11 @@ final class LegacyStorage {
     }
 
     void start() {
-        if (receipt.exists() || freshInstall()) {
+        if (wroteThisProcess || receipt.exists()) {
+            finish(false);
+            return;
+        }
+        if (freshInstall()) {
             finish(true);
             return;
         }
@@ -49,7 +56,10 @@ final class LegacyStorage {
                 String command = ".restore(JSON.parse(" + JSONObject.quote(rows) + "))";
                 read(destination, command, result -> {
                     try {
-                        finish(result != null && new JSONObject(result).getInt("failed") == 0);
+                        if (result == null) { finish(false); return; }
+                        JSONObject report = new JSONObject(result);
+                        if (report.getInt("copied") > 0) wroteThisProcess = true;
+                        finish(report.getInt("failed") == 0);
                     } catch (JSONException ignored) {
                         finish(false);
                     }
@@ -109,7 +119,7 @@ final class LegacyStorage {
     private void finish(boolean success) {
         if (closed) return;
         cancel();
-        if (success && !receipt.exists()) {
+        if (success && !wroteThisProcess && !receipt.exists()) {
             try { receipt.createNewFile(); } catch (IOException ignored) {}
         }
         if (!activity.isFinishing() && !activity.isDestroyed()) launch.run();

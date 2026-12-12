@@ -453,6 +453,8 @@ try:
     close_page()
     # Force-stop and relaunch the same emulator package with the existing
     # WebView cache and the recorder stopped. A fresh port must reconnect.
+    if args.storage_fixture:
+        check_storage("pending")
     network_ready("warm")
     open_page()
     hosted_storage("warm")

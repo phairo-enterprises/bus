@@ -6,7 +6,9 @@ Install the signed update over the existing MAX package. Uninstallation and clea
 
 On an upgrade from the packaged game, two detached, network-blocked WebViews use empty documents to copy supported game saves and display controls from the previous origin. The data-only helper in `app/src/main/origin-transfer.js` compiles into the native package. No game pages, web assets or loaders ship in the APK. The transfer runs before hosted navigation. Original values and existing destination values remain intact. A failed write leaves the transfer eligible for retry. Unsupported formats, private evidence, identities, account material, cookies and IndexedDB records remain in place under the previous origin.
 
-The Android 15 debug companion seeds disposable storage, checks a reinstall and verifies the source, destination, conflicting preference and excluded identity after the warm launch. The separate public APK check verifies the original release digest, certificate pin, package versions and an in-place release update on a fresh emulator.
+Chromium can defer disk writes. The native completion receipt waits for a later app process to confirm the copied values or existing destination records without further writes. Interrupted copies can resume, and deletion after confirmation remains permanent in the hosted game.
+
+The Android 15 debug companion seeds disposable storage, checks a reinstall and verifies the source, destination, conflicting preference and excluded identity across the cold and warm launches. The separate public APK check verifies the original release digest, certificate pin, package versions and an in-place release update on a fresh emulator.
 
 ## In-game controls
 

@@ -117,3 +117,24 @@ test('saved menu and keyboard copy bindings preserve exact geometry without tran
   profileData.keyPages['play.arcade'].copies[0].bindings.privateToken='KeyQ';
   assert.deepEqual(profile([[key,encode(profileData)]]).collect(),[]);
 });
+
+test('six fixed evidence-page mappings accept commands only, excluding titles, photos and secrets',()=>{
+  const key='max.command-board.v1';
+  const cases=[['page.copy-evidence',{'choose-game':'KeyJ'}],
+    ['page.copy-evidence-game',{capture:'KeyG',import:'KeyW'}],
+    ['page.copy-evidence-error',{retry:'KeyQ'}]];
+  for(const [scope,map] of cases){
+    for(const named of [false,true]){
+      const rowsFor=bindings=>[[key,encode({movementMode:'both',layouts:{play:{jump:'Space'}},
+        ...(named?{keyPages:{[scope]:{active:1,copies:[{name:'Alternate',bindings}]}}}:{layouts:{[scope]:bindings}})})]];
+      const rows=rowsFor(map);
+      assert.deepEqual(profile(rows).collect(),rows);
+      const id=Object.keys(map)[0];
+      for(const change of [{'game.private-title':'KeyA'}, {token:'KeyG'}, {photo:'content://test'},
+          {[id]:'Escape'}, {[id]:'fixture-token'}, {[id]:{secret:'fixture'}}]){
+        assert.deepEqual(profile(rowsFor({...map,...change})).collect(),[]);
+      }
+    }
+  }
+  assert.deepEqual(profile([[key,encode({layouts:{'page.copy-evidence-other':{retry:'KeyQ'}}})]]).collect(),[]);
+});
