@@ -76,6 +76,9 @@ export function createPeerRace(anchor,initiator,send,finish) {
   let held={x:0,z:0,jump:false},pulse=false;
   let generation=0,baseline=0,paused=false,lastDirection={x:0,z:0};
   const snapshots=new Map([[0,poses]]),earlyInputs=[];
+  // Keep only sent replay results for the active pair. The control channel
+  // can request a lost proof without copying either player's inputs.
+  const sentProofs=[],receiptWindow=5;
   const peer='seat-'+(1-local),updater=createStrawmanUpdater({actor:peer,kind:'controls',horizon:150});
   function observed(pair){
     const {x,z}=pair[1-local];
@@ -97,12 +100,21 @@ export function createPeerRace(anchor,initiator,send,finish) {
     // Check disputes immediately. Local epochs enter the Map in slot order,
     // so credit and journal writes must stop at the first missing receipt.
     pending.replay=check.replay;
+    // A shared turn can be sealed while the direct link is down. Its
+    // independent receipt already advanced the clock. A recovered direct
+    // batch fills its original [race,first] journal key without rewinding it.
     for(const [end,entry] of epochs){
       if(!entry.replay)break;
-      hits+=entry.replay.contacts.length;confirmed=end;
+      hits+=entry.replay.contacts.length;confirmed=Math.max(confirmed,end);
       finish({...entry.batch,status:'agreed',proof:entry.replay});
       epochs.delete(end);proofs.delete(end);
     }
+  }
+  function recover(proof){
+    const pending=epochs.get(proof?.slot);
+    if(proof?.t!=='proof' || !pending || pending.replay || pending.generation!==(proof.generation??0))return;
+    proofs.set(proof.slot,{end:proof.end,contacts:proof.contacts});
+    agree(proof.slot);
   }
   function advance() {
     while(commands[0].has(slot+1) && commands[1].has(slot+1)){
@@ -110,9 +122,13 @@ export function createPeerRace(anchor,initiator,send,finish) {
       const pair=commands.map(buffer=>{const c=buffer.get(slot);buffer.delete(slot);return c;});
       poses=step(poses,components,pair).next;observed(pair);remember();inputs.push(pair);
       if(inputs.length===30){
-        if(epochs.size>=5)throw new Error('Peer race confirmation timed out.');
+        if(epochs.size>=receiptWindow)throw new Error('Peer race confirmation timed out.');
         const batch={first,start,components,commands:inputs},proof=replayPeerEpoch(batch);
-        epochs.set(slot,{batch});send({t:'proof',slot,...(generation?{generation}:{}),...proof});agree(slot);
+        const receipt={t:'proof',slot,...(generation?{generation}:{}),...proof};
+        epochs.set(slot,{batch,generation});
+        sentProofs.push(receipt);
+        if(sentProofs.length>receiptWindow)sentProofs.shift();
+        try{send(receipt);}finally{agree(slot);}
         first=slot+1;start=poses;inputs=[];
       }
     }
@@ -123,13 +139,35 @@ export function createPeerRace(anchor,initiator,send,finish) {
     tick(){if(paused || issued-slot>=8)return;const command={x:held.x,z:held.z,jump:pulse};pulse=false;
       commands[local].set(++issued,command);send({t:'input',slot:issued,...(generation?{generation}:{}),...command});advance();},
     hold(){paused=true;return slot;},
+    missingProofs(){
+      // A single in-flight batch is routine. A second outstanding batch
+      // or a recovery hold is enough reason to ask for the missing proof.
+      if(!epochs.size || !paused && epochs.size===1)return;
+      const missing=[];
+      for(const [slot,entry] of epochs)if(!entry.replay)missing.push({slot,generation:entry.generation});
+      return missing.length?missing:undefined;
+    },
+    repair(request,receipts){
+      if(!Array.isArray(request) || request.length>receiptWindow || !Array.isArray(receipts) || receipts.length>receiptWindow)return;
+      for(const proof of receipts){
+        if(proof && request.some(r=>r && r.slot===proof.slot && r.generation===(proof.generation??0)))recover(proof);
+      }
+    },
+    proofsFor(request){
+      if(!Array.isArray(request) || !request.length || request.length>receiptWindow)return;
+      return sentProofs.filter(p=>request.some(r=>r?.slot===p.slot && r.generation===(p.generation??0)));
+    },
     seam(at,round){
       const saved=snapshots.get(at);
       if(!saved)return false;
       poses=saved;slot=issued=remote=at;generation=round;baseline=at;
       updater.rewind(at);
       for(const buffer of commands)buffer.clear();
-      proofs.clear();epochs.clear();inputs=[];start=poses;first=at+1;earlyInputs.length=0;
+      // An in-flight proof for a completed batch may arrive after the hold.
+      // Only batches entirely before the shared cut remain eligible.
+      for(const end of epochs.keys())if(end>at)epochs.delete(end);
+      while(sentProofs.length && sentProofs.at(-1).slot>at)sentProofs.pop();
+      proofs.clear();inputs=[];start=poses;first=at+1;earlyInputs.length=0;
       snapshots.clear();remember();return true;
     },
     draft(choice,ability,reaction,size,landing='continue'){
@@ -169,9 +207,13 @@ export function createPeerRace(anchor,initiator,send,finish) {
         }
       }
     },
-    resume(){paused=false;pulse=false;baseline=slot;first=slot+1;issued=remote=slot;start=poses;inputs=[];
+    // Still-unproved direct batches expire at resume. No old traffic may
+    // grant credit once the new direct generation begins.
+    resume(){
+      epochs.clear();proofs.clear();paused=false;pulse=false;baseline=slot;first=slot+1;issued=remote=slot;start=poses;inputs=[];
       for(const message of earlyInputs.splice(0))if(message.slot>slot)this.receive(message);},
     receive(m){
+      if(paused && m.t==='proof'){recover(m);return;}
       if((m.generation??0)<generation)return;
       if(paused){
         if(generation && m.generation===generation && m.t==='input' && earlyInputs.length<12)earlyInputs.push(m);
