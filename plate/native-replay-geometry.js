@@ -1,6 +1,7 @@
 import {PLATE_SCALE} from './plate-movement.js';
 import {replayDigest} from './replay-digest.js';
 import {platesInBounds,solidsInBounds} from './tectonic-plates.js';
+import {triangleCollider} from './editor-face-contact.js';
 
 // A diverging body can meet a different cabinet or housing slab. Retain a
 // bounded neighborhood of the admitted layout, not only the original hits.
@@ -59,10 +60,76 @@ function sameSolids(live,saved,round){
     const p=live[i],r=saved[i];
     if(p.x!==r.x || p.z!==r.z || p.halfWidth!==r.halfWidth || p.halfDepth!==r.halfDepth ||
       p.top!==r.top || Boolean(p.drifting)!==Boolean(r.drifting))return false;
-    if(round && (p.bottom!==r.bottom || p.shape!==r.shape ||
+    if(round && (p.bottom!==r.bottom || p.shape!==r.shape || (r.owner!==undefined && p.owner!==r.owner) ||
       (p.shape==='triangle' && !sameRows(p.vertices,r.vertices))))return false;
   }
   return true;
+}
+// A measured box contributes up to twelve triangles from the same eight
+// vertices. Keep only the faces inside the recorded window, in sweep order.
+// Earlier readers reject a non-array roundSolids instead of losing the floor.
+const limit=()=>{throw Error('Native collision window exceeds the recording limit.');};
+function measuredBoxes(faces){
+  const ids=new Map(),boxes=[],order=[];
+  for(const f of faces){
+    if(typeof f.owner!=='string' || !f.owner.startsWith('s9-') || f.drifting ||
+        f.shape!=='triangle' || !validShape(f))limit();
+    let part=ids.get(f.owner);
+    if(!part){
+      if(ids.size===256)limit();
+      part={index:boxes.length,vertices:[],count:0};
+      ids.set(f.owner,part);boxes.push(part.vertices);
+    }
+    if(++part.count>12)limit();
+    let value=part.index;
+    for(const p of f.vertices){
+      let i=part.vertices.findIndex(q=>sameValues(p,q));
+      if(i<0){
+        i=part.vertices.length;
+        if(i===8)limit();
+        part.vertices.push(p);
+      }
+      value=8*value+i;
+    }
+    order.push(value);
+  }
+  const packed={boxes,order,owners:[...ids.keys()]};
+  // A modified collider can have bounds different from the vertex extents.
+  // Never silently substitute a recomputed shape in that case.
+  if(!sameSolids(faces,openBoxes(packed),true))limit();
+  return packed;
+}
+function openBoxes(data,compare=false){
+  const {boxes,order,owners}=data??{};
+  const invalid=()=>{throw Error('Invalid native collision geometry.');};
+  if(!Array.isArray(boxes) || !boxes.length || boxes.length>256 ||
+      !Array.isArray(owners) || owners.length!==boxes.length || new Set(owners).size!==boxes.length ||
+      !owners.every(s=>typeof s==='string' && s.startsWith('s9-') && s.length<=100) ||
+      !Array.isArray(order) || order.length<=256 || order.length>12*boxes.length)invalid();
+  for(const vs of boxes){
+    if(!Array.isArray(vs) || vs.length<3 || vs.length>8 ||
+        !vs.every(v=>vector(v,3)&&v.every(Number.isSafeInteger)))invalid();
+  }
+  const counts=new Uint8Array(boxes.length),faces=[];
+  for(const n of order){
+    if(!Number.isSafeInteger(n) || n<0 || n>=512*boxes.length)invalid();
+    // Nine bits address three corners inside an eight-vertex solid.
+    const id=n>>9,vs=boxes[id],a=vs[(n>>6)&7],b=vs[(n>>3)&7],c=vs[n&7];
+    if(!a||!b||!c||a===b||b===c||a===c||++counts[id]>12)invalid();
+    const face=triangleCollider([a,b,c]);
+    if(compare)face.owner=owners[id];
+    faces.push(face);
+  }
+  if(counts.includes(0))invalid();
+  return faces;
+}
+// The parsed prior layout belongs to the recorder. Compare every physical
+// field with the live list even for a repeated, static survey window.
+const retainedFaces=new WeakMap();
+function priorFaces(saved){
+  if(!saved || Array.isArray(saved))return saved;
+  if(!retainedFaces.has(saved))retainedFaces.set(saved,openBoxes(saved,true));
+  return retainedFaces.get(saved);
 }
 function baseSlab(p){
   const copy=slab(p);
@@ -98,8 +165,13 @@ export function captureNativeWindow(map,maxX,body,prior){
   const solids=[],roundSolids=[];
   for(const p of solidsInBounds(map,...bounds))solids.push(p);
   if(space.roundSolids)for(const p of solidsInBounds(map,...bounds,space.roundSolids))roundSolids.push(p);
-  if([plates,housingPlates,movingPlates,solids,roundSolids].some(list=>list.length>256))
-    throw Error('Native collision window exceeds the recording limit.');
+  if([plates,housingPlates,movingPlates,solids].some(list=>list.length>256))limit();
+  if(roundSolids.length>256){
+    const ground=map.jungleGround;
+    if(!ground || !map.sharedJungle?.surveyRevision || ground.measured!==map.sharedJungle.space ||
+        ground.measured?.roundSolids!==ground.roundSolids ||
+        ground.roundSolids!==space.roundSolids || roundSolids.length>256*12)limit();
+  }
   const fluid=space.gravityFluid;
   const positions=[];
   for(const list of [housingPlates,movingPlates])for(const p of list)
@@ -111,11 +183,11 @@ export function captureNativeWindow(map,maxX,body,prior){
     fluid?.acceleration===s.gravityFluid?.acceleration &&
     sameSlabs(plates,s.plates,true) && sameSlabs(housingPlates,s.housingPlates,false) &&
     sameSlabs(movingPlates,s.movingPlates,false) && sameSolids(solids,s.solids,false) &&
-    sameSolids(roundSolids,s.roundSolids,true))return {layout:prior.raw,positions};
+    sameSolids(roundSolids,priorFaces(s.roundSolids),true))return {layout:prior.raw,positions};
   const layout=JSON.stringify({maxX,bounds,space:{floor:space.floor,radius:space.radius,contact:material(space.contact),
     gravityFluid:fluid && {...material(fluid),bottom:fluid.bottom,acceleration:fluid.acceleration},
     plates:plates.map(slab),housingPlates:housingPlates.map(baseSlab),movingPlates:movingPlates.map(baseSlab),
-    solids:solids.map(box),roundSolids:roundSolids.map(shape)}});
+    solids:solids.map(box),roundSolids:roundSolids.length>256?measuredBoxes(roundSolids):roundSolids.map(shape)}});
   return {layout,positions};
 }
 
@@ -143,13 +215,14 @@ function validShape(s){
 // a recorded layout, workshop source, or component on the controlled body.
 export function nativeGeometry(data,mapId){
   const {space,maxX,bounds}=data??{},fluid=space?.gravityFluid;
+  const solids=space?.roundSolids??[],packed=!Array.isArray(solids);
   if(!Number.isSafeInteger(maxX) || !finite(space?.floor) || !finite(space?.radius) || space.radius<0 ||
      !validMaterial(space.contact) || (fluid!=null && (!validMaterial(fluid) || !finite(fluid.bottom) ||
        (fluid.acceleration!==undefined && !finite(fluid.acceleration)))) ||
      (bounds!==undefined && (!vector(bounds,4) || bounds[1]-bounds[0]!==1024 || bounds[3]-bounds[2]!==1024)) ||
-     ![space.plates,space.housingPlates,space.movingPlates,space.solids,space.roundSolids??[]].every(a=>Array.isArray(a) && a.length<=256) ||
+     ![space.plates,space.housingPlates,space.movingPlates,space.solids].every(a=>Array.isArray(a) && a.length<=256) ||
      ![...space.plates,...space.housingPlates,...space.movingPlates].every(validSlab) ||
-     !space.solids.every(validBox) || !(space.roundSolids??[]).every(validShape))
+     !space.solids.every(validBox) || (packed ? !bounds : solids.length>256 || !solids.every(validShape)))
     throw Error('Invalid native collision geometry.');
   const terrain=space.plates.map(slab),housingPlates=space.housingPlates.map(slab);
   const movingPlates=space.movingPlates.map(p=>({...slab(p),hp:1}));
@@ -160,7 +233,7 @@ export function nativeGeometry(data,mapId){
   return {maxX,bounds,entrances,map:{id:mapId,space:{
     floor:space.floor,radius:space.radius,contact:material(space.contact),
     gravityFluid:fluid && {...material(fluid),bottom:fluid.bottom,acceleration:fluid.acceleration},
-    plates:terrain,housingPlates,movingPlates,solids:space.solids.map(box),roundSolids:(space.roundSolids??[]).map(shape)
+    plates:terrain,housingPlates,movingPlates,solids:space.solids.map(box),roundSolids:packed?openBoxes(solids):solids.map(shape)
   }}};
 }
 
