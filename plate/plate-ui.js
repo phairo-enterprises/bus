@@ -12,6 +12,8 @@ import {openWaitRoomCommands,openWaitTextCommands} from './wait-room-commands.js
 import {workRecordApps} from './work-record-commands.js';
 import {openDevelopmentCommands} from './development-commands.js';
 import {openPassAppCommands} from './pass-app-commands.js';
+import {openAndroidRecorder} from './android-recorder.js';
+import {showAndroidWorld} from './android-world.js';
 import {plateFloorAt} from './tectonic-plates.js';
 import {createTutorialCaptions} from './tutorial-scene.js';
 import {EngineLessonPanel} from '../tutorial-panel.js';
@@ -3494,6 +3496,8 @@ function openCopyEvidence(gameId, retryEntry) {
 }
 function startFeature(title){
   const ctx=featureKeyboard.begin(title);
+  if(window.maxAndroid)ctx.openAndroidRecorder=back=>openAndroidRecorder({...ctx,renderer,
+    invalidate:()=>{settingsFrame=null;}},window.maxAndroid,showAndroidWorld,back);
   return Object.assign(ctx,{game,world,toast,navigation:textNavigation,parkSavedScenePlayback,
     returnTo3D:closeDialog,pinsAvailable:()=>extraViewVisible,
     openPins:back=>openPinControls(back,ctx.show),openConnection:back=>openSharedConnection(ctx,back),

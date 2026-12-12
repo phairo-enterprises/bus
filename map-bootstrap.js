@@ -19,6 +19,8 @@ if (location.protocol === 'http:' && !globalThis.isSecureContext &&
 }
 
 globalThis.mapStreamReady=(async()=>{
+  // Android pins a single verified MAX bundle through the life of the WebView.
+  if(globalThis.maxAndroid)return;
   const denied=error=>['SecurityError','NotAllowedError','NotSupportedError'].includes(error?.name);
   let service,registration;
   try{

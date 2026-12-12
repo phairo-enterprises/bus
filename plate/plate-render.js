@@ -299,6 +299,16 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   }
   canvas.style.imageRendering='auto';
   const scene = new T.Scene();
+  let androidView=null;
+  function mountAndroidWorld(view){
+    androidView?.close();
+    androidView=view;
+    scene.add(view.root);
+    return ()=>{
+      scene.remove(view.root);
+      if(androidView===view)androidView=null;
+    };
+  }
   scene.background = new T.Color(sceneColors.void);
   const camera = new T.PerspectiveCamera(46,1,1,18000);
   const screenView=createCabinetScreenView(T);
@@ -1152,6 +1162,17 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     if(starSky.points.visible)starSky.update(actor,options.reducedMotion?null:Date.now()/1000);
     sky.matrix.copy(volume.transform);sky.matrixWorldNeedsUpdate=true;
     setAvatarClip(camera,actor.x,avatarCenter,actorZ,visionWallRadius(map),volume.rearDeck);
+    androidView?.frame(camera,volume.origin,canvas,state.mapId,(ray,object,hit)=>{
+      if(!visiblePoint(hit.point))return false;
+      for(const block of ray.intersectObjects(fields.pickRoots(ray.ray),true)){
+        if(block.distance>=hit.distance)break;
+        if(!block.object.material?.visible || !visiblePoint(block.point))continue;
+        let node=block.object;
+        while(node?.visible)node=node.parent;
+        if(!node && block.object.isMesh)return false;
+      }
+      return true;
+    });
     options.observeCabinet?.(state,camera,h);
     const tick=options.reducedMotion?0:state.tick;
     const phase=Math.floor(tick/4);
@@ -1338,7 +1359,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
         cut.renderOrder=deck.renderOrder=0;
       }
     }
-    signage.draw(camera,state,screens,w,h,hub && !options.program && !options.mapPrimary,visiblePoint);
+    signage.draw(camera,state,screens,w,h,hub && !options.program && !options.mapPrimary,visiblePoint,
+      androidView?.opaqueBounds(w,h));
     }finally{
       fields.endFrame();
       submissions.finish();
@@ -1363,6 +1385,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     releaseScreenMaterials(new Set());
     badges.clear();
     traveler.dispose();
+    androidView?.close();
     bonusTraveler.dispose();
     occupants.dispose();
     signage.destroy();
@@ -1380,6 +1403,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   return {draw,drawDrivingTrail,orbit,fly:(...motion)=>observer.fly(...motion),selectCameraMap:courseCamera.selectMap,destroy,viewState,overviewProgress:()=>overviewProgress,viewAngles:()=>[lensState.view,yaw,pitch,lensState.zoom,pins[stageId],observer.revision,scopeBody,resetFraming,followHeight.at(lensState.zoom),followHeight.sightline,followHeight.nearEndpoint,cameraSmoothing()],frameSource:()=>canvas,setView,setZoom,setCameraHeight,setLevelFollow:followHeight.setLevel,setSightline:followHeight.setSightline,setNearEndpoint:followHeight.setNearEndpoint,resetView,fields,toggleObserver,movementBasis,
     actorLighting:bounceLighting.inspect,
     get cameraInputRevision(){return cameraInputRevision;},
+    mountAndroidWorld,
     newsroomAt:(x,y)=>pickCabinet(x,y,true),setCinematic:active=>lensState.setCinematic(active),
     warmView(point,actor,deadline){return fields.warmView(point,actor,camera,canvas.height*.5*Math.abs(camera.projectionMatrix.elements[5]),deadline);},
     sampledOccupants:distantActors.snapshot,

@@ -52,7 +52,7 @@ export function createFeatureKeyboard(root, keyboard, report) {
     return true;
   }
   function back(){keyboard().openApps();}
-  function edit(label,initialValue,submit,cancel=back,onClose){
+  function edit(label,initialValue,submit,cancel=back,onClose,showLabel=true){
     const field=doc.createElement('input');
     field.type='text';
     field.className='cb-search';
@@ -68,7 +68,7 @@ export function createFeatureKeyboard(root, keyboard, report) {
         if(!event.repeat)accept();
       }
     });
-    if(!show({id:'feature-text-entry',title:label,description:label,field,items:[],back:cancel,onClose}))return;
+    if(!show({id:'feature-text-entry',title:label,description:showLabel?label:'',field,items:[],back:cancel,onClose}))return;
     keyboard().openField(field,cancel,accept);
     field.select();
   }

@@ -18,13 +18,14 @@ if (hasRetainedSigning && !retainedSigning.values().every { it }) {
 android {
     namespace 'com.backupstrats.telemetry'
     compileSdk 35
+    buildToolsVersion '35.0.0'
 
     defaultConfig {
         applicationId 'com.backupstrats.telemetry'
         minSdk 29
         targetSdk 35
-        versionCode 2
-        versionName '0.2'
+        versionCode 3
+        versionName '0.3'
     }
     signingConfigs {
         if (hasRetainedSigning) {
@@ -37,9 +38,6 @@ android {
         }
     }
     buildTypes {
-        debug {
-            if (hasRetainedSigning) signingConfig signingConfigs.retained
-        }
         release {
             if (hasRetainedSigning) signingConfig signingConfigs.retained
         }
@@ -48,4 +46,31 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+    sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/maxAssets'))
 }
+
+// Use the same release boundary as the browser and the offline Comma build.
+def engineRoot = rootProject.projectDir.parentFile.parentFile
+def manifest = new File(engineRoot, 'map-stream-manifest.json')
+def site = new groovy.json.JsonSlurper().parse(manifest).files
+def paths = site.keySet().collect { it.substring(1) } +
+    ['map-stream-version.js','map-stream-manifest.json','map-stream-worker.js','vendor/three-LICENSE.txt']
+def serial = providers.environmentVariable('GITHUB_RUN_NUMBER').orElse('0')
+def assembleEngine = tasks.register('assembleMaxEngine', Sync) {
+    inputs.property('channelRevision', serial)
+    from(engineRoot) {
+        include paths
+        into 'max'
+    }
+    into layout.buildDirectory.dir('generated/maxAssets')
+    doLast {
+        site.each { name, row ->
+            byte[] data = new File(destinationDir, 'max' + name).bytes
+            def digest = java.security.MessageDigest.getInstance('SHA-256').digest(data).encodeBase64().toString()
+            if (row.bytes != data.length || row.integrity != 'sha256-' + digest)
+                throw new GradleException("Rebuild MAX before packaging: " + name)
+        }
+        new File(destinationDir, 'max-revision.txt').text = serial.get()
+    }
+}
+tasks.named('preBuild').configure { dependsOn assembleEngine }

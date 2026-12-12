@@ -1,16 +1,21 @@
 #!/usr/bin/env python3
-"""Capture the real APK UI on an adb emulator; retain app data and restore settings."""
+"""Exercise the packaged MAX game through the debug APK on an Android emulator."""
 import argparse
+import base64
+import http.client
 import json
 import os
 from pathlib import Path
 import re
 import shlex
+import socket
 import subprocess
 import time
+from urllib.parse import urlsplit
 import xml.etree.ElementTree as ET
 
 PACKAGE = "com.backupstrats.telemetry"
+URL = "https://appassets.androidplatform.net/"
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("apk", type=Path)
 parser.add_argument("output", type=Path)
@@ -20,6 +25,7 @@ if not args.apk.is_file():
     parser.error("APK does not exist")
 args.output.mkdir(parents=True, exist_ok=True)
 target = ["-s", args.serial] if args.serial else ["-e"]
+evidence = {"actions": [], "captures": [], "recoveries": []}
 
 
 def adb(*command, binary=False):
@@ -32,159 +38,254 @@ def shell(*command):
     return adb("shell", shlex.join(list(map(str, command))))
 
 
-if shell("getprop", "ro.kernel.qemu") != "1" and shell("getprop", "ro.boot.qemu") != "1":
-    raise SystemExit("Refusing a physical device: this capture script requires an Android emulator.")
-serial = adb("get-serialno")
-target = ["-s", serial]
-remote_xml = "/data/local/tmp/max-interface-" + str(os.getpid()) + ".xml"
-captures = []
-recoveries = []
+def screenshot(name):
+    raw = adb("exec-out", "screencap", "-p", binary=True)
+    assert raw.startswith(b"\x89PNG"), "No Android screen image"
+    (args.output / (name + ".png")).write_bytes(raw)
+    print("Captured", name, flush=True)
 
 
-def dump():
-    shell("uiautomator", "dump", "--compressed", remote_xml)
-    raw = adb("exec-out", "cat", remote_xml)
-    return raw, ET.fromstring(raw)
-
-
-def bounds(node):
-    numbers = [int(n) for n in re.findall(r"-?\d+", node.get("bounds", ""))]
-    return numbers if len(numbers) == 4 else [0, 0, 0, 0]
-
-
-def matches(node, label):
-    return " ".join(node.get("text", "").split()).startswith(label)
-
-
-def locate(label, field=False):
-    for _ in range(16):
-        _, root = dump()
-        scroll = next((n for n in root.iter() if n.get("scrollable") == "true"
-                       and n.get("package") == PACKAGE), None)
-        viewport = bounds(scroll) if scroll is not None else None
-        guard = max(2, (viewport[3] - viewport[1]) // 40) if viewport else 0
-        direction = 1
-        for parent in root.iter():
-            children = list(parent)
-            for index, node in enumerate(children):
-                if not matches(node, label):
-                    continue
-                if field:
-                    node = children[index + 1] if index + 1 < len(children) else None
-                    if node is None or node.get("class") != "android.widget.EditText":
-                        continue
-                left, top, right, bottom = bounds(node)
-                if right > left and bottom > top:
-                    if viewport and not (viewport[0] <= left < right <= viewport[2]
-                                         and viewport[1] + guard < top < bottom < viewport[3] - guard):
-                        direction = -1 if top <= viewport[1] + guard else 1
-                        continue
-                    return node
-        if scroll is None:
-            break
-        left, top, right, bottom = bounds(scroll)
-        x, margin = (left + right) // 2, max(1, (bottom - top) // 5)
-        start, end = (bottom - margin, top + margin) if direction == 1 else (top + margin, bottom - margin)
-        shell("input", "swipe", x, start, x, end, 350)
-    raise AssertionError("Visible control not found: " + label)
-
-
-def tap(node):
-    left, top, right, bottom = bounds(node)
-    shell("input", "tap", (left + right) // 2, (top + bottom) // 2)
-    time.sleep(.3)
-
-
-def launcher_anr_close(root):
-    title = any(n.get("package") == "android" and n.get("resource-id") == "android:id/alertTitle"
-                and n.get("text") == "Pixel Launcher isn't responding" for n in root.iter())
-    return next((n for n in root.iter() if title and n.get("package") == "android"
-                 and n.get("resource-id") == "android:id/aerr_close" and n.get("text") == "Close app"
-                 and n.get("clickable") == "true"), None)
-
-
-def capture(name, *labels):
-    for _ in range(8):
-        raw, root = dump()
-        close = launcher_anr_close(root) if name.endswith("-recorder") and len(recoveries) < 2 else None
-        if close is not None:
-            evidence = "emulator-launcher-anr-" + str(len(recoveries) + 1)
-            (args.output / (evidence + ".xml")).write_text(raw, encoding="utf-8")
-            (args.output / (evidence + ".png")).write_bytes(adb("exec-out", "screencap", "-p", binary=True))
-            recoveries.append({"kind": "Pixel Launcher ANR", "during": name, "evidence": evidence,
-                               "action": "Close app; relaunch MainActivity"})
-            tap(close)
-            launch = shell("am", "start", "-W", "-S", "-n", PACKAGE + "/.MainActivity")
-            assert "Status: ok" in launch and shell("pidof", PACKAGE), "Recovery launch failed: " + launch
-            print("Closed observed Pixel Launcher ANR; relaunched MAX Traversal", flush=True)
-            continue
-        ready = all(any(matches(n, label) for n in root.iter()) for label in labels)
-        if ready:
-            break
-        time.sleep(.3)
-    observed = name if ready else name + "-unexpected-screen"
-    (args.output / (observed + ".xml")).write_text(raw, encoding="utf-8")
-    (args.output / (observed + ".png")).write_bytes(adb("exec-out", "screencap", "-p", binary=True))
-    for label in labels:
-        assert any(matches(n, label) for n in root.iter()), name + ": missing " + label
-    captures.append({"name": name, "font_scale": shell("settings", "get", "system", "font_scale"),
-                     "system_night_mode": shell("cmd", "uimode", "night"), "expected_labels": labels})
-    print("Captured " + name, flush=True)
-    return root
-
-
-old_font = shell("settings", "get", "system", "font_scale")
-old_keyboard = shell("settings", "get", "secure", "show_ime_with_hard_keyboard")
-old_night = shell("cmd", "uimode", "night").split()[-1].lower()
-assert old_night in ("auto", "no", "yes", "custom"), "Unknown system night mode: " + old_night
-started = shell("date", "+%m-%d %H:%M:%S.000")
-try:
-    assert "Success" in adb("install", "-r", args.apk.resolve()), "APK install did not succeed"
-    shell("cmd", "uimode", "night", "no")
-    shell("settings", "put", "secure", "show_ime_with_hard_keyboard", "1")
-    assert shell("cmd", "uimode", "night").split()[-1].lower() == "no", "System must be in light mode"
-    for scale in ("1.0", "1.3"):
-        prefix = "font-" + scale
-        shell("settings", "put", "system", "font_scale", scale)
-        launch = shell("am", "start", "-W", "-S", "-n", PACKAGE + "/.MainActivity")
-        assert "Status: ok" in launch and shell("pidof", PACKAGE), "Activity failed to launch: " + launch
-        capture(prefix + "-recorder", "MAX Traversal")
-        locate("Start recording")
-        capture(prefix + "-recorder-controls", "Start recording")
-        tap(locate("Photos, video and local map"))
-        capture(prefix + "-atlas", "Local Earth atlas", "Back to recorder")
-        tap(locate("Load view A"))
-        capture(prefix + "-source-picker", "Observation source", "Select local photo or video",
-                "Take photo", "Record video")
-        shell("input", "keyevent", "KEYCODE_BACK")
-        tap(locate("Camera and local frame"))
-        field = locate("Camera east (m)", field=True)
-        capture(prefix + "-camera-expanded", "Camera east (m)")
-        tap(field)
-        for _ in range(10):
-            keyboard = shell("dumpsys", "input_method")
-            if (re.search(r"(?:mInputShown|isInputViewShown|mIsInputViewShown)=true", keyboard)
-                    and any(int(n, 16) & 15 == 2 for n in re.findall(r"inputType=0x([0-9a-fA-F]+)", keyboard))):
-                break
-            time.sleep(.3)
-        (args.output / (prefix + "-input-method.txt")).write_text(keyboard, encoding="utf-8")
-        assert re.search(r"(?:mInputShown|isInputViewShown|mIsInputViewShown)=true", keyboard), "Keyboard is hidden"
-        assert any(int(n, 16) & 15 == 2 for n in re.findall(r"inputType=0x([0-9a-fA-F]+)", keyboard)), "Numeric input not selected"
-        root = capture(prefix + "-numeric-keyboard")
-        assert any(n.get("class") == "android.widget.EditText" and n.get("focused") == "true"
-                   and n.get("package") == PACKAGE for n in root.iter()), "No focused app input"
-        shell("input", "keyevent", "KEYCODE_BACK")
-finally:
+def launch():
+    launch_result = shell("am", "start", "-W", "-S", "-n", PACKAGE + "/.MainActivity")
+    assert "Status: ok" in launch_result, launch_result
+    # Preserve the observed Pixel Launcher interruption before retrying. Never
+    # close an app exception or a permission prompt as a launcher interruption.
+    if "Application Not Responding" not in shell("dumpsys", "window", "windows"):
+        return
+    path = "/data/local/tmp/max-interface-" + str(os.getpid()) + ".xml"
     try:
-        log = shell("logcat", "-d", "-v", "threadtime", "-T", started, "AndroidRuntime:E", "*:S")
-        (args.output / "android-runtime.log").write_text(log, encoding="utf-8")
-        (args.output / "capture-index.json").write_text(json.dumps({"serial": serial, "captures": captures,
-                                                                  "emulator_recoveries": recoveries}, indent=2) + "\n")
+        shell("uiautomator", "dump", "--compressed", path)
+        raw = adb("exec-out", "cat", path)
     finally:
-        for namespace, key, value in (("system", "font_scale", old_font), ("secure", "show_ime_with_hard_keyboard", old_keyboard)):
-            shell("settings", "delete", namespace, key) if value == "null" else shell("settings", "put", namespace, key, value)
-        shell("cmd", "uimode", "night", old_night)
-        shell("rm", "-f", remote_xml)
+        shell("rm", "-f", path)
+    root = ET.fromstring(raw)
+    if not any(n.get("package") == "android" and n.get("resource-id") == "android:id/alertTitle"
+               and n.get("text") == "Pixel Launcher isn't responding" for n in root.iter()):
+        return
+    close = next(n for n in root.iter() if n.get("package") == "android"
+                 and n.get("resource-id") == "android:id/aerr_close"
+                 and n.get("text") == "Close app" and n.get("clickable") == "true")
+    if len(evidence["recoveries"]) >= 2:
+        raise AssertionError("Repeated Pixel Launcher interruptions")
+    name = "emulator-launcher-anr-" + str(len(evidence["recoveries"]) + 1)
+    screenshot(name)
+    (args.output / (name + ".xml")).write_text(raw, encoding="utf-8")
+    evidence["recoveries"].append(name)
+    l, t, r, b = map(int, re.findall(r"-?\d+", close.get("bounds")))
+    shell("input", "tap", (l + r) // 2, (t + b) // 2)
+    launch()
+
+
+def eventually(probe, message, timeout=45):
+    deadline = time.monotonic() + timeout
+    while True:
+        result = probe()
+        if result:
+            return result
+        if time.monotonic() >= deadline:
+            raise AssertionError(message)
+        time.sleep(.3)
+
+
+def app_target():
+    client = http.client.HTTPConnection("127.0.0.1", port, timeout=4)
+    try:
+        client.request("GET", "/json/list")
+        pages = json.loads(client.getresponse().read())
+        return next((p for p in pages if p.get("url") == URL and p.get("webSocketDebuggerUrl")), None)
+    except (OSError, http.client.HTTPException, json.JSONDecodeError):
+        return None  # WebView may not have started the debug socket yet.
+    finally:
+        client.close()
+
+
+class Page:
+    """Minimal synchronous CDP client for the single forwarded debug WebView."""
+    def __init__(self, address):
+        self.counter = 0
+        self.sock = socket.create_connection(("127.0.0.1", port), timeout=30)
+        self.reader = self.sock.makefile("rb")
+        path = urlsplit(address).path
+        key = base64.b64encode(os.urandom(16)).decode()
+        self.sock.sendall((f"GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n"
+                           "Upgrade: websocket\r\nConnection: Upgrade\r\n"
+                           f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
+        assert b" 101 " in self.reader.readline(), "WebView debugging unavailable"
+        while self.reader.readline() not in (b"\r\n", b""):
+            pass
+
+    def send(self, data, opcode=1):
+        mask = os.urandom(4)
+        n = len(data)
+        assert n < 65536
+        header = bytes([128 | opcode, 128 | (n if n < 126 else 126)])
+        self.sock.sendall(header + (n.to_bytes(2, "big") if n >= 126 else b"") + mask +
+                          bytes(b ^ mask[i % 4] for i, b in enumerate(data)))
+
+    def call(self, method, **params):
+        self.counter += 1
+        self.send(json.dumps(dict(id=self.counter, method=method, params=params)).encode())
+        data = bytearray()
+        while True:
+            tag, n = self.reader.read(2)
+            assert not n & 128 and tag & 15 != 8, "WebView disconnected"
+            if n >= 126:
+                n = int.from_bytes(self.reader.read(2 if n == 126 else 8), "big")
+            assert n <= 8 * 1024 * 1024
+            part = self.reader.read(n)
+            if tag & 15 == 9:
+                self.send(part, 10)
+                continue
+            if tag & 15 == 10:
+                continue
+            data.extend(part)
+            if tag & 128:
+                result = json.loads(data)
+                if result.get("id") == self.counter:
+                    assert "error" not in result, result.get("error")
+                    return result["result"]
+                data.clear()
+
+    def read(self, expr):
+        reply = self.call("Runtime.evaluate", expression=expr, returnByValue=True)
+        assert "exceptionDetails" not in reply, reply
+        return reply["result"].get("value")
+
+    def close(self):
+        self.reader.close()
+        self.sock.close()
+
+
+def state():
+    return page.read("""(() => {
+        const board=document.querySelector('.command-board');
+        return {url:location.href, title:document.body?.dataset.titleBuild,
+          build:document.querySelector('#plate')?.dataset.titleBuild,
+          loading:document.querySelector('#entry-status')?.textContent,
+          screen:board?.dataset.view, keyboard:board?.getAttribute('aria-label'),
+          world:document.querySelector('[data-android-world]')?.dataset.androidWorld,
+          overlays:document.querySelectorAll('.plate-feature-content, dialog[open]').length,
+          keys:[...document.querySelectorAll('.command-board:not([hidden]) button[data-command]:enabled:not([data-concealed])')]
+            .map(key=>key.dataset.command),
+          recording:window.maxAndroid?.state?.recorder?.active};
+        })()""")
+
+
+def wait_for(label, check):
+    current = {}
+
+    def matches():
+        nonlocal current
+        current = state()
+        return current if check(current) else None
+
+    try:
+        return eventually(matches, "Missing " + label)
+    except AssertionError:
+        print("Last visible state:", current, flush=True)
+        raise
+
+
+def activate(selector):
+    # Accessibility activation goes through the actual mounted command button
+    # even when the user's saved keyboard dock clips a key off the viewport.
+    query = json.dumps(selector)
+    command = page.read(f"""(() => {{
+        const key=document.querySelector({query});
+        if(!key || key.disabled || key.hidden || key.hasAttribute('data-concealed')) return false;
+        const cap=key.dataset.code||key.id;
+        key.click();
+        return cap;
+    }})()""")
+    assert command, "Missing mounted key " + selector
+    evidence["actions"].append([selector, command])
+    print("Activated", command, selector, flush=True)
+
+
+def key(command):
+    wait_for(command, lambda s: command in s["keys"])
+    activate('.command-board:not([hidden]) button[data-command="' + command + '"]')
+
+
+def capture(name, world, *commands):
+    observed = wait_for(name, lambda s: s.get("world") == world and set(commands).issubset(s["keys"]))
+    assert observed.get("title") and observed["title"] == observed.get("build"), observed
+    assert observed["url"] == URL and not observed["overlays"], observed
+    screenshot(name)
+    evidence["captures"].append({"name": name, **observed})
+
+
+def exercise():
+    wait_for("native bridge", lambda s: s.get("title") and s.get("recording") is False)
+    screenshot("01-title")
+    activate("#immersion-prompt")
+    wait_for("MAX keyboard", lambda s: s.get("build") and s.get("screen") in ("apps", "play"))
+    if state()["screen"] == "apps":
+        key("app.resume")
+    wait_for("game controls", lambda s: s.get("screen") == "play")
+    screenshot("02-game")
+    activate(".bumper-handle")
+    key("app.vector-traversal")
+    key("android")
+    capture("03-recorder", "android-recorder", "start", "atlas", "options", "export")
+    key("options")
+    capture("04-options", "android-options", "gps", "wifi")
+    key("board.back")
+    key("start")
+    capture("05-recording", "android-recorder", "stop", "corrections")
+    assert state()["recording"] is True, "Foreground service did not start"
+    key("corrections")
+    capture("06-corrections", "android-corrections", "heading", "position", "copy", "patrol")
+    key("heading")
+    capture("07-field", "android-field", "board.back")
+    key("board.back")
+    key("board.back")
+    key("stop")
+    wait_for("stopped recording", lambda s: s.get("recording") is False and "start" in s["keys"])
+    key("atlas")
+    capture("08-atlas", "android-atlas", "view-0", "view-1", "maps")
+    key("view-0")
+    capture("09-photo-video", "android-atlas-view-0", "pick", "photo", "video")
+    key("board.back")
+    key("board.back")
+    key("export")
+    capture("10-export", "android-export", "board.back")
+    key("board.back")
+    capture("11-return", "android-recorder", "start", "atlas")
+
+
+if shell("getprop", "ro.kernel.qemu") != "1" and shell("getprop", "ro.boot.qemu") != "1":
+    raise SystemExit("An emulator is required.")
+target = ["-s", adb("get-serialno")]
+started = shell("date", "+%m-%d %H:%M:%S.000")
+page = port = None
+try:
+    assert "Success" in adb("install", "-r", args.apk.resolve()), "APK install failed"
+    assert "DEBUGGABLE" in shell("dumpsys", "package", PACKAGE), "Debug APK required"
+    for permission in ("ACTIVITY_RECOGNITION", "POST_NOTIFICATIONS"):
+        shell("pm", "grant", PACKAGE, "android.permission." + permission)
+    launch()
+    pid = shell("pidof", PACKAGE).split()[0]
+    port = int(adb("forward", "tcp:0", "localabstract:webview_devtools_remote_" + pid))
+    endpoint = eventually(app_target, "No app-local debug WebView")
+    page = Page(endpoint["webSocketDebuggerUrl"])
+    exercise()
+except Exception:
+    screenshot("failure")
+    if page:
+        try:
+            evidence["last_state"] = state()
+        except Exception:
+            pass
+    raise
+finally:
+    if page:
+        page.close()
+    if port:
+        adb("forward", "--remove", "tcp:" + str(port))
+    log = shell("logcat", "-d", "-v", "threadtime", "-T", started, "AndroidRuntime:E", "chromium:E", "*:S")
+    (args.output / "android-runtime.log").write_text(log, encoding="utf-8")
+    (args.output / "capture-index.json").write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
 assert not any(re.search(r"Process:\s+" + re.escape(PACKAGE) + r"(?:,|\s)", block)
-               for block in log.split("FATAL EXCEPTION:")[1:]), "App FATAL EXCEPTION; see android-runtime.log"
-print("Verified 12 observed UI captures under system light mode; screenshots require visual review.")
+               for block in log.split("FATAL EXCEPTION:")[1:]), "Fatal app exception in android-runtime.log"
+print("Verified the packaged engine, mounted keyboard, world pages, and Android recorder start/stop.")
