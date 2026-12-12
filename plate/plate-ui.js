@@ -995,6 +995,11 @@ $('next').onclick = () => stepDevice(1);
 
 function takeControl() {
   if (program) return;
+  if(game.getState().mode==='demo'){
+    // Drop the projected layer before handing input and the saved lens back.
+    ObservationMap.hide(observationMap);lastPinSample=null;loadoutRepaint=true;
+    renderer?.setCinematic(false);
+  }
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   world.takeOver();
   canvas.focus({preventScroll:true});
@@ -2450,6 +2455,10 @@ function performEyeManeuver(id){
   return true;
 }
 function switchPlateView(mode,slot){
+  if(game.getState().mode==='demo' && ObservationMap.moved()){
+    renderer.setCinematic(false);
+    refreshMapPresentation();
+  }
   if(mode!=='first')scopeControls.enable(false);
   if((renderer.viewState().view==='free')!==(mode==='free'))releaseInputs();
   renderer.setView(mode,slot);
@@ -2756,13 +2765,13 @@ function buildCameraViewsPage(present) {
     mode.value=renderer.viewState().view;
     refreshHeight();
   };
-  const [slotField,station]=makeSelect('Cinematic slot',[['auto','Automatic · nearest'],...slots.map(s=>[s.id,s.name])],slot);
+  const [slotField,station]=makeSelect('Cinematic slot',[['auto','Automatic'],...slots.map(s=>[s.id,s.name])],slot);
   slotField.hidden=view!=='director';
   mode.onchange=()=>{
     switchPlateView(mode.value);slotField.hidden=mode.value!=='director';
     fillZoomStops();
   };
-  station.onchange=()=>renderer.setView(mode.value,station.value);
+  station.onchange=()=>switchPlateView(mode.value,station.value);
   const radiusFields=document.createElement('div');
   radiusFields.dataset.numberFields='';
   function radiusInput(label,value){
@@ -4142,9 +4151,17 @@ function frame(time) {
   // A map or equipment change can select a different saved dock. Apply it
   // before measuring the panes and capturing the image for a held turn.
   if(!hollow.visible)updateHud(local);
-  const activeMode=scoped?'second':ObservationMap.mode;
-  const viewMode=extraViewVisible && mapAvailable && !obscured?activeMode:'cinematic';
-  const {normal,hologram}=scoped?ObservationMap.layers[0]:ObservationMap.layer;
+  // A cinematic uses the vision layer's exact lens for the gaps. The
+  // movable dock, its saved pins and per-pane zoom belong to ordinary play.
+  const film=!program && !hollow.visible && !obscured && !scoped && !newsroom.expanded &&
+    (mapAvailable || state.mode==='demo') && renderer.viewState().view==='director';
+  if(root.dataset.cinematicProjection!==String(film)){
+    root.dataset.cinematicProjection=String(film);
+    lastPinSample=null;loadoutRepaint=true;
+  }
+  const activeMode=film?'projection':scoped?'second':ObservationMap.mode;
+  const viewMode=film || extraViewVisible && mapAvailable && !obscured?activeMode:'cinematic';
+  const {normal,hologram}=scoped || film?ObservationMap.layers[0]:ObservationMap.layer;
   const dockOff=mapAvailable && !obscured && activeMode==='second' &&
     (!extraViewVisible || ObservationMap.size==='off' || !hologram);
   if(root.dataset.dockOff!==String(dockOff)){
@@ -4172,7 +4189,24 @@ function frame(time) {
   function drawMap(){
     const started=performance.now(),compact=layout==='second';
     const snapshot=renderer.fields.mapFrame();
-    if(!snapshot?.primary || !snapshot.cameraBasis)return {visionOpacity:normal};
+    if(!snapshot?.primary || !snapshot.cameraBasis){
+      ObservationMap.hide(observationMap);
+      return {visionOpacity:normal};
+    }
+    if(!compact && film){
+      const space=state.map.space;
+      let candidates=0;
+      const result=paintObservationPanes(snapshot,{feeds,normal,time,projection:true,cinematic:true,scene:state.map,hidePortrait:true,
+        terrain:space?.plates,terrainPreview:space?.terrainPreview,
+        readSolids:(bounds,filter)=>{
+          const solids=renderer.fields.mapSolids(local.selectedDeviceId,bounds,filter);
+          candidates=solids.length;
+          return solids;
+        }},false,hologram);
+      mapWork={candidates,drawn:result.drawn,coverageSkipped:result.coverageSkipped,
+        cpuMs:performance.now()-started,reused:!candidates && !result.drawn};
+      return result;
+    }
     if(compact){
       const version=minimapPins.revision,dock=observationMap.parentElement;
       if(dock.getBoundingClientRect){

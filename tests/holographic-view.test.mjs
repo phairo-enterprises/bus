@@ -83,6 +83,47 @@ test('rear and beyond-wall round bodies retain their world footprints in the unc
   }
 });
 
+test('a fixed cinematic refreshes moving mesh transforms, tint and opacity cuts without a second player',()=>{
+  const c=camera(),r=recorder();
+  let reads=0;
+  const mesh=new T.Mesh(new T.BoxGeometry(52,44,16),new T.MeshBasicMaterial({color:0x0c6695}));
+  const frame={primary:{...primary},cameraBasis:cameraBasis(c),cabinetHologram:(root,u,n)=>cabinetHologram(root,u,n,T)};
+  const terrain=[{minX:-120,maxX:120,minZ:-80,maxZ:80,floor:10,thickness:8,color:0x018899}];
+  const scene={space:{terrainRevision:1}},options={viewport,terrain,scene,cinematic:true,hidePortrait:true,projection:true,
+    readSolids(){
+      reads++;
+      return [{x:mesh.position.x/unit,y:0,z:0,w:52/unit,h:44/unit,d:16/unit,model:mesh}];
+    }};
+  function compare(time){
+    ObservationMap.draw(r.canvas,frame,{...options,time});
+    const ref=recorder();
+    ObservationMap.draw(ref.canvas,frame,options);
+    assert.deepEqual(r.fills,ref.fills);
+    assert.deepEqual(r.strokes,ref.strokes);
+    assert.equal(r.discs.length,0);
+    return JSON.stringify(r.fills);
+  }
+  const start=compare(0);
+  assert.ok(r.fills.length);
+  frame.primary.x+=5;frame.primary.yaw+=1;
+  ObservationMap.draw(r.canvas,frame,{...options,time:30});
+  assert.equal(reads,2,'fixed background retained during live body motion');
+  assert.equal(compare(300),start);
+  mesh.position.x+=32;
+  const shifted=compare(600);assert.notEqual(shifted,start);
+  mesh.material.color.setHex(0xa21f16);
+  const tinted=compare(900);assert.notEqual(tinted,shifted);
+  mesh.material.side=T.DoubleSide;
+  const both=compare(1200);assert.notEqual(both,tinted);
+  c.position.x+=10;c.updateMatrixWorld();frame.cameraBasis=cameraBasis(c);
+  assert.notEqual(compare(1201),both,'a lens change bypasses the reuse window immediately');
+  const previous=reads;
+  scene.space.terrainRevision++;
+  ObservationMap.draw(r.canvas,frame,{...options,time:1202});
+  assert.equal(reads,previous+1);
+  mesh.geometry.dispose();mesh.material.dispose();
+});
+
 test('near-plane triangles retain visible polygons and rejection bounds hold at every viewport edge',()=>{
   const c=camera();c.position.set(0,0,0);c.rotation.set(0,0,0);c.updateMatrixWorld();
   const lens=ObservationMap.makeLens(cameraBasis(c),640,360,1);
