@@ -30,7 +30,9 @@ function store(){
 }
 function mount(localStorage){
   const knownMaps=new Map(['doomland','dupeland','safeside-jungle'].map(id=>[id,{id,campaign:'Subgame Zero'}]));
-  const context={localStorage,knownMaps,device:{},activeFile:null,globPracticeFile:null,
+  const context={localStorage,knownMaps,device:{},activeFile:null,globPracticeFile:null,toast:()=>{},
+    isHollowSoul:()=>false,devices:new Set(['subgame-2']),program:false,updateHud:()=>{},
+    game:{selectDevice:()=>{},getState:()=>({})},
     previousHud:'',loadCabinetScene:(_,go)=>go(),enter:(id,slot,keep,done)=>{context.arrived={id,slot};done();}};
   return runInNewContext([
     section('const slotColors =','function syncWorldPointer('),
@@ -38,8 +40,10 @@ function mount(localStorage){
     'function pick(file){',
     section('  const loadFile = (resume) => {',"  const confirm = button('Play selected file'"),
     'loadFile(true);}',
+    section('function selectDevice(id,','function pickCabinet('),
     '({preferences,pick, story(file,map,pad){activeFile=file;saveStory(map,{groundDash:true},{pads:{[map]:pad}});},',
-    'device(id){preferences.device=id;save("device");},arrival:()=>globalThis.arrived})'
+    section('  onMonkeyUnlock(){','  readNetworkPressure:'),
+    'device:selectDevice,arrival:()=>globalThis.arrived})'
   ].join('\n'),context);
 }
 
@@ -93,4 +97,14 @@ test('a later setting cannot restore a previously flushed checkpoint',()=>{
   const before=data.read();
   a.device('subgame-2');
   assert.deepEqual(data.read(),{...before,device:'subgame-2'});
+});
+
+for(const first of ['unlock','checkpoint'])test(first+' followed by a separate Jungle save keeps both gains',()=>{
+  const data=store(),race=mount(data),story=mount(data);
+  const checkpoint=()=>story.story('Teal','safeside-jungle',3);
+  if(first==='unlock'){race.onMonkeyUnlock();checkpoint();}else{checkpoint();race.onMonkeyUnlock();}
+  const fresh=mount(data).preferences;
+  assert.equal(fresh.monkeyBall,true);
+  assert.equal(fresh.files.Teal.cast.pads['safeside-jungle'],3);
+  assert.deepEqual(data.read().files.Blue,seed.files.Blue);
 });
