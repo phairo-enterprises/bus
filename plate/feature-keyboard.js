@@ -52,7 +52,11 @@ export function createFeatureKeyboard(root, keyboard, report) {
     return true;
   }
   function back(){keyboard().openApps();}
-  function edit(label,initialValue,submit,cancel=back,onClose,showLabel=true){
+  function edit(label,initialValue,submit,cancel=back,onClose,inputOrLabel=true){
+    // Android draws the label in the world. Browser editors pass a live draft
+    // listener in the same position. Preserve both existing call signatures.
+    const showLabel=inputOrLabel!==false;
+    const onInput=typeof inputOrLabel==='function'?inputOrLabel:null;
     const field=doc.createElement('input');
     field.type='text';
     field.className='cb-search';
@@ -69,6 +73,12 @@ export function createFeatureKeyboard(root, keyboard, report) {
       }
     });
     if(!show({id:'feature-text-entry',title:label,description:showLabel?label:'',field,items:[],back:cancel,onClose}))return;
+    if(onInput){
+      const visit=activeContent;
+      field.addEventListener('input',guarded(()=>{
+        if(visit===activeContent&&keyboard().editingField===field)onInput(field.value);
+      }));
+    }
     keyboard().openField(field,cancel,accept);
     field.select();
   }
