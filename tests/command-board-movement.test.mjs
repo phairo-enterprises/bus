@@ -1126,6 +1126,36 @@ test('legacy height and placement stay in the bottom strip across loadouts and r
   assert.equal(f.win.MAXCommandBoard.loadoutBox('extraView').y,.96);
 });
 
+test('map size changes immediately place the saved dock without a resize or profile switch',()=>{
+  for(const extraView of [{x:.5,y:.98},{x:.5,y:.98,h:.91}]){
+    const raw=JSON.stringify({hud:{portrait:{'arcade.second':{extraView}}}});
+    const memory=new Map([['max.command-board.v1',raw],['max.minimap-display-size','small']]);
+    const f=fixture(memory),dock=f.doc.createElement('div');
+    f.doc.querySelectorAll=selector=>selector==='#map-dock'?[dock]:[];
+    f.win.innerWidth=f.root.clientWidth=720;
+    f.win.innerHeight=f.root.clientHeight=800;
+    runInNewContext(readFileSync(new URL('../plate/observation-map.js',import.meta.url),'utf8'),f.win);
+    function check(height){
+      const pixels=axis=>parseFloat(dock.style['--hud-'+axis])*800/100;
+      assert.equal(dock.hasAttribute('data-loadout-height'),Number.isFinite(extraView.h));
+      assert.equal(pixels('h'),height);
+      assert.ok(Math.abs(pixels('y')+height/2-797)<1e-6);
+    }
+    f.board.refresh(true);
+    check(36);
+    f.board.openMapSize();
+    tapKey(f,f.command('map-size.large'));
+    check(72);
+    // The settings dialog changes the same preference during normal play.
+    f.win.ObservationMap.setSize('medium');
+    f.board.refresh();
+    check(54);
+    f.win.emit('resize');
+    check(54);
+    assert.equal(memory.get('max.command-board.v1'),raw);
+  }
+});
+
 test('a live cropped widget shares press tokens, persists, and respects hidden keyboard and loadout changes',()=>{
   const memory=new Map(),f=fixture(memory),hit=code=>f.win.emit('keydown',{code,target:f.canvas});
   f.board.openLayout();

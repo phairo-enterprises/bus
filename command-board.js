@@ -101,7 +101,7 @@
     }
     function syncLoadout(profile){
       const entries=hud.entries(profile),visible=id=>!entries[id]?.removed && entries[id]?.visible!==false;
-      loadout={profile,visible,box:id=>hud.box(profile,id),editing:()=>hud.editing,
+      loadout={profile,mapSize:win.ObservationMap?.size,visible,box:id=>hud.box(profile,id),editing:()=>hud.editing,
         change:(id,values,save)=>{hud.change(profile,id,values,save);if(!hud.editing&&id!=='bumper')refresh(true);}};
       panel.dataset.loadout=profile;
       for(const [id,selector] of [['bumper','.cave-bumper'],['status','#entry-status,#toast,#play-turn'],['extraView','#map-dock']]){
@@ -700,8 +700,10 @@
       if(inputContext!==lastInputContext || canUseStick!==analogAvailable)releaseAll(enteringSource);
       lastInputContext=inputContext;analogAvailable=canUseStick;
       const contextKey=profile+'|'+context.id+'|'+inputContext+'|'+canUseStick+'|'+(context.keys||[]).join(',');
-      if(view==='play' && !force && signature && contextKey===lastContext)return;
-      if(force||profile!==loadout?.profile)syncLoadout(profile);
+      // Map size changes the dock's height and center within the same profile.
+      const layoutChanged=force || profile!==loadout?.profile || win.ObservationMap?.size!==loadout?.mapSize;
+      if(view==='play' && !layoutChanged && signature && contextKey===lastContext)return;
+      if(layoutChanged)syncLoadout(profile);
       lastContext=contextKey;
       const face=readFace(context);
       const choosing=view==='remap' && !!remap.destination;
