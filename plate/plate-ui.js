@@ -1122,7 +1122,7 @@ function openGlobs(settledReceipt,present=openDialog) {
     throw Error(changed);
   }
   const claims=tex('div','');
-  const balance=tex('p','Reading World wallet…'),history=tex('ol','');
+  const balance=tex('p',''),history=tex('ol','');
   const description=tex('p','Collect every story Glob in a Subgame Zero level to finish the World’s Fastest all-Globs challenge. The host replays the run. A World wallet payment requires separate verification of human play and available Gravy Globs in the unnamed architect’s printed reserve.');
   const state=game.getState(),trial=tex('div','');
   if(state.globRun && state.mode==='play'){
@@ -1462,7 +1462,7 @@ function openCityCompilation(place,back=closeDialog,backLabel){
       if(current)openCityCompilation(current,back);else back();
     })));
   let subscribed=null;
-  const counts=tex('p','Reading activity…'),toggle=button('Subscribe',async()=>{
+  const counts=tex('p',''),toggle=button('Subscribe',async()=>{
     if(!currentPlace() || subscribed===null)return;
     toggle.disabled=true;
     try{

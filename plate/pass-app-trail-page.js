@@ -29,7 +29,7 @@ export async function openSavedDrivePage(ctx,group,back,extraActions,range=longS
       finally{returning=false;}
     }});
   }
-  if(!visit)show({id:'passapp-replay-loading',title,description:'Reading retained samples…',
+  if(!visit)show({id:'passapp-replay-loading',title,
     items:[],onClose:()=>load.abort()});
   let viewer;
   try{

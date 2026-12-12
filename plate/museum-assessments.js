@@ -79,7 +79,7 @@ export function museumAssessmentPanel({term, game, call, getScope, openEditor, o
   async function load() {
     const origin = getScope?.();
     const guarded = action => () => origin === getScope?.() ? action() : load();
-    status.textContent = 'Reading community assessments…';
+    status.textContent = '';
     results.replaceChildren();
     try {
       const data = await readMuseumAssessments({term,game,call,getScope});
