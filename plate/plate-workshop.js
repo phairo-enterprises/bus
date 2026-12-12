@@ -7,6 +7,9 @@ import {workshopEdit,workshopHistoryLimit,workshopKey,workshopTravel,readWorksho
 export {workshopKey} from './workshop-history.js';
 import {workshopPackage,readWorkshopPackage} from './workshop-package.js';
 import {createVertexDraft} from './workshop-vertex-draft.js';
+import {assemblyOperations} from './workshop-assembly.js';
+import {arrange} from './workshop-selection.js';
+import {localLibrary} from './workshop-library.js';
 import {comparePlates,parseWorkshop,saveWorkshop,withWorkshopLock,workshopStorageKey} from './workshop-revisions.js';
 import {localAtlasDocument,mergeLocalAtlasPage} from './phone-atlas-import.js';
 import {deliveryHouse,deliveryDrop,deliveryDropOffset} from './delivery-layout.js';
@@ -244,13 +247,14 @@ export function createWorkshop({storage,library,makeId=uuid}){
     const item={id:makeId('item'),name,parts:structuredClone(parts)};doc.items.push(item);return item;
   }
   function placeItem(doc,entry,pose){
-    const item=itemFor(doc,entry.name,entry.parts),id=makeId('instance');
+    const local=doc.items.find(i=>entry.id===doc.id+'/'+i.id&&i.name===entry.name&&JSON.stringify(i.parts)===JSON.stringify(entry.parts));
+    const item=local??itemFor(doc,entry.name,entry.parts),id=makeId('instance');
     doc.placements.push({...pose,id,item:item.id});return id;
   }
   function mutatePlaced(ids,action,consume){
     return edit(doc=>{
       const selected=doc.placements.filter(p=>ids.includes(p.id));
-      if(!selected.length)throw Error('Select placed pieces.');
+      if(!selected.length||selected.length!==ids.length)throw Error('Select placed pieces. The selection changed.');
       return action(doc,selected);
     },consume);
   }
@@ -296,8 +300,16 @@ export function createWorkshop({storage,library,makeId=uuid}){
       const accepted=normalizeEditorDocument(selected);
       if(!accepted || accepted.id!==active)throw Error('Choose valid changes for every conflict and keep all placement sources.');
       const next=workshopEdit(row,accepted);
+      const sources={...row.sources};
+      if(use!=='saved' && change.alternativeSources){
+        for(const item of accepted.items){
+          const alternative=change.alternative.items.find(i=>i.id===item.id);
+          if(Object.hasOwn(change.alternativeSources,item.id) && JSON.stringify(alternative?.parts)===JSON.stringify(item.parts))
+            sources[item.id]=change.alternativeSources[item.id];
+        }
+      }
       const localRevisions=oldChoices.map(c=>c!==change?c:{...c,saved:before,accepted,use,choices:structuredClone(choices)});
-      commit(row,{...next,localRevisions},active,active);
+      commit(row,{...next,localRevisions,sources},active,active);
     },
     importPhoneAtlas(source){
       const doc=localAtlasDocument(source),prior=documents.find(row=>row.document.id===doc.id);
@@ -375,9 +387,13 @@ export function createWorkshop({storage,library,makeId=uuid}){
         return {houseId,dropId,dropPose};
       });
     },
-    move(ids,pose){return mutatePlaced(ids,(doc,parts)=>{
-      const base=parts[0],old={...base},q=(pose.turn-old.turn+4)%4;
-      for(const p of parts){const [x,z]=rotate(p.x-old.x,p.z-old.z,q);Object.assign(p,{x:pose.x+x,y:pose.y+p.y-old.y,z:pose.z+z,turn:(p.turn+q)&3});}
+    ...assemblyOperations(mutatePlaced,makeId),
+    ...localLibrary({own,lookup:id=>documents.find(d=>d.document.id===id),commit,makeId,edit,
+      draftReferences:id=>workshop.vertexDraft.references(id)}),
+    arrange(ids,axis,mode){return mutatePlaced(ids,(doc,rows)=>arrange(doc,rows,axis,mode));},
+    replaceInstances(ids,itemId){return mutatePlaced(ids,(doc,rows)=>{
+      if(!doc.items.some(item=>item.id===itemId))throw Error('Select a definition from the active plate.');
+      for(const p of rows)p.item=itemId;
     });},
     resize(ids,size,rise){return mutatePlaced(ids,(doc,selected)=>{
       if(ids.length!==1||selected.length!==1)throw Error('Select one placement to resize.');
@@ -391,7 +407,7 @@ export function createWorkshop({storage,library,makeId=uuid}){
       // Accepting the displayed defaults must not fork an item or consume Undo.
       if(same(size,current.size)&&(rise===undefined||same(rise,current.rise)))return p.id;
       const part={...item.parts[0],size:[...size],...(rise===undefined?{}:{rise:[...rise]})};
-      if(doc.placements.some(other=>other!==p&&other.item===item.id)){
+      if(own().sources?.[item.id]||doc.placements.some(other=>other!==p&&other.item===item.id)){
         p.item=itemFor(doc,item.name,[part]).id;
       }else item.parts[0]=part;
       return p.id;
@@ -440,7 +456,7 @@ export function createWorkshop({storage,library,makeId=uuid}){
         if(row.revision>=published.revision)continue;
         const current=workshopKey(JSON.stringify(row.document));
         if(current===signature||current===row.committed){
-          if(current!==signature){row.history=undefined;row.vertexOwner=uuid('owner');}
+          if(current!==signature){row.history=undefined;row.vertexOwner=uuid('owner');row.sources=undefined;}
           row.document=doc;row.revision=published.revision;row.committed=signature;modified=true;
         }
       }

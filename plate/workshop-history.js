@@ -30,6 +30,20 @@ function restore(source,delta){
   return normalizeEditorDocument({...delta,items:unpack(source.items,delta.items),
     placements:unpack(source.placements,delta.placements)});
 }
+// A packed placement can point into any adjacent snapshot. Follow indices
+// through the stack rather than counting only inline placement records.
+export function historyReferences(row,id){
+  const result={undo:0,redo:0};
+  for(const action of ['undo','redo']){
+    const steps=row.history?.[action]??[];
+    let placements=row.document.placements;
+    for(let i=steps.length-1;i>=0;i--){
+      placements=unpack(placements,steps[i].placements);
+      if(placements.some(p=>p.item===id))result[action]++;
+    }
+  }
+  return result;
+}
 export function readWorkshopHistory(history,doc){
   if(!doc||history?.version!==1||!Array.isArray(history.undo)||!Array.isArray(history.redo)||
       history.undo.length+history.redo.length>workshopHistoryLimit||history.anchor!==signature(doc))return;

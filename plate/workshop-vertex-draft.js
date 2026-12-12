@@ -113,6 +113,10 @@ export function createVertexDraft(workshop,own,save){
   }
   return {
     read,
+    references(id){
+      const row=own();
+      return [row.vertexDraft,pending.get(row.document.id)?.draft].some(d=>d?.source?.item===id||d?.target?.item===id);
+    },
     set(fields){
       return change(d=>{
         for(const key of ['name','plane','grid','coordinates']){

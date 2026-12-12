@@ -61,7 +61,7 @@ test('branching clears only the active redo stack, no-op saves keep history, fai
   assert.deepEqual(depth(w),[2,1,true,true]);
   w.rename('First');
   const raw=store.raw;
-  assert.throws(()=>w.move([id],{...pose,z:2**26}),/invalid/);
+  assert.throws(()=>w.move([id],{...pose,z:2**26}),{message:'Use integer X, height and Z within ±33554432.'});
   assert.equal(w.document,first);
   assert.deepEqual(depth(w),[2,1,true,true]);
   assert.equal(store.raw,raw);

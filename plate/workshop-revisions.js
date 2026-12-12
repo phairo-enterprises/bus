@@ -112,12 +112,13 @@ export function saveWorkshop(storage,before,documents,active,load,makeId,resolvi
           // Carry the accepted document and its own edit chain together.
           if(!same(saved.vertexDraft,base?.vertexDraft))throw Error('A mesh draft changed in another window. Reopen the Workshop.');
           row.document=proposed.document;
-          for(const key of ['history','authoredTurns','original','origin','vertexOwner']){
+          for(const key of ['history','authoredTurns','original','origin','vertexOwner','sources']){
             if(!same(proposed[key],base?.[key]))row[key]=proposed[key];
           }
         }
         else if(!same(proposed.document,saved.document)){
           const change={id:makeId('choice'),base:base?.document??null,alternative:proposed.document};
+          if(proposed.sources)change.alternativeSources=proposed.sources;
           row.localRevisions=[...(saved.localRevisions??[]),change];
           conflicts.push(id);
         }
