@@ -335,15 +335,14 @@ def exercise():
 
 def verify_release(label, snapshot):
     marker = URL + "map-stream-version.js?release-check=" + os.urandom(12).hex()
+    # Both launches already bound this evaluation with the 120 s CDP socket
+    # timeout. A shorter page timer races the fetch callback behind SwiftShader
+    # frames, even when the server has already returned the marker.
     response = page.read("""(async url => {
-        const abort = new AbortController();
-        const timer = setTimeout(() => abort.abort(), 20000);
-        try {
-            const result = await fetch(url, {cache:'no-store', redirect:'error', credentials:'omit',
-                                             mode:'same-origin', signal:abort.signal});
-            return {status:result.status, redirected:result.redirected, url:result.url,
-                    source:(await result.text()).slice(0,4096)};
-        } finally { clearTimeout(timer); }
+        const result = await fetch(url, {cache:'no-store', redirect:'error', credentials:'omit',
+                                         mode:'same-origin'});
+        return {status:result.status, redirected:result.redirected, url:result.url,
+                source:(await result.text()).slice(0,4096)};
     })(""" + json.dumps(marker) + ")", await_promise=True)
     assert response["status"] == 200 and response["redirected"] is False and response["url"] == marker, \
         "Release marker unavailable or redirected"
@@ -421,6 +420,23 @@ def hosted_storage(label):
     assert checks == {"progress": True, "conflict": True, "private": True}, checks
 
 
+def configure_ci_display():
+    # This workflow creates a fresh Pixel 7 Pro emulator on SwiftShader. Halve
+    # both axes and dpi together to retain the same dp layout and aspect ratio.
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        return
+    size, density = shell("wm", "size"), shell("wm", "density")
+    if size != "Physical size: 1440x3120" or density != "Physical density: 560":
+        print("Preserving existing emulator display:", size, density, flush=True)
+        return
+    shell("wm", "size", "720x1560")
+    shell("wm", "density", "280")
+    assert "Override size: 720x1560" in shell("wm", "size").splitlines()
+    assert "Override density: 280" in shell("wm", "density").splitlines()
+    evidence["display"] = {"width": 720, "height": 1560, "dpi": 280}
+    print("CI emulator display:", evidence["display"], flush=True)
+
+
 def network_ready(label):
     if not args.storage_fixture:
         return
@@ -442,6 +458,7 @@ try:
     if args.storage_fixture:
         assert args.storage_fixture.is_file(), "Storage companion missing"
         assert not shell("pm", "list", "packages", "-u", PACKAGE), "Fresh emulator required for seeded check"
+        configure_ci_display()
         assert "Success" in adb("install", args.apk.resolve()), "Initial debug install failed"
         assert "Success" in adb("install", args.storage_fixture.resolve()), "Storage companion install failed"
         check_storage("seed")
