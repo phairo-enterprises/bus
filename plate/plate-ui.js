@@ -3929,8 +3929,8 @@ function frame(time) {
   }else if(settingsFrame){settingsFrame=null;paint=true;}
   const viewMode=extraViewVisible && mapAvailable && !obscured?(scoped?'second':ObservationMap.mode):'cinematic';
   const {normal,hologram}=scoped?ObservationMap.layers[0]:ObservationMap.layer;
-  const dockOff=mapAvailable && !obscured && !scoped && (!extraViewVisible ||
-    ObservationMap.mode==='second' && (ObservationMap.size==='off'||!hologram));
+  const dockOff=mapAvailable && !obscured && (!extraViewVisible ||
+    viewMode==='second' && (ObservationMap.size==='off'||!hologram));
   if(root.dataset.dockOff!==String(dockOff)){
     root.dataset.dockOff=String(dockOff);loadoutRepaint=true;
   }

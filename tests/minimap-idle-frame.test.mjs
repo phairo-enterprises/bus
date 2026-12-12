@@ -155,7 +155,21 @@ test('holographic view coasts at courtyard cadence, survives first person and pa
   assert.equal(runtime.root.dataset.dockOff,'true');
   assert.equal(mapCanvas.hidden,true);
   assert.equal(submissions.at(-1),false);
+  // Scope selects a compact dock even from projection mode. Respect Off
+  // through the change in effective mode and keep the forward scope active.
+  runtime.ObservationMap.layers=[{normal:1,hologram:.74}];
+  runtime.ObservationMap.mode='projection';
+  runtime.reviveOptics.enabled=true;
+  frame(659.71);
+  assert.equal(runtime.root.dataset.dockOff,'true');
+  assert.equal(mapCanvas.hidden,true);
+  assert.equal(submissions.at(-1),false);
   runtime.ObservationMap.size='large';
+  frame(659.72);
+  assert.equal(runtime.root.dataset.dockOff,'false');
+  assert.equal(runtime.root.dataset.viewLayout,'second');
+  runtime.reviveOptics.enabled=false;
+  runtime.ObservationMap.mode='second';
   frame(659.8);
   assert.equal(runtime.root.dataset.dockOff,'false');
   assert.equal(runtime.root.dataset.viewLayout,'second');
