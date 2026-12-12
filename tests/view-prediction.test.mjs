@@ -293,3 +293,22 @@ test('a revised local command cancels the rest of the current preparation slice'
   assert.equal(s.starts,2);
   assert.deepEqual(s.finished,[10]);
 });
+
+test('a spent idle grant keeps only pending local preparation alive without a display tick',t=>{
+  const s=scheduler(t);
+  s.game.playTurn={source:'rendering',phase:'planning',round:14,turnSizeMs:500,
+    recovery:{planningMs:30000,local:true}};
+  s.frame(0);s.idle(0,0);
+  assert.equal(s.starts,0);
+  assert.equal(s.queued.length,2);
+  s.idle(1,.2);
+  assert.equal(s.queued.length,3);
+  assert.equal(s.views.length,0);
+  s.idle(2,8);
+  assert.deepEqual(s.finished,[14]);
+  assert.equal(s.queued.length,3);
+  s.game.playTurn={source:'network',phase:'waiting',round:15,turnSizeMs:500};
+  s.frame(12);s.idle(3,0);
+  assert.equal(s.queued.length,4);
+  assert.equal(s.starts,1);
+});

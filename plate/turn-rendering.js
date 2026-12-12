@@ -10,6 +10,7 @@ export function createTurnRendering(renderer,onForecast){
   still.setAttribute('aria-hidden','true');
   let holding=false,opacity='',pending=null,forecast=null,point=null,lastMap=null,savedMap=null;
   let paintedCameraRevision=null;
+  let savedWidth,savedHeight,savedRatio;
   let serial=null,revision=null,round=null,phase=null,lastTime=null;
   let lastGame,lastMode,lastArrival,lastWarp;
   const prediction=createViewPrediction(),upcoming=[];
@@ -28,6 +29,7 @@ export function createTurnRendering(renderer,onForecast){
   }
   function remember(map){
     savedMap=null;
+    savedWidth=source.clientWidth;savedHeight=source.clientHeight;savedRatio=view.devicePixelRatio;
     if(!source.width || !source.height)return;
     if(still.width!==source.width)still.width=source.width;
     if(still.height!==source.height)still.height=source.height;
@@ -90,8 +92,9 @@ export function createTurnRendering(renderer,onForecast){
     const preparing=holdingTurn && turn?.recovery?.planningMs===30000;
     const budget=preparing?8:holdingTurn?4:2;
     const slack=idle?Math.min(budget,Math.max(holdingTurn && idle.didTimeout?1:0,idle.timeRemaining())):holdingTurn?budget:1;
-    if(slack<.5)return;
-    const done=advance(job,valid,localPreparation,preparing,performance.now()+slack);
+    // A spent grant must not drop the sole continuation of a held local
+    // turn. Wait for another grant without starting work in the spent one.
+    const done=slack>=.5 && advance(job,valid,localPreparation,preparing,performance.now()+slack);
     // With a still covering the scene, the next animation frame can be
     // delayed even while the main thread is idle. Continue only incomplete
     // local work and give each scheduled slice a fresh cancellation token.
@@ -197,7 +200,12 @@ export function createTurnRendering(renderer,onForecast){
     // Looking changes presentation immediately, even when the turn clock
     // has suspended movement. Restore opacity before painting the new still.
     const cameraChanged=renderer.cameraInputRevision!==paintedCameraRevision;
-    if(thaw || serial!==turn?.serial || (holdingTurn && cameraChanged))release();
+    // The drawing buffer still has its old size until the next paint.
+    // Compare the displayed rectangle before reusing a held image.
+    const resized=holdingTurn && (holding || savedMap) && (savedWidth!==source.clientWidth ||
+      savedHeight!==source.clientHeight || savedRatio!==view.devicePixelRatio);
+    if(resized)savedMap=null;
+    if(thaw || serial!==turn?.serial || resized || (holdingTurn && cameraChanged))release();
     if(holdingTurn && !holding && !cameraChanged && savedMap===state.map &&
         still.width===source.width && still.height===source.height)showStill();
     const moved=Math.hypot(actor.x-startX,actor.y-startY,(actor.z??0)-startZ)>120;
