@@ -24,11 +24,12 @@ function courtApproach(x,z){
 export function createCourtyardActivities(random=Math.random){
   const station=id=>PLATE_DEVICES.find(d=>d.id===id);
   const approach=(id,clearance)=>{const d=station(id);return {x:d.x+clearance*d.normalX,z:d.z+clearance*d.normalZ};};
+  const slalomBend={x:290,z:-87};
   const routes=[
     {name:'Rat Race dash',via:[{x:452,z:88},approach('subgame-2',76)],action:'dash'},
     {name:'Hollow Soul jump',via:[{x:295,z:36},approach('hollow-soul',81)],action:'jump'},
     {name:'Center jump',via:[{x:548,z:62},{x:451,z:80},approach('subgame-0',80)],action:'jump'},
-    {name:'Revive slalom',via:[{x:338,z:58},{x:238,z:-14},{x:290,z:-87,coast:true},approach('subgame-3',155)],action:'dash'}
+    {name:'Revive slalom',via:[{x:338,z:58},{x:238,z:-14},slalomBend,approach('subgame-3',155)],action:'dash'}
   ];
   let bag=[],previous,route,from,index,started,legStart,pulsed=false,finished=0,last=null,best=Infinity,settled=0;
   let approachPath;
@@ -70,7 +71,7 @@ export function createCourtyardActivities(random=Math.random){
     if(tick-legStart>2*PLATE_HZ || tick-started>10*PLATE_HZ){begin(x,z,tick);return {};}
     // Lift the demo stick before the northbound bend. Carrying boost
     // into the final turn can leave too little floor for a neutral takeover.
-    if(arrived || target.coast && body.motion?.speed>=WORLD_DASH_SPEED)return {};
+    if(arrived || (target===slalomBend && body.motion?.speed>=WORLD_DASH_SPEED))return {};
     const direction=(v)=>Math.round(BASIS_SCALE*v/length);
     const stick={x:direction(dx),z:direction(dz),strength:Math.round(BASIS_SCALE*Math.min(1,Math.max(.32,length/68)))};
     const action=!approachPath.length && !pulsed && body.grounded && tick-started>=12 && length>86;

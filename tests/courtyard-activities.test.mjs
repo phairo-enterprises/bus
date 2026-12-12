@@ -32,6 +32,8 @@ test('opening activities use live ground and air steps, time actual arrivals and
     game.step(4);
     const {actor,openingActivity:activity,mode}=game.getState();
     assert.equal(mode,'demo');
+    assert.deepEqual(activity.target,{x:activity.target.x,z:activity.target.z},
+      'public waypoints contain coordinates only');
     assert.ok(Math.hypot(prior.x-actor.x,prior.z-actor.z)<70,'continuous travel');
     prior=actor;
     airborne||=actor.y<410;
