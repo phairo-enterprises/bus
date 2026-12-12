@@ -69,7 +69,9 @@ export function mountSurvey(T,stage,own,showMaterials=false){
   const material=own(new T.MeshStandardMaterial({vertexColors:true,flatShading:true}));
   const paints=new Map();
   for(const [id,parts] of scene.groups){
-    const positions=[],colors=[];
+    const size=parts.length*survey.faces.length*9;
+    const positions=new T.Float32BufferAttribute(size,3),colors=new T.Float32BufferAttribute(size,3);
+    let vertex=0;
     for(const {ink,points} of parts){
       for(let j=0;j<survey.faces.length;j++){
         const hex=Array.isArray(ink)?ink[j]:ink;
@@ -77,13 +79,14 @@ export function mountSurvey(T,stage,own,showMaterials=false){
         const color=paints.get(hex);
         for(const k of survey.faces[j]){
           const [x,y,z]=points[k];
-          positions.push(x,-y,z);colors.push(color.r,color.g,color.b);
+          positions.setXYZ(vertex,x,-y,z);colors.setXYZ(vertex,color.r,color.g,color.b);
+          vertex++;
         }
       }
     }
     const shape=own(new T.BufferGeometry());
-    shape.setAttribute('position',new T.Float32BufferAttribute(positions,3));
-    shape.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+    shape.setAttribute('position',positions);
+    shape.setAttribute('color',colors);
     shape.computeVertexNormals();shape.computeBoundingSphere();
     const mesh=new T.Mesh(shape,material);
     mesh.name='Super S9 / '+id;mesh.userData.staticGround=true;mesh.userData.surveySurface=true;

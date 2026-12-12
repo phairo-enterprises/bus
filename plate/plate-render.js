@@ -518,6 +518,9 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       varying vec3 direction; void main(){
         vec4 mvPosition=modelViewMatrix*vec4(position,1.);
         direction=position;gl_Position=projectionMatrix*mvPosition;
+        // At full World scale the tip of this depthless sky can round one
+        // float past the far plane. Retain the near and sightline cuts.
+        gl_Position.z=min(gl_Position.z,gl_Position.w);
         #include <clipping_planes_vertex>
       }`,
     fragmentShader:`#include <clipping_planes_pars_fragment>
