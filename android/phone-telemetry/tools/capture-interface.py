@@ -259,6 +259,30 @@ def capture(name, world, *commands):
     # The compositor can lag behind the JS scene on a software GPU.
     settle()
     screenshot(name)
+    prior = evidence["captures"][-1] if evidence["captures"] else None
+    if prior and prior["world"] != world:
+        # The DOM and two animation callbacks can lead the software compositor.
+        # Keep the original image and repeat only the screenshot.
+        frame = args.output / (name + ".png")
+        previous = (args.output / (prior["name"] + ".png")).read_bytes()
+        if frame.read_bytes() == previous:
+            observed["duplicate"] = name + "-duplicate.png"
+            observed["sameAs"] = prior["name"]
+            (args.output / observed["duplicate"]).write_bytes(previous)
+            print("Waiting for compositor after identical captures:", prior["name"], name, flush=True)
+            for attempt, delay in enumerate((1, 4, 20), 1):
+                observed["resamples"] = attempt
+                time.sleep(delay)
+                screenshot(name)
+                if frame.read_bytes() != previous:
+                    observed["visual"] = "resampled"
+                    break
+            else:
+                # Off-screen controls can change without a visible pixel change.
+                # Keep the visual result separate from strict state and storage checks.
+                observed["visual"] = "inconclusive"
+                print("::warning::Inconclusive visual evidence for " + name +
+                      " after repeated matches with " + prior["name"], flush=True)
     evidence["captures"].append({"name": name, **observed})
 
 
