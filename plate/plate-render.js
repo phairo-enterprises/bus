@@ -1228,8 +1228,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const targetY=hasFollowHeight(view)?avatarCenter+followLift:-actor.y+(spatialStage?28:32);
     if(!inspecting){
       framed=true;
-      cinema.observe(actor);
-      if(view!=='director')shot=null;
+      if(view!=='director'){cinema.observe(actor);shot=null;}
     }
     // Preserve a usable horizontal span on tall screens; a fixed vertical
     // field of view otherwise reduces the entire court to a single cabinet.

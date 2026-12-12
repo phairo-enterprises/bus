@@ -914,7 +914,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     const cp=Math.cos(orbitPitch), sy=Math.sin(frameYaw), cy=Math.cos(frameYaw);
     const tracking=!optic && view==='director';
     camera.aspect=w/h;camera.fov=tracking?cinematicFov(w/h):inspecting?(state.newsroomFov??52):52;camera.updateProjectionMatrix();
-    cinema.observe(a);
+    if(!tracking)cinema.observe(a);
     let viewYaw=frameYaw;
     if(optic){
       camera.fov=optic.fov;camera.updateProjectionMatrix();

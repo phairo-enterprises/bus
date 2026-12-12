@@ -213,8 +213,17 @@ function lookupZone(map,id){
 
 export function createCinematicCamera(){
   let map,stations=[],tracks=[],nearby=[],zoneId,current,lastRoute,previousOpening,subject;
-  let yaw=0,pitch=0;
-  function release(){current=lastRoute=previousOpening=null;yaw=pitch=0;}
+  let yaw=0,pitch=0,parked;
+  function release(){current=lastRoute=previousOpening=parked=null;yaw=pitch=0;}
+  function observe(actor,opening=false){
+    subject=actor;
+    if(previousOpening===opening)return;
+    // Manual orbits belong to the same lens as the saved station and zoom.
+    // A temporary title camera may be moved without rewriting that angle.
+    if(opening){parked={yaw,pitch};yaw=pitch=0;}
+    else if(parked){({yaw,pitch}=parked);parked=null;}
+    current=lastRoute=null;previousOpening=opening;
+  }
   function mount(scene,legacy){
     if(map?.id!==scene.id)release();
     else current=null;
@@ -247,9 +256,8 @@ export function createCinematicCamera(){
   }
   function select(state,id,opening,aspect){
     const {actor}=state;
-    subject=actor;
+    observe(actor,opening);
     map=state.map;
-    if(previousOpening!==opening){current=null;lastRoute=null;previousOpening=opening;}
     if(!opening && id && id!=='auto'){
       const shot=current?.id===id?current:lookup(id);
       if(shot)return current=shot.frames?atTick(shot,state.mapTick??0):shot;
@@ -310,7 +318,7 @@ export function createCinematicCamera(){
     if(Number.isFinite(dy))pitch=(pitch+dy*.006)%(2*Math.PI);
   }
   return {mount,choices,frame,release,orbit,has:id=>!!lookup(id),
-    observe(actor){subject=actor;},
+    observe,
     get yaw(){return yaw;},get pitch(){return pitch;},
     restore(a,b){yaw=a;pitch=b;}};
 }

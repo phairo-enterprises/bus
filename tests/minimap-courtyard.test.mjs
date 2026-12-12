@@ -85,7 +85,12 @@ for(const [name,create] of [['WebGL',createPlateRenderer],['Canvas',createFallba
     assert.deepEqual(fixed.position.toArray(),[slot.eye.x,-slot.eye.y,slot.eye.z]);
     const before=structuredClone(game.getState().actor);
     renderer.orbit(21,-15);
-    assert.notDeepEqual(lens(false).matrixWorld.elements,fixed.matrixWorld.elements);
+    const adjusted=lens(false);
+    assert.notDeepEqual(adjusted.matrixWorld.elements,fixed.matrixWorld.elements);
+    assert.deepEqual(lens(true).position.toArray(),eyes[0],'the returning title starts on the unmodified automatic eye');
+    renderer.orbit(-8,9);
+    assert.notDeepEqual(lens(true).position.toArray(),eyes[0]);
+    assert.deepEqual(lens(false).matrixWorld.elements,adjusted.matrixWorld.elements,'Start restores the manual gameplay station');
     assert.deepEqual(before,game.getState().actor);
     renderer.setView('director','auto');lens(false);
     assert.equal(renderer.viewState().slot,'auto');
