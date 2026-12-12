@@ -40,10 +40,14 @@ export function openWaitRoomCommands(ctx,roomId=null){
     if(rooms.scope()!==scope || !rooms.available() || rooms.state().currentId!==origin)
       throw Error('The current room changed. Reopen the room action.');
   }
-  const send=async(command,next)=>{
+  const send=async(command,next,observed=state)=>{
     sameLocation();
-    const view=await rooms.command(command);
-    next(view);
+    const visit=ctx.currentVisit?.();
+    const current=()=>rooms.scope()===scope && rooms.available() && (!visit || visit());
+    let view;
+    try{view=await rooms.command({...command,version:observed.version});}
+    catch(error){if(current())throw error;return;}
+    if(current())next(view);
   };
   const goToCurrent=view=>inspect(view.currentId);
   function speechAction(refresh){
@@ -65,11 +69,11 @@ export function openWaitRoomCommands(ctx,roomId=null){
     const create=(admission,label)=>action('create-'+admission,label,()=>ctx.edit('Room name','',async name=>{
       const trimmed=name.trim();
       if(!trimmed || trimmed.length>64)throw Error('Enter a room name of 1–64 characters.');
-      const existing=new Set(rooms.state().rooms.map(r=>r.id));
+      const latest=rooms.state(),existing=new Set(latest.rooms.map(r=>r.id));
       await send({op:'create',name:trimmed,admission},view=>{
         const created=view.rooms.find(r=>r.isOwner && !existing.has(r.id) && r.name===trimmed && r.parentId===origin);
         inspect(created?.id??null);
-      });
+      },latest);
     },root));
     const items=state.rooms.filter(r=>r.parentId===origin || r.id===origin || r.queuePosition>0)
       .map(r=>action(r.id,r.name+(r.id===origin?' · here':r.queuePosition?' · waiting':''),()=>inspect(r.id)));
@@ -104,7 +108,12 @@ export function openWaitRoomCommands(ctx,roomId=null){
       if(index)items.push(action('priority-'+guest.id,'Prioritize '+guest.name,
         ()=>send({op:'prioritize',roomId,guestId:guest.id},refresh)));
     }
-    const configure=changes=>send({op:'configure',roomId,...changes},refresh);
+    const configure=changes=>{
+      // Roster changes alone must not strand an open settings draft.
+      const latest=rooms.state(),updated=latest.rooms.find(r=>r.id===roomId);
+      const unchanged=updated?.isOwner && Object.keys(changes).every(key=>updated[key]===room[key]);
+      return send({op:'configure',roomId,...changes},refresh,unchanged?latest:state);
+    };
     items.push(action('settings','Room settings',()=>ctx.show({id:'wait-settings',title:room.name,
       description:[room.admission==='open'?'Open admission':'Owner admission',room.visibility==='public'?'Public view':'Members view',
         room.speech==='members'?'Members can speak':'Owner can speak',room.capacity?'Capacity '+room.capacity:'Unlimited capacity'].join(' · '),

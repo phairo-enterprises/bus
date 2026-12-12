@@ -54,7 +54,7 @@ export function createWaitRoomPanel(world,selectedRoomId=null,{tableView=false}=
   const configuration=element('div'),create=element('details'),form=element('form'),feedback=element('p');
   feedback.setAttribute('role','status');create.append(element('summary','Place a room here'),form);
   const name=field(form,'Room name',element('input'));name.required=true;name.maxLength=64;
-  let lastState='',pending=false,selected=selectedRoomId,inspected=selectedRoomId;
+  let lastState='',pending=null,displayed=null,selected=selectedRoomId,inspected=selectedRoomId;
   const currentScope=()=>world.waitRooms?.scope?.()??world.plateScope;
   let editing=null,quote=null,scope=currentScope();
   const entranceHint=element('p');
@@ -85,22 +85,35 @@ export function createWaitRoomPanel(world,selectedRoomId=null,{tableView=false}=
     if(await command({op:'create',name:label,...createValues()})){name.value='';create.open=false;}
   };
   node.append(heading,location,navigation,table??list,empty,details,configuration,create,feedback);
-  async function command(value,onSuccess){
-    if(scope!==currentScope()){refresh();return false;}
+  function releaseRequest(){
+    pending=null;node.removeAttribute('aria-busy');
+  }
+  async function command(value,onSuccess,from=displayed){
+    if(!from || from.scope!==currentScope()){refresh();return false;}
     if(pending)return false;
-    pending=true;feedback.textContent='';node.setAttribute('aria-busy','true');
-    try{const result=await world.waitRooms.command(value);onSuccess?.(result);return true;}
-    catch(e){feedback.textContent=e.message || 'Room request failed.';return false;}
-    finally{pending=false;node.removeAttribute('aria-busy');lastState='';refresh();}
+    const request={op:value.op};
+    const current=()=>pending===request && from.scope===currentScope();
+    pending=request;feedback.textContent='';node.setAttribute('aria-busy','true');
+    try{
+      const result=await world.waitRooms.command({...value,version:from.version});
+      if(!current())return false;
+      onSuccess?.(result);return true;
+    }catch(e){
+      if(current())feedback.textContent=e.message || 'Room request failed.';
+      return false;
+    }finally{
+      if(pending===request){releaseRequest();lastState='';refresh();}
+    }
   }
   function choose(){
     selectRoom(list.value);
   }
   function selectRoom(id){
+    if(id!==selected && pending?.op==='plateQuote')releaseRequest();
     selected=id;inspected=null;editing=null;quote=null;feedback.textContent='';lastState='';refresh();
   }
   list.addEventListener('change',choose);
-  function plateTerms(room){
+  function plateTerms(room,send){
     const sub=room.plateSubscription,shared=world.live();
     if(sub?.paidThrough){
       const end=new Date(sub.paidThrough);
@@ -117,12 +130,12 @@ export function createWaitRoomPanel(world,selectedRoomId=null,{tableView=false}=
         button('Pay '+price,()=>{
           if(quote?.scope!==currentScope() || quote?.roomId!==room.id)return refresh();
           quote=null;
-          return command({op:'subscribePlate',roomId:room.id,...terms},()=>{feedback.textContent='3D plate subscription recorded.';});
+          return send({op:'subscribePlate',roomId:room.id,...terms},()=>{feedback.textContent='3D plate subscription recorded.';});
         }),button('Cancel quote',()=>{quote=null;lastState='';refresh();}));
     }else{
       details.append(button('Get 3D plate subscription price',()=>{
         const origin=scope;
-        return command({op:'plateQuote',roomId:room.id},result=>{
+        return send({op:'plateQuote',roomId:room.id},result=>{
           if(origin!==currentScope() || room.id!==selected)return;
           const terms=result?.plateTerms;
           if(terms && (typeof terms.units==='string'||Number.isSafeInteger(terms.units)) && /^[1-9][0-9]*$/.test(terms.units) &&
@@ -136,8 +149,12 @@ export function createWaitRoomPanel(world,selectedRoomId=null,{tableView=false}=
   function refresh(){
     if(scope!==currentScope()){
       scope=currentScope();selected=inspected=editing=quote=null;lastState='';feedback.textContent='';
+      displayed=null;releaseRequest();
     }
     const state=world.waitRooms?.available?.()===false?null:world.waitRooms?.state();
+    if(displayed && (!state || displayed.currentId!==state.currentId)){
+      displayed=quote=null;feedback.textContent='';lastState='';releaseRequest();
+    }
     node.hidden=!state;if(!state)return;
     const candidate=state.rooms.find(r=>r.id===selected);
     const inReach=candidate?world.waitRooms.nearEntrance?.(candidate)!==false:true;
@@ -151,13 +168,16 @@ export function createWaitRoomPanel(world,selectedRoomId=null,{tableView=false}=
       return;
     }
     lastState=key;
+    // Keep the originating seat and roster on each rendered action.
+    const from=displayed={scope,version:state.version,currentId:state.currentId};
+    const send=(value,done)=>command(value,done,from);
     const current=state.currentRoom,queues=state.rooms.filter(r=>r.queuePosition>0);
     location.textContent=placeStatus(state);
     location.hidden=!location.textContent;
     if(tableView)create.querySelector('summary').textContent=current?'Create a subchat here':'Create a chat table here';
     navigation.replaceChildren();
-    if(current)navigation.append(button('Leave '+current.name,()=>command({op:'leave'})));
-    for(const waiting of queues)navigation.append(button('Cancel request for '+waiting.name,()=>command({op:'cancel',roomId:waiting.id})));
+    if(current)navigation.append(button('Leave '+current.name,()=>send({op:'leave',roomId:current.id})));
+    for(const waiting of queues)navigation.append(button('Cancel request for '+waiting.name,()=>send({op:'cancel',roomId:waiting.id})));
     const choices=state.rooms.filter(r=>r.parentId===state.currentId || r.id===state.currentId ||
       r.queuePosition>0 || r.id===selected && r.id===selectedRoomId);
     list.hidden=details.hidden=!choices.length;
@@ -188,27 +208,29 @@ export function createWaitRoomPanel(world,selectedRoomId=null,{tableView=false}=
         details.append(entranceHint);
       }
       const enter=button(nearby?(room.canEnter?'Enter room':'Request entry'):'Approach the room entrance',
-        ()=>command({op:'enter',roomId:room.id}));
+        ()=>send({op:'enter',roomId:room.id}));
       enter.disabled=!nearby;details.append(enter);
     }
-    if(room.canView && (inspecting||tableView))plateTerms(room);
+    if(room.canView && (inspecting||tableView))plateTerms(room,send);
     if(!room.isOwner){configuration.replaceChildren();editing=null;return;}
     if(inspecting && room.canView){
       for(const [i,guest] of (room.queue??[]).entries()){
         const row=element('div');row.append(element('span',(i+1)+'. '+guest.name));
-        if(!room.capacity || room.occupancy<room.capacity)row.append(button('Admit '+guest.name,()=>command({op:'admit',roomId:room.id,guestId:guest.id})));
-        if(i>0)row.append(button('Move '+guest.name+' to first',()=>command({op:'prioritize',roomId:room.id,guestId:guest.id})));
+        if(!room.capacity || room.occupancy<room.capacity)row.append(button('Admit '+guest.name,()=>send({op:'admit',roomId:room.id,guestId:guest.id})));
+        if(i>0)row.append(button('Move '+guest.name+' to first',()=>send({op:'prioritize',roomId:room.id,guestId:guest.id})));
         details.append(row);
       }
     }
     // Preserve an open settings form (including its focused control) across
     // roster changes, including an admission decided by another session.
-    if(editing?.id!==room.id){
+    const rules=JSON.stringify([state.currentId,room.id,room.admission,room.capacity,room.visibility,room.speech]);
+    if(editing?.rules!==rules){
       const wrapper=element('details'),config=element('form'),values=settings(config,room);
       const save=element('button','Save room settings');save.type='submit';config.append(save);
-      const remove=button('Remove empty room',()=>command({op:'remove',roomId:room.id}));
-      config.onsubmit=async e=>{e.preventDefault();if(await command({op:'configure',roomId:room.id,...values()}))wrapper.open=false;};
-      wrapper.append(element('summary','Room settings'),config,remove);editing={id:room.id,wrapper};
+      const apply=value=>editing?.wrapper===wrapper && command(value);
+      const remove=button('Remove empty room',()=>apply({op:'remove',roomId:room.id}));
+      config.onsubmit=async e=>{e.preventDefault();if(await apply({op:'configure',roomId:room.id,...values()}))wrapper.open=false;};
+      wrapper.append(element('summary','Room settings'),config,remove);editing={rules,wrapper};
       configuration.replaceChildren(wrapper);
     }
   }
