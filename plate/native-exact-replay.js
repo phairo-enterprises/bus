@@ -15,6 +15,7 @@ export function nativeReplayIdentity(){return structuredClone(identity);}
 export const poseKeys=Object.freeze(['x','y','z','vx','vy','vz','lookX','lookZ']);
 const eyeKeys=['lookX','lookZ','facing','lookPitch','lookRoll','eyeManeuver','clutchForced'];
 const rollingSeed=Symbol('rolling native seed');
+const stopPrefix='Exact replay stopped at tick ';
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const integer=Number.isSafeInteger;
 const time=n=>integer(n)&&n>=0;
@@ -203,6 +204,7 @@ export function nativeExactReplay(saved,details,inputFromRow) {
     const entry=collisions.get(step.collision);
     if(!entry)return null;
     if(entry.conflicts)throw Error('Ambiguous collision dependency '+entry.digest+'.');
+    if(entry.data==null)return null;
     if(!entry.resolved){
       if(replayDigest(JSON.stringify(entry.data))!==entry.digest)throw Error('Changed collision dependency '+entry.digest+'.');
       entry.resolved=readNativeGeometry(entry.data,identity.environment.mapId,layouts);
@@ -228,8 +230,13 @@ export function nativeExactReplay(saved,details,inputFromRow) {
         const body=structuredClone(step.seed??prior.body);
         const events=stepNativeReplay(step,details.get(at),body,geometryFor(step),inputFromRow);
         verified.set(at,{body,events,start:step.seed?at:prior.start});
-      }catch(error){verified.set(at,{dependency:'Exact replay stopped at tick '+at+' · '+error.message,
-        ...(error.divergence?{divergence:error.divergence}:{})});}
+      }catch(error){
+        // Expiration can carry a prior stop into the next retained step.
+        // Keep the original tick without nesting one message per frame.
+        const dependency=step.boundary===error.message && error.message.startsWith(stopPrefix)?
+          error.message:stopPrefix+at+' · '+error.message;
+        verified.set(at,{dependency,...(error.divergence?{divergence:error.divergence}:{})});
+      }
     }
     return verified.get(tick);
   }

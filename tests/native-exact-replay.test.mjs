@@ -243,3 +243,47 @@ for (const split of [false,true]) test('foreign recording expires at the origina
   assert.deepEqual(JSON.parse(JSON.stringify(history.replay(628).body)),outputs.get(628));
   assert.equal(JSON.stringify(before),bytes);
 });
+
+test('missing collision payloads name the exact dependency and preserve the earlier interval',t=>{
+  const {game,save}=run(t);
+  game.step(6);game.setCourtyardGravity(false);game.step(26);
+  for(const damage of ['absent','null']){
+    const scene=save(),record=scene.sharedPlate.nativeRecording;
+    const digest=record.exact.steps.find(step=>step.tick===7).collision;
+    const row=record.exact.collisions.find(c=>c.digest===digest);
+    if(damage==='absent')delete row.data;else row.data=null;
+    const bytes=JSON.stringify(scene);
+    for(const source of [record,nativeMovementHistory(record).save()]){
+      const history=nativeMovementHistory(source);
+      assert.ok(history.replay(6).body);
+      assert.equal(history.replay(7).dependency,'Exact replay stopped at tick 7 · Missing collision dependency '+digest+'.');
+      assert.equal(history.replay(32).dependency,history.replay(7).dependency);
+      assert.equal(history.replay(32).body,undefined);
+    }
+    assert.equal(JSON.stringify(scene),bytes);
+  }
+});
+
+test('a rolling unsupported interval preserves one stop reason across incremental expiration and reopens',t=>{
+  const {game,save}=run(t);
+  game.step(240);
+  const record=save().sharedPlate.nativeRecording;
+  record.exact.steps[6].proof='lost';
+  const original=JSON.stringify(record);
+  const a=nativeMovementHistory(record);
+  const reason=a.replay(7).dependency;
+  assert.match(reason,/tick 7 .*diverged/);
+  a.expire(30*PLATE_HZ+199);
+  let b=nativeMovementHistory(record);
+  for(let tick=7;tick<=199;tick++){
+    b.expire(30*PLATE_HZ+tick);
+    if(tick%31===0)b=nativeMovementHistory(b.save());
+  }
+  const last=b.replay(240);
+  assert.equal(last.body,undefined);
+  assert.equal(last.dependency.length,reason.length);
+  assert.equal(last.dependency,reason);
+  assert.equal(a.replay(240).dependency,reason);
+  assert.deepEqual(b.save(),a.save());
+  assert.equal(JSON.stringify(record),original);
+});
