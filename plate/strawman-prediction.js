@@ -114,7 +114,7 @@ export function projectStrawman(decision,tick){
 export function createRoomPredictor({actor,horizon,rate,limit}){
   const baseline=createStrawmanUpdater({actor,kind:'pose',horizon,rate,limit});
   const scores=[],offsets=[];
-  let prior,selected;
+  let prior,selected,offset;
   function durationForMotion(){
     if(!scores.length)return null;
     let best=scores.reduce((sum,row)=>sum+row.baseline,0),winner=null;
@@ -136,6 +136,7 @@ export function createRoomPredictor({actor,horizon,rate,limit}){
     if(!continuous)offsets.length=0;
     offsets.push(received-tick);
     if(offsets.length>scoreWindow)offsets.shift();
+    offset=Math.min(...offsets);
     if(!motion || !prior?.motion || !continuous){
       scores.length=0;
     }else{
@@ -157,7 +158,7 @@ export function createRoomPredictor({actor,horizon,rate,limit}){
     if(!motion || !continuous || stationary)return;
     // The sender and receiver clocks have unrelated origins. If delivery
     // varies by a whole report interval, keep the sparse forecast instead.
-    if(Math.max(...offsets)-Math.min(...offsets)>=horizon)return;
+    if(Math.max(...offsets)-offset>=horizon)return;
     // A measured stop needs no training period. A moving candidate must
     // beat the incumbent on the same measured intervals.
     const duration=motion[0] || motion[1]?durationForMotion():0;
@@ -165,7 +166,7 @@ export function createRoomPredictor({actor,horizon,rate,limit}){
     const velocity=(f,delta)=>({...f,provider:'velocity/1',cycle:[[delta,horizon]],duration,loss:null});
     selected={...selected,fields:{...fields,x:velocity(fields.x,motion[0]),z:velocity(fields.z,motion[1])}};
   }
-  return {observe,decision:()=>structuredClone(selected),at:tick=>projectStrawman(selected,tick)};
+  return {observe,get offset(){return offset;},decision:()=>structuredClone(selected),at:tick=>projectStrawman(selected,tick)};
 }
 
 export function createStrawmanUpdater({actor,kind,horizon,limit=1,rate=1}){

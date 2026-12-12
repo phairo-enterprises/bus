@@ -154,20 +154,22 @@ export function createStrawmanRoom(browser=globalThis,pinStore=createPinStore(br
       const travel=pose && at!==undefined?readMotion(packet.motion):undefined;
       if(at!==undefined && (!Number.isSafeInteger(at) || at<0 || at>Number.MAX_SAFE_INTEGER-horizon))return;
       const prior=poses.get(author.id);
-      if(prior?.at!==undefined && at!==undefined && at<=prior.at)return;
+      // A new seat can make a transfer or exit due in the very same tick.
+      // Ordered delivery distinguishes it from a same-map duplicate.
+      if(prior?.at!==undefined && at!==undefined &&
+          (at<prior.at || at===prior.at && pose?.map===prior.pose.map))return;
       if(pose){
         // RTC channels are ordered. Each sender has an independent clock.
         // Preserve sender intervals across the host relay and use the least
-        // observed delay to age queued reports without comparing wall clocks.
-        let updater,offset;
+        // delay in the current prediction window to age queued reports.
+        let updater;
         if(at!==undefined){
           const same=prior?.pose.map===pose.map && prior.updater;
           updater=same || createRoomPredictor({actor:author.id,horizon,limit:coordinateLimit,rate});
           const received=ticks(browser.performance.now());
           updater.observe(at,pose,travel,received);
-          offset=Math.min(prior?.offset??Infinity,received-at);
         }
-        poses.set(author.id,{pose,at,updater,offset,motion:travel});
+        poses.set(author.id,{pose,at,updater,motion:travel});
       }else poses.delete(author.id);
       visibleCache=null;
       if(host)fan({type:'pose',from:author.id,pose,sampledTick:at,motion:travel},link);
@@ -344,7 +346,7 @@ export function createStrawmanRoom(browser=globalThis,pinStore=createPinStore(br
     if(!visiblePeers.length&&!markers.length)return state;
     const peers=[...(state.peers??[])],now=ticks(time);
     for(const {track,peer} of visiblePeers){
-      const tick=now-track.offset;
+      const tick=now-track.updater?.offset;
       if(!track.updater || tick<=track.at){peers.push(peer);continue;}
       // Never project a jump through a ceiling or a floor from height alone.
       // Only the visual copy moves. Pins and future relays retain the report.

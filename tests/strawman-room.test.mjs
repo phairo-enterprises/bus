@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {webcrypto as crypto} from 'node:crypto';
 import {createStrawmanRoom,verifiedPost} from '../plate/strawman-room.js';
+import {createRoomPredictor,projectStrawman} from '../plate/strawman-prediction.js';
+import {WORLD_TOP_SPEED} from '../plate/plate-movement.js?v=void-20261202-1';
 import {encodeSignal,verifySignal} from '../plate/strawman-identity.js';
 
 import {strawmanPanel} from '../plate/strawman-panel.js';
@@ -757,3 +759,85 @@ test('cancelling an unused invitation cannot re-enable a message still being sig
   assert.equal(disabled,true);
   assert.equal(ui.disabled(send),false);
 });
+
+for(const boundary of ['transfer','gap','relocation']){
+  test('display timing starts with the current observations after a '+boundary,async t=>{
+    const {seats:[a,b],packets,join}=await transitionSeats(t);
+    await join(a,b);
+    const actor=a.user.id;
+    async function report(ms,x,delay=0,scope='court'){
+      b.move(0,ms+delay,scope);a.move(x,ms,scope);
+      await waitDelivery();
+      const report=packets.findLast(p=>p.type==='pose' && p.from===actor);
+      assert.equal(report.pose.x,x);
+      return report;
+    }
+    await report(0,0);await report(750,90);
+    const scope=boundary==='transfer'?'court/inside':'court';
+    const start=boundary==='gap'?3000:1500;
+    const origin=boundary==='relocation'?9000000:100;
+    const fresh=createRoomPredictor({actor,horizon:90,rate:Math.ceil(WORLD_TOP_SPEED/48),limit:10000000});
+    for(const [ms,x] of [[start,origin],[start+800,origin+96],[start+1590,origin+126]]){
+      const {pose,sampledTick,motion}=await report(ms,x,500,scope);
+      const receive=Math.floor((ms+500)*120/1000);
+      fresh.observe(sampledTick,pose,motion,receive);
+      const before=b.room.prediction(actor);
+      assert.equal(before.fields.x.value,x);
+      for(const extra of [0,125,375]){
+        const seen=b.move(0,ms+500+extra,scope).peers.find(p=>p.name===a.user.name);
+        const expected=fresh.at(sampledTick+extra*120/1000);
+        assert.deepEqual([seen.x,seen.z],[expected.x,expected.z]);
+      }
+      assert.deepEqual(b.room.prediction(actor),before,'drawing never trains the track');
+    }
+  });
+}
+
+test('the room retires stale delivery offsets on irregular reports but keeps recent delay',async t=>{
+  const {seats:[a,b],join}=await transitionSeats(t);
+  await join(a,b);
+  const times=[0,750,1525,2300,3100,3850,4750,5500,6310,7200,8050,8850,9730,10500];
+  for(const [i,ms] of times.entries()){
+    const receive=ms+(i?1000:0);
+    b.move(0,receive);a.move(70*i,ms);await waitDelivery();
+    const measured=b.room.prediction(a.user.id);
+    const expected=projectStrawman(measured,measured.fields.x.tick+(i<12?90:0));
+    assert.equal(b.move(0,receive).peers[0].x,expected.x,'observation '+i);
+    assert.equal(measured.fields.x.value,70*i);
+  }
+});
+
+for(const scope of ['court/annex',null]){
+  test('a same-tick '+(scope?'transfer':'exit')+' after admission replaces the old scope even without further movement',async t=>{
+    const {seats:[a,b,c],packets,join}=await transitionSeats(t,3);
+    await join(a,b);
+    const actor=a.user.id;
+    a.move(0,0);a.move(22,750);await waitDelivery();
+    await join(a,c);
+    // Opening the channel makes the next report due immediately. It can
+    // still share the 120 Hz timestamp of the original position.
+    a.move(123,754,scope);a.move(123,1600,scope);a.move(123,2400,scope);
+    await waitDelivery();
+    const frames=packets.filter(p=>p.type==='pose' && p.from===actor);
+    assert.deepEqual(frames.slice(-4).map(p=>[p.sampledTick,p.pose?.map??null]),
+      [[90,'court'],[90,'court'],[90,scope],[90,scope]]);
+    for(const seat of [b,c]){
+      const seen=map=>seat.move(0,2500,map).peers?.find(p=>p.name===a.user.name);
+      assert.equal(seen('court'),undefined);
+      if(!scope){assert.equal(seat.room.prediction(actor),null);continue;}
+      assert.equal(seen(scope).x,123);
+      const measured=seat.room.prediction(actor);
+      assert.equal(measured.fields.x.status,'unknown');
+      assert.equal(measured.fields.x.value,123);
+    }
+    if(scope){
+      const before=b.room.prediction(actor),last=frames.at(-1);
+      // Same-space duplicates and older transfers still cannot mutate it.
+      for(const [sampledTick,map] of [[90,scope],[89,'court']]){
+        a.pcs[0].channel.send(JSON.stringify({...last,sampledTick,pose:{...last.pose,x:999,map}}));
+      }
+      await waitDelivery();
+      assert.deepEqual(b.room.prediction(actor),before);
+    }
+  });
+}

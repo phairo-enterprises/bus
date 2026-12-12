@@ -65,6 +65,8 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
       retained.add(peer.id);
       let track=approaches.get(peer.id);
       if(!track || track.plateId!==peer.plateId){
+        // A pending distance belongs to the same uninterrupted sector track.
+        forecastSeats.delete(peer.id);
         track={plateId:peer.plateId,updater:createStrawmanUpdater({actor:peer.id,kind:'pose',
           limit:1_000_000_000,rate:Math.ceil(WORLD_TOP_SPEED*1000/(3*16*unitsPerMetre)),horizon:PLATE_HZ})};
         approaches.set(peer.id,track);
@@ -75,7 +77,9 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
       track.last=peer;
       track.updater.observe(peer.id,peer.sectorTick,{x:peer.x,z:peer.z});
     }
-    for(const id of approaches.keys())if(!retained.has(id))approaches.delete(id);
+    for(const id of approaches.keys())if(!retained.has(id)){
+      approaches.delete(id);forecastSeats.delete(id);
+    }
   }
   function forecastPeers(point){
     if(!live() || !peers.length || frame?.app.room!=='world' || currentMapId()!==hub ||
