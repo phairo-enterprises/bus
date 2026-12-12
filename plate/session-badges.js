@@ -1,3 +1,4 @@
+import {locusReading} from './locus-canvas.js';
 import {sectorMotion} from './peer-sector.js';
 import {actorInks} from './actor-inks.js';
 import {arcadeColors,arcadeFinish,mixSwatches,swatchCss} from './arcade-palette.js';
@@ -104,7 +105,11 @@ export function createSessionBadges(T,doc) {
     const {ctx}=slot;
     ctx.clearRect(0,0,512,64);
     ctx.fillStyle=glass;ctx.fillRect((512-entry.width)/2,9,entry.width,46);
-    ctx.fillStyle=entry.color;ctx.fillText(entry.text,256,32,490);
+    // Retain the established selection and glass widths. Fit the bitmap
+    // inside that space and let the shared reader shape complex scripts.
+    const space=entry.width-18;
+    const limit=locusReading.width(ctx,entry.text)>space?Math.min(490,space):490;
+    ctx.fillStyle=entry.color;locusReading.fill(ctx,entry.text,256,32,limit);
     slot.material.map.needsUpdate=true;
     entry.dirty=false;
   }
