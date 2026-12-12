@@ -63,7 +63,12 @@ for(const copy of [true,false])test((copy?'MSAA resolve':'depth texture')+' pres
   assert.deepEqual(u.texel.value.toArray(),[1/720,1/1280]);
   assert.equal(u.eyes.value[1].z,-16);
   let texture;
-  pass.allocations({target(group,t,size){assert.equal(group,'targets');assert.equal(size,4);texture=t;},tree(){}});
+  pass.allocations({target(group,t,size,color){
+    assert.equal(group,'targets');assert.equal(size,4);assert.equal(color,copy?1:4);texture=t;
+  },tree(){}});
+  assert.equal(texture.texture.format,copy?T.RedFormat:T.RGBAFormat);
+  assert.equal(texture.texture.type,T.UnsignedByteType);
+  assert.equal(u.colors.value,copy?null:texture.texture);
   assert.equal(texture.width,720);assert.equal(texture.height,1280);
   assert.equal(texture.depthTexture,u.depths.value);
   const cleaned=[];

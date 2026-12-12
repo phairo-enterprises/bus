@@ -90,6 +90,8 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
     centerInverse:{value:new T.Matrix4()},centerEyes:{value:fieldEyes},
     centerPitch:{value:pitches},centerRadius:{value:1},centerSourceStep:{value:new T.Vector2(1,1)}};
   const rimUniforms={...partition,centerRimOnly:{value:false},centerSelectionDepth:{value:null}};
+  // The glass replay masks color writes. Only the depth texture is sampled.
+  const depthColor=renderer.capabilities?.isWebGL2?T.RedFormat:T.RGBAFormat;
   let target, alphaDepth, quad, overlay, lens;
 
   // Install before the regular eye-surface and floor hooks. The same program
@@ -122,7 +124,7 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
       depthBuffer:true, stencilBuffer:false, depthTexture:new T.DepthTexture(w, h, T.UnsignedIntType)
     });
     target.texture.generateMipmaps = false;
-    alphaDepth = new T.WebGLRenderTarget(w,h,{depthBuffer:true,stencilBuffer:false,
+    alphaDepth = new T.WebGLRenderTarget(w,h,{format:depthColor,depthBuffer:true,stencilBuffer:false,
       depthTexture:new T.DepthTexture(w,h,T.UnsignedIntType)});
     alphaDepth.texture.generateMipmaps=false;
     // Match the authored materials' output to the native pass. The quad
@@ -663,7 +665,7 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
     quad.material.dispose();
   }
   return {draw,dispose,bindRimMaterial,allocations(visit){
-    visit.target('targets',target,4);visit.target('targets',alphaDepth,4);
+    visit.target('targets',target,4);visit.target('targets',alphaDepth,4,depthColor===T.RedFormat?1:4);
     visit.geometry(quad?.geometry);
   }};
 }

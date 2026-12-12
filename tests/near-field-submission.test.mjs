@@ -9,7 +9,7 @@ const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
 
 // Record submissions at the pass boundary, including geometry groups. All
 // source meshes fit inside both projections so this fixture isolates ordering.
-function trace(surfaces,configure=()=>{},projection=false){
+function trace(surfaces,configure=()=>{},projection=false,webgl2=false){
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(46,16/9,.1,5000);
   const background=new T.Color(0x223366);scene.background=background;
   const region={primary:new T.Vector3(),radius:400},records=[],clears=[];
@@ -27,7 +27,7 @@ function trace(surfaces,configure=()=>{},projection=false){
     scene.add(mesh);
   }
   let target=null;
-  const renderer={domElement:{clientWidth:1280,clientHeight:720},autoClear:true,
+  const renderer={domElement:{clientWidth:1280,clientHeight:720},autoClear:true,capabilities:{isWebGL2:webgl2},
     getRenderTarget:()=>target,getActiveCubeFace:()=>0,getActiveMipmapLevel:()=>0,
     getClearAlpha:()=>1,getClearColor:c=>c.set(0),setClearColor(){},
     clear(color,depth){clears.push([ids.get(target),color,depth]);},
@@ -53,7 +53,11 @@ function trace(surfaces,configure=()=>{},projection=false){
       assert.equal(mesh.layers.mask,surfaces[i][2]?1<<NEAR_FIELD_LAYER:1);
       for(const mat of [mesh.material].flat())assert.equal(mat.colorWrite,true);
     }
-    return {records,clears};
+    const attachments=[];
+    pass.allocations({target(key,t,depth,color=4){
+      if(t)attachments.push([ids.get(t),t.texture.format,t.depthTexture.format,depth,color]);
+    },geometry(){}});
+    return {records,clears,attachments};
   }finally{
     pass.dispose();setCenterRaster(mode,false);
     for(const mesh of scene.children){mesh.geometry.dispose();for(const mat of [mesh.material].flat())mat.dispose();}
@@ -61,6 +65,20 @@ function trace(surfaces,configure=()=>{},projection=false){
 }
 
 const solid=[[1,true]],glass=[[.5,false]],cutout=[[.7,true]];
+test('only the color-masked WebGL2 glass depth replay uses a single-channel attachment',()=>{
+  const scene=[['deck',80,true,solid],['pane',40,true,glass]];
+  const direct=trace(scene),modern=trace(scene,undefined,false,true);
+  assert.deepEqual(modern.records,direct.records);
+  assert.deepEqual(modern.clears,direct.clears);
+  assert.ok(modern.records.includes('alpha pane depth'));
+  assert.deepEqual(modern.attachments,[
+    ['center',T.RGBAFormat,T.DepthFormat,4,4],['alpha',T.RedFormat,T.DepthFormat,4,1]
+  ]);
+  assert.deepEqual(direct.attachments,[
+    ['center',T.RGBAFormat,T.DepthFormat,4,4],['alpha',T.RGBAFormat,T.DepthFormat,4,4]
+  ]);
+});
+
 test('projected opaque apertures replace the destination, while glass keeps blending in the original passes',()=>{
   const objects=[['slab',80,true,solid],['pane',40,true,glass]],composites=[];
   const baseline=trace(objects);

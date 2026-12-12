@@ -92,16 +92,16 @@ function inventory(){
   function texture(t,key='textures'){
     if(t?.isTexture && (key!=='textures' || !textures.has(t)))textures.set(t,key);
   }
-  function target(key,t,depthBytes=0){
+  function target(key,t,depthBytes=0,colorBytes=4){
     if(!t || targets.has(t))return;
     targets.add(t);
     const faces=t.isWebGLCubeRenderTarget?6:1;
     const pixels=t.width*t.height*faces;
-    // All supplied color targets are RGBA8 without mip chains. Depth texture
-    // formats are supplied by their owners. Default renderbuffer sizes vary.
+    // Color attachments default to RGBA8. Depth-only passes may use R8.
+    // Target owners supply depth texture sizes. Default renderbuffers vary.
     if(!t.texture || !attachments.has(t.texture)){
       if(t.texture)attachments.add(t.texture);
-      groups[key].rasters+=faces;groups[key].estimated+=4*pixels;
+      groups[key].rasters+=faces;groups[key].estimated+=colorBytes*pixels;
     }
     if(t.depthTexture){
       if(attachments.has(t.depthTexture))return;
