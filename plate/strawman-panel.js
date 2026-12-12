@@ -20,7 +20,7 @@ export function strawmanPanel(room,browser=globalThis){
       if(working)working.node.disabled=false;
       const job=working={node};
       node.disabled=true;feedback.textContent='';
-      try{await action();}
+      try{await action(job);}
       catch(error){if(working===job)feedback.textContent=error.message;}
       finally{if(working===job){working=null;node.disabled=false;render();}}
     };
@@ -41,7 +41,28 @@ export function strawmanPanel(room,browser=globalThis){
   const incoming=element('textarea'),outgoing=element('textarea');outgoing.readOnly=true;
   incoming.maxLength=65536;outgoing.rows=incoming.rows=3;incoming.spellcheck=outgoing.spellcheck=false;
   const note=element('p'),roster=element('ul'),pending=element('ul'),messages=element('ol'),pinList=element('ul');
-  const create=button('Create invitation',()=>room.state().host?room.invite():unlock(device=>room.invite(device)));
+  const create=button('Create invitation',job=>{
+    function reserve(device){
+      const before=room.state().pending;
+      const gathering=room.invite(device);
+      // The reservation is visible before the first await in invite().
+      job.ticket=room.state().pending.find(id=>!before.includes(id));
+      return gathering;
+    }
+    return room.state().host?reserve():unlock(reserve);
+  });
+  function cancelButton(id){
+    const node=element('button','Cancel invitation '+id.slice(0,8));
+    node.type='button';
+    node.onclick=()=>{
+      room.cancel(id);
+      // Cancelling a different reservation must not re-enable a post or
+      // another invitation that is still in progress.
+      if(working?.ticket===id){working.node.disabled=false;working=null;}
+      render();
+    };
+    return node;
+  }
   const join=button('Answer invitation',()=>{
     const code=incoming.value;
     return unlock(async device=>{
@@ -67,10 +88,15 @@ export function strawmanPanel(room,browser=globalThis){
       outgoing.focus();outgoing.select();feedback.textContent='Selected the connection code for copying.';
     }
   });
+  async function publish(kind,field){
+    const text=field.value;
+    await room.publish(kind,text);
+    if(field.value===text)field.value='';
+  }
   const message=element('input');message.maxLength=400;
-  const post=button('Send room message',async()=>{await room.publish('chat',message.value);message.value='';});
+  const post=button('Send room message',()=>publish('chat',message));
   const label=element('input');label.maxLength=60;
-  const pin=button('Place pin at current position',async()=>{await room.publish('pin',label.value);label.value='';});
+  const pin=button('Place pin at current position',()=>publish('pin',label));
   const leave=button('Leave room',()=>room.leave(),true);
   const evidenceDetail=element('details');
   evidenceDetail.append(element('summary','Optional day evidence'),element('p','Enroll a recording file to unlock the device key on later visits. Select the original file when starting another room session. Raw recordings and file hashes stay on the device.'),field('Evidence file',evidence));
@@ -94,7 +120,7 @@ export function strawmanPanel(room,browser=globalThis){
       if(p.id!==s.self)item.append(button('Block '+p.name,()=>room.block(p.id)));return item;
     }));
     pending.replaceChildren(...(s.host?s.pending:[]).map(id=>{
-      const item=element('li');item.append(button('Cancel invitation '+id.slice(0,8),()=>room.cancel(id),true));return item;
+      const item=element('li');item.append(cancelButton(id));return item;
     }));
     messages.replaceChildren(...s.transcript.map(e=>element('li',e.author.name+' · '+e.text)));
     pinList.replaceChildren(...s.pins.map(p=>element('li',p.text+' · '+p.author.name+' · '+p.pose.map)));

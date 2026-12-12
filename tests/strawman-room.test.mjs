@@ -344,6 +344,8 @@ function controls(seat){
   strawmanPanel(seat.room,panel);
   return {click:text=>nodes.find(n=>n.textContent===text).onclick(),copied,
     has:text=>nodes.some(n=>n.textContent===text),refresh:()=>refresh(),
+    input:length=>nodes.find(n=>n.tag==='input' && n.maxLength===length),
+    disabled:text=>nodes.find(n=>n.textContent===text).disabled,
     incoming:nodes.find(n=>n.tag==='textarea' && !n.readOnly)};
 }
 
@@ -691,7 +693,10 @@ test('a panel cancellation releases only its ticket while another offer is gathe
   await gate.ready;
   await ui.click('Cancel invitation '+ticket.slice(0,8));
   const active=a.room.state();
+  const gathering=ui.disabled('Create invitation');
   gate.finish();await pending;
+  assert.ok(gathering,'the other reservation is still gathering');
+  assert.equal(ui.disabled('Create invitation'),false);
   assert.equal(active.pending.length,1);
   assert.ok(!active.pending.includes(ticket));
   assert.equal(active.output,'');
@@ -709,9 +714,46 @@ test('a new host reservation is cancellable before its offer is ready',async t=>
   const label='Cancel invitation '+second.slice(0,8);
   const visible=ui.has(label);
   if(visible)await ui.click(label);
+  const canInvite=!ui.disabled('Create invitation');
   gate.finish();await pending;
   assert.ok(visible);
+  assert.ok(canInvite,'cancelling the active reservation releases its button immediately');
   assert.deepEqual(a.room.state().pending,[ticket]);
   assert.equal(a.room.state().output,first);
   assert.equal(a.room.state().note,'Invitation cancelled.');
+});
+
+for(const [label,length,kind] of [['Send room message',400,'transcript'],['Place pin at current position',60,'pins']]){
+  test(label+' keeps an edited draft while signing the original text',async t=>{
+    const {seats:[a]}=await transitionSeats(t);
+    await a.room.invite(a.user);a.move(20);
+    const ui=controls(a),field=ui.input(length),gate=delayOnce(a.user,'sign');
+    field.value='Original';
+    const posted=ui.click(label);
+    await gate.ready;
+    field.value='Next draft';
+    gate.finish();await posted;
+    assert.deepEqual(a.room.state()[kind].map(p=>p.text),['Original']);
+    assert.equal(field.value,'Next draft');
+    await ui.click(label);
+    assert.deepEqual(a.room.state()[kind].map(p=>p.text),['Original','Next draft']);
+    assert.equal(field.value,'');
+  });
+}
+
+test('cancelling an unused invitation cannot re-enable a message still being signed',async t=>{
+  const {seats:[a]}=await transitionSeats(t);
+  const ticket=JSON.parse(await a.room.invite(a.user))[3];
+  const ui=controls(a),gate=delayOnce(a.user,'sign'),send='Send room message';
+  ui.input(400).value='Single delivery';
+  const posted=ui.click(send);
+  await gate.ready;
+  await ui.click('Cancel invitation '+ticket.slice(0,8));
+  const disabled=ui.disabled(send);
+  if(!disabled)await ui.click(send);
+  gate.finish();await posted;
+  assert.deepEqual(a.room.state().pending,[]);
+  assert.deepEqual(a.room.state().transcript.map(e=>e.text),['Single delivery']);
+  assert.equal(disabled,true);
+  assert.equal(ui.disabled(send),false);
 });
