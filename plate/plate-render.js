@@ -770,6 +770,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   }
   function setView(mode,slot){
     if(!cameraModes.some(([id])=>id===mode))return;
+    if(mode!=='free' && courseCamera.restoreSelectionView())cameraInputRevision++;
     const previousMode=lensState.view,previousSlot=pins[stageId];
     if(slot==='auto' || slots.some(s=>s.id===slot)){
       pins[stageId]=slot;
@@ -1281,7 +1282,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     }
     if(!inspecting && !options.program && (view==='first' || hasFollowHeight(view)))
       applyNearEndpoint(camera,zoom,followHeight.nearEndpoint,state.equipment?.barrel);
-    if(smooth)applyCameraFraction(camera,source,actor,view,shot);
+    if(smooth && !courseCamera.framing)applyCameraFraction(camera,source,actor,view,shot);
     let closeRail=null;
     if(options.drawMap && zoom>secondViewZoom && (view==='first' || hasFollowHeight(view))){
       const follow=spatialStage,arm=view==='first' && follow?Math.max(376,255/Math.max(.34,w/h)):distance;
@@ -1448,11 +1449,17 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
         drawRear(faceLens);
       }finally{faceLens.layers.mask=mask;}
     }
-    function drawOuterSphere(){
+    function drawOuterSphere(retain=true){
       sphereComparison??=createSphereComparison(T,renderer,submissions.world);
-      sourceRevision??=createSphereSourceRevision(T);
-      const shellInk=eyeBody.mesh.visible?eyeBody.mesh.material.color.getHex():-1;
-      const revision=sourceRevision(scene,state.tick,volume)+'/'+shellInk;
+      let revision;
+      if(retain){
+        sourceRevision??=createSphereSourceRevision(T);
+        const shellInk=eyeBody.mesh.visible?eyeBody.mesh.material.color.getHex():-1;
+        revision=sourceRevision(scene,state.tick,volume)+'/'+shellInk;
+      }else{
+        // A single comparison always draws fresh and releases the targets.
+        scene.updateMatrixWorld();
+      }
       return sphereComparison.draw(lens,camera,canvas.width,canvas.height,paintInward,revision);
     }
     // With projection active, actual sky/geometry fragments cover the hologram.
@@ -1484,7 +1491,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
           fields.update(actor,state.tick/PLATE_HZ,camera,scope,volume.radiusMetres(),volume,true,true);
         occupants.update(peers,fields.activePlateSnapshots(),camera,h*ratio*.5*Math.abs(camera.projectionMatrix.elements[5]),true);
           if(detached)eyeDepth.capture(volume.origin,visionWallRadius(map),volume.planes[0].normal,lens,volume.environment.near);
-          options.compareFrame('sphere',drawOuterSphere()?canvas:null);
+          options.compareFrame('sphere',drawOuterSphere(false)?canvas:null);
         }finally{
           releaseComparison();
           fields.update(actor,state.tick/PLATE_HZ,camera,scope,volume.radiusMetres(),volume,false,true);
@@ -1555,6 +1562,12 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     restoreOrbitAngles(a,b){
       if(!Number.isFinite(a) || !Number.isFinite(b))return;
       yaw=a;pitch=b;cameraInputRevision++;
+    },
+    get framingSelection(){return courseCamera.framing;},
+    frameSelection(bounds){courseCamera.frameSelection(bounds);cameraInputRevision++;},
+    restoreSelectionView(){
+      if(!courseCamera.restoreSelectionView())throw Error('No workshop view to restore.');
+      cameraInputRevision++;
     },
     get cameraInputRevision(){return cameraInputRevision;},
     mountAndroidWorld,

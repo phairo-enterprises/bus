@@ -292,6 +292,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   let lastDraw=-Infinity,lastWork=0,dirty=true,stations=[],shot=null,mapVisible=false;
   function setView(mode,slot){
     if(!cameraModes.some(([id])=>id===mode))return;
+    if(mode!=='free' && courseCamera.restoreSelectionView())cameraInputRevision++;
     const previousMode=lensState.view,previousSlot=slotsByMap[mapId];
     if(slot==='auto' || stations.some(s=>s.id===slot)){
       slotsByMap[mapId]=slot;
@@ -949,7 +950,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     }
     if(!optic && !inspecting && !options.program && (view==='first' || hasFollowHeight(view)))
       applyNearEndpoint(camera,zoom,followHeight.nearEndpoint,state.equipment?.barrel);
-    if(smooth)applyCameraFraction(camera,source,a,view,tracking);
+    if(smooth && !courseCamera.framing)applyCameraFraction(camera,source,a,view,tracking);
     const closeRail=!optic && options.drawMap && zoom>secondViewZoom && (view==='first' || hasFollowHeight(view))?
       {arm:dist,advance:0,lift:followHeight.sightline==='elevated'?31:16,
         neutralPitch:followHeight.sightline==='elevated'?followHeight.orbitPitch('follow',secondViewZoom,0,dist,31):0,
@@ -1605,6 +1606,12 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     restoreOrbitAngles(a,b){
       if(!Number.isFinite(a) || !Number.isFinite(b))return;
       yaw=a;pitch=b;cameraInputRevision++;dirty=true;
+    },
+    get framingSelection(){return courseCamera.framing;},
+    frameSelection(bounds){courseCamera.frameSelection(bounds);cameraInputRevision++;},
+    restoreSelectionView(){
+      if(!courseCamera.restoreSelectionView())throw Error('No workshop view to restore.');
+      cameraInputRevision++;
     },
     get cameraInputRevision(){return cameraInputRevision;},
     mountAndroidWorld,

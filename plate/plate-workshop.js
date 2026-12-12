@@ -3,6 +3,15 @@ import {court,buildCourt} from './arcade-court.js';
 import {terrainTemplate} from './courtyard-stream.js';
 import {worldSpace,workshopSlabs,WORLD_PLACES} from './world-landmarks.js';
 import {normalizeEditorDocument,subscriptionTarget} from './editor-document.js';
+import {workshopEdit,workshopHistoryLimit,workshopKey,workshopTravel,readWorkshopHistory} from './workshop-history.js';
+export {workshopKey} from './workshop-history.js';
+import {workshopPackage,readWorkshopPackage} from './workshop-package.js';
+import {createVertexDraft} from './workshop-vertex-draft.js';
+import {assemblyOperations} from './workshop-assembly.js';
+import {arrange} from './workshop-selection.js';
+import {localLibrary} from './workshop-library.js';
+import {transformMeshes,primitiveMesh} from './workshop-mesh-transforms.js';
+import {diagnosePlate} from './workshop-diagnostics.js';
 import {comparePlates,parseWorkshop,saveWorkshop,withWorkshopLock,workshopStorageKey} from './workshop-revisions.js';
 import {localAtlasDocument,mergeLocalAtlasPage} from './phone-atlas-import.js';
 import {deliveryHouse,deliveryDrop,deliveryDropOffset} from './delivery-layout.js';
@@ -17,14 +26,14 @@ import {assembleCommunity,attachToCity} from './community-assembly.js';
 function uuid(prefix){
   return prefix+'-'+Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join('');
 }
-export function workshopKey(text){
-  let a=0x811c9dc5,b=5381;
-  for(let i=0;i<text.length;i++){
-    const c=text.charCodeAt(i);a=Math.imul(a^c,16777619);b=Math.imul(b,33)^c;
-  }
-  return text.length+'-'+(a>>>0).toString(36)+'-'+(b>>>0).toString(36);
-}
 const origin=()=>({x:0,y:0,z:0,turn:0});
+export function primitiveDimensions(parts){
+  const part=parts[0];
+  if(parts.length!==1||!part.asset.startsWith('shape/'))return null;
+  const defaults=shapeDefaults[part.asset.slice(6)];
+  if(!defaults)return null;
+  return {size:[...(part.size??defaults.size)],...(defaults.rise?{rise:[...(part.rise??defaults.rise)]}:{})};
+}
 export function colorParts(parts,color){
   return parts.map(part=>{
     const p={...part};
@@ -129,11 +138,11 @@ function readWorkshopDocument(raw){
   return doc;
 }
 function loadRow(row){
-  const document=readWorkshopDocument(row?.document);
+  const document=row?.authoredTurns?normalizeEditorDocument(row.document):readWorkshopDocument(row?.document);
   if(!document)return null;
   let committed=typeof row.committed==='string'?row.committed:null;
   if(committed && committed===workshopKey(JSON.stringify(row.document)))committed=workshopKey(JSON.stringify(document));
-  return {...row,document,revision:Math.max(0,Number(row.revision)||0),committed};
+  return {...row,document,revision:Math.max(0,Number(row.revision)||0),committed,history:readWorkshopHistory(row.history,document)};
 }
 export function createWorkshop({storage,library,makeId=uuid}){
   let data,lastSaved;
@@ -149,19 +158,18 @@ export function createWorkshop({storage,library,makeId=uuid}){
   let documents=Array.isArray(data?.documents)?data.documents:[];
   let active=documents.some(r=>r.document.id===data?.active)?data.active:documents[0]?.document.id;
   if(!documents.length){const doc=newPlate('Tectonic plate');documents.push({document:doc,revision:0});active=doc.id;}
-  let remote=[],subscriptions=[],undo=null;
+  let remote=[],subscriptions=[];
   const own=()=>documents.find(row=>row.document.id===active);
-  function checkUndo(before,after){
-    if(!undo)return;
-    const match=rows=>rows.find(r=>r.document.id===undo.plate)?.document;
-    const old=match(before),next=match(after);
-    if(old!==next && JSON.stringify(old)!==JSON.stringify(next))undo=null;
+  // Keep the confirmed snapshot and active plate together. Publication,
+  // revision review and keyboard edits all use the same version-one writer.
+  function persist(resolving,rows=documents,next=active){
+    const packet=saveWorkshop(storage,lastSaved,rows,next,loadRow,makeId,resolving);
+    lastSaved=packet.text;documents=packet.rows;active=next;
+    return !packet.conflicts.includes(next);
   }
-  function persist(resolving){
-    const packet=saveWorkshop(storage,lastSaved,documents,active,loadRow,makeId,resolving);
-    checkUndo(documents,packet.rows);
-    lastSaved=packet.text;documents=packet.rows;
-    return !packet.conflicts.includes(active);
+  function commit(prior,row,next=active,resolving){
+    const candidate={...row,authoredTurns:true};
+    return persist(resolving,prior?documents.map(value=>value===prior?candidate:value):[...documents,candidate],next);
   }
   const openChoices=()=>own().localRevisions?.filter(c=>!c.accepted)??[];
   function choice(id){
@@ -169,14 +177,70 @@ export function createWorkshop({storage,library,makeId=uuid}){
     if(!row)throw Error('Review the latest saved plate alternatives.');
     return row;
   }
-  function edit(fn){
+  function importedPlate(text,choice){
+    const {document,source}=readWorkshopPackage(text);
+    // Architecture uses a lazy catalog. Resolve referenced assets before changing drafts.
+    for(const item of document.items)for(const {asset} of item.parts){
+      if(asset.startsWith('shape/'))continue;
+      if(asset.startsWith('court/'))void library.entries;
+      if(!library.assets.has(asset))throw Error('Missing workshop asset '+asset+'.');
+    }
+    const prior=documents.find(row=>row.document.id===document.id);
+    const shared=remote.find(row=>row.id===document.id);
+    const same=prior&&JSON.stringify(prior.document)===JSON.stringify(document);
+    if(same){
+      if(active!==document.id)persist(undefined,documents,document.id);
+      return {status:'unchanged',document:prior.document};
+    }
+    const conflict=prior||shared;
+    if(conflict&&!choice)return {status:'conflict',document,local:prior?.document,shared:shared?.name};
+    if(choice==='keep')return {status:'kept',document:own().document};
+    if(choice==='fork'){
+      document.id=makeId('plate');
+      document.name=document.name.slice(0,57)+' (fork)';
+      if(!normalizeEditorDocument(document)||documents.some(row=>row.document.id===document.id)||
+          remote.some(row=>row.id===document.id))throw Error('Cannot allocate a new workshop plate ID.');
+    }else if(choice==='replace'){
+      if(!prior)throw Error('No local draft available for replacement.');
+    }else if(choice)throw Error('Unknown workshop import choice.');
+
+    const replaced=choice==='replace'?prior:null;
+    // A file is evidence of its source, never proof of ownership or a host
+    // receipt. A replacement keeps the device's real host baseline.
+    commit(replaced,{...replaced,history:undefined,sources:undefined,document,revision:replaced?.revision??0,committed:replaced?.committed??null,
+      ...(replaced?{vertexOwner:uuid('owner'),vertexDraft:replaced.vertexDraft}:{}),
+      original:text,origin:source},document.id);
+    return {status:choice==='fork'?'forked':replaced?'replaced':'imported',document};
+  }
+  function projectedDocuments(){
+    const rows=documents.slice(),localIds=new Set(documents.map(row=>row.document.id));
+    for(const row of remote)if(row.document&&!localIds.has(row.id)){
+      const document=readWorkshopDocument(row.document);
+      if(document)rows.push({document,revision:row.revision});
+    }
+    for(const row of remote){
+      const meta=row.community,document=readWorkshopDocument(meta?.document);
+      if(document)rows.push({document,revision:row.revision,
+        community:{title:meta.title,ordinal:meta.ordinal,handle:meta.handle}});
+    }
+    return rows.filter(row=>row.document.placements.length);
+  }
+  function edit(fn,consume){
     const row=own(),before=row.document,copy=structuredClone(before);
     const result=fn(copy),validated=normalizeEditorDocument(copy);
-    if(!validated)throw Error('Plate limits exceeded or an item has invalid dimensions.');
-    row.document=validated;
-    let applied;
-    try{applied=persist();}catch(error){row.document=before;throw error;}
-    undo=applied?{plate:active,document:before}:null;return result;
+    if(!validated)throw Error(diagnosePlate(copy)?.message??'Plate limits exceeded or an item has invalid dimensions.');
+    const next=workshopEdit(row,validated);
+    // Consume only the exact row supplied by the draft owner, in the same
+    // transaction as the validated edit. A no-op replacement still consumes.
+    if(consume){
+      if(consume!==row)throw Error('The mesh draft changed. Reopen vertex construction.');
+      commit(row,{...next,vertexDraft:undefined});
+    }else if(next!==row)commit(row,next);
+    return result;
+  }
+  function travel(action){
+    const row=own(),next=workshopTravel(row,action);
+    if(next!==row)commit(row,next);
   }
   function itemFor(doc,name,parts){
     const signature=JSON.stringify(parts);
@@ -185,36 +249,42 @@ export function createWorkshop({storage,library,makeId=uuid}){
     const item={id:makeId('item'),name,parts:structuredClone(parts)};doc.items.push(item);return item;
   }
   function placeItem(doc,entry,pose){
-    const item=itemFor(doc,entry.name,entry.parts),id=makeId('instance');
+    const local=doc.items.find(i=>entry.id===doc.id+'/'+i.id&&i.name===entry.name&&JSON.stringify(i.parts)===JSON.stringify(entry.parts));
+    const item=local??itemFor(doc,entry.name,entry.parts),id=makeId('instance');
     doc.placements.push({...pose,id,item:item.id});return id;
   }
-  function mutatePlaced(ids,action){
+  function mutatePlaced(ids,action,consume){
     return edit(doc=>{
       const selected=doc.placements.filter(p=>ids.includes(p.id));
-      if(!selected.length)throw Error('Select placed pieces.');
+      if(!selected.length||selected.length!==ids.length)throw Error('Select placed pieces. The selection changed.');
       return action(doc,selected);
-    });
+    },consume);
   }
-  return {
-    library,get document(){return own().document;},get revision(){return own().revision;},get canUndo(){return undo?.plate===active;},
+  const workshop={
+    library,get document(){return own().document;},get revision(){return own().revision;},get canUndo(){return this.undoDepth>0;},
+    get canRedo(){return this.redoDepth>0;},
+    get undoDepth(){return own().history?.undo.length??0;},
+    get redoDepth(){return own().history?.redo.length??0;},
+    historyLimit:workshopHistoryLimit,
     get documents(){return documents.map(r=>r.document);},get published(){return remote;},get subscriptions(){return subscriptions;},
     newPlate(name,id){const doc=normalizeEditorDocument(newPlate(name,id));if(!doc)throw Error('Enter a plate name of 1–64 characters.');
-      if(documents.some(r=>r.document.id===doc.id)){active=doc.id;return;}
-      const was=active;documents.push({document:doc,revision:0});active=doc.id;
-      try{persist();}catch(e){documents.pop();active=was;throw e;}
-      undo=null;},
-    select(id){
-      if(!documents.some(r=>r.document.id===id))return;
-      const previous=active;active=id;
-      try{persist();}catch(error){active=previous;throw error;}
+      if(documents.some(r=>r.document.id===doc.id)){persist(undefined,documents,doc.id);return;}
+      commit(null,{document:doc,revision:0},doc.id);
     },
+    select(id){if(documents.some(r=>r.document.id===id))persist(undefined,documents,id);},
+    exportPlate(id=active){
+      const row=documents.find(row=>row.document.id===id);
+      if(!row)throw Error('Missing local workshop plate '+id+'.');
+      return workshopPackage(row.document,row.revision,row.origin);
+    },
+    get originalPlate(){return own().original??null;},
+    importPlate:importedPlate,
     reload(){
       const raw=storage.getItem(workshopStorageKey)??null;
       if(raw===lastSaved)return false;
       const data=parseWorkshop(raw,loadRow);
       if(!data.documents.length || new Set(data.documents.map(r=>r.document.id)).size!==data.documents.length)
         throw Error('Workshop save missing or ambiguous. The current editor remains open.');
-      checkUndo(documents,data.documents);
       documents=data.documents;lastSaved=raw;
       if(!own())active=documents.find(r=>r.document.id===data.active)?.document.id??documents[0].document.id;
       return true;
@@ -223,26 +293,38 @@ export function createWorkshop({storage,library,makeId=uuid}){
     get resolutions(){return structuredClone(own().localRevisions?.filter(c=>c.accepted)??[]);},
     compare(id,choices){
       const change=choice(id);
-      return structuredClone(comparePlates(change.base,own().document,change.alternative,choices));
+      return structuredClone(comparePlates(change.base,own().document,change.alternative,choices,own(),change));
     },
     resolve(id,use,choices={}){
       const row=own(),before=row.document,oldChoices=row.localRevisions,change=choice(id);
-      const selected=use==='saved'?before:use==='alternative'?change.alternative:
-        use==='combine'?comparePlates(change.base,before,change.alternative,choices).combined:null;
+      const review=comparePlates(change.base,before,change.alternative,choices,row,change);
+      const selected=use==='saved'?before:use==='alternative'?change.alternative:use==='combine'?review.combined:null;
       const accepted=normalizeEditorDocument(selected);
       if(!accepted || accepted.id!==active)throw Error('Choose valid changes for every conflict and keep all placement sources.');
-      row.document=accepted;
-      row.localRevisions=oldChoices.map(c=>c!==change?c:{...c,saved:before,accepted,use,choices:structuredClone(choices)});
-      try{persist(active);}catch(error){row.document=before;row.localRevisions=oldChoices;throw error;}
-      if(use!=='saved')undo={plate:active,document:before};
+      const take=key=>use==='alternative' || use==='combine' && review.changes.some(c=>c.key===key && c.side==='alternative');
+      const source={};
+      if(change.alternativeFile && take('source')){
+        const {original,origin,vertexOwner}=change.alternativeFile;
+        Object.assign(source,{original,origin,vertexOwner});
+      }
+      if(use!=='saved' && change.alternativeSources){
+        const sources={...row.sources};
+        for(const item of accepted.items){
+          if(!take('items/'+item.id+'/source'))continue;
+          if(Object.hasOwn(change.alternativeSources,item.id))sources[item.id]=change.alternativeSources[item.id];
+          else delete sources[item.id];
+        }
+        source.sources=sources;
+      }
+      const next=workshopEdit(row,accepted,source);
+      const localRevisions=oldChoices.map(c=>c!==change?c:{...c,saved:before,accepted,use,choices:structuredClone(choices)});
+      commit(row,{...next,localRevisions},active,active);
     },
     importPhoneAtlas(source){
       const doc=localAtlasDocument(source),prior=documents.find(row=>row.document.id===doc.id);
-      const old=prior?.document,merged=mergeLocalAtlasPage(old,doc),was=active;
-      if(prior)prior.document=merged;else documents.push({document:merged,revision:0});
-      active=doc.id;
-      try{persist();}catch(error){if(prior)prior.document=old;else documents.pop();active=was;throw error;}
-      undo=null;
+      const merged=mergeLocalAtlasPage(prior?.document,doc);
+      const row=prior?.document===merged?prior:{revision:0,...prior,document:merged,history:undefined};
+      commit(prior,row,doc.id);
       return merged;
     },
     rename(name){edit(d=>{d.name=name;});},
@@ -252,12 +334,12 @@ export function createWorkshop({storage,library,makeId=uuid}){
       if(!Number.isInteger(polygons)||polygons<1||polygons>65536)throw Error('Enter a target from 1 to 65536 polygons.');
       edit(d=>{d.vertexBudget=n;d.polygonBudget=polygons;});
     },
-    placeMesh(name,source,pose,color){
+    placeMesh(name,source,pose,color,consume){
       const mesh=normalizeMesh(source);
       if(!mesh)throw Error('Each triangle needs three distinct, non-collinear vertices. Use at most 512 vertices and faces.');
-      return edit(d=>placeItem(d,{name,parts:[{asset:'shape/mesh',...origin(),color,mesh}]},pose));
+      return edit(d=>placeItem(d,{name,parts:[{asset:'shape/mesh',...origin(),color,mesh}]},pose),consume);
     },
-    attachDetail(ids,source){
+    attachDetail(ids,source,consume){
       const detail=normalizeMesh(source);
       if(!detail)throw Error('Complete a valid detail mesh first.');
       return mutatePlaced(ids,(doc,selected)=>{
@@ -266,16 +348,16 @@ export function createWorkshop({storage,library,makeId=uuid}){
         if(!alignedMeshes(base.mesh,detail))throw Error('The detail must share all six local bounds with the physical base.');
         p.item=itemFor(doc,item.name,[{...base,detail}]).id;
         return p.id;
-      });
+      },consume);
     },
-    replaceMesh(ids,source){
+    replaceMesh(ids,source,consume){
       const mesh=normalizeMesh(source);if(!mesh)throw Error('Complete a valid base mesh first.');
       return mutatePlaced(ids,(doc,selected)=>{
         const p=selected[0],item=doc.items.find(i=>i.id===p.item),base=item.parts[0];
         if(selected.length!==1||item.parts.length!==1||!base.mesh)throw Error('Select one vertex mesh to update.');
         if(base.detail&&!alignedMeshes(mesh,base.detail))throw Error('Preserve the bounds of the attached detail.');
         p.item=itemFor(doc,item.name,[{...base,mesh}]).id;return p.id;
-      });
+      },consume);
     },
     optimize(ids,name){return mutatePlaced(ids,(doc,selected)=>{
       const base=selected[0],parts=selected.flatMap(p=>doc.items.find(i=>i.id===p.item).parts.map(a=>transformPart(p,a)));
@@ -314,9 +396,44 @@ export function createWorkshop({storage,library,makeId=uuid}){
         return {houseId,dropId,dropPose};
       });
     },
-    move(ids,pose){return mutatePlaced(ids,(doc,parts)=>{
-      const base=parts[0],old={...base},q=(pose.turn-old.turn+4)%4;
-      for(const p of parts){const [x,z]=rotate(p.x-old.x,p.z-old.z,q);Object.assign(p,{x:pose.x+x,y:pose.y+p.y-old.y,z:pose.z+z,turn:(p.turn+q)&3});}
+    ...assemblyOperations(mutatePlaced,makeId),
+    ...localLibrary({own,lookup:id=>documents.find(d=>d.document.id===id),commit,makeId,edit,
+      draftReferences:id=>workshop.vertexDraft.references(id)}),
+    arrange(ids,axis,mode){return mutatePlaced(ids,(doc,rows)=>arrange(doc,rows,axis,mode));},
+    replaceInstances(ids,itemId){return mutatePlaced(ids,(doc,rows)=>{
+      if(!doc.items.some(item=>item.id===itemId))throw Error('Select a definition from the active plate.');
+      for(const p of rows)p.item=itemId;
+    });},
+    transformMesh(ids,parameters){return mutatePlaced(ids,(doc,rows)=>{
+      const p=rows[0],item=doc.items.find(i=>i.id===p.item);
+      if(rows.length!==1||item.parts.length!==1)throw Error('Select a single mesh.');
+      const transformed=transformMeshes(item.parts[0],parameters);
+      p.item=itemFor(doc,item.name,[transformed]).id;
+      return p.id;
+    });},
+    convertPrimitive(ids){return mutatePlaced(ids,(doc,rows)=>{
+      const p=rows[0],item=doc.items.find(i=>i.id===p.item);
+      if(rows.length!==1||item.parts.length!==1)throw Error('Select one box or ramp.');
+      const part=primitiveMesh(item.parts[0]);
+      p.item=itemFor(doc,item.name,[part]).id;
+      return p.id;
+    });},
+    resize(ids,size,rise){return mutatePlaced(ids,(doc,selected)=>{
+      if(ids.length!==1||selected.length!==1)throw Error('Select one placement to resize.');
+      const p=selected[0],item=doc.items.find(i=>i.id===p.item);
+      if(item.parts.length!==1)throw Error('Ungroup pieces before resizing.');
+      const current=primitiveDimensions(item.parts);
+      if(!current)throw Error('Resize supports a box, ramp, sphere or column.');
+      if(!Array.isArray(size))throw Error('Enter width, height and depth.');
+      if(rise!==undefined&&(!current.rise||!Array.isArray(rise)))throw Error('Only ramps accept X and Z rise.');
+      const same=(a,b)=>a.length===b.length&&b.every((value,i)=>a[i]===value);
+      // Accepting the displayed defaults must not fork an item or consume Undo.
+      if(same(size,current.size)&&(rise===undefined||same(rise,current.rise)))return p.id;
+      const part={...item.parts[0],size:[...size],...(rise===undefined?{}:{rise:[...rise]})};
+      if(own().sources?.[item.id]||doc.placements.some(other=>other!==p&&other.item===item.id)){
+        p.item=itemFor(doc,item.name,[part]).id;
+      }else item.parts[0]=part;
+      return p.id;
     });},
     recolor(ids,color){return mutatePlaced(ids,(doc,placed)=>{
       for(const p of placed){
@@ -347,8 +464,8 @@ export function createWorkshop({storage,library,makeId=uuid}){
       }
       if(!expanded.length)throw Error('The selected pieces are already primitives.');return expanded;
     });},
-    undo(){if(undo?.plate!==active)return;const old=own().document;own().document=undo.document;
-      try{persist();}catch(e){own().document=old;throw e;}undo=null;},
+    undo(){travel('undo');},
+    redo(){travel('redo');},
     replaceRemote(snapshot){
       const next=snapshot?.plates??[],before=documents;
       documents=documents.map(row=>({...row}));
@@ -359,15 +476,15 @@ export function createWorkshop({storage,library,makeId=uuid}){
         if(!doc)continue;
         const row=documents.find(r=>r.document.id===doc.id),signature=workshopKey(JSON.stringify(doc));
         if(!row){documents.push({document:doc,revision:published.revision,committed:signature});modified=true;continue;}
-        if(row.revision===published.revision)continue;
+        if(row.revision>=published.revision)continue;
         const current=workshopKey(JSON.stringify(row.document));
         if(current===signature||current===row.committed){
+          if(current!==signature){row.history=undefined;row.vertexOwner=uuid('owner');row.sources=undefined;}
           row.document=doc;row.revision=published.revision;row.committed=signature;modified=true;
         }
       }
       if(modified){
         try{persist();}catch(error){documents=before;throw error;}
-        checkUndo(before,documents);
       }else documents=before;
       remote=next;subscriptions=snapshot?.subscriptions??[];
     },
@@ -390,24 +507,36 @@ export function createWorkshop({storage,library,makeId=uuid}){
       });
     },
     projected(){
-      const docs=documents.map(row=>row.document),ids=new Set(docs.map(d=>d.id));
-      for(const row of remote)if(!ids.has(row.id)&&row.document){const d=readWorkshopDocument(row.document);if(d)docs.push(d);}
-      const parts=docs.flatMap(d=>expandWorkshopParts(d));
-      for(const row of remote){
-        const meta=row.community,doc=readWorkshopDocument(meta?.document);
-        if(doc)parts.push(...expandWorkshopParts(doc,{title:meta.title,ordinal:meta.ordinal,handle:meta.handle}));
-      }
-      return parts;
+      return projectedDocuments().flatMap(row=>expandWorkshopParts(row.document,row.community));
+    },
+    projectedPackages(){
+      return projectedDocuments().map(({document,revision,origin,community})=>({
+        packet:workshopPackage(document,revision,origin),...(community?{community}:{})
+      }));
     }
   };
+  workshop.vertexDraft=createVertexDraft(workshop,own,(row,vertexDraft)=>commit(row,{...row,vertexDraft}));
+  return workshop;
 }
-export function composeWorkshop(base,parts,library,devices,signature){
-  if(!parts.length)return base;
-  const layout=base??{places:WORLD_PLACES,space:worldSpace,signature:'courtyard'};
-  const source=new Map(worldSpace.plates.map(p=>[p.id,p])),placed=[],solids=[],roundSolids=[],cabinets=[];
+// Only immutable local parts can be prepared before the current city layout
+// is known. Keep all derived data off saved documents and network payloads.
+const preparedContacts=new WeakMap();
+
+function* collectContacts(parts,devices,layout,local){
+  const source=new Map(worldSpace.plates.map(p=>[p.id,p]));
+  const placed=local?.placed.slice()??[],solids=local?.solids.slice()??[];
+  const roundSolids=local?.roundSolids.slice()??[],cabinets=local?.cabinets.slice()??[];
   const sources=workshopSources(devices);
-  if(parts.some(p=>p.community))parts=assembleCommunity(parts,layout.places,part=>workshopPartBounds(part,sources));
+  let minX=local?.minX??Infinity,width=local?.width??-Infinity;
+  let minZ=local?.minZ??Infinity,maxZ=local?.maxZ??-Infinity;
+  function include(body,dx=0,dz=0){
+    minX=Math.min(minX,dx+(body.minX??body.x-body.halfWidth));
+    width=Math.max(width,dx+(body.maxX??body.x+body.halfWidth));
+    minZ=Math.min(minZ,dz+(body.minZ??body.z-body.halfDepth));
+    maxZ=Math.max(maxZ,dz+(body.maxZ??body.z+body.halfDepth));
+  }
   for(const part of parts){
+    if(local && !part.community)continue;
     const collections=part.travel||part.plateId?[placed,solids,roundSolids,cabinets]:null;
     const offsets=collections?.map(rows=>rows.length);
     const [type,id,layer]=part.asset.split('/');
@@ -434,24 +563,43 @@ export function composeWorkshop(base,parts,library,devices,signature){
         attachToCity(rows[i],part.travel);
       }
     });
+    for(const row of geometry.plates)include(row);
+    for(const row of geometry.roundSolids)include(row);
+    if(part.travel)for(const rows of [geometry.plates,geometry.solids,geometry.roundSolids])for(const row of rows){
+      const city=layout.drifts?.get(row.cityId)?.place;
+      if(city?.driftTarget)include(row,city.driftTarget.x-city.x,city.driftTarget.z-city.z);
+    }
+    yield;
   }
-  const space={...layout.space,plates:[...layout.space.plates,...placed],solids:[...layout.space.solids,...solids]};
-  if(roundSolids.length)space.roundSolids=[...(space.roundSolids??[]),...roundSolids];
-  for(const s of roundSolids){
-    space.minX=Math.min(space.minX,s.x-s.halfWidth);space.width=Math.max(space.width,s.x+s.halfWidth);
-    space.minZ=Math.min(space.minZ,s.z-s.halfDepth);space.maxZ=Math.max(space.maxZ,s.z+s.halfDepth);
+  return {placed,solids,roundSolids,cabinets,minX,width,minZ,maxZ};
+}
+
+export function* prepareWorkshopContacts(parts,devices){
+  if(parts.some(part=>part.travel))return;
+  const local=parts.filter(part=>!part.community);
+  if(local.length)preparedContacts.set(parts,yield* collectContacts(local,devices,null,null));
+}
+
+export function composeWorkshop(base,parts,library,devices,signature){
+  if(!parts.length)return base;
+  const layout=base??{places:WORLD_PLACES,space:worldSpace,signature:'courtyard'};
+  const local=preparedContacts.get(parts),attached=parts.some(p=>p.community);
+  if(attached){
+    const sources=workshopSources(devices);
+    parts=assembleCommunity(parts,layout.places,part=>workshopPartBounds(part,sources));
   }
-  for(const p of placed){
-    space.minX=Math.min(space.minX,p.minX);space.width=Math.max(space.width,p.maxX);
-    space.minZ=Math.min(space.minZ,p.minZ);space.maxZ=Math.max(space.maxZ,p.maxZ);
+  let contacts=local;
+  if(!local || attached){
+    const job=collectContacts(parts,devices,layout,local);
+    let step;do{step=job.next();}while(!step.done);
+    contacts=step.value;
   }
-  for(const body of [...placed,...solids,...roundSolids]){
-    if(!body.cityId)continue;
-    const city=layout.drifts?.get(body.cityId)?.place;
-    if(!city?.driftTarget)continue;
-    const dx=city.driftTarget.x-city.x,dz=city.driftTarget.z-city.z;
-    space.minX=Math.min(space.minX,dx+(body.minX??body.x-body.halfWidth));space.width=Math.max(space.width,dx+(body.maxX??body.x+body.halfWidth));
-    space.minZ=Math.min(space.minZ,dz+(body.minZ??body.z-body.halfDepth));space.maxZ=Math.max(space.maxZ,dz+(body.maxZ??body.z+body.halfDepth));
+  const {placed,solids,roundSolids,cabinets,minX,width,minZ,maxZ}=contacts;
+  const space={...layout.space,plates:layout.space.plates.concat(placed),solids:layout.space.solids.concat(solids)};
+  if(roundSolids.length)space.roundSolids=(space.roundSolids??[]).concat(roundSolids);
+  if(placed.length || roundSolids.length || minX!==Infinity){
+    space.minX=Math.min(space.minX,minX);space.width=Math.max(space.width,width);
+    space.minZ=Math.min(space.minZ,minZ);space.maxZ=Math.max(space.maxZ,maxZ);
   }
   return {...layout,space,signature:layout.signature+';workshop:'+signature,workshopParts:parts,workshopDevices:cabinets,
     workshopDrifting:parts.some(p=>p.travel)};

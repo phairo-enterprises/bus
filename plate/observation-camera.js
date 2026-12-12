@@ -75,9 +75,28 @@ export function pullBackToOverview(camera,anchor,zoom,aspect,radius,actor,ratio=
 // A timed course owns its camera until the player leaves. Keep the outer
 // inspector itself so course flight cannot move the parked courtyard eye.
 export function createProofCourseCamera(read,apply){
-  let currentMap,parked,returnMap;
+  let currentMap,parked,returnMap,beforeSelection;
+  // Borrow the existing free lens. Keep even a flown observer and its
+  // underlying return rail intact, without writing a new default camera.
+  function frameSelection({min,max}){
+    if(currentMap?.id!=='backup-strats' || parked)throw Error('Open the courtyard to frame workshop geometry.');
+    if(![min,max].every(p=>Array.isArray(p)&&p.length===3&&p.every(Number.isFinite)) ||
+       min.some((n,i)=>n>max[i]))throw Error('Select current workshop geometry.');
+    const center=min.map((n,i)=>(n+max[i])/2);
+    const radius=Math.hypot(...max.map((n,i)=>n-center[i]));
+    const observer=createObservationCamera({center,radius});
+    beforeSelection??=read();
+    apply({...beforeSelection,observer,lensState:createCameraViewState('free',observer.reset)});
+  }
+  function restoreSelectionView(){
+    if(!beforeSelection)return false;
+    apply(beforeSelection);
+    beforeSelection=undefined;
+    return true;
+  }
   function selectMap(map){
     if(map.id===currentMap?.id)return false;
+    const restored=restoreSelectionView();
     const previousMap=currentMap;
     currentMap=map;
     returnMap=undefined;
@@ -108,14 +127,15 @@ export function createProofCourseCamera(read,apply){
       return true;
     }
     read().observer.reset();
-    return false;
+    return restored;
   }
   function takeReturnPose(id){
     if(id!==returnMap)return false;
     returnMap=undefined;
     return true;
   }
-  return {selectMap,takeReturnPose,get active(){return Boolean(parked);}};
+  return {selectMap,takeReturnPose,frameSelection,restoreSelectionView,
+    get active(){return Boolean(parked);},get framing(){return Boolean(beforeSelection);}};
 }
 
 export function validObservationPose(pose){
@@ -125,7 +145,7 @@ export function validObservationPose(pose){
 
 // Offsets and orbit are in avatar-local space. The observer has no route
 // into physics or facing; external avatar motion carries the entire volume.
-export function createObservationCamera(){
+export function createObservationCamera(selection){
   let x=0,y=0,z=0,yaw=Math.PI,pitch=openingPitch,span=1,height=1,revision=0;
   function reset(){x=y=z=0;yaw=Math.PI;pitch=openingPitch;revision++;}
   function orbit(dx,dy){
@@ -160,11 +180,18 @@ export function createObservationCamera(){
     const basis=[cosYaw,0,-sinYaw,0,
       -sinYaw*sinPitch,cosPitch,-cosYaw*sinPitch,0,
       sinYaw*cosPitch,sinPitch,cosYaw*cosPitch];
-    const full=overviewDistance(camera.fov,w/h,radius,ratio,basis,0),distance=full/zoom;
+    // The sphere enclosing the selected bounds must fit the narrower
+    // frustum angle and clear the existing one-unit optical near plane.
+    const full=selection ? Math.max(1+selection.radius,
+      selection.radius/Math.sin(Math.atan(Math.min(1,w/h)*Math.tan(camera.fov*Math.PI/360)))) :
+      overviewDistance(camera.fov,w/h,radius,ratio,basis,0);
+    const distance=full/zoom;
     height=h;span=2*distance*Math.tan(camera.fov*Math.PI/360);
     // Step the free camera in its own frame before the body's rotation.
     const dx=smooth?x:Math.floor(x),dy=smooth?y:-Math.floor(-y),dz=smooth?z:Math.floor(z);
-    center.set(actor.x+c*dx+s*dz,16-actor.y+dy,(actor.z??0)-s*dx+c*dz);
+    const focus=selection?.center;
+    center.set((focus?.[0]??actor.x)+c*dx+s*dz,(focus?.[1]??(16-actor.y))+dy,
+      (focus?.[2]??actor.z??0)-s*dx+c*dz);
     camera.position.set(center.x+distance*Math.sin(worldYaw)*cosPitch,
       center.y+distance*sinPitch,center.z+distance*Math.cos(worldYaw)*cosPitch);
     return worldYaw;

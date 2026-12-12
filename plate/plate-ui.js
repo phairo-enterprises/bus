@@ -43,7 +43,10 @@ import {createCardTable} from './card-table.js';
 import {courtyardTourView} from './card-tour-view.js';
 import {createReviveOptics,createScopeControls} from './revive-optics.js';
 import {courtyardCadence} from './courtyard-cadence.js';
+import {court} from './arcade-court.js';
 import {createWorkshop,createPieceLibrary,composeWorkshop,workshopKey} from './plate-workshop.js';
+import {createWorkshopBuilds} from './workshop-build.js';
+import {openWorkshopCommands} from './workshop-commands.js';
 import {createWorkshopPanel} from './workshop-panel.js';
 import {withWorkshopLock} from './workshop-revisions.js';
 import {budgetFields,budgetLimits,setBudgetLimits,chargeFrame,budgetPressure,playBudget} from './play-budget.js';
@@ -307,22 +310,27 @@ function atRestaurant(){
     ? nearestRestaurant(sections(),state.actor) : null;
 }
 const workshop=createWorkshop({storage:localStorage,library:createPieceLibrary(PLATE_DEVICES,globalThis.THREE)});
-let editorPanel=null,editorRequest=0,editorParts=[],editorGeneration=0;
-let editorFingerprint=JSON.stringify(editorParts),editorSerial=workshopKey(editorFingerprint);
+let editorPanel=null,editorRequest=0,editorParts=[],editorSerial=workshopKey('[]');
+const editorBuilds=createWorkshopBuilds({
+  T:globalThis.THREE,devices:PLATE_DEVICES,doc:document,
+  views:()=>1+Number(dockViews.hasSensor)+Number(Boolean(reviveOptics?.hasSensor)),
+  hasTerrain:hasTerrainTemplate,loadTerrain:loadTerrainTemplates,error:message=>toast(message),
+  install(parts,serial){
+    const previous=editorParts,previousSerial=editorSerial;
+    editorParts=parts;editorSerial=serial;
+    try{
+      if(!world?.setCommunityParts(parts))game.refreshWorldLayout();
+    }catch(error){
+      editorParts=previous;editorSerial=previousSerial;
+      if(!world?.setCommunityParts(previous))game.refreshWorldLayout();
+      throw error;
+    }
+  },
+  // A rename can change a candidate's display title without changing geometry.
+  settled(){if(world)scheduleCityExamples();}
+});
 function refreshWorkshopWorld(){
-  const parts=workshop.projected(),fingerprint=JSON.stringify(parts);
-  const generation=++editorGeneration;
-  // A rename can change a candidate's display title without changing any geometry.
-  if(world)scheduleCityExamples();
-  const terrain=parts.filter(p=>p.asset.startsWith('terrain/')).map(p=>p.asset.slice(8));
-  const apply=()=>{
-    if(generation!==editorGeneration || fingerprint===editorFingerprint)return;
-    editorParts=parts;editorFingerprint=fingerprint;editorSerial=workshopKey(fingerprint);
-    if(!world?.setCommunityParts(editorParts))game.refreshWorldLayout();
-    if(world)scheduleCityExamples();
-  };
-  if(terrain.every(hasTerrainTemplate))apply();
-  void loadTerrainTemplates(terrain).then(apply).catch(()=>{if(generation===editorGeneration)toast('Connect to load the workshop terrain.');});
+  editorBuilds.replace(workshop.projected());
 }
 async function readWorkshopNetwork(){
   const serial=++editorRequest;
@@ -343,6 +351,29 @@ function backgroundWorkshopRead(){
 globalThis.addEventListener('max-editor-library-change',backgroundWorkshopRead);
 function openWorkshop(){
   try{if(workshop.reload())refreshWorkshopWorld();}catch(error){toast(error.message);}
+  if(!commandBoard)return openAdvancedWorkshop();
+  if(panel.open)closeDialog();
+  function changeWorkshopView(apply){
+    const state=world.view(game.getState());
+    if(!renderer || state.mapId!==hubId || state.mode!=='play' || world.watching ||
+       !game.driving.manual || world.savedEnvironment || program || raceSpectator || reviveActive() ||
+       state.actor.eyeManeuver || courtyardTour?.active || newsroom.expanded || savedSceneHolds.size)
+      throw Error('Return to the live courtyard camera first.');
+    apply();
+    releaseInputs();
+    touchDeck?.refresh();
+  }
+  openWorkshopCommands({...startFeature('Tectonic plate editor'),releaseInputs},{workshop,actor:()=>game.getState().actor,
+    frameSelection:({min,max})=>changeWorkshopView(()=>{
+      // Authoring height is measured above the courtyard floor.
+      const point=([x,height,z])=>[x,height-court.floor,z];
+      renderer.frameSelection({min:point(min),max:point(max)});
+    }),
+    restoreSelectionView:()=>changeWorkshopView(()=>renderer.restoreSelectionView()),
+    changed:refreshWorkshopWorld,advanced:openAdvancedWorkshop,lock:withWorkshopLock});
+  backgroundWorkshopRead();
+}
+function openAdvancedWorkshop(){
   editorPanel=createWorkshopPanel(workshop,{actor:()=>game.getState().actor,changed:refreshWorkshopWorld,
     network:editorNetwork,refresh:readWorkshopNetwork});
   editorPanel.prepend(museumRelocationPanel(world));
@@ -4357,6 +4388,7 @@ window.addEventListener('pagehide', event => {
   if (reviveActive()) revive.pause();
   if (isHollowSoul()) hollowScene.close();
   if (event.persisted) return;
+  editorBuilds.cancel();
   stopRevive(transfer?.networkScene);
   if(revive.shared)stopRevive(revive);
   screenFeeds.clear(); broadcast?.close(); game.destroy(); dockViews.clear();reviveOptics?.destroy();renderer?.destroy();

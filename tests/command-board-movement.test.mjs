@@ -2141,3 +2141,73 @@ test('a live cropped widget shares press tokens, persists, and respects hidden k
   restored.win.emit('keydown',{code:'Escape',target:restored.canvas});
   assert.equal(restored.root.querySelectorAll('.cb-widget-face').length,0);
 });
+
+test('the registered plate keyboard edits the exact toggled assembly, keeps one grid and reopens destination Undo',async()=>{
+  const {createFeatureKeyboard}=await import('../plate/feature-keyboard.js');
+  const {createWorkshop,createPieceLibrary}=await import('../plate/plate-workshop.js');
+  const {openWorkshopCommands}=await import('../plate/workshop-commands.js');
+  const {withWorkshopLock}=await import('../plate/workshop-revisions.js');
+  const library=createPieceLibrary([],null);
+  let raw=null,serial=0;
+  const store={getItem:()=>raw,setItem:(_,value)=>{raw=value;}};
+  const open=()=>createWorkshop({storage:store,library,makeId:key=>key+'-'+(++serial)});
+  const workshop=open(),at={x:10,y:0,z:0,turn:0};
+  workshop.newPlate('Target','east');const target=workshop.document;
+  workshop.newPlate('Source','west');
+  const a=workshop.place(library.entries.find(e=>e.id==='shape/box'),at);
+  const b=workshop.place(library.entries.find(e=>e.id==='shape/ramp'),{...at,x:12,y:8,z:5,turn:1});
+  const c=workshop.placeMesh('Mesh',{vertices:[[0,0,0],[1,0,0],[0,5,1]],faces:[[0,1,2]]},{...at,z:7},0x334455);
+  const source=workshop.document,ui=readFileSync(new URL('../plate/plate-ui.js',import.meta.url),'utf8');
+  const entry=ui.slice(ui.indexOf('function openWorkshop()'),ui.indexOf('const game = createPlateGame'));
+  const registration=ui.match(/\{id:'plate-editor',.*?run:openWorkshop\}/)[0];
+  const app=runInNewContext(entry+'\n('+registration+')',{
+    workshop,commandBoard:true,panel:{open:false},world:{},backgroundWorkshopRead(){},refreshWorkshopWorld(){},
+    game:{getState:()=>({actor:at})},releaseInputs:()=>f.board.releaseInputs(),toast:assert.fail,
+    withWorkshopLock:run=>withWorkshopLock(run,null),
+    openWorkshopCommands:(ctx,options)=>openWorkshopCommands(ctx,{...options,browser:{document:f.doc}}),
+    startFeature:title=>({...feature.begin(title),toast:assert.fail,returnTo3D:f.board.close})
+  });
+  const f=fixture(new Map(),undefined,[app]),feature=createFeatureKeyboard(f.root,()=>f.board,assert.fail);
+  const make=f.doc.createElement;
+  f.doc.createElement=tag=>{
+    const el=make(tag);
+    if(tag==='input'){
+      el.setAttribute('type','text');
+      Object.assign(el,{maxLength:-1,getClientRects:()=>[{}],dispatchEvent:()=>true,
+        select(){this.selectionStart=0;this.selectionEnd=this.value.length;},
+        setRangeText(text,a,b){
+          this.value=this.value.slice(0,a)+text+this.value.slice(b);
+          this.selectionStart=this.selectionEnd=a+text.length;
+        }});
+    }
+    return el;
+  };
+  f.win.navigator={};f.win.InputEvent=class {constructor(type,values){Object.assign(this,{type},values);}};
+  runInNewContext(readFileSync(new URL('../plate/plate-touch.js',import.meta.url),'utf8'),{window:f.win,AbortController});
+  const grid=f.panel.querySelector('.cb-grid'),keys=grid.querySelectorAll('.cb-key');
+  function press(...ids){
+    for(const id of ids){
+      const cap=f.command(id);assert.ok(cap&&!cap.disabled&&!cap.hidden,id+' on '+f.board.pageId);
+      const event={target:f.canvas,code:cap.dataset.code};
+      f.win.emit('keydown',event);f.win.emit('keydown',{...event,repeat:true});f.win.emit('keyup',event);
+    }
+  }
+  f.board.openMenu();press('app.plate-editor','select','all','instance-'+c,'edit','assembly','pivot-placement','pivot-'+b);
+  press('selection','instance-'+a,'instance-'+a,'edit','assembly','rotate');
+  assert.deepEqual(workshop.document.placements.map(p=>[p.id,p.x,p.z,p.turn]),[[a,7,7,1],[b,12,5,2],[c,10,7,0]]);
+  press('undo','assembly','copy-to','to-east');
+  const field=f.board.editingField;assert.ok(field);
+  for(const name of ['5','Space','2','Space','1','Enter']){
+    const target=keys.find(cap=>cap.dataset.qkey===name);assert.ok(target);
+    if(name==='Enter')assert.equal(field.value,'5 2 1');
+    grid.emit('pointerdown',{target,pointerId:1});grid.emit('pointerup',{target,pointerId:1});
+  }
+  assert.equal(workshop.document.id,'east');
+  assert.deepEqual(workshop.document.placements.map(p=>[p.x,p.y,p.z,p.turn]),[[15,2,1,0],[17,10,6,1]]);
+  press('selection');
+  for(const p of workshop.document.placements)assert.equal(f.command('instance-'+p.id).getAttribute('aria-pressed'),'true');
+  const next=open();next.undo();assert.deepEqual(next.document,target);next.select('west');assert.deepEqual(next.document,source);
+  assert.equal(f.panel.querySelectorAll('.cb-grid').length,1);assert.equal(f.panel.querySelector('.cb-grid'),grid);
+  const final=grid.querySelectorAll('.cb-key');assert.equal(final.length,87);
+  keys.forEach((key,i)=>assert.equal(final[i],key));assert.deepEqual(f.keys,[]);
+});

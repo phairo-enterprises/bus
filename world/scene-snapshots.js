@@ -5,7 +5,7 @@ const storageKey = 'wf-local-save-v1';
 const rooms = new Map([['world', 'Dev Spiral'], ['rat', 'Rat Race'], ['house', 'Jungle Skybox'], ['cloud', 'Turn cloud']]);
 
 export function parseSceneSnapshot(text) {
-  const data = JSON.parse(text);
+  const data = JSON.parse(text.replace(/^\uFEFF/,''));
   const session = data?.session;
   const validPose = pose => pose && [pose.x, pose.y, pose.z].every(Number.isSafeInteger);
   const legacy = data?.format === 'wf-local-scene-1' && session?.format === 'worlds-fastest-session-v1' &&
@@ -23,10 +23,14 @@ export function parseSceneSnapshot(text) {
 let selectedFile = null;
 
 export function selectedScene(){return selectedFile;}
+export function selectCatalogScene(entry){
+  selectedFile=entry;
+  return entry.branch;
+}
 export function selectSceneFile(text,filename,branch=null){
   if(new Blob([text]).size>36e6)throw Error('The snapshot exceeds 36 MB.');
   const scene=branch??parseSceneSnapshot(text);
-  selectedFile={text,filename,branch};
+  selectedFile={text,filename,branch,imported:true};
   return scene;
 }
 export function readDeviceScene(storage){
