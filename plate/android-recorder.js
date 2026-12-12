@@ -20,8 +20,12 @@ function reading(s){
 // to the active world scene. Retire the old display before mounting its successor.
 function worldCommands(base,android,display){
   const invalidate=base.invalidate??(()=>{});
+  let placement;
   function mount(page){
-    const view=display({...page,game:base.game,renderer:base.renderer,android,invalidate});
+    // A native response can refresh the actions on the same open page.
+    // Keep that page in world space even while marking corners on a moving phone.
+    if(placement?.id!==page.id)placement={id:page.id};
+    const view=display({...page,placement,game:base.game,renderer:base.renderer,android,invalidate});
     invalidate();
     return {
       update(changes){view.update(changes);invalidate();},

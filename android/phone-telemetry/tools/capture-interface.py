@@ -193,7 +193,7 @@ def activate(selector):
     command = page.read(f"""(() => {{
         const key=document.querySelector({query});
         if(!key || key.disabled || key.hidden || key.hasAttribute('data-concealed')) return false;
-        const cap=key.dataset.code||key.id;
+        const cap=key.dataset.code||key.id||key.className;
         key.click();
         return cap;
     }})()""")

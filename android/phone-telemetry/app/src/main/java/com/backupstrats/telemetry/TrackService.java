@@ -103,7 +103,7 @@ public final class TrackService extends Service implements SensorEventListener, 
         PendingIntent view = PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class),PendingIntent.FLAG_IMMUTABLE);
         PendingIntent stop = PendingIntent.getService(this,1,new Intent(this,TrackService.class).setAction(STOP),PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this,channel).setSmallIcon(android.R.drawable.ic_menu_compass)
-            .setContentTitle("MAX Traversal is recording").setContentText("Movement is stored on this phone")
+            .setContentTitle("MAX is recording").setContentText("Movement stays on the phone")
             .setOngoing(true).setContentIntent(view).addAction(new Notification.Action.Builder(null,"Stop",stop).build()).build();
     }
 

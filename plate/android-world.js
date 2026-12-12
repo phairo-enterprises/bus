@@ -138,7 +138,7 @@ function canvasMeshes(T,root,facePaint){
 // Capture the requested viewing direction once, at the existing third-person
 // forward focus. Only the two flat materials billboard after placement. Neither
 // the anchor nor any model position is tied to subsequent camera motion.
-export function showAndroidWorld({id,lines=[],trail=[],content,renderer,invalidate=()=>{}}){
+export function showAndroidWorld({id,lines=[],trail=[],content,renderer,placement={},invalidate=()=>{}}){
   const T=globalThis.THREE,root=new T.Group();
   root.name='MAX · '+id;
   let camera,canvas,homeMap,checkHit,detach,contact,closed=false;
@@ -234,6 +234,16 @@ export function showAndroidWorld({id,lines=[],trail=[],content,renderer,invalida
       root.position.copy(camera.position).addScaledVector(forward,depth);
       root.position.addScaledVector(new T.Vector3(0,1,0).applyQuaternion(camera.quaternion),unit*height/2);
       root.quaternion.copy(camera.quaternion);root.scale.setScalar(unit);
+      if(placement.position){
+        homeMap=placement.map;
+        root.position.copy(placement.position);
+        root.quaternion.copy(placement.rotation);
+        root.scale.copy(placement.scale);
+        layout=placement.layout;
+      }else{
+        Object.assign(placement,{map:homeMap,position:root.position.clone(),rotation:root.quaternion.clone(),
+          scale:root.scale.clone(),layout});
+      }
       canvas.dataset.androidWorld=id;
       canvas.addEventListener('pointerdown',down);
       canvas.addEventListener('pointermove',moved);
