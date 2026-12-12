@@ -239,6 +239,45 @@ test('local recovery uses the available idle slice for the selected path and unf
   assert.equal(s.starts,1);
 });
 
+test('local recovery continues over idle slices while the held frame waits for a display callback',t=>{
+  const s=scheduler(t);
+  s.game.playTurn={source:'rendering',phase:'planning',round:11,turnSizeMs:500,
+    recovery:{planningMs:30000,local:true}};
+  s.game.observerCost=1;
+  s.frame(0);s.idle(0,3);
+  assert.equal(s.queued.length,2);
+  assert.equal(s.observed.length,3);
+  // A dispatched callback can arrive again after ownership changes.
+  s.idle(0);assert.equal(s.observed.length,3);
+  s.idle(1);
+  assert.deepEqual(s.finished,[11]);
+  assert.equal(s.starts,1);
+  assert.equal(s.queued.length,2);
+});
+
+test('local idle continuations respect input ownership, terrain waits and visibility',t=>{
+  const s=scheduler(t);
+  s.game.playTurn={source:'rendering',phase:'planning',round:12,turnSizeMs:500,
+    recovery:{planningMs:30000,local:true}};
+  s.game.observerCost=1;
+  s.frame(0);s.idle(0,3);
+  s.game.predictionRevision++;
+  s.idle(1);
+  assert.equal(s.queued.length,2);
+  assert.equal(s.observed.length,3);
+  s.frame(24);s.idle(2,3);
+  s.ownerDocument.hidden=true;s.idle(3);
+  assert.equal(s.queued.length,4);
+  assert.equal(s.observed.length,6);
+  s.ownerDocument.hidden=false;s.game.preparingTerrain=true;
+  s.frame(42);s.idle(4);
+  assert.equal(s.queued.length,5);
+  assert.deepEqual(s.finished,[]);
+  s.game.preparingTerrain=false;
+  s.frame(58);s.idle(5);
+  assert.deepEqual(s.finished,[12]);
+});
+
 test('a revised local command cancels the rest of the current preparation slice',t=>{
   const s=scheduler(t);
   s.game.playTurn={source:'rendering',phase:'planning',round:10,turnSizeMs:500,

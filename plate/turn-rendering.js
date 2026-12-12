@@ -68,13 +68,17 @@ export function createTurnRendering(renderer,onForecast){
     prediction.reset();lastGame=null;
     if(still.width!==1 || still.height!==1){still.width=1;still.height=1;}
   }
+  function schedule(job){
+    pending=job;
+    job.id=view.requestIdleCallback?view.requestIdleCallback(idle=>work(job,idle),job.holdingTurn?{timeout:120}:undefined):
+      view.setTimeout(()=>work(job,null),0);
+  }
   function work(job,idle){
     // Cancellation can race an already-dispatched callback. Only the owner
     // may clear the pending slot. The most recent display sample wins.
     if(job!==pending)return;
     pending=null;
-    const {state,time,game,turn,holdingTurn,moving,lead,stamp,cameraRevision}=job;
-    const {actor}=state;
+    const {state,game,turn,holdingTurn,stamp,cameraRevision}=job;
     const valid=()=>{
       const active=game.playTurn;
       return !doc.hidden && state.map===lastMap && game===lastGame &&
@@ -87,7 +91,15 @@ export function createTurnRendering(renderer,onForecast){
     const budget=preparing?8:holdingTurn?4:2;
     const slack=idle?Math.min(budget,Math.max(holdingTurn && idle.didTimeout?1:0,idle.timeRemaining())):holdingTurn?budget:1;
     if(slack<.5)return;
-    const deadline=performance.now()+slack;
+    const done=advance(job,valid,localPreparation,preparing,performance.now()+slack);
+    // With a still covering the scene, the next animation frame can be
+    // delayed even while the main thread is idle. Continue only incomplete
+    // local work and give each scheduled slice a fresh cancellation token.
+    if(localPreparation && !done && !pending && view.requestIdleCallback && valid())schedule({...job});
+  }
+  function advance(job,valid,localPreparation,preparing,deadline){
+    const {state,time,game,turn,holdingTurn,moving,lead}=job;
+    const {actor}=state;
     // Simulation ticks, rather than display time, age a moving path. Planning
     // holds the simulation still. Cabinet views can lack a local tick.
     let age=!forecast || holdingTurn?0:Number.isFinite(state.tick) && Number.isFinite(originTick)
@@ -156,6 +168,7 @@ export function createTurnRendering(renderer,onForecast){
     const finishing=localPreparation && forecastDone;
     const ready=renderer.warmView(aim,actor,deadline,finishing);
     if(finishing && ready && !game.preparingTerrain && valid())game.finishPreparation(turn.round);
+    return finishing && ready;
   }
   function prepare(state,time,game){
     const turn=game.playTurn;
@@ -199,11 +212,7 @@ export function createTurnRendering(renderer,onForecast){
     }else{
       const job=pending??{};
       Object.assign(job,{state,time,game,turn,holdingTurn,moving,lead,stamp:performance.now(),cameraRevision:renderer.cameraInputRevision});
-      if(!pending){
-        pending=job;
-        job.id=view.requestIdleCallback?view.requestIdleCallback(idle=>work(job,idle),holdingTurn?{timeout:120}:undefined):
-          view.setTimeout(()=>work(job,null),0);
-      }
+      if(!pending)schedule(job);
     }
     return {hold:holdingTurn,paint:holdingTurn?!holding:thaw};
   }
