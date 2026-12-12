@@ -134,11 +134,13 @@ const courtAngles=[
   ['Court aisle',[390,94,810],[390,375,24]],
   ['East bank',[1104,38,482],[360,364,22]],
   ['West bank',[-362,-16,468],[363,366,16]],
-  ['North arch',[595,-270,-748],[375,375,16]],
+  // The slalom finishes facing the north edge. Look back through the
+  // arch across the usable aisle, clear of the adjacent cabinet bank.
+  ['North arch',[39,-398,-566],[375,375,16]],
   ['Court overhead',[920,-621,523],[371,381,21]],
   ['From the city',[272,-467,1152],[390,378,24]]
 ].map(([name,eye,target],i)=>({name,id:'court/'+i,eye:point(eye),target:point(target),adjustable:true}));
-const entranceRoute=new Map([['Rat Race dash',1],['Hollow Soul jump',2],['Center jump',4],['Revive slalom',5]]);
+const entranceRoute=new Map([['Rat Race dash',1],['Hollow Soul jump',2],['Center jump',4],['Revive slalom',3]]);
 const galleryAngles=[
   ['Motor hall',[1034,-244,382],[145,347,36]],
   ['West aisle',[-833,-1050,1242],[-818,350,38]],
@@ -271,7 +273,7 @@ export function createCinematicCamera(){
     refresh(actor);
     const options=nearby;
     if(zoneId==='court' && change){
-      const i=entranceRoute.get(route.name);
+      const i=entranceRoute.get(route.last?.name??route.name);
       // Make the cut at a completed activity, while the ball rests.
       const preferred=options[i];
       if(preferred && preferred!==current && usable(preferred))return current=preferred;

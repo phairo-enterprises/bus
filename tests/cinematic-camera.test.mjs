@@ -56,6 +56,22 @@ test('opening activities hold registered sightlines across cabinet boundaries in
   }
 });
 
+test('the slalom looks back through the arch even when a display frame crosses the next departure',()=>{
+  const game=createPlateGame(null,{openingActivities:true,demoRandom:()=>.96});
+  try{
+    const initial=game.start(),{draw}=fixture(initial);
+    game.step(16);draw(game.getState(),'auto',true);
+    game.step(200);
+    const next=game.getState(),{actor,openingActivity}=next;
+    assert.equal(openingActivity.last.name,'Revive slalom');
+    assert.notEqual(openingActivity.name,openingActivity.last.name);
+    const shot=draw(next,'auto',true);
+    assert.equal(shot.id,'court/3');
+    assert.ok((shot.eye.z-actor.z)*actor.lookZ>0,'the north-facing actor has live deck between the body and the camera');
+    assert.ok(clearCameraSight(next.map,shot.eye,{x:actor.x,y:actor.y-16,z:actor.z}));
+  }finally{game.destroy();}
+});
+
 test('opening borrows a fresh automatic camera and restores saved free and cinematic lenses',()=>{
   for(const mode of ['free','director']){
     const lens=createCameraViewState(mode);
