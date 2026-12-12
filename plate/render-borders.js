@@ -30,6 +30,7 @@ export function createRenderBorders(T) {
   const position=new T.Vector3(),scale=new T.Vector3(),span=new T.Vector3();
   const viewMatrix=new T.Matrix4(),paneMatrix=new T.Matrix4(),frustum=new T.Frustum();
   const records=new Map(),nodeByObject=new WeakMap(),moving=new Set(),rejected=new Set(),muted=[];
+  const translated=new Set(),target=new T.Vector3(),inverseParent=new T.Matrix4();
   let staticTree=null,stage=null;
   const terrainTrees=new Map();
   const fixedSprites=new Set(),movingSprites=new Set(),unculledSprites=[];
@@ -88,6 +89,7 @@ export function createRenderBorders(T) {
   }
   function add(object,dynamic=true) {
     const old=records.get(object);
+    if(old){restoreRoot(old);moving.delete(old);}
     if(old?.pickIndex!==undefined)pickOrder[old.pickIndex]=null;
     const n=node(object);
     object.updateWorldMatrix(true,true);
@@ -96,6 +98,7 @@ export function createRenderBorders(T) {
     if(dynamic)moving.add(n);
   }
   function index(root,stable) {
+    restore();
     stage=root;terrainTrees.clear();records.clear();moving.clear();rejected.clear();fixedSprites.clear();movingSprites.clear();
     const fixed=[];
     pickOrder=new Array(stage.children.length);
@@ -107,6 +110,13 @@ export function createRenderBorders(T) {
         if(positions && (positions.data?.usage??positions.usage)!==T.StaticDrawUsage)fixedRoot=false;
       });
       add(object,!fixedRoot);
+      // The moving list also contains stationary assemblies with live materials.
+      // Keep their authored origins and step only the translation from that pose.
+      // Live actors, activities and newly tracked markers start on the world grid.
+      const data=object.userData;
+      if(!fixedRoot && !data.plateOccupant && !data.translatedActivity && !data.bonusMotion){
+        records.get(object).anchor=new T.Vector3().setFromMatrixPosition(object.matrixWorld);
+      }
       if(fixedRoot){
         const n=records.get(object);
         fixed.push(n);
@@ -174,11 +184,47 @@ export function createRenderBorders(T) {
     for(const node of moving)visit(node);
     return matches;
   }
-  function refresh() {
+  // Three rebuilds matrices for both depth and color submissions. Hold only
+  // the render matrix through those passes. Simulation positions stay exact.
+  function stepRoot(n,origins,radius){
+    const {object,anchor,box}=n;
+    position.setFromMatrixPosition(object.matrixWorld);
+    target.copy(position);
+    if(anchor)target.sub(anchor);
+    target.set(Math.floor(target.x),-Math.floor(-target.y),Math.floor(target.z));
+    if(anchor)target.add(anchor);
+    if(target.equals(position) || box.isEmpty() || !origins.some(origin=>box.distanceToPoint(origin)<radius))return;
+    if(object.parent){
+      const parent=object.parent.matrixWorld;
+      if(!parent.determinant())return;
+      target.applyMatrix4(inverseParent.copy(parent).invert());
+    }
+    n.auto=object.matrixAutoUpdate;
+    if(!n.auto)(n.original??=new T.Matrix4()).copy(object.matrix);
+    translated.add(n);
+    object.matrixAutoUpdate=false;
+    object.matrix.setPosition(target);
+    object.updateWorldMatrix(false,true);
+    measure(n,movingSprites);
+  }
+  function restoreRoot(n){
+    if(!translated.delete(n))return;
+    const {object}=n;
+    object.matrixAutoUpdate=n.auto;
+    if(!n.auto)object.matrix.copy(n.original);
+    object.updateWorldMatrix(true,true);
+    measure(n,movingSprites);
+  }
+  function restore(){
+    for(const n of translated)restoreRoot(n);
+  }
+  function refresh(origins,radius) {
+    restore();
     movingSprites.clear();
     for(const n of moving){
       n.object.updateWorldMatrix(true,true);
       measure(n,movingSprites);
+      if(origins?.length && radius>0)stepRoot(n,origins,radius);
     }
   }
   // Fully behind, fully in front, or crossing. Children of a box entirely
@@ -288,9 +334,10 @@ export function createRenderBorders(T) {
     terrainTrees.delete(key);
     for(const object of objects){records.delete(object);rejected.delete(object);}
   }
-  return {index,add,addTerrain,removeTerrain,refresh,view,admits,draw,pickRoots,inBox,bounds:object=>nodeByObject.get(object).box,
+  return {index,add,addTerrain,removeTerrain,refresh,restore,view,admits,draw,pickRoots,inBox,bounds:object=>nodeByObject.get(object).box,
     remove(object){
       const n=records.get(object);
+      restoreRoot(n);
       if(n?.pickIndex!==undefined)pickOrder[n.pickIndex]=null;
       moving.delete(n);records.delete(object);
     },

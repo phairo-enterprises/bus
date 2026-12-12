@@ -1,6 +1,22 @@
 export const cameraModes=[['follow','Third person'],['director','Cinematic camera'],['close','Close follow'],
   ['wide','Wide follow'],['first','First person'],['free','Free camera']];
 
+// The movement lattice is finer than a visible pixel. Keep the exact pose
+// for physics and meter reads. Floor gives the same cell on both sides of zero.
+export function pixelPose(actor){
+  const x=Math.floor(actor.x),y=Math.floor(actor.y),z=Math.floor(actor.z??0);
+  return x===actor.x && y===actor.y && z===(actor.z??0) ? actor : {...actor,x,y,z};
+}
+
+// Move the lens by the unconsumed fraction only when smoothing is enabled.
+// The displayed body and the field origins always stay on their own cells.
+export function applyCameraFraction(camera,source,body,view,station) {
+  if(source===body || (view==='director' && station))return;
+  camera.position.x+=source.x-body.x;
+  camera.position.y+=body.y-source.y;
+  camera.position.z+=(source.z??0)-(body.z??0);
+}
+
 const initialZoom=view=>view==='first'?5:1;
 
 export const cameraZoomPercents=[.0001,.001,.01,.1,1,3,5,10,20,40,65,85,100,125,160,200,250,350,500];

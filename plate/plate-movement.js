@@ -106,7 +106,7 @@ export const MOVEMENT_COMPONENTS = Object.freeze({
 // Untagged archived tapes and saved partial submissions used the original profile.
 export function gravyReplayPlan(revision) {
   if (Number.isInteger(revision) && revision>=2 && revision<=GRAVY_PHYSICS_REVISION) {
-    const plan=compileMovement(MOVEMENT_COMPONENTS.gravy);
+    const plan=compileMovement({...MOVEMENT_COMPONENTS.gravy});
     if(revision>=DIRECTIONAL_DASH_REVISION)return plan;
     if(revision===13)return Object.freeze({...plan,replayFacingDash:true});
     const {clutch,ledgeSpeed,...handling}=plan.handling;
@@ -160,6 +160,9 @@ export function compileMovement(component) {
     throw new TypeError('Invalid movement component');
   }
   const plan = {id:component.id.slice(0,64), name:component.name.trim().slice(0,64), stride:0, leap:0, gravity:0, blink:80};
+  // Only the built-in sphere uses the World gearbox. Authored components,
+  // story proofs and historical replays retain their own tables.
+  if(component===MOVEMENT_COMPONENTS.gravy)plan.worldDrive=true;
   if(tint!==undefined)plan.color=tint;
   const used = new Set();
   for (const instruction of component.script) {
@@ -289,7 +292,64 @@ function sampleBlend(motion, code, tick, stick) {
   motion.scanLength = 0;
 }
 
-function gearEffort(body, side, depth, basis, plan, tick, stick, turnTicks) {
+// One speed unit is 1/16 world pixel per ordinary three-scan blend.
+// The former 8 px/tick burst becomes a velocity, never an additive offset.
+export const WORLD_DASH_SPEED=8*3*16;
+export const WORLD_TOP_SPEED=WORLD_DASH_SPEED+gravyGears.at(-1).limit;
+export const usesWorldDrive=(plan,map)=>plan.worldDrive && map.id==='backup-strats';
+const crawlSpeed=6, secondSpeed=16, thirdSpeed=30, fourthSpeed=62;
+const straightRun=32*scale;
+const straightCosine=946; // cos(22.5 degrees) in the fixed heading basis
+const aligned=(x,z,u,v)=>x*u+z*v>=BASIS_SCALE*straightCosine;
+
+function worldShift(m,code,basis,crawl,burst){
+  const speed=m.speed,gear=m.gear;
+  if(burst)return;
+  m.launchSpin=false;
+  const [x,z]=code?commandHeading(code,m.activeStick,basis):[0,0];
+  const reverse=code && speed && x*m.dirX+z*m.dirZ < -BASIS_SCALE*BASIS_SCALE/2;
+  if(!code || reverse){
+    m.straight=0;
+    // Release coasts. A reversal spends momentum, then the next accepted
+    // direction launches in second. No clock or held-key repeat earns credit.
+    if(reverse && gear<=2){
+      m.speed=0;
+      m.reversing=gear===2;
+    }else{
+      const coast=gear===4?36:gear===3?15:gear===2?9:6;
+      const cost=reverse?(gear===4?48:18):coast;
+      const next=Math.max(0,speed-cost);
+      m.speed=speed>WORLD_DASH_SPEED?Math.max(WORLD_DASH_SPEED,next):next;
+      if(gear===3)m.speed=Math.min(m.speed,thirdSpeed-1);
+      if(!code)m.reversing=false;
+    }
+    if(!m.speed)m.gear=1;
+    else if(m.speed<thirdSpeed)m.gear=m.speed<=crawlSpeed?1:2;
+    else if(gear!==4)m.gear=3;
+    return;
+  }
+  const strength=m.activeStick?.strength??BASIS_SCALE;
+  const limit=Math.round((speed>=WORLD_DASH_SPEED?WORLD_TOP_SPEED:gravyGears.at(-1).limit)*strength/BASIS_SCALE);
+  if(!speed || m.lineX===undefined || !aligned(m.lineX,m.lineZ,x,z)){
+    m.lineX=x;m.lineZ=z;m.straight=0;
+  }
+  const turn=speed && !aligned(m.dirX,m.dirZ,x,z);
+  if(!speed || gear<=2){m.dirX=x;m.dirZ=z;}
+  if(crawl || (!speed && !m.reversing)){
+    m.gear=1;m.speed=Math.ceil(crawlSpeed*strength/BASIS_SCALE);m.straight=0;
+  }else if(gear===1 || (gear===3 && turn)){
+    m.gear=2;m.speed=Math.min(limit,gear===1?secondSpeed:thirdSpeed-1);
+  }else{
+    const gain=gear===2?2:gear===3?3:5;
+    const ceiling=gear===2?thirdSpeed:gear===3?fourthSpeed:limit;
+    if(speed>limit)m.speed=Math.max(limit,speed-15);
+    else m.speed=Math.min(limit,ceiling,speed+gain);
+    if(gear===2 && m.speed>=thirdSpeed)m.gear=3;
+  }
+  m.steering=true;m.reversing=false;
+}
+
+function gearEffort(body, side, depth, basis, plan, tick, stick, turnTicks,world,crawl) {
   const motion = body.motion ??= newMotion();
   const raw = stick ? stickCode : side || depth ? 1 + (depth+1)*3 + side+1 : 0;
   sampleBlend(motion,raw,tick,stick);
@@ -298,7 +358,7 @@ function gearEffort(body, side, depth, basis, plan, tick, stick, turnTicks) {
   if (command || tick >= motion.nextAdmission) {
     const code = command?.code ?? 0;
     const resume = code && !motion.activeCode && motion.retentionTicks > 0;
-    if (!code && motion.activeCode && motion.gear > 1 && plan.retain?.holdTicks) {
+    if (!world && !code && motion.activeCode && motion.gear > 1 && plan.retain?.holdTicks) {
       motion.retainedSpeed = Math.min(motion.speed, plan.retain.maxSpeed);
       motion.retainedGear = gearAt(plan.gears, motion.retainedSpeed);
       motion.retentionTicks = plan.retain.holdTicks;
@@ -308,9 +368,10 @@ function gearEffort(body, side, depth, basis, plan, tick, stick, turnTicks) {
     motion.activeStick = command?.stick ?? null;
     motion.blendLength = command?.length ?? 3;
     motion.nextAdmission = tick + motion.blendLength;
-    const row = plan.gears[motion.gear - 1];
+    const row = world ? null : plan.gears[motion.gear - 1];
     motion.steering = false;
-    if (!code) {
+    if(world)worldShift(motion,code,basis,crawl,body.dashTicks);
+    else if (!code) {
       motion.gainBlend=0;
       motion.speed = Math.max(0, motion.speed - row.coast);
     } else {
@@ -351,9 +412,12 @@ function gearEffort(body, side, depth, basis, plan, tick, stick, turnTicks) {
       }
       if (resume) { motion.retentionTicks = 0; motion.retainUntil = 0; }
     }
-    motion.gear = gearAt(plan.gears, motion.speed);
+    if(!world)motion.gear = gearAt(plan.gears, motion.speed);
   }
   if (!motion.retentionTicks) { motion.retainedGear = 0; motion.retainedSpeed = 0; }
+  if(world && crawl && !body.dashTicks && motion.speed>crawlSpeed){
+    motion.speed=crawlSpeed;motion.gear=1;motion.straight=0;
+  }
   if (motion.steering) {
     const [x,z]=commandHeading(motion.activeCode,motion.activeStick,basis);
     if (turnTicks>1) {
@@ -635,6 +699,7 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
     const entry=catchNookEntry(map,body,support,input.nookEngage??input.clutch,tick,scale,bodyHeight*scale,PLATE_HZ/3);
     if((entry || body.nookRide) && stepNookRide(body,entry,map,scale,moveX,moveZ,gravity,teleportBody))return;
   }else if(body.nookRide || body.nookCatch){delete body.nookRide;delete body.nookCatch;}
+  const world=usesWorldDrive(plan,map);
   const entryVx=body.vx,entryVz=body.vz;
   const medium=body.grounded ? support?.contact ?? map.space?.contact : fluid;
   const traction=plan.lift ? BASIS_SCALE : wasVoid ? 0 : clamp(Math.trunc(medium?.traction??BASIS_SCALE),0,BASIS_SCALE);
@@ -645,11 +710,11 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
         const speed=planarSpeed(entryVx,entryVz),m=body.motion=newMotion();
         m.dirX=Math.round(entryVx*BASIS_SCALE/speed);m.dirZ=Math.round(entryVz*BASIS_SCALE/speed);
         m.speed=Math.round(speed*24/(scriptUnit*(plan.paceEighths??8)));
-        if(!wasClutched)m.speed=Math.min(plan.gears.at(-1).limit,m.speed);
-        m.gear=gearAt(plan.gears,m.speed);
+        if(!wasClutched)m.speed=Math.min(world?WORLD_TOP_SPEED:plan.gears.at(-1).limit,m.speed);
+        m.gear=world?(m.speed>=fourthSpeed?4:m.speed>=thirdSpeed?3:m.speed>crawlSpeed?2:1):gearAt(plan.gears,m.speed);
       }
       const turnTicks=medium?.turnTicks ?? plan.handling?.turnTicks ?? 1;
-      [targetX,targetZ]=gearEffort(body,sign,depthSign,map.space ? basis : null,plan,tick,stick,turnTicks);
+      [targetX,targetZ]=gearEffort(body,sign,depthSign,map.space ? basis : null,plan,tick,stick,turnTicks,world,input.crawl);
     } else {
       const pace=plan.stride*scriptUnit;
       const speed=stick ? Math.round(pace*stick.strength/BASIS_SCALE) : pace;
@@ -698,6 +763,13 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
     body.dashDescending=body.airDashing && plan.handling?.carryDescent && body.vy>=0;
     if (body.airDashing) body.airDashSpent = true;
     body.dashX = aimX; body.dashZ = aimZ;
+    if(world && !clutch){
+      const m=body.motion;
+      m.speed=WORLD_DASH_SPEED;m.dirX=aimX;m.dirZ=aimZ;m.launchSpin=true;
+      m.steering=false;m.reversing=false;m.remainderX=m.remainderZ=0;
+      m.lineX=aimX;m.lineZ=aimZ;m.straight=0;
+      if(m.gear!==4)m.gear=2;
+    }
   }
   const physicalVx=body.vx,physicalVz=body.vz;
   let advanceX = body.vx + Math.round(aimX*reach/BASIS_SCALE);
@@ -707,8 +779,13 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
     // A descending dash carries its fall through the burst.
     const phase = 12 - body.dashTicks;
     const distance = body.airDashing && !body.dashDescending && phase >= 6 ? (12-phase)*scale : 8*scale;
-    advanceX += Math.round(body.dashX*distance/BASIS_SCALE);
-    advanceZ += Math.round(body.dashZ*distance/BASIS_SCALE);
+    if(world && !clutch){
+      advanceX=Math.round(body.dashX*distance/BASIS_SCALE)+Math.round(aimX*reach/BASIS_SCALE);
+      advanceZ=Math.round(body.dashZ*distance/BASIS_SCALE)+Math.round(aimZ*reach/BASIS_SCALE);
+    }else{
+      advanceX += Math.round(body.dashX*distance/BASIS_SCALE);
+      advanceZ += Math.round(body.dashZ*distance/BASIS_SCALE);
+    }
     if (body.airDashing && !body.dashDescending) body.vy = phase < 6 ? -plan.gravity : -(phase-5)*12*scriptUnit;
     body.dashTicks--;
   }
@@ -789,6 +866,20 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
   const joined=support && (destinations.includes(support) ? support :
     destinations.find(p=>walkAcrossSeam(support,p,body.x,previousZ,x,body.z)));
   const dx=x-body.x,dz=body.z-previousZ;
+  if(world && body.motion && !clutch && !input.teleport){
+    const m=body.motion;
+    // Count actual forward displacement after collision, never wall time.
+    const along=dx*(m.lineX??0)+dz*(m.lineZ??0);
+    if((m.steering || m.launchSpin) && along>0 && along*along >= (dx*dx+dz*dz)*straightCosine*straightCosine){
+      m.straight=Math.min(straightRun,(m.straight??0)+Math.floor(along/BASIS_SCALE));
+      if(m.straight>=straightRun && m.speed>=fourthSpeed)m.gear=4;
+    }else m.straight=0;
+    // Angle is an integer rolling distance divided by the sphere radius.
+    // A braking blend at the dash boundary is stationary before the downshift.
+    if(m.speed>WORLD_DASH_SPEED || (m.speed===WORLD_DASH_SPEED && (m.launchSpin || m.steering))){
+      m.spinTravel=(m.spinTravel??0)+planarSpeed(dx,dz);
+    }
+  }
   const compound=plan.handling?.clutch && support?.gradeX && support.gradeZ;
   const axis=compound ? firstPlateRimAxis(support,body.x,previousZ,dx,dz) : support?.gradeZ?'z':'x';
   const start=axis==='x'?body.x:previousZ, end=axis==='x'?x:body.z;

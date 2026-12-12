@@ -219,6 +219,7 @@ const rendererOptions = {
     read:()=>scopeControls.read(),
     set:value=>scopeControls.set(value)
   },
+  cameraSmoothing:()=>preferences.cameraSmoothing===true,
   mouseTurn:()=>[2,3].includes(preferences.mouseTurn)?preferences.mouseTurn:1,
   eyeBasis:()=>game.eyeBasis(),
   turnAvatar:(dx,dy,bank)=>!program && !raceSpectator && !isHollowSoul() && !reviveActive() && game.turnAvatar(dx,dy,bank),
@@ -2285,6 +2286,7 @@ function buildHelpPage(present) {
     ['W S / ↑ ↓', 'Move forward or back on the plate'], ['Space', 'Jump in the courtyard or use an earned story jump'], ['T', 'Warp forward on the plate'], ['Shift', 'Use an earned dash'],
     ['Space / F', 'Rise or dive in the void (gamepad A / Y)'], ['T / gamepad B', 'Recall a recent void position and stop drifting'],
     ['G / gamepad LT','Hold the clutch to roll downhill. Tap it inside a summit nook to ride to the basin. Steer at forks or jump to leave the track.'],
+    ...(game.getState().hasCrawl ? [['Z / gamepad L3','Hold Crawl to stay in first gear.']] : []),
     ['J / gamepad RT','Fire a Glob charge'],['K / gamepad LB','Cycle collected weapon modes'],
     ['Drag', 'Turn the avatar eye. In cinematic view, left-drag the camera and right-drag the eye.'],
     ['Shift + drag in a circle', 'Roll the eye around its sightline. In cinematic view use the right mouse button.'],
@@ -2531,7 +2533,10 @@ function buildCameraViewsPage(present) {
     syncWorldPointer();
     save();
   };
-  modeField.append(turnField,pointerField);
+  const [motionField,motion]=makeSelect('Camera smoothing',[['off','Off · whole pixels'],['on','On · subpixel']],
+    preferences.cameraSmoothing===true?'on':'off');
+  motion.onchange=()=>{preferences.cameraSmoothing=motion.value==='on';save();};
+  modeField.append(motionField,turnField,pointerField);
   if(game.getState().mapId===hubId && ['idle','error','local'].includes(world.status().mode)){
     const flight=game.getState().worldFlight;
     const toggle=button(flight?'End world flight':'Fly through world',()=>{
@@ -3070,7 +3075,7 @@ function updateHud(state) {
   const museum=world.nearbyMuseum(state);
   const bonusGate=localCourtyard(state,session) && atBonusEntrance(state.actor);
   const fingerprint = [state.map.waitRoom?.id,tutorialStop?.id,nearPlace?.id,service?.id,service?.prompt,museum?.id,world.demoSource,session.mode,session.connection,worldSummary,state.mapId,state.mode,state.selectedDeviceId,state.nearDeviceId,state.arcadeRide?.id,state.unlocked,
-    areaName,state.storyPad?.label,state.castMember,state.web?.mode,state.hasDash,state.hasJump,state.hasClutch,state.atNookMouth,state.canDive,state.canRecall,state.equipment?.gun,state.equipment?.modeCount,state.movement,state.passage?.to,state.pickup?.kind,state.puffCharges,state.diving].join('/');
+    areaName,state.storyPad?.label,state.castMember,state.web?.mode,state.hasDash,state.hasJump,state.hasClutch,state.hasCrawl,state.atNookMouth,state.canDive,state.canRecall,state.equipment?.gun,state.equipment?.modeCount,state.movement,state.passage?.to,state.pickup?.kind,state.puffCharges,state.diving].join('/');
   if (lastNotice !== state.notice) {
     lastNotice = state.notice;
     if (lastNotice.endsWith(' acquired') || lastNotice.endsWith(' gained speed') || lastNotice.endsWith(' activated') || lastNotice.includes(' joined the party') || lastNotice.startsWith('Find the matching') || lastNotice.startsWith('Fell to') ||
@@ -3084,7 +3089,7 @@ function updateHud(state) {
   root.classList.toggle('hub', hub); root.classList.toggle('demo', demo); root.classList.toggle('play', !demo);
   $('titlecard').hidden = !title; $('selector').hidden = !title;
   $('playhud').hidden = title || Boolean(commandBoard); $('playbar').hidden = title; $('touchpad').hidden = demo || Boolean(commandBoard);
-  $('demobtn').hidden = demo; $('takeover').hidden = !demo; $('back').hidden = hub; $('use').hidden = demo || !hub;
+  $('demobtn').hidden = demo; $('takeover').hidden = !demo; $('back').hidden = hub;
   pushMuseumButton.hidden=!museum;
   $('use').hidden = demo || (!hub && !state.passage && !state.storyPad);
   if (nearPlace || tutorialStop || state.map.worldActivity || state.monkey?.canUse) $('use').hidden=demo;
@@ -3093,6 +3098,7 @@ function updateHud(state) {
   if(state.monkey?.canUse)$('use').disabled=false;
   if(bonusGate || state.bonus?.canUse){$('use').hidden=demo;$('use').disabled=false;}
   root.querySelector('[data-hold="clutch"]').hidden=!state.hasClutch;
+  root.querySelector('[data-hold="crawl"]').hidden=!state.hasCrawl;
   const jumpPad=root.querySelector('.jump-pad');
   jumpPad.hidden = !state.hasJump;
   jumpPad.textContent=state.puffCharges!=null ? (state.diving?'Diving':'Jump · '+state.puffCharges) : 'Jump';
@@ -3161,7 +3167,7 @@ function updateHud(state) {
 
 const bindings = new Map(Object.entries({
   ArrowLeft:'left', KeyA:'left', ArrowRight:'right', KeyD:'right',
-  KeyJ:'shoot',KeyK:'switchMode',KeyG:'clutch',
+  KeyJ:'shoot',KeyK:'switchMode',KeyG:'clutch',KeyZ:'crawl',
   ArrowUp:'jump',KeyW:'jump',Space:'jump',KeyF:'dive',KeyT:'teleport',ShiftLeft:'dash',ShiftRight:'dash'
 }));
 const fourWayBindings = {KeyW:'forward', ArrowUp:'forward', KeyS:'backward', ArrowDown:'backward'};
@@ -3197,7 +3203,7 @@ function hold(action, source, down) {
 }
 function clearMovementInputs() {
   touchDeck?.releaseInputs?.();
-  if(heldSources.get('clutch')?.has('pad'))heldOnGuestExit.add('clutch');
+  for(const action of ['clutch','crawl'])if(heldSources.get(action)?.has('pad'))heldOnGuestExit.add(action);
   flightStick.x=flightStick.y=0;
   reviveStick.x=reviveStick.y=0;
   heldSources.clear(); pressedKeys.clear(); game.clearInput(); world?.clear();
@@ -3237,7 +3243,8 @@ function keyboard(event, down) {
   if (!shellActive() || program || event.altKey || event.ctrlKey || event.metaKey) return;
   if(panel.open && currentDialog==='snapshots' && world.recorder.running && event.target?.closest?.('[data-recording-drive]')){
     const action=fourWayBindings[event.code] || bindings.get(event.code);
-    if(['left','right','forward','backward','jump','dive','clutch','dash','teleport'].includes(action)){
+    if(['left','right','forward','backward','jump','dive','clutch','dash','teleport'].includes(action) ||
+        (action==='crawl' && game.getState().hasCrawl)){
       event.preventDefault();game.press(action,down);
     }
     return;
@@ -3279,6 +3286,7 @@ function keyboard(event, down) {
   const flying=freeFlight();
   const action = ((flying || state.map.space || state.map.depthCourse || isHollowSoul() || reviveActive()) && fourWayBindings[event.code]) || bindings.get(event.code);
   if (!action || (action==='dive' && !flying && !state.canDive) || (action==='clutch' && (flying || !state.hasClutch))) return;
+  if(action==='crawl' && (flying || isHollowSoul() || reviveActive() || !state.hasCrawl))return;
   if((action==='shoot' && !state.equipment?.gun) || (action==='switchMode' && !canSwitchMode(state)))return;
   if (!flying && !integrated && !world.watching && state.mode === 'demo' && state.mapId === hubId && ['left','right'].includes(action)) {
     event.preventDefault();
@@ -3332,12 +3340,14 @@ function pollPad(time) {
   if (!keys) {
     heldOnGuestExit.clear();
     if (Object.keys(lastPad).length) {
-      for (const action of ['left','right','forward','backward','jump','dive','teleport','dash','clutch','shoot','switchMode']) hold(action,'pad',false);
+      for (const action of ['left','right','forward','backward','jump','dive','teleport','dash','clutch','crawl','shoot','switchMode']) hold(action,'pad',false);
       lastPad = {};
     }
     return;
   }
-  if(keys.clutch && (controlsBlocked() || panel.open))heldOnGuestExit.add('clutch');
+  if(controlsBlocked() || panel.open){
+    for(const action of ['clutch','crawl'])if(keys[action])heldOnGuestExit.add(action);
+  }
   for (const action of heldOnGuestExit) {
     if (!keys[action]) heldOnGuestExit.delete(action);
     keys[action] = false;
@@ -3376,6 +3386,7 @@ function pollPad(time) {
       for (const a of ['left','right','jump','teleport']) hold(a,'pad',keys[a]);
       hold('dive','pad',state.canDive && keys.dive);
       hold('clutch','pad',Boolean(state.hasClutch && keys.clutch));
+      hold('crawl','pad',Boolean(state.hasCrawl && !reviveActive() && keys.crawl));
       hold('shoot','pad',Boolean(state.equipment?.gun && keys.shoot));
       hold('switchMode','pad',Boolean(canSwitchMode(state) && keys.switchMode));
       for (const a of ['forward','backward']) hold(a,'pad',(Boolean(state.map.space || state.map.depthCourse) || reviveActive()) && keys[a]);
@@ -3523,6 +3534,7 @@ if (commandBoard) {
     ...directions,
     jump:movement('Jump','Jump','jump'), warp:movement('Warp','Warp','teleport'),
     clutch:movement('Clutch','Clutch','clutch'),
+    crawl:movement('Crawl','Crawl','crawl'),
     dash:{...movement('Dash','Dash','dash'),get boardLabel(){return game.getState().castMember==='spicy'?'Dash / Swing':'Dash';}},
     shoot:movement('Fire charge','Fire','shoot'),switchMode:{...movement('Change mode','Mode','switchMode'),get boardLabel(){return game.getState().map.componentRoute?'Switch component':'Mode';}},
     dive:{...movement('Dive','Dive','dive'),get boardLabel(){return game.getState().castMember==='spicy'?'Web zip':'Dive';}},
@@ -3603,6 +3615,7 @@ if (commandBoard) {
       if(state.map.space || state.map.depthCourse) keys.push('up','down');
       if(state.hasDash) keys.push('dash');
       if(state.hasClutch) keys.push('clutch');
+      if(state.hasCrawl) keys.push('crawl');
       if(state.equipment?.gun)keys.push('shoot');
       if(canSwitchMode(state))keys.push('switchMode');
       if(state.map.waitRoom || !hub || districtServiceAt(state,game.driving.manual) || state.nearDeviceId || atRestaurant() || world.nearby(state.actor) || nearbyRoom) keys.push('use');
@@ -3630,6 +3643,7 @@ if (commandBoard) {
     right:{...directions.right,node:root.querySelector('[data-hold="right"]')},
     jump:virtual('Space','Jump','Jump','[data-hold="jump"]'),warp:virtual('KeyT','Teleport','Warp','[data-hold="teleport"]'),
     clutch:virtual('KeyG','Hold clutch to roll','Clutch','[data-hold="clutch"]'),
+    crawl:virtual('KeyZ','Hold Crawl to stay in first gear','Crawl','[data-hold="crawl"]'),
     dive:virtual('KeyF','Dive','Dive','[data-hold="dive"]'),recall:virtual('KeyT','Recall a recent position and stop drifting','Recall'),
     fire:virtual('Space','Fire','Fire'),grab:virtual('KeyE','Grab','Grab'),
     shoot:virtual('KeyJ','Fire charge','Fire','[data-hold="shoot"]'),
@@ -3664,6 +3678,7 @@ if (commandBoard) {
         if(!integrated) keys.push('camera','lookL','lookR');
         if(state.hasDash)keys.push('dash');
         if(state.hasClutch)keys.push('clutch');
+        if(state.hasCrawl)keys.push('crawl');
         if(state.equipment?.gun)keys.push('shoot');
         if(canSwitchMode(state))keys.push('switchMode');
         if(districtServiceAt(state,game.driving.manual) || state.nearDeviceId || state.storyPad || state.passage || state.map.cabinetExhibit ||
@@ -3877,7 +3892,7 @@ function frame(time) {
   }else if(practice.visible && revive.shared)practice=revive.advance(time);
   if(practice.ended){closeRevive();toast(practice.status);practice=revive.getState();}
   const local = practice.visible ? {...outer,...practice.plate,race:null,nearDeviceId:null,passage:null,
-    hasJump:false,hasDash:false,hasClutch:false,canWarp:false,canRecall:false,canDive:false} : outer;
+    hasJump:false,hasDash:false,hasClutch:false,hasCrawl:false,canWarp:false,canRecall:false,canDive:false} : outer;
   const hollow = hollowScene.getState();
   const interior=hollow.plate && hollow.mode==='rooms' ? {...hollow.plate,
     peers:hollowExplorationPeers(hollow.view,sandbox?.visiblePopulation.hollowVisits()??[])} : hollow.plate;

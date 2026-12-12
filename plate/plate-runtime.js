@@ -1,9 +1,10 @@
+import {createMovementQueue} from './movement-queue.js';
 import {PLATE_DEVICES} from './plate-devices.js';
 export {PLATE_DEVICES} from './plate-devices.js';
 import {createDrivingAvatars} from './driving-avatars.js';
 import {createPlayTurnClock} from './play-turn-clock.js';
 import {turnChoices,turnPlateInput,reactionChoice} from './strawman-turn.js';
-import { PLATE_HZ, PLATE_SCALE, BASIS_SCALE, MOVEMENT_COMPONENTS, compileMovement, spawnPlateBody, stepPlateBody, teleportBody, resetPlateMotion, setPlateClutchForced, bodyInVoid, restsOnSurface, wireSlopeContact } from './plate-movement.js?v=void-20261202-1';
+import { PLATE_HZ, PLATE_SCALE, BASIS_SCALE, usesWorldDrive, MOVEMENT_COMPONENTS, compileMovement, spawnPlateBody, stepPlateBody, teleportBody, resetPlateMotion, setPlateClutchForced, bodyInVoid, restsOnSurface, wireSlopeContact } from './plate-movement.js?v=void-20261202-1';
 import { PLATE_UNITS_PER_METRE } from './plate-fields.js?v=void-20261202-1';
 import {stepFurnitureCarrier} from './furniture-movement.js';
 import {court, courtPlate, sharedGameStart, deviceSolid} from './arcade-court.js?v=void-20261202-1';
@@ -55,10 +56,12 @@ function courtyard(layout, gravityEnabled) {
   };
 }
 export {courtyard as createCourtyardMap};
-const inputNames = new Set(['left','right','forward','backward','jump','dive','teleport','dash','clutch','shoot','switchMode']);
-const cleanInput = () => ({left:false,right:false,forward:false,backward:false,jump:false,dive:false,teleport:false,dash:false,clutch:false});
+const inputNames = new Set(['left','right','forward','backward','jump','dive','teleport','dash','clutch','crawl','shoot','switchMode']);
+const cleanInput = () => ({left:false,right:false,forward:false,backward:false,jump:false,dive:false,teleport:false,dash:false,clutch:false,crawl:false});
 const noOp = () => {};
 const gravyPlan = compileMovement(MOVEMENT_COMPONENTS.gravy);
+// Attached city bodies share the authority's original Gravy component.
+const cityGravyPlan=Object.freeze({...gravyPlan,worldDrive:false});
 const storyMovement = createStoryMovement(gravyPlan);
 const jumpOnly = Object.freeze({groundJump:true});
 const runnerPlan = compileMovement(MOVEMENT_COMPONENTS.runner);
@@ -140,7 +143,15 @@ export function createPlateGame(canvas, options={}) {
   let lastTravel={x:0,z:0,stick:null};
   let warpSequence=0, warpDistance=0, lastWarpWasRecall=false;
   let held=cleanInput(), edges=cleanInput(), stick=null, turnStick=null, notice='', finishReported=false;
-  let dashDirection=null;
+  let dashDirection=null,admittedChord=null;
+  // Only new presses build pressure. A second opposed tap clears a short
+  // run, up to five for a longer backlog. Directions on separate axes combine.
+  const directions=createMovementQueue(count=>Math.min(5,count));
+  function manualDrive(){
+    return !boarded && !worldFlight && movement===gravyPlan && usesWorldDrive(currentMovement(),map) &&
+      driving.manual && !options.externalDriver?.(map);
+  }
+  function clearDirections(){directions.clear();admittedChord=null;}
   let race=null;
   const monkey=createJungleMonkey(options.monkeyUnlocked===true,options.onMonkeyUnlock);
   const bestTimes=options.raceRecords??new Map();
@@ -148,7 +159,7 @@ export function createPlateGame(canvas, options={}) {
   const getFrame = options.requestFrame ?? globalThis.requestAnimationFrame?.bind(globalThis);
   const cancelFrame = options.cancelFrame ?? globalThis.cancelAnimationFrame?.bind(globalThis);
   let revision=0, arrival=0;
-  const clearInput = () => {held=cleanInput(); edges=cleanInput(); stick=null;turnStick=null;dashDirection=null;};
+  const clearInput = () => {clearDirections();held=cleanInput(); edges=cleanInput(); stick=null;turnStick=null;dashDirection=null;};
 
   function closestDevice(requestedId) {
     if (map.id !== hubId) return null;
@@ -288,6 +299,7 @@ export function createPlateGame(canvas, options={}) {
   }
   function currentMovement() {
     if(worldFlight)return worldFlightPlan;
+    if(movement===gravyPlan && map.id===hubId && attachedPlace())return cityGravyPlan;
     return map.tagPad ? storyMovement(cast.active,abilities) : movement;
   }
   function hasClutch(plan=currentMovement()) {
@@ -315,7 +327,9 @@ export function createPlateGame(canvas, options={}) {
       bonus:bonus?.view(bonusPosition())??null,
       arcadeRide:boarded?{id:boarded.id,tick:seatTicks}:null,
       actor:{...(avatarColor!==undefined?{color:avatarColor}:{}),x:actor.x/scale,y:actor.y/scale,z:actor.z/scale,vx:actor.vx/scale,vy:actor.vy/scale,
-        vz:actor.vz/scale,lookX:actor.lookX,lookZ:actor.lookZ,
+        vz:actor.vz/scale,
+        ...(actor.motion?.spinTravel?{spinAngle:actor.motion.spinTravel/(16*scale)}:{}),
+        lookX:actor.lookX,lookZ:actor.lookZ,
         lookPitch:actor.lookPitch??0,lookRoll:actor.lookRoll??0,eyeManeuver:Boolean(actor.eyeManeuver),
         grounded:actor.grounded,groundEligible:actor.grounded || inVoid,inVoid,facing:actor.facing,
         clutch:Boolean(actor.clutchActive),clutchForced:Boolean(actor.clutchForced),
@@ -338,7 +352,7 @@ export function createPlateGame(canvas, options={}) {
       hasJump:inVoid || movement!==gravyPlan || map.campaign!=='Subgame Zero'
         ? Boolean(plan.lift || movement.leap>0) : skills.groundJump || airJumpBudget(skills)>0 || cast.active==='tangy' || Boolean(actor.webJump || actor.web?.mode==='cling'),
       canDive:Boolean(plan.lift || inVoid && movement.leap>0 || map.tagPad && (cast.active==='tangy' || cast.active==='spicy')),
-      hasClutch:hasClutch(plan),
+      hasClutch:hasClutch(plan),hasCrawl:manualDrive(),
       atNookMouth:controller==='play' && map.id===hubId && hasClutch(plan) && gravityEnabled &&
         !actor.nookRide && actor.grounded && Boolean(nookMouthAt(map,actor,scale)),
       canRecall:!bonus && inVoid && map.space?.gravityFluid!==null, canStopDrift:!bonus && inVoid && map.space?.gravityFluid===null,
@@ -789,6 +803,7 @@ export function createPlateGame(canvas, options={}) {
       if(tick<race.switchAt)return false;
       race.switchAt=tick+map.componentRoute.cooldownTicks;
     }
+    clearDirections();
     movement=plateMovementPlan(id);
     worldFlight=false;
     if(map.engineTutorial && parked)parked.movement=movement;
@@ -914,6 +929,7 @@ export function createPlateGame(canvas, options={}) {
     if(held[action]!==Boolean(down))predictionRevision++;
     if (down && !held[action]){
       edges[action]=true;
+      if(manualDrive())directions.press(action);
       if(action==='switchMode' && race?.components?.size>1){
         const choices=[...race.components];
         const next=choices[(choices.indexOf(movement.id)+1)%choices.length];
@@ -1048,7 +1064,7 @@ export function createPlateGame(canvas, options={}) {
       if(options.stepSandbox)options.stepSandbox(hub,localRider?actor:null,scale);
       else if(localRider)options.mobilePlates?.advance(map,actor,scale);
     }
-    if(external)return;
+    if(external){clearDirections();return;}
     if(boarded){
       if(boarded.form==='propeller'){
         seatTicks++;
@@ -1061,6 +1077,19 @@ export function createPlateGame(canvas, options={}) {
       {...held,stick:stick??(turnInput?turnStick:null),jump:edges.jump,dive:edges.dive,teleport:edges.teleport,dash:edges.dash,
        jumpHeld:held.jump||edges.jump,diveHeld:held.dive||edges.dive,
        shoot:edges.shoot,shootHeld:held.shoot,switchMode:edges.switchMode};
+    if(controller==='play' && !playbackScript && manualDrive()){
+      // One chord per accepted blend. A blocked terrain/turn admission
+      // reaches neither this point nor the queue. Holding adds no presses.
+      if(!actor.motion?.scanLength)admittedChord=directions.takeChord();
+      if(admittedChord){
+        if(admittedChord.left || admittedChord.right){
+          input.left=!!admittedChord.left;input.right=!!admittedChord.right;
+        }
+        if(admittedChord.forward || admittedChord.backward){
+          input.forward=!!admittedChord.forward;input.backward=!!admittedChord.backward;
+        }
+      }
+    }else clearDirections();
     if(turnInput && controller==='play'){
       for(const action of ['left','right','forward','backward','clutch'])input[action] ||= edges[action];
     }

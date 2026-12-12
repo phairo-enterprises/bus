@@ -1,3 +1,4 @@
+import {createMarbleMotion,peerFinish} from './marble-motion.js';
 import {createCourtyardStage} from './courtyard-stage.js';
 import {createTerrainMarkBatch} from './terrain-mark-batch.js';
 import {createBounceLighting} from './bounce-lighting.js';
@@ -12,7 +13,7 @@ import {createDistantActorView} from './distant-actor-view.js';
 import {eyeHeading,bankFromDrag} from './avatar-eye.js';
 import {createCommaRoadLines} from './comma-road-lines.js';
 import {createDrivingTrailPass} from './driving-trail-pass.js';
-import {cameraModes,createCameraViewState,createFollowCameraHeight,applyNearEndpoint,shoulderZoomPivot,stabilizeFollowFrame,setSecondViewEye,secondViewZoom,hasFollowHeight,avatarCrownHeight,projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,avatarScreenFootprint,createDrawingCamera,cameraBasis} from './plate-camera.js';
+import {pixelPose,applyCameraFraction,defaultFollowLift,cameraModes,createCameraViewState,createFollowCameraHeight,applyNearEndpoint,shoulderZoomPivot,stabilizeFollowFrame,setSecondViewEye,secondViewZoom,hasFollowHeight,avatarCrownHeight,projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,avatarScreenFootprint,createDrawingCamera,cameraBasis} from './plate-camera.js';
 import {actorInks} from './actor-inks.js';
 import {ZERO_CAST} from './zero-cast.js';
 import {buildTeleportPads} from './zero-pad-mesh.js';
@@ -32,7 +33,7 @@ import {graphicsEdition} from './graphics-edition.js';
 import {createPlateFields, PLATE_UNITS_PER_METRE} from './plate-fields.js?v=void-20261202-1';
 import {createNearFieldPass,depthPreservingHook,surfacePassHook, NEAR_FIELD_LAYER} from './near-field-pass.js?v=bd36c08648c5';
 import {PLATE_HZ, BASIS_SCALE} from './plate-movement.js?v=void-20261202-1';
-import {buildCourt, court} from './arcade-court.js?v=void-20261202-1';
+import {buildCourt} from './arcade-court.js?v=void-20261202-1';
 import {buildWorkshopMeshes} from './workshop-geometry.js';
 import {buildWorldLandmarks} from './world-landmarks.js?v=void-20261202-1';
 import {buildAxiomWorld} from './axiom-world.js';
@@ -45,7 +46,6 @@ import {cabinetBodies,cabinetGlass,mountCabinetBody,cabinetScreenAspect as logoA
 import {buildArcadeDistrict,cockpitBody} from './arcade-district.js';
 import {arcadeColors,arcadeFinish,courtyardFinish,originalCourtyard,courseColors,sceneColors,stageColors,tesseractLook} from './arcade-palette.js';
 import {createCameraAim} from './camera-aim.js';
-import {defaultFollowLift} from './plate-camera.js';
 import {createObservationCamera,createProofCourseCamera,pullBackToOverview} from './observation-camera.js';
 import {createVisionVolume,visionWallRadius} from './vision-volume.js';
 import {createAvatarDepth,updateDisplayProgram} from './avatar-depth.js';
@@ -54,7 +54,7 @@ import {addHollowSoulFloor} from './hollow-soul-floor.js';
 import {createHollowSoulTraveler} from './hollow-soul-traveler.js';
 import {buildBonusScene,buildBonusEntrance,bonusCameraStations,createBonusTraveler} from './bonus-scene.js';
 import {bonusEntrance} from './bonus-gallery.js';
-import {plateFloorAt,supportBelow} from './tectonic-plates.js?v=void-20261202-1';
+import {supportBelow} from './tectonic-plates.js?v=void-20261202-1';
 
 // Plate maps supply positions in world pixels, with positive y downward.
 // Height is negative map y. The plate also carries feet and vision origins
@@ -268,7 +268,7 @@ export function createEyeSurfacePass(T,stage,depth,eye,bindRimMaterial){
   };
 }
 
-export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, canControl=()=>true, mouseTurn=()=>1,inspectHologram,turnAvatar,eyeBasis,zoomControl,onFrameVertices,transientView}={}) {
+export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, canControl=()=>true, mouseTurn=()=>1,cameraSmoothing=()=>false,inspectHologram,turnAvatar,eyeBasis,zoomControl,onFrameVertices,transientView}={}) {
   const T = globalThis.THREE;
   if (!T) return null;
   const preference=gpuPreference();
@@ -515,6 +515,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const peers=new Map();
   const occupants=createPlateOccupants(T);
   const distantActors=createDistantActorView();
+  const marbleMotion=createMarbleMotion();
   const roomMarkers=new Map();
   const mobileMeshes=new Map();
   let drawHousing;
@@ -547,7 +548,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
         peers.set(peer.id,body);
       }
       const tint=peerTint(peer),ghost=Boolean(peer.ghost);
-      Object.assign(body.userData.plateOccupant,{plateId:peer.plateId,tint,ghost});
+      Object.assign(body.userData.plateOccupant,{plateId:peer.plateId,tint,ghost,
+        finish:state.mapId==='backup-strats'?peerFinish(peer):undefined});
       body.children[0].material=avatarMaterial(T,own,tint,ghost);
       body.position.set(peer.x,-peer.y,peer.z);
       badges.update(body,peer);
@@ -874,7 +876,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     monitor.screen.scale.x=Math.min(monitor.width,monitor.width/logoAspect*aspect);
     monitor.screen.scale.y=monitor.screen.scale.x/aspect;
   }
-  let yaw=.32,pitch=.20,arrival=null,lastTick=null,lastZ=null;
+  let yaw=.32,pitch=.20,arrival=null;
   const right={rightX:BASIS_SCALE,rightZ:0};
   let basisYaw;
   function movementBasis(mapId,gameArrival) {
@@ -890,7 +892,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     return right;
   }
   const center=new T.Vector3();
-  let previousWidth=0,previousHeight=0,previousScale=0,lastX=null,aimX=0,aimY=0,aimZ=0;
+  let previousWidth=0,previousHeight=0,previousScale=0,framed=false;
   function orbit(dx,dy,body=false,bank=0) {
     if(!dx && !dy && !bank)return;
     if(inspectHologram?.(dx,dy))return;
@@ -1000,7 +1002,10 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   for (const type of ['pointerup','pointercancel','lostpointercapture']) canvas.addEventListener(type,release);
   function draw(state,options={}) {
     if(disposed || !state?.map || !state.actor) return;
-    const {map,actor}=state;
+    const {map,actor:source}=state;
+    const actor=fields.outerComparison() || options.newsroomExpanded ? source : pixelPose(source);
+    const smooth=cameraSmoothing();
+    if(actor!==source)state={...state,actor};
     if(state.commaRoad && !commaRoad)commaRoad=createCommaRoadLines(T,scene);
     commaRoad?.update(state.commaRoad?.actor,state.commaRoad?.preview);
     courseCamera.selectMap(map);
@@ -1018,6 +1023,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     if(!w || !h) return;
     submissions.begin();
     fields.beginFrame(undefined,options.displayGap);
+    try{
     const reset=stageId!==map.id;
     const residency=map.space?.courtyardResidency;
     const layout=map.room?.signature ?? map.worldLayout?.signature;
@@ -1030,9 +1036,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       }else build(state,options.cabinetStills);
     }
     const hub=map.id==='backup-strats', actorZ=actor.z??0;
-    const floor=map.room?.floor??map.space?.floor??court.floor;
     const support=map.space?.plates ? supportBelow(map,actor) : null;
-    const surface=support?plateFloorAt(support,actor.x,actorZ):map.space?.plates?null:floor;
     if (updateActivity) updateActivity(state.worldActivity?.completedGates??0,state.worldActivity,actor);
     updateArcade?.(state.arcadeRide);
     updateTutorial?.(state.tutorialFrame);
@@ -1056,9 +1060,9 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const recenter=resetFraming;
     if (!inspecting && (reset || arrived || recenter)) {
       if(!courseCamera.takeReturnPose(map.id)){
-        if(!map.cabinetExhibit || lastX===null || recenter)
+        if(!map.cabinetExhibit || !framed || recenter)
           yaw=spatialStage ? Math.atan2(-actor.lookX,-actor.lookZ)+(state.arrival?0:.13) : .32;
-        if (lastX===null || recenter) pitch=spatialStage ? .35 : .20;
+        if (!framed || recenter) pitch=spatialStage ? .35 : .20;
       }
       arrival=state.arrival;
       resetFraming=false;
@@ -1068,7 +1072,6 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       yaw=eyeHeading(actor)+Math.PI;
       pitch=-(actor.lookPitch??0);
     }
-    const snap=reset||arrived||recenter||lastX===null||Math.hypot(actor.x-lastX,actorZ-lastZ)>100||options.reducedMotion;
     const followHub=spatialStage && ['follow','close','wide'].includes(view);
     const portrait=w/h<.85;
     const advance=followHub?(portrait?84:64):0;
@@ -1079,15 +1082,9 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const followLift=defaultFollowLift(distance-advance,fov,zoom,followHub?44:spatialStage?12:16);
     const targetX=actor.x-Math.sin(yaw)*advance, targetZ=actorZ-Math.cos(yaw)*advance;
     const avatarCenter=-actor.y+16;
-    const aboveSurface=surface===null ? 0 : Math.max(0,surface-actor.y);
-    const courtAim=avatarCenter+followLift-Math.min(followLift,aboveSurface*.28);
-    const targetY=followHub ? courtAim : hasFollowHeight(view)?avatarCenter+followLift:-actor.y+(spatialStage?28:32);
-    // The simulation tick clock gives the same tracking delay at 30 and 120 Hz.
-    const ticks=Math.max(0,state.tick-(lastTick??state.tick));
-    const blend=snap ? 1 : 1-Math.exp(-ticks/(PLATE_HZ*.055));
+    const targetY=hasFollowHeight(view)?avatarCenter+followLift:-actor.y+(spatialStage?28:32);
     if(!inspecting){
-      aimX+=(targetX-aimX)*blend; aimY+=(targetY-aimY)*blend; aimZ+=(targetZ-aimZ)*blend;
-      lastTick=state.tick; lastX=actor.x; lastZ=actorZ;
+      framed=true;
       shot=view==='director'?findShot(actor.x,actor.y,actorZ):null;
     }
     // Preserve a usable horizontal span on tall screens; a fixed vertical
@@ -1099,7 +1096,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const levelFollow=hasFollowHeight(view) && followHeight.sightline!=='elevated';
     const orbitPitch=levelFollow?framePitch:followHeight.orbitPitch(view,zoom,framePitch,distance,followLift);
     const cp=Math.cos(orbitPitch);
-    center.set(aimX,aimY,aimZ);
+    center.set(targetX,targetY,targetZ);
     let viewYaw=yaw;
     if (!inspecting && shot) {
       const stationAngle=yaw-.95;
@@ -1112,7 +1109,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       camera.position.set(actor.x,inspecting?avatarCenter:avatarCrownHeight-actor.y,actorZ);
       center.set(actor.x+Math.sin(look)*cp*60,camera.position.y-Math.sin(framePitch)*60,actorZ+Math.cos(look)*cp*60);
     } else if(view==='free') {
-      viewYaw=observer.frame(camera,center,actor,w,h,zoom,visionWallRadius(map),options.overviewRatio);
+      viewYaw=observer.frame(camera,center,actor,w,h,zoom,visionWallRadius(map),options.overviewRatio,smooth);
     } else {
       if(levelFollow)center.set(actor.x,avatarCrownHeight-actor.y,actorZ);
       const arm=levelFollow?distance-advance:distance;
@@ -1139,12 +1136,13 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     }
     if(!inspecting && !options.program && (view==='first' || hasFollowHeight(view)))
       applyNearEndpoint(camera,zoom,followHeight.nearEndpoint,state.equipment?.barrel);
+    if(smooth)applyCameraFraction(camera,source,actor,view,shot);
     let closeRail=null;
     if(options.drawMap && zoom>secondViewZoom && (view==='first' || hasFollowHeight(view))){
       const follow=spatialStage,arm=view==='first' && follow?Math.max(376,255/Math.max(.34,w/h)):distance;
       const ahead=follow?(portrait?84:64):0,level=followHeight.sightline!=='elevated';
       closeRail={arm:level?arm-ahead:arm,advance:level?0:ahead,
-        lift:level?16:follow?44-Math.min(44,aboveSurface*.28):16,
+        lift:level?16:follow?44:16,
         neutralPitch:level?0:followHeight.orbitPitch('follow',secondViewZoom,0,arm,follow?44:16),
         sightline:followHeight.sightline};
     }
@@ -1204,7 +1202,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     }
     const requestedScope = options.program ? state.observationAvatar : scopeBody;
     const scope = requestedScope && requestedScope.mapId===stageId && Number.isFinite(requestedScope.x) &&
-      Number.isFinite(requestedScope.y) && [-1,1].includes(requestedScope.facing) ? requestedScope : null;
+      Number.isFinite(requestedScope.y) && [-1,1].includes(requestedScope.facing) ? (fields.outerComparison()?requestedScope:pixelPose(requestedScope)) : null;
     if (scope) {
       if (!scopeAvatar) {
         scopeAvatar=createGravyAvatar(T,own);
@@ -1221,7 +1219,11 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const ratio=worldPixelRatio(w,h,globalThis.devicePixelRatio,maxDisplaySide);
     // Use the display projection once. Panorama sources do not own the
     // shell, and diagnostic cube faces share the same physical transform.
-    if(eyeBody.mesh.visible)eyeBody.update(actor,volume.origin,eyeOpacity,avatarDisplayScale(insetAnchor,ratio),camera);
+    // Follow the last travel axis even while first person hides the shell.
+    const shell=hub && !fields.outerComparison() && !inspecting?marbleMotion(source,actor,state.arrival):actor;
+    if(eyeBody.mesh.visible){
+      eyeBody.update(shell,volume.origin,eyeOpacity,avatarDisplayScale(insetAnchor,ratio),camera);
+    }
     if(w!==previousWidth||h!==previousHeight||ratio!==previousScale) {
       renderer.setDrawingBufferSize(w,h,ratio);
       previousWidth=w; previousHeight=h; previousScale=ratio;
@@ -1242,6 +1244,11 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     }
     fields.update(actor,state.tick/PLATE_HZ,camera,scope,volume.radiusMetres());
     occupants.update(peers,fields.activePlateSnapshots(),camera,canvas.height*.5*Math.abs(camera.projectionMatrix.elements[5]),fields.outerComparison());
+    if(hub && !fields.outerComparison())for(const body of peers.values()){
+      const {finish,tint,ghost}=body.userData.plateOccupant;
+      const sprite=body.children[0];
+      if(finish && sprite.layers.mask & (1<<NEAR_FIELD_LAYER))sprite.material=avatarMaterial(T,own,tint,ghost,finish);
+    }
     screenView.update(camera);
     for(const monitor of screens){
       if((monitor.group.layers.mask & (1 | (1<<NEAR_FIELD_LAYER))) && screenView.intersects(monitor.pane))updateScreen(monitor);
@@ -1254,7 +1261,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const cssOpacity=visionOpacity===1?'':String(visionOpacity);
     if(canvas.style.opacity!==cssOpacity)canvas.style.opacity=cssOpacity;
     if(visionOpacity===0){
-      signage.draw(camera,state,screens,w,h,false,visiblePoint);fields.endFrame();submissions.finish();return;
+      signage.draw(camera,state,screens,w,h,false,visiblePoint);return;
     }
     const lens=drawingCamera(camera,zoomAnchor);
     const detached=camera.position.distanceToSquared(volume.origin)>.01;
@@ -1332,8 +1339,10 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       }
     }
     signage.draw(camera,state,screens,w,h,hub && !options.program && !options.mapPrimary,visiblePoint);
-    fields.endFrame();
-    submissions.finish();
+    }finally{
+      fields.endFrame();
+      submissions.finish();
+    }
   }
   let commaRoad;
   const trailPass=createDrivingTrailPass(T,canvas,{renderer,maxDisplaySide,resizeGpu(w,h,ratio){
@@ -1370,7 +1379,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     for(const resource of fixed) resource.dispose();
     renderer.dispose();
   }
-  return {draw,drawDrivingTrail,orbit,fly:(...motion)=>observer.fly(...motion),selectCameraMap:courseCamera.selectMap,destroy,viewState,overviewProgress:()=>overviewProgress,viewAngles:()=>[lensState.view,yaw,pitch,lensState.zoom,pins[stageId],observer.revision,scopeBody,resetFraming,followHeight.at(lensState.zoom),followHeight.sightline,followHeight.nearEndpoint],frameSource:()=>canvas,setView,setZoom,setCameraHeight,setLevelFollow:followHeight.setLevel,setSightline:followHeight.setSightline,setNearEndpoint:followHeight.setNearEndpoint,resetView,fields,toggleObserver,movementBasis,
+  return {draw,drawDrivingTrail,orbit,fly:(...motion)=>observer.fly(...motion),selectCameraMap:courseCamera.selectMap,destroy,viewState,overviewProgress:()=>overviewProgress,viewAngles:()=>[lensState.view,yaw,pitch,lensState.zoom,pins[stageId],observer.revision,scopeBody,resetFraming,followHeight.at(lensState.zoom),followHeight.sightline,followHeight.nearEndpoint,cameraSmoothing()],frameSource:()=>canvas,setView,setZoom,setCameraHeight,setLevelFollow:followHeight.setLevel,setSightline:followHeight.setSightline,setNearEndpoint:followHeight.setNearEndpoint,resetView,fields,toggleObserver,movementBasis,
     actorLighting:bounceLighting.inspect,
     get cameraInputRevision(){return cameraInputRevision;},
     newsroomAt:(x,y)=>pickCabinet(x,y,true),setCinematic:active=>lensState.setCinematic(active),

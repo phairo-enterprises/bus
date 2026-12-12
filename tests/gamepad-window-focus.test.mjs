@@ -17,6 +17,18 @@ test('standard gamepad look is independent of walking and clutch and filters sti
   assert.deepEqual([read().lookX,read().lookY], [0,0]);
 });
 
+test('L3 holds Crawl independently of steering, dash, menu and clutch',()=>{
+  const pad={mapping:'standard',axes:[0,-1,0,0],buttons:[]};
+  const read=()=>sampleStandardGamepad({getGamepads:()=>[pad]});
+  pad.buttons[10]={pressed:true};
+  const state=read();
+  assert.ok(state.crawl && state.forward);
+  assert.ok(!state.clutch && !state.dash && !state.start);
+  pad.buttons[10].pressed=false;
+  pad.buttons[6]={pressed:true};
+  assert.ok(!read().crawl && read().clutch);
+});
+
 function fixture() {
   let focused = true;
   const window = new EventTarget();
@@ -76,6 +88,17 @@ test('a hidden tab needs no background frame or blur event to suppress held butt
   assert.deepEqual(pressed(), []);
   keys.start = true;
   assert.deepEqual(pressed(), ['start']);
+});
+
+test('a held Crawl needs a fresh press after focus loss',()=>{
+  const {keys,pressed,focus}=fixture();
+  keys.crawl=true;
+  assert.deepEqual(pressed(),['crawl']);
+  focus(false);focus(true);
+  assert.deepEqual(pressed(),[]);
+  keys.crawl=false;pressed();
+  keys.crawl=true;
+  assert.deepEqual(pressed(),['crawl']);
 });
 
 test('a held clutch stays released on refocus while a fresh jump is accepted', () => {

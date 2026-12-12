@@ -39,6 +39,12 @@ test('Camera settings select the shoulder sightline, restore it on reload and pr
   const sight='Third-person sightline',height='Third-person height at this zoom';
   open();
   assert.equal(controls.has('Main view fisheye'),false);
+  assert.equal(controls.get('Camera smoothing').select.value,'off');
+  choose('Camera smoothing','on');
+  assert.equal(preferences.cameraSmoothing,true);
+  open();assert.equal(controls.get('Camera smoothing').select.value,'on');
+  choose('Camera smoothing','off');
+  assert.equal(preferences.cameraSmoothing,false);
   assert.equal(controls.get('Mouse pointer over world').select.value,'show');
   choose('Mouse pointer over world','hide');
   assert.equal(preferences.hideWorldPointer,true);

@@ -103,7 +103,8 @@ for(const [name,createRenderer] of [['WebGL',createPlateRenderer],['Canvas',crea
     }
     const turns=[];
     let scopeOpen=false,scopePower=2;
-    const renderer=createRenderer(canvas,{turnAvatar:(...angles)=>{turns.push(angles);return true;},
+    let smooth=false;
+    const renderer=createRenderer(canvas,{cameraSmoothing:()=>smooth,turnAvatar:(...angles)=>{turns.push(angles);return true;},
       zoomControl:{read:()=>scopeOpen?scopePower:renderer.viewState().zoom,
         set:value=>{if(scopeOpen)scopePower=value;else renderer.setZoom(value);}}});
     const check=(view,zoom)=>{
@@ -150,6 +151,7 @@ for(const [name,createRenderer] of [['WebGL',createPlateRenderer],['Canvas',crea
 
     checkFollowHeights(renderer,canvas);
     checkFollowRegistration(renderer,canvas,name,t);
+    checkPixelSteps(renderer,canvas,enabled=>{smooth=enabled;});
     scopeOpen=true;
     const worldZoom=renderer.viewState().zoom;
     canvas.dispatchEvent(Object.assign(new Event('wheel',{cancelable:true}),{deltaMode:0,deltaY:-100}));
@@ -318,4 +320,38 @@ function checkFollowHeights(renderer,canvas){
   renderer.setLevelFollow(false);
   assert.ok(pose(1,0).pos.y>crown.y);
   assert.deepEqual(actor,body);
+}
+
+// Stop at the renderer's camera callback, after the real rail and clipping math.
+function checkPixelSteps(renderer,canvas,setSmoothing){
+  canvas.clientWidth=1000;
+  const map={id:'pixel-probe',space:{floor:100},spawn:[20,100],platforms:[]};
+  const actor={x:20,y:100,z:-1,lookX:0,lookZ:1,lookPitch:0,lookRoll:0,facing:1};
+  const state={mapId:map.id,map,actor,mode:'play',tick:0,devices:[],arrival:4};
+  const observed=new Error('measured');
+  function frame(x,y,z){
+    Object.assign(actor,{x,y,z});
+    state.tick++;
+    let eye,pose;
+    assert.throws(()=>renderer.draw(state,{wakeMap:true,observeCabinet(view,camera){
+      eye=camera.position.clone();pose=view.actor;throw observed;
+    }}),error=>error===observed);
+    assert.deepEqual([actor.x,actor.y,actor.z],[x,y,z]);
+    assert.deepEqual([pose.x,pose.y,pose.z],[Math.floor(x),Math.floor(y),Math.floor(z)]);
+    return eye;
+  }
+  for(const mode of ['follow','close','wide','first','free']){
+    renderer.setView(mode);setSmoothing(false);
+    const base=frame(20,100,-1);
+    const fraction=4095/4096;
+    assert.deepEqual(frame(20+fraction,100+fraction,-1+fraction),base,mode+' holds until crossing');
+    const step=frame(21,99,0);
+    assert.ok(step.sub(base).distanceTo(new three.Vector3(1,1,1))<1e-8,mode+' jumps without lag or compensation');
+    assert.deepEqual(frame(20,100,-1),base);
+    setSmoothing(true);
+    const raw=frame(20.25,100.5,-.25);
+    assert.ok(raw.sub(base).distanceTo(new three.Vector3(.25,-.5,.75))<1e-8,mode+' opt-in moves lens only');
+    setSmoothing(false);
+    assert.deepEqual(frame(20.25,100.5,-.25),base);
+  }
 }

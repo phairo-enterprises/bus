@@ -2,7 +2,7 @@
 window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKeys,keyFor,editBoard,changed}) {
   const win=doc.defaultView;
   const directions=['up','left','down','right'];
-  const common=[...directions,'jump','dash','use','warp','recall','dive','clutch','camera','zoomIn','zoomOut','mapFocus','mapVisibility','pushMuseum','launch'];
+  const common=[...directions,'jump','dash','use','warp','recall','dive','clutch','crawl','camera','zoomIn','zoomOut','mapFocus','mapVisibility','pushMuseum','launch'];
   const groups={
     entrance:['Entrance',[]],arcade:['Courtyard',common],
     flight:['Free camera',[...directions,'jump','dive','camera','zoomIn','zoomOut','mapFocus','mapVisibility']],
