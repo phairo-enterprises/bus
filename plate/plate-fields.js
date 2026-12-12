@@ -197,11 +197,9 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
       const {object,position,min,max} = entry;
       const cabinet=object.cabinetLod;
       if(cabinet)object.selectCabinetBody(actor,reference?Infinity:lodDistance(cabinet.key,cabinet.defaultMetres)*unit,scope,reference);
-      entry.capturedPosition=null; entry.capturedTime=-Infinity;
-      bounds.copy(borders.bounds(object));
-      position.setFromMatrixPosition(object.matrixWorld);
-      min.copy(bounds.min).sub(position);
-      max.copy(bounds.max).sub(position);
+      // Border boxes are stable until the next refresh. Keep the live box
+      // read-only, including across the nearer optical and survey passes.
+      const bounds=borders.bounds(object);
       entry.shown=object.visible;
       for(let parent=object.parent;entry.shown && parent && parent!==stage;parent=parent.parent)entry.shown=parent.visible;
       let metres = Infinity, nearest = 0, workshopMetres=Infinity;
@@ -255,6 +253,11 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
       if (band === 'far')farCount++;
       if (band === 'far' && !originalFar) {
         if (!entry.shown) continue;
+        // Only panorama entries need object-relative bounds and a capture pose.
+        entry.capturedPosition=null;entry.capturedTime=-Infinity;
+        position.setFromMatrixPosition(object.matrixWorld);
+        min.copy(bounds.min).sub(position);
+        max.copy(bounds.max).sub(position);
         if(borders.admits(object))handoffs.push(entry);
         field.count++;
         panorama.observe(field,entry,bounds);
