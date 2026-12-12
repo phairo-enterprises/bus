@@ -1,4 +1,4 @@
-import {COMMA_DIRECT_ORIGIN, isCommaLocalOrigin} from './comma-input.js';
+import {COMMA_DIRECT_ORIGIN, deliverCommaInput, isCommaLocalOrigin} from './comma-input.js';
 import {importTrailStream} from './comma-trail-import.js';
 import {cleanPreview, parseTrailChunk, trailObservationContext} from './comma-trail-store.js';
 import {appendDrivingChunk, exportDrivingReplay, importDrivingFile, listDrivingSegments, readDrivingPages, readDrivingSamples} from './comma-replay-client.js';
@@ -120,9 +120,9 @@ export async function receivePairedDrive(data){
   const chunk=parseTrailChunk(data.chunk);
   const age=Date.now()-data.observedAtMs;
   const fresh=data.live===true && Number.isSafeInteger(data.observedAtMs) && age>=0 && age<=1500;
-  if(fresh)document.dispatchEvent(new CustomEvent('wf-comma-input',{detail:{
-    trip:chunk.trip,segment:chunk.segment,sample:chunk.samples.at(-1),preview:cleanPreview(data.preview)
-  }}));
+  if(fresh)deliverCommaInput(document,{
+    trip:chunk.trip,segment:chunk.segment,sample:chunk.samples.at(-1),preview:cleanPreview(data.preview),observedAtMs:data.observedAtMs
+  });
   const handoff = trailObservationContext(data);
   if (typeof data.live === 'boolean') handoff.live = data.live;
   return {chunk,fresh,result:await appendDrivingChunk(data.chunk, {handoff})};

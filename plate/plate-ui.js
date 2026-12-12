@@ -73,6 +73,8 @@ import {createRestaurantOrders} from './restaurant-orders.js';
 import {createFoodCustodyPanel} from './food-custody-panel.js';
 import {createDrivingSession, vehicleDetailText} from './comma-trail-session.js';
 import {attachCommaInput,isCommaLocalOrigin,COMMA_DIRECT_ORIGIN} from './comma-input.js';
+import {watchLiveCar,carSignalText} from './live-car.js';
+import {discoverPairedCar} from './pass-app-connection.js';
 import {createRouteImportPanel} from './route-import-panel.js';
 import {createWorldSandbox,sandboxPanel} from './world-sandbox.js';
 import {createLocalDemoSave} from './local-demo-save.js';
@@ -712,16 +714,51 @@ function openDrivingTrails(){
 }
 // The normal control deck always drives the manual sphere. Following the car
 // leaves that deck parked until the player takes control of the second avatar.
-let driveButtons=null, manualSpawned=false;
-const quickDrive=button('Control second avatar',()=>changeDriving({manual:!game.driving.manual}),'action');
+let driveButtons=null, manualSpawned=false,carFeed=null,pairedCar=null,requestedCar=false;
+const quickDrive=button('View Car',()=>{
+  if(carFeed?.state==='permission')return carFeed.authorize();
+  if(!game.driving.manual)return changeDriving({manual:true});
+  viewCar();
+},'action');
 quickDrive.id='driving-avatar-switch';quickDrive.hidden=true;
 const drivingReadout=tex('output','');
 drivingReadout.id='driving-vehicle-readout';drivingReadout.hidden=true;
-root.append(quickDrive,drivingReadout);
+const driveHud=document.createElement('div');
+driveHud.id='driving-controls';
+driveHud.append(quickDrive,drivingReadout);root.append(driveHud);
 let controlsKey='';
 
+function applyCarReading(){
+  const current=carFeed.current,d=game.driving;
+  if(!current)d.markStale();
+  else if(requestedCar || d.pose){
+    const wasManual=d.manual;
+    if(game.acceptVehicleInput(current,world.live())){
+      if(wasManual && !d.manual){releaseInputs();world.clear();game.clearInput();}
+      if(requestedCar){
+        requestedCar=false;
+        if(d.manual)changeDriving({manual:false});
+      }
+    }
+  }
+  updateDrivingControls();
+}
+function viewCar(){
+  if(!carFeed?.active || !game.driving.enabled)return;
+  if(pairedCar){
+    try{pairedCar();}catch(error){toast(error.message);return;}
+  }
+  closeDialog();
+  if(game.mapId!==hubId)enter(hubId);else takeControl();
+  requestedCar=true;
+  applyCarReading();
+  if(game.driving.pose && game.driving.fresh && requestedCar){
+    requestedCar=false;changeDriving({manual:false});
+  }
+}
 function changeDriving(change) {
   const driving=game.driving,startedManual=driving.manual;
+  if(change.car===false || change.manual===true)requestedCar=false;
   game.driving.configure(change);
   if(driving.manual!==startedManual){
     releaseInputs();world.clear();game.clearInput();
@@ -738,29 +775,34 @@ function changeDriving(change) {
 function updateDrivingControls() {
   const d=game.driving;
   const available=d.enabled && Boolean(d.pose);
-  const visible=available && shellActive() && !panel.open && game.mapId===hubId && !isHollowSoul() && !reviveActive();
-  if(quickDrive.hidden===visible)quickDrive.hidden=!visible;
-  const readout=visible && d.fresh && d.details && d.reading ? vehicleDetailText(d.reading) : '';
+  const state=carFeed?.state??'idle',canView=Boolean(carFeed?.current),permission=state==='permission';
+  const visible=d.enabled && shellActive() && game.mapId===hubId && !isHollowSoul() && !reviveActive();
+  const action=visible && (permission || canView || !d.manual || Boolean(pairedCar)&&!requestedCar);
+  if(quickDrive.hidden===action)quickDrive.hidden=!action;
+  const detailText=d.fresh && d.details && d.reading ? vehicleDetailText(d.reading) : '';
+  const signal=carSignalText(state) || (requestedCar?'Waiting for live motion':pairedCar?'Paired Comma':'');
+  const readout=visible?[signal,detailText].filter(Boolean).join(' · '):'';
   if(drivingReadout.textContent!==readout)drivingReadout.textContent=readout;
   if(drivingReadout.hidden===Boolean(readout))drivingReadout.hidden=!readout;
-  const label=d.manual?'Turn off second avatar':'Control second avatar';
-  if(quickDrive.textContent!==label)quickDrive.textContent=label;
+  const label=d.manual?'View Car':'Control second avatar';
+  const quick=permission?'Allow Comma Wi-Fi':label;
+  if(quickDrive.textContent!==quick)quickDrive.textContent=quick;
   if(!driveButtons || !driveButtons.root.isConnected)return;
   const summary=d.details?vehicleDetailText(d.reading):'';
-  const key=[d.enabled,d.manual,d.details,d.fresh,available,summary].join('/');
+  const key=[d.enabled,d.manual,d.details,d.fresh,available,signal,summary].join('/');
   if(controlsKey===key)return;
   controlsKey=key;
   const {car,second,details,status,reading}=driveButtons;
   car.textContent=d.enabled?'Turn car mode off':'Turn car mode on';car.setAttribute('aria-pressed',String(d.enabled));
-  second.textContent=label;second.disabled=!available;second.setAttribute('aria-pressed',String(d.manual));
+  second.textContent=label;second.disabled=!available&&!canView;second.setAttribute('aria-pressed',String(d.manual));
   details.textContent=d.details?'Hide vehicle details':'Show vehicle details';details.setAttribute('aria-pressed',String(d.details));
-  const message=!d.enabled?'Car input off':d.fresh?'Receiving car motion':available?'Waiting for fresh car motion':'Waiting for a connected comma';
+  const message=!d.enabled?'Car input off':signal||'Waiting for a connected Comma';
   status.textContent=message+(available?(d.manual?' · Controlling second avatar':' · Following car avatar'):' · Manual avatar available');
   reading.hidden=!d.details;reading.textContent=summary;
 }
 function openCarMode() {
   const car=button('',()=>changeDriving({car:!game.driving.enabled}));
-  const second=button('',()=>{changeDriving({manual:!game.driving.manual});closeDialog();});
+  const second=button('',()=>{if(game.driving.manual)return viewCar();changeDriving({manual:true});closeDialog();});
   const details=button('',()=>changeDriving({details:!game.driving.details}));
   const status=tex('p',''),reading=tex('p','');
   const controls=list(status,car,second,details,reading);
@@ -4188,15 +4230,14 @@ function openEntry() {
   }
 }
 if(!program){
-  document.addEventListener('wf-comma-input',event=>{
-    const first=!game.driving.pose,wasManual=game.driving.manual;
-    if(!game.acceptVehicleInput(event.detail,world.live()))return;
-    if(first && game.getState().mode==='demo' && shellActive())takeControl();
-    if(wasManual && !game.driving.manual){releaseInputs();world.clear();game.clearInput();}
-    updateDrivingControls();
-  });
-  document.addEventListener('wf-comma-stale',()=>{game.driving.markStale();updateDrivingControls();});
-  attachCommaInput(window,{enabled:game.driving.enabled,details:game.driving.details});
+  const config={enabled:game.driving.enabled,details:game.driving.details};
+  carFeed=watchLiveCar(window,config);
+  document.addEventListener('max-car-state',applyCarReading);
+  document.addEventListener('shellstatechange',updateDrivingControls);
+  document.addEventListener('max-view-car',viewCar);
+  if(commandBoard)discoverPairedCar(window,connect=>{pairedCar=connect;updateDrivingControls();});
+  attachCommaInput(window,config);
+  updateDrivingControls();
 }
 document.addEventListener('max-plate-entry',openEntry);
 document.addEventListener('max-text-world',()=>{if(!program)openTextWorld();});

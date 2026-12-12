@@ -4,6 +4,31 @@ import {createPhoneHandoffLink} from './comma-phone-handoff.js';
 
 const item=(id,label,run)=>({id,label,run});
 let connection;
+// A validated opener can advertise the live hint without sending any drive.
+// The first View Car click authorizes the existing paired transfer.
+export function discoverPairedCar(browser,available){
+  const url=browser.location;
+  if(url.origin!=='https://backupstrats.com'||new URLSearchParams(url.search).get('open')!=='comma')return;
+  const embedded=new URLSearchParams(url.hash.slice(1)).get('mode')==='embedded' && browser.parent!==browser;
+  const pair=localPair(url.hash,embedded?browser.parent:browser.opener);
+  if(!pair||pair.opener.closed)return;
+  function receive(event){
+    const msg=event.data,caps=msg?.capabilities;
+    if(event.source!==pair.opener || event.origin!==pair.origin || msg?.pair!==pair.pair ||
+        msg.type!=='wf.comma.capabilities' || caps?.schema!=='wf.comma.capabilities.v1' ||
+        caps.transport!=='bridge' || caps.chunk?.schema!=='wf.comma.trail.v1' ||
+        caps.chunk.ack!==true || caps.chunk.liveHintMs!==1500)return;
+    browser.removeEventListener('message',receive);
+    available(()=>{
+      const source=pairedSource();
+      if(source.pair?.opener!==pair.opener || source.pair.origin!==pair.origin || source.pair.pair!==pair.pair)
+        throw Error('Reopen MAX from the Comma Wi-Fi page.');
+      if(!source.active)source.toggle();
+    });
+  }
+  browser.addEventListener('message',receive);
+  pair.opener.postMessage({type:'wf.comma.discover',pair:pair.pair},pair.origin);
+}
 function pairedSource(){
   if(connection)return connection;
   const embedded=new URLSearchParams(location.hash.slice(1)).get('mode')==='embedded' && window.parent!==window;
@@ -26,7 +51,11 @@ function pairedSource(){
   });
   connection={pair,handoff,get active(){return active;},get status(){return status;},
     toggle(){
-      if(active){active=false;generation++;status='Phone link disconnected.';return;}
+      if(active){
+        active=false;generation++;status='Phone link disconnected.';
+        document.dispatchEvent(new CustomEvent('wf-comma-stale',{detail:{reason:'disconnected'}}));
+        return;
+      }
       if(!pair || pair.opener.closed)throw Error('Reopen the game from the Comma Wi-Fi page.');
       active=true;generation++;status='Waiting for a drive from '+pair.origin;send('wf.comma.ready');
     }};
