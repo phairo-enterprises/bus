@@ -2321,3 +2321,109 @@ test('mounted Search still focuses the same held field across an unrelated updat
   assert.equal(f.search.active,false);assert.ok(f.doc.activeElement===f.draft);
   assert.equal(f.draft.value,'Draft message');assert.deepEqual(f.keys,[]);
 });
+
+function widgetWindow(f,width,height){
+  f.root.clientWidth=f.win.innerWidth=width;
+  f.root.clientHeight=f.win.innerHeight=height;
+  f.win.emit('resize');
+}
+
+function widgetDrag(f,group,dx,dy,grip=false,detour=false){
+  const target=grip?group.querySelector('.cb-widget-grip'):group;
+  const read=axis=>parseFloat(group.style['--hud-'+axis])/100;
+  const x=Math.round((read('x')+(grip?read('w')/2:0))*f.root.clientWidth);
+  const y=Math.round((read('y')+(grip?read('h')/2:0))*f.root.clientHeight);
+  const event=(type,a,b)=>group.emit(type,{target,pointerId:13,clientX:x+a,clientY:y+b});
+  event('pointerdown',0,0);
+  if(detour)event('pointermove',45,41);
+  event('pointermove',dx,dy);event('pointerup',dx,dy);
+}
+
+for(const [direction,dx,dy] of [['horizontal',39,0],['vertical',0,33],['return to start',0,0]]){
+  test('widget grip preserves the untouched axis after window shrink and reload · '+direction,()=>{
+    const f=fixture(),memory=f.memory;
+    const hit=code=>f.win.emit('keydown',{code,target:f.canvas});
+    const group=()=>f.root.querySelector('.cb-layout-stage').querySelector('.cb-widget');
+    const saved=()=>JSON.parse(memory.get('max.command-board.v1')).hud.landscape['arcade.second']['widget-1'];
+    widgetWindow(f,1920,1080);
+    f.board.openLayout(undefined,'play.up');hit('F12');
+    widgetDrag(f,group(),119,-64);
+    widgetDrag(f,group(),-28,-20,true);
+    const before=saved();
+    widgetWindow(f,642,398);
+    assert.deepEqual(saved(),before);
+    assert.ok(before.w*642<26&&before.h*398<26);
+    widgetDrag(f,group(),dx,dy,true,true);
+    const after=saved();
+    if(!dx)assert.deepEqual([after.w,after.x],[before.w,before.x]);
+    if(!dy)assert.deepEqual([after.h,after.y],[before.h,before.y]);
+    assert.ok(Math.abs((after.w-before.w)*642-dx)<1e-8);
+    assert.ok(Math.abs((after.h-before.h)*398-dy)<1e-8);
+    assert.ok(Math.abs((after.x-before.x)*2*642-dx)<1e-8);
+    assert.ok(Math.abs((after.y-before.y)*2*398-dy)<1e-8);
+    widgetWindow(f,1920,1080);hit('Escape');
+    const fresh=fixture(memory);widgetWindow(fresh,1920,1080);
+    for(const board of [f,fresh]){
+      const live=board.root.querySelector('.cb-widget');
+      for(const axis of ['x','y','w','h'])assert.equal(live.style['--hud-'+axis],100*after[axis]+'%');
+      assert.deepEqual(live.children.map(key=>key.dataset.code),['KeyW']);
+    }
+  });
+}
+
+for(const [axis,less,more] of [['w','F5','F6'],['h','F7','F8']]){
+  test('widget size minus cannot enlarge a saved '+axis+' below the narrow window minimum',()=>{
+    const f=fixture(),hit=code=>f.win.emit('keydown',{code,target:f.canvas});
+    const saved=()=>JSON.parse(f.memory.get('max.command-board.v1')).hud.landscape['arcade.second']['widget-1'];
+    widgetWindow(f,1920,1080);
+    f.board.openLayout(undefined,'play.up');hit('F12');
+    widgetDrag(f,f.root.querySelector('.cb-widget'),-28,-20,true);
+    const original=saved();
+    widgetWindow(f,642,398);
+    hit(less);assert.deepEqual(saved(),original);
+    hit(more);
+    const grown=saved();
+    assert.equal(grown[axis],Math.round((original[axis]+.005)*1000)/1000);
+    assert.deepEqual({...grown,[axis]:original[axis]},original);
+    hit('Escape');
+    const fresh=fixture(f.memory);widgetWindow(fresh,1920,1080);
+    assert.equal(fresh.win.MAXCommandBoard.loadoutBox('widget-1')[axis],grown[axis]);
+  });
+}
+
+test('resized clone keeps a nested command on its saved key page through loadout changes and reload',()=>{
+  const memory=new Map(),opened=[];
+  const create=()=>fixture(memory,undefined,[],()=>[{id:'page.notes.order',label:'Note order',searchOnly:true,run(){
+    f.board.openPage({id:'notes',title:'Notes',items:[{id:'order',label:'Order',choices:true,run(){
+      opened.push('order');f.board.openPage({id:'order',title:'Order',items:[]});
+    }}]});
+    f.board.locateCommand('notes','order');
+  }}]);
+  let f=create();
+  const hit=code=>f.win.emit('keydown',{code,target:f.canvas});
+  const layouts=()=>{f.board.openRemap();hit('F3');};
+  const pick=name=>tapKey(f,choices(f).find(key=>caption(key)===name));
+  const select=code=>{const cap=f.cap(code);cap.closest('.cb-layout-keyboard').emit('click',{target:cap});};
+  const group=()=>f.root.querySelector('[data-id="widget-1"]');
+  widgetWindow(f,1920,1080);layouts();
+  const name=f.root.querySelector('input');name.value='Notes layout';
+  f.win.emit('keydown',{target:name,code:'Enter'});
+  f.board.openRemap();hit('KeyI');
+  const query=f.doc.activeElement;query.value='Note order';query.emit('input');pick('Note order');
+  f.board.openLayout();hit('F12');select('KeyI');hit('Insert');
+  widgetDrag(f,group(),-450,-21,true);
+  const before=f.win.MAXCommandBoard.loadoutBox('widget-1');
+  widgetWindow(f,768,432);hit('F1');select('KeyI');hit('F12');hit('F2');
+  widgetDrag(f,group(),2,0,true);hit('Escape');
+  layouts();pick('Page 1');assert.equal(group().querySelector('[data-code=KeyI]'),null);
+  layouts();pick('Notes layout');assert.deepEqual(opened,[]);
+  f=create();widgetWindow(f,1920,1080);
+  const after=f.win.MAXCommandBoard.loadoutBox('widget-1');
+  assert.equal(after.h,before.h);assert.equal(after.y,before.y);
+  assert.ok(Math.abs((after.w-before.w)*768-2)<1e-8);
+  const target=group().querySelector('[data-code=KeyI]'),widgets=f.root.querySelector('.cb-widgets');
+  assert.equal(target.dataset.command,'app.page.notes.order');
+  widgets.emit('pointerdown',{target,pointerId:9});f.doc.hit=target;f.win.emit('pointerup',{pointerId:9});
+  assert.deepEqual(opened,['order']);assert.equal(f.board.pageId,'order');
+  assert.equal(f.root.querySelectorAll('.cb-grid').length,1);
+});
