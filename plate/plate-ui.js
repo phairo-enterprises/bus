@@ -2230,14 +2230,25 @@ let transfer=null;
 const chamberActions=tex('nav','','cabinet-transfer-actions');
 chamberActions.hidden=true;
 chamberActions.setAttribute('aria-label','Cabinet loading zone');
-const retryChamberGame=button('Retry destination',()=>prepareCabinetTransfer(transfer));
-chamberActions.append(retryChamberGame,button('Return to cabinet',()=>finishCabinetTransfer(false)));
 root.append(chamberActions);
+
+function mountChamberActions(){
+  // A queued click still belongs to the visit that mounted its button.
+  const controls={};
+  controls.retry=button('Retry destination',()=>{
+    if(transfer?.controls===controls && !controls.retry.hidden)void prepareCabinetTransfer(transfer);
+  });
+  controls.back=button('Return to cabinet',()=>{
+    if(transfer?.controls===controls)finishCabinetTransfer(false);
+  });
+  chamberActions.replaceChildren(controls.retry,controls.back);
+  return controls;
+}
 
 async function prepareCabinetTransfer(current){
   if(!current || current.loading)return;
   current.loading=true;
-  retryChamberGame.hidden=true;
+  current.controls.retry.hidden=true;
   try{
     let ready;
     if(current.target==='hollow-soul')ready=await hollowScene.prepareEntrance(current.destination??'campaign',()=>{
@@ -2259,7 +2270,7 @@ async function prepareCabinetTransfer(current){
     current.ready=ready;
   }catch(error){
     if(transfer!==current)return;
-    retryChamberGame.hidden=false;
+    current.controls.retry.hidden=false;
     if(error.cabinetMessage)toast(error.message);
     else if(isLocalEdition(current.destination) && [401,403].includes(error.status))
       toast('This seat could not open the local journal. Use the original browser profile and save folder.');
@@ -2293,6 +2304,7 @@ function loadCabinetScene(device,launch,destination=null) {
   if(!game.enterExhibit(zone)){transfer=null;return;}
   if(still.width && still.height){source.after(still);transfer.still=still;}
   transfer.angles=renderer.viewAngles();
+  transfer.controls=mountChamberActions();
   void prepareCabinetTransfer(transfer);
   chamberActions.hidden=false;
   canvas.focus({preventScroll:true});
