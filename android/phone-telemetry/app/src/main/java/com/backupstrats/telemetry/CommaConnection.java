@@ -27,10 +27,9 @@ final class CommaConnection {
     private final ExecutorService io=Executors.newSingleThreadExecutor(r->new Thread(r,"MAX Comma observations"));
     private final Map<Network,NetworkCapabilities> wifi=new LinkedHashMap<>();
     private final Set<Network> local=new HashSet<>();
-    private ConnectivityManager.NetworkCallback defaults,cellular,retainedWifi;
+    private ConnectivityManager.NetworkCallback retainedWifi;
     private Observer observer;
-    private Network selected,primary,cell;
-    private NetworkCapabilities publicCaps;
+    private Network selected;
     private CommaReader reader;
     private boolean enabled,foreground,details,permissionPrompt;
 
@@ -54,25 +53,13 @@ final class CommaConnection {
 
     void resume(){
         foreground=true;
-        if(connectivity==null)return;
-        defaults=new ConnectivityManager.NetworkCallback(){
-            @Override public void onCapabilitiesChanged(Network n,NetworkCapabilities caps){
-                if(this!=defaults)return;
-                primary=n;publicCaps=caps;routeInternet();
-            }
-            @Override public void onLost(Network n){
-                if(this!=defaults || !n.equals(primary))return;
-                primary=null;publicCaps=null;routeInternet();
-            }
-        };
-        try{connectivity.registerDefaultNetworkCallback(defaults,main);}
-        catch(RuntimeException denied){defaults=null;}
+        // WebView owns public traffic on Android's normal connection. Only
+        // the local observation reader ever uses a network-specific socket.
         observe();
     }
 
     void pause(){
-        foreground=false;unregister(defaults);defaults=null;
-        primary=null;publicCaps=null;stopObserving();
+        foreground=false;stopObserving();
     }
     void destroy(){pause();io.shutdownNow();}
 
@@ -88,7 +75,7 @@ final class CommaConnection {
     }
     private void stopObserving(){
         stopReader();unregister(observer);observer=null;
-        wifi.clear();local.clear();releaseCellular();
+        wifi.clear();local.clear();
     }
 
     private boolean fine(){
@@ -179,7 +166,7 @@ final class CommaConnection {
             }catch(SecurityException denied){unknown=true;}
         }
         if(chosen==null){
-            stopReader();releaseCellular();
+            stopReader();
             send.accept(CommaReader.status(unknown?"permission":"disconnected"));
             return;
         }
@@ -192,7 +179,6 @@ final class CommaConnection {
             reader=new CommaReader(new CommaHttp(chosen.getSocketFactory()),io,main,details,send);
             reader.poll();
             retainAssociation(chosen,wifi.get(chosen));
-            routeInternet();
         }catch(RuntimeException denied){stopReader();send.accept(CommaReader.status("disconnected"));}
     }
 
@@ -220,41 +206,4 @@ final class CommaConnection {
         }catch(RuntimeException unsupported){releaseWifi();}
     }
     private void releaseWifi(){unregister(retainedWifi);retainedWifi=null;}
-
-    private static boolean internet(NetworkCapabilities caps){
-        return caps!=null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-            && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
-    }
-
-    // Respect a validated system default (including VPN). If a manually
-    // retained local AP is the unvalidated default, request cellular only
-    // for public MAX traffic. Never set a process or system default.
-    private void routeInternet(){
-        if(!foreground)return;
-        if(internet(publicCaps) && primary!=null && !primary.equals(selected)){
-            releaseCellular();EngineStore.check(activity.getApplicationContext(),primary);return;
-        }
-        if(selected==null || (publicCaps!=null && publicCaps.hasTransport(NetworkCapabilities.TRANSPORT_VPN))){
-            releaseCellular();return;
-        }
-        if(cellular!=null){
-            if(cell!=null)EngineStore.check(activity.getApplicationContext(),cell);
-            return;
-        }
-        cellular=new ConnectivityManager.NetworkCallback(){
-            @Override public void onCapabilitiesChanged(Network n,NetworkCapabilities caps){
-                if(this!=cellular)return;
-                cell=internet(caps) && caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)?n:null;
-                if(cell!=null)EngineStore.check(activity.getApplicationContext(),cell);
-            }
-            @Override public void onLost(Network n){if(this==cellular && n.equals(cell))cell=null;}
-            @Override public void onUnavailable(){if(this==cellular){cell=null;cellular=null;}}
-        };
-        try{
-            connectivity.requestNetwork(new NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_CELLULAR)
-                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(),cellular,main);
-        }catch(RuntimeException denied){cellular=null;}
-    }
-
-    private void releaseCellular(){unregister(cellular);cellular=null;cell=null;}
 }

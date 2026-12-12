@@ -1,0 +1,15 @@
+{
+  "applicationId": "com.backupstrats.telemetry",
+  "versionName": "0.5",
+  "versionCode": 5,
+  "channel": "preview",
+  "minSdk": 29,
+  "targetSdk": 35,
+  "apk": "https://backupstrats.com/downloads/MAX-Android-0.5.apk",
+  "bytes": 201463,
+  "sha256": "78dfbd89bb96447927f10934f422af1fb6a500e5eabe477bb55da13bbf607445",
+  "signingCertificateSha256": "7431ce99aebc72ca35391c75ecb25053c7feb2538a32b9428cf965e8d5dd9e2d",
+  "sourceCommit": "721000049c37b369eea6a277c64842413ed1ffa6",
+  "website": "https://backupstrats.com/",
+  "workflowRun": "https://github.com/phairo-enterprises/bus/actions/runs/49023075803"
+}

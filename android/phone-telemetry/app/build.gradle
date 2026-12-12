@@ -19,13 +19,18 @@ android {
     namespace 'com.backupstrats.telemetry'
     compileSdk 35
     buildToolsVersion '35.0.0'
+    buildFeatures { buildConfig true }
 
     defaultConfig {
         applicationId 'com.backupstrats.telemetry'
         minSdk 29
         targetSdk 35
-        versionCode 4
-        versionName '0.4'
+        versionCode 5
+        versionName '0.5'
+        testInstrumentationRunner 'com.backupstrats.telemetry.StorageUpgradeCheck'
+        // Native migration code only. No web assets or executable game content.
+        def transfer = file('src/main/origin-transfer.js').getText('UTF-8').replace('\r\n','\n').trim()
+        buildConfigField 'String', 'ORIGIN_TRANSFER', groovy.json.JsonOutput.toJson(transfer)
     }
     signingConfigs {
         if (hasRetainedSigning) {
@@ -46,31 +51,4 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
-    sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/maxAssets'))
 }
-
-// Use the same release boundary as the browser and the offline Comma build.
-def engineRoot = rootProject.projectDir.parentFile.parentFile
-def manifest = new File(engineRoot, 'map-stream-manifest.json')
-def site = new groovy.json.JsonSlurper().parse(manifest).files
-def paths = site.keySet().collect { it.substring(1) } +
-    ['map-stream-version.js','map-stream-manifest.json','map-stream-worker.js','vendor/three-LICENSE.txt']
-def serial = providers.environmentVariable('GITHUB_RUN_NUMBER').orElse('0')
-def assembleEngine = tasks.register('assembleMaxEngine', Sync) {
-    inputs.property('channelRevision', serial)
-    from(engineRoot) {
-        include paths
-        into 'max'
-    }
-    into layout.buildDirectory.dir('generated/maxAssets')
-    doLast {
-        site.each { name, row ->
-            byte[] data = new File(destinationDir, 'max' + name).bytes
-            def digest = java.security.MessageDigest.getInstance('SHA-256').digest(data).encodeBase64().toString()
-            if (row.bytes != data.length || row.integrity != 'sha256-' + digest)
-                throw new GradleException("Rebuild MAX before packaging: " + name)
-        }
-        new File(destinationDir, 'max-revision.txt').text = serial.get()
-    }
-}
-tasks.named('preBuild').configure { dependsOn assembleEngine }
