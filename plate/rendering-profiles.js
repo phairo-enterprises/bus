@@ -33,7 +33,7 @@ export function renderingSnapshot(renderer){
 function validProfile(profile){
   const {name,configured,effective}=profile??{};
   return typeof name==='string' && name && name===name.trim() &&
-    validRenderingPatch(configured) && Object.keys(configured).length===5 &&
+    validRenderingPatch(configured) && !('outline' in configured) && Object.keys(configured).length===5 &&
     validFieldRadii(effective?.center,effective?.outer) && effective.center===configured.center &&
     effective.outer===configured.outer && pixels(effective.resolution) &&
     effective.resolution<=(configured.resolution||256) && raster(effective.worldRaster) && raster(effective.centerRaster);

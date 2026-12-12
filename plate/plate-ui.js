@@ -102,7 +102,7 @@ import {createPortalOverlay,createLocalPortalWalk,portalPanel} from './portal-pa
 import {createSharedReviveScene} from './revive-shared.js';
 import {createReviveScene} from './revive-scene.js?v=void-20261202-1';
 import {createSnapshotPanel} from '../world/scene-snapshots.js?v=local-world-20261202-2';
-import {FAR_RESOLUTIONS,WORLD_RASTER_MODES,worldRasterMode,CENTER_RESOLUTIONS,centerRasterMode} from './plate-display.js';
+import {FAR_RESOLUTIONS,WORLD_RASTER_MODES,worldRasterMode,CENTER_RESOLUTIONS,centerRasterMode,OUTLINE_MODES,outlineMode} from './plate-display.js';
 import {changeRendering,refreshRendering,renderingSaveControls} from './rendering-preferences.js';
 import {renderingProfileControls,effectiveRenderingLabel} from './rendering-profiles.js';
 import {createHollowSoulScene,hollowExplorationPeers,hollowResidentScreen,isNativeCampaign} from './hollow-soul-scene.js?v=void-20261202-1';
@@ -2583,6 +2583,8 @@ function buildGraphicsSettingsPage(present) {
   const [tierField,tier]=makeSelect('Graphics tier',choices,current);
   const [cabinetField,cabinet]=makeSelect('Cabinet detail',cabinetDetails,cabinetDetail());
   cabinet.onchange=()=>setCabinetDetail(cabinet.value);
+  const [outlineField,outline]=makeSelect('Outline width',OUTLINE_MODES,outlineMode());
+  outline.onchange=()=>changeRendering(renderer,{outline:outline.value},retention.report);
   const [gpuField,gpu]=makeSelect('GPU preference on next load',gpuChoices,gpuPreference());
   const [bounceField,bounce]=makeSelect('Surface bounce lighting',lightingModes,lightingMode());
   const [paletteField,palette]=makeSelect('Reflected colors',Array.from({length:maxBounceColors},(_,i)=>
@@ -2665,7 +2667,7 @@ function buildGraphicsSettingsPage(present) {
   }
   const editionButton=button('Graphics '+graphicsEdition()+' · switch to '+(graphicsEdition()==='4.0'?'5.0':'4.0'),switchGraphicsEdition);
   present('graphics','Graphics',editionButton,tex('p','Active renderer · '+device),build,tierField,quality,
-    retention.status,retention.retry,raster,budgetControls,cabinetField,lodControls,bounceField,paletteField,gpuField,...profiles);
+    retention.status,retention.retry,raster,budgetControls,cabinetField,outlineField,lodControls,bounceField,paletteField,gpuField,...profiles);
   if(present!==openDialog)return;
   void playingRelease().then(release=>{
     if(!release || !build.isConnected)return;
@@ -4133,7 +4135,7 @@ function frame(time) {
   if(staticMenu){
     const field=renderer.fields.inspect();
     const optics=[canvas.clientWidth,canvas.clientHeight,devicePixelRatio,...renderer.viewAngles(),
-      field.centerDistance,field.middleDistance,renderer.fields.farResolution(),worldRasterMode(),centerRasterMode(),cabinetDetail()];
+      field.centerDistance,field.middleDistance,renderer.fields.farResolution(),worldRasterMode(),centerRasterMode(),outlineMode(),cabinetDetail()];
     paint=state.map!==paintedMap || !settingsFrame || optics.some((v,i)=>v!==settingsFrame[i]);
     settingsFrame=optics;
   }else if(settingsFrame){settingsFrame=null;paint=true;}

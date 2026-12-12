@@ -89,7 +89,7 @@ function displayFixture(){
     canvas:{clientWidth:960,clientHeight:540},devicePixelRatio:1,screenFeeds:{hasSources:off},
     heldSources:new Map(),flightStick:{x:0,y:0},
     reducedMotion:{matches:false},ObservationMap:{mode:'second',visibility:0,layer:{normal:1,hologram:.74},hide:canvas=>{canvas.hidden=true;}},
-    worldRasterMode:idle,centerRasterMode:idle,cabinetDetail:idle,textViewActive:off,pendingFrameComparison:false,
+    worldRasterMode:idle,centerRasterMode:idle,outlineMode:idle,cabinetDetail:idle,textViewActive:off,pendingFrameComparison:false,
     avatarHud:{update:idle},newsroom:{view:idle},reviveOptics:{draw:idle},tutorialRoomAt:idle,renderTutorialCaptions:idle,
     renderSpiralMarker:idle,updateHud:idle,isHollowSoul:off,reviveActive:off,localCourtyard:on,
     localPortalWalk:idle,renderPortalNetwork:idle,ARCHITECT_GATES:[],renderSpeech:idle,nearbyRoom:null,
