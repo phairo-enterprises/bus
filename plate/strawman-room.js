@@ -2,11 +2,18 @@ import {gather} from './rtc-gather.js';
 import {encodeSignal,verifySignal,validIdentity,validNonce,checkSignature} from './strawman-identity.js';
 import {createPinStore} from './strawman-pins.js';
 import {guestDisplayName} from './online-profile.js?v=courtyard-20261202-1';
+import {createStrawmanUpdater} from './strawman-prediction.js';
+import {PLATE_HZ,WORLD_TOP_SPEED} from './plate-movement.js?v=void-20261202-1';
 
 const prefix='wf.strawman.v1.',channelName='wf-strawman-1';
+const intervalMs=750, ticks=ms=>Math.floor(ms*PLATE_HZ/1000);
+const horizon=ticks(intervalMs), coordinateLimit=10_000_000;
+// The cheap display model covers one report interval at the World drive's
+// top speed. A blink, relocation or unsupported move remains an observation.
+const rate=Math.ceil(WORLD_TOP_SPEED/(3*16));
 const cleanText=(value,max)=>typeof value==='string' && value.length<=max && value.trim()?value.trim():null;
 const isPose=p=>p && typeof p.map==='string' && /^[a-z0-9_./:-]{1,160}$/i.test(p.map) &&
-  ['x','y','z'].every(axis=>Number.isSafeInteger(p[axis])&&Math.abs(p[axis])<=10000000);
+  ['x','y','z'].every(axis=>Number.isSafeInteger(p[axis])&&Math.abs(p[axis])<=coordinateLimit);
 const copyPose=p=>({map:p.map,x:p.x,y:p.y,z:p.z});
 function validMember(member){
   return member && validIdentity(member.id) && typeof member.name==='string' && guestDisplayName(member.name)===member.name;
@@ -33,6 +40,7 @@ export async function verifiedPost(browser,room,author,packet){
 export function createStrawmanRoom(browser=globalThis,pinStore=createPinStore(browser)){
   let identity=null,room=null,host=false,note='',version=0,output='',joined=false;
   let members=new Map(),poses=new Map(),transcript=[],pins=[],current=null,previous='',nextPose=0;
+  let origin=null,sampledTick,settle=false;
   const links=new Map(),storage=()=>browser.localStorage;
   let visibleCache=null,historyReady=Promise.resolve();
   const blocked=id=>storage().getItem(prefix+'blocked.'+id)==='1';
@@ -68,6 +76,7 @@ export function createStrawmanRoom(browser=globalThis,pinStore=createPinStore(br
     browser.removeEventListener?.('storage',observeStorage);
     for(const link of [...links.values()])closeLink(link);
     identity=room=current=null;host=joined=false;output=note=previous='';nextPose=0;
+    origin=null;sampledTick=undefined;settle=false;
     members.clear();poses.clear();pins=[];transcript=[];visibleCache=null;version++;
   }
   function begin(device,id,isHost){
@@ -120,9 +129,26 @@ export function createStrawmanRoom(browser=globalThis,pinStore=createPinStore(br
     if(packet.type==='pose' && (packet.pose===null||isPose(packet.pose))){
       if(author.id===identity.id)return;
       const pose=packet.pose?copyPose(packet.pose):null;
-      if(pose)poses.set(author.id,pose);else poses.delete(author.id);
+      const at=packet.sampledTick;
+      if(at!==undefined && (!Number.isSafeInteger(at) || at<0 || at>Number.MAX_SAFE_INTEGER-horizon))return;
+      const prior=poses.get(author.id);
+      if(prior?.at!==undefined && at!==undefined && at<=prior.at)return;
+      if(pose){
+        // RTC channels are ordered. Each sender has an independent clock.
+        // Preserve sender intervals across the host relay and use the least
+        // observed delay to age queued reports without comparing wall clocks.
+        let updater,offset;
+        if(at!==undefined){
+          const same=prior?.pose.map===pose.map && prior.updater;
+          updater=same || createStrawmanUpdater({actor:author.id,kind:'pose',horizon,limit:coordinateLimit,rate});
+          const {x,y,z}=pose;
+          updater.observe(author.id,at,{x,y,z});
+          offset=Math.min(prior?.offset??Infinity,ticks(browser.performance.now())-at);
+        }
+        poses.set(author.id,{pose,at,updater,offset});
+      }else poses.delete(author.id);
       visibleCache=null;
-      if(host)fan({type:'pose',from:author.id,pose},link);
+      if(host)fan({type:'pose',from:author.id,pose,sampledTick:at},link);
     }else if(packet.type==='event'||(!host&&packet.type==='history')){
       const event=await verifiedPost(browser,room,author,packet.event);
       if(links.get(link.ticket)!==link || blocked(author.id))return;
@@ -148,8 +174,8 @@ export function createStrawmanRoom(browser=globalThis,pinStore=createPinStore(br
       if(host){
         roster();
         for(const entry of pins)if(!blocked(entry.author.id))send(link,{type:'history',author:entry.author,event:entry});
-        for(const [id,pose] of poses)send(link,{type:'pose',from:id,pose});
-        if(current)send(link,{type:'pose',from:identity.id,pose:current});
+        for(const [id,{pose,at}] of poses)send(link,{type:'pose',from:id,pose,sampledTick:at});
+        if(current)send(link,{type:'pose',from:identity.id,pose:current,sampledTick});
       }
       announce('Connected to '+link.peer.name+'.');
     };
@@ -236,28 +262,46 @@ export function createStrawmanRoom(browser=globalThis,pinStore=createPinStore(br
     if(!room)return state;
     const time=browser.performance.now();
     if(time>=nextPose){
-      nextPose=time+750;
+      nextPose=time+intervalMs;
+      origin??=time;
+      const last=current;
       const p=state.mode==='play'&&state.actor?{map:scope,x:Math.round(state.actor.x),y:Math.round(state.actor.y),z:Math.round(state.actor.z)}:null;
       current=isPose(p)?p:null;
       const key=JSON.stringify(current);
-      if(joined && key!==previous){
+      // One final stationary observation closes a moving sequence. Remaining
+      // still costs no periodic traffic. Older clients ignore sampledTick.
+      if(joined && (key!==previous || settle)){
+        settle=Boolean(current && last?.map===scope && (last.x!==p.x || last.y!==p.y || last.z!==p.z));
         previous=key;
-        fan({type:'pose',from:identity.id,pose:current});
+        sampledTick=ticks(time-origin);
+        fan({type:'pose',from:identity.id,pose:current,sampledTick});
       }
     }
     if(!visibleCache || visibleCache.scope!==scope){
       const visiblePeers=[],markers=[];
-      for(const [id,pose] of poses)if(pose.map===scope && members.has(id))
-        visiblePeers.push({...pose,id:'strawman:'+id,name:members.get(id).name,kind:'player'});
+      for(const [id,track] of poses)if(track.pose.map===scope && members.has(id))
+        visiblePeers.push({track,peer:{...track.pose,id:'strawman:'+id,name:members.get(id).name,kind:'player'}});
       for(const pin of pins)if(pin.pose.map===scope && !blocked(pin.author.id))
         markers.push({...pin.pose,id:'strawman:'+pin.author.id+':'+pin.key,kind:'localRegion'});
       visibleCache={scope,visiblePeers,markers};
     }
     const {visiblePeers,markers}=visibleCache;
     if(!visiblePeers.length&&!markers.length)return state;
-    return {...state,peers:[...(state.peers??[]),...visiblePeers],markers:[...(state.markers??[]),...markers]};
+    const peers=[...(state.peers??[])],now=ticks(time);
+    for(const {track,peer} of visiblePeers){
+      const tick=now-track.offset;
+      if(!track.updater || tick<=track.at){peers.push(peer);continue;}
+      // Never project a jump through a ceiling or a floor from height alone.
+      // Only the visual copy moves. Pins and future relays retain the report.
+      // Hold at the interval boundary when the next display callback is
+      // late. Never restart from the old position for a single frame.
+      const {x,z}=track.updater.at(Math.min(tick,track.at+horizon));
+      peers.push(x===peer.x && z===peer.z?peer:{...peer,x,z,approximate:true});
+    }
+    return {...state,peers,markers:[...(state.markers??[]),...markers]};
   }
   return {get active(){return room!==null;},get version(){return version;},invite,answer,accept,publish,block,leave:reset,view,
+    prediction:id=>poses.get(id)?.updater?.decision()??null,
     cancel(ticket){const link=links.get(ticket);if(host&&link&&!open(link))closeLink(link,'Invitation cancelled.');},
     state:()=>({version,room,host,joined,note,output,self:identity?.id,members:[...members.values()],
       pending:[...links.values()].filter(l=>!open(l)).map(l=>l.ticket),transcript,pins:pins.filter(p=>!blocked(p.author.id))})};

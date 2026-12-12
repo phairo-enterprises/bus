@@ -65,6 +65,51 @@ function browser(RTCPeerConnection){
     getItem:key=>records.get(key)??null,setItem:(key,value)=>records.set(key,value)
   },pinStore:{async load(room){return pins.filter(p=>p.room===room);},async add(room,p){pins.push({...p,room});return p;}}};
 }
+test('signed room relays sparse reports, forecasts display copies only and settles without idle traffic',async t=>{
+  const transport=directNetwork(),devices=await Promise.all(['Host','Runner','Watcher'].map(device));
+  let now=0;
+  const rooms=devices.map((_,i)=>{
+    const b=browser(transport);
+    b.performance={now:()=>now+12000*i};
+    return createStrawmanRoom(b,b.pinStore);
+  });
+  const [host,runner,watcher]=rooms,id=devices[1].id;
+  t.after(()=>rooms.forEach(r=>r.leave()));
+  for(const i of [1,2])await host.accept(await rooms[i].answer(devices[i],await host.invite(devices[0])));
+  const moved=(x,mapId='backup-strats')=>({mode:'play',mapId,actor:{x,y:10,z:4}});
+  const view=room=>room.view(moved(-100)).peers?.find(p=>p.id==='strawman:'+id);
+  async function publish(at,x,mapId){
+    now=at;runner.view(moved(x,mapId));
+    await new Promise(setImmediate);
+  }
+  await publish(0,0);
+  await publish(750,90);
+  now=1125;
+  for(const room of [host,watcher]){
+    assert.equal(view(room).x,135);
+    assert.equal(view(room).approximate,true);
+    assert.equal(room.prediction(id).fields.x.value,90);
+  }
+  await runner.publish('pin','Here');
+  for(let i=0;i<30 && !watcher.state().pins.length;i++)await new Promise(resolve=>setTimeout(resolve,4));
+  assert.equal(watcher.state().pins[0].pose.x,90);
+  await publish(1500,90);
+  now=1800;
+  assert.equal(view(watcher).x,90);
+  assert.equal(view(watcher).approximate,undefined);
+  const stopped=watcher.prediction(id);
+  await publish(2250,90);
+  assert.deepEqual(watcher.prediction(id),stopped);
+  await publish(3000,25000);
+  assert.equal(watcher.prediction(id).fields.x.status,'mismatch');
+  now=3300;assert.equal(view(watcher).x,25000);
+  await publish(3750,25010,'other-map');
+  assert.equal(view(watcher),undefined);
+  assert.equal(watcher.prediction(id).fields.x.status,'unknown');
+  watcher.block(id);assert.equal(watcher.prediction(id),null);
+  runner.leave();await new Promise(setImmediate);
+  assert.equal(host.prediction(id),null);
+});
 test('four invite seats relay presence, append pins and chat, and retain blocks when names change',async t=>{
   const transport=directNetwork(),devices=await Promise.all(['Host','First','Second','Third','Fifth'].map(device));
   const browsers=devices.map(()=>browser(transport)),connect=b=>createStrawmanRoom(b,b.pinStore),rooms=browsers.map(connect);

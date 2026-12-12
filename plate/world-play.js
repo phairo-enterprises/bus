@@ -1,5 +1,7 @@
 import {createLocationTranscript} from './location-transcript.js';
 import {createStrawmanRoom} from './strawman-room.js';
+import {createStrawmanUpdater} from './strawman-prediction.js';
+import {unitsPerMetre} from './community-geometry.js';
 import {atMuseumEntrance} from './museum-anchors.js';
 import {creatorCourses,hollowDoorways,retiredWingArrival} from './creator-atlas.js';
 import {sessionActorViews} from './session-badges.js';
@@ -13,7 +15,7 @@ import {createLocalPlates,createSharedPlates,deviceMuseumRoutes,saveDeviceMuseum
 import {createWorldOnline} from './world-online.js?v=void-20261202-1';
 import {createActivityPractice,activityMapId,activityPose,activityCoordinates,activitySummary,activityActions,houseResults} from './activities-world.js?v=local-world-20261202-2';
 import {createWorldDemo} from './world-demo.js?v=void-20261202-1';
-import {BASIS_SCALE,PLATE_SCALE,PLATE_HZ,restsOnSurface} from './plate-movement.js?v=void-20261202-1';
+import {BASIS_SCALE,PLATE_SCALE,PLATE_HZ,WORLD_TOP_SPEED,restsOnSurface} from './plate-movement.js?v=void-20261202-1';
 import {TERRAIN_BOUNDS} from './courtyard-catalog.js';
 import {nativeMovementHistory} from './native-movement-history.js';
 import {createLocalCadence,localConditions,localLinks,destinationLoads,sharedRates} from './local-cadence.js?v=local-world-20261202-2';
@@ -54,17 +56,43 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
   let frame=null, peers=[], peerSpace=null, peerExits=[], localRoom=null, pausedAt=null, pauseTicks=0;
   let forecastWindow=-1,lastHint=-Infinity;
   let courseDirection='wait',courseTurn=null;
-  const forecastSeats=new Map();
+  const forecastSeats=new Map(),approaches=new Map();
+  function observeApproaches(roster){
+    const retained=new Set();
+    for(const peer of roster){
+      if(!peer.sector || peer.parkedIn || !Number.isSafeInteger(peer.sectorTick) ||
+        peer.sectorTick<0 || typeof peer.id!=='string' || !peer.id)continue;
+      retained.add(peer.id);
+      let track=approaches.get(peer.id);
+      if(!track || track.plateId!==peer.plateId){
+        track={plateId:peer.plateId,updater:createStrawmanUpdater({actor:peer.id,kind:'pose',
+          limit:1_000_000_000,rate:Math.ceil(WORLD_TOP_SPEED*1000/(3*16*unitsPerMetre)),horizon:PLATE_HZ})};
+        approaches.set(peer.id,track);
+      }
+      // The roster also contains old seats during sparse cursor updates.
+      // Repeated receipts are not independent motion observations.
+      if(track.last===peer)continue;
+      track.last=peer;
+      track.updater.observe(peer.id,peer.sectorTick,{x:peer.x,z:peer.z});
+    }
+    for(const id of approaches.keys())if(!retained.has(id))approaches.delete(id);
+  }
   function forecastPeers(point){
     if(!live() || !peers.length || frame?.app.room!=='world' || currentMapId()!==hub ||
       !Number.isInteger(point.seconds*2) || point.seconds<.5)return;
     const now=clock(),window=Math.floor(now/1000);
     if(window!==forecastWindow){forecastSeats.clear();forecastWindow=window;}
     const predicted=outerCoordinates(point);
+    const target=(frame.population?.tick??frame.tick)+Math.floor((now-populationReceived)*PLATE_HZ/1000)+point.seconds*PLATE_HZ;
     for(const peer of peers){
       if(!peer.wireCoarse)continue;
       const pose=outerCoordinates(peer);
-      const distance=Math.hypot(pose.x-predicted.x,pose.y-predicted.y,pose.z-predicted.z);
+      // A moving orb can enter the focus region before a stationary estimate.
+      // Request earlier detail only. The displayed and authoritative roster
+      // always comes from the host, with the existing two-seat byte allowance.
+      const approach=point.seconds<=1?approaches.get(peer.id)?.updater.at(target):null;
+      const distance=Math.min(Math.hypot(pose.x-predicted.x,pose.y-predicted.y,pose.z-predicted.z),
+        approach?.x!==undefined?Math.hypot(approach.x-predicted.x,pose.y-predicted.y,approach.z-predicted.z):Infinity);
       if(distance<16000 && distance<(forecastSeats.get(peer.id)??Infinity))forecastSeats.set(peer.id,distance);
     }
   }
@@ -141,7 +169,9 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     const local=state();
     if (room!==oldRoom || (room==='course' && !next.app.racing)) coursePresses.clear();
     if(!peerSpace || room!==oldRoom || frame?.waitRoomId!==next.waitRoomId ||
-        frame?.portals?.realm!==next.portals?.realm)peerSpace={};
+        frame?.portals?.realm!==next.portals?.realm){
+      peerSpace={};forecastSeats.clear();approaches.clear();
+    }
     peerExits=(next.peerExits??[]).filter(p=>[p.x,p.y,p.z].every(Number.isFinite))
       .map(p=>({id:p.id,...mapPose(room,p)}));
     frame=next;
@@ -150,6 +180,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     demo.receive(next);
     if (!target) return;
     peers=sessionActorViews(next,roster,mapPose,local.tick);
+    observeApproaches(room==='world'?roster:[]);
     if (departingShared && room==='world') {
       if (!next.plateId) departingShared=false;
       previousWarp=next.warp;blend=null;
@@ -275,6 +306,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
         coursePresses.clear();frame=null;
       }
       peers=[];peerSpace=null;peerExits=[];blend=null;previousWarp=undefined;
+      forecastSeats.clear();approaches.clear();
     }
   }});
   const live=()=>seat.state().mode==='live';

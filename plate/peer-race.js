@@ -1,6 +1,7 @@
 import {worldMove} from './session-motion-replay.js';
 import {packClaimsContact} from './pack-contact.js';
 import {reactionChoice,turnVector,peerRewindSlots} from './strawman-turn.js';
+import {createStrawmanUpdater,projectStrawman} from './strawman-prediction.js';
 
 function step(poses,components,commands) {
   const next=poses.map((p,i)=>{
@@ -23,6 +24,49 @@ export function replayPeerEpoch(epoch) {
   }
   return {end:poses.map(snapshot),contacts};
 }
+
+// Rationalize a retained receipt, including a sparse copy missing at most
+// two individual inputs. Enumerate the admitted alphabet, not just the most
+// likely Strawman explanation. Compatible completions never earn agreement.
+const alphabet=[];
+for(const x of [-1,0,1])for(const z of [-1,0,1])for(const jump of [false,true])alphabet.push({x,z,jump});
+export function rationalizePeerEpoch(epoch,proof){
+  const pair=a=>Array.isArray(a) && a.length===2;
+  if(!Number.isSafeInteger(epoch?.first) || epoch.first<1 ||
+    !pair(epoch.start) || !epoch.start.every(p=>p && snapshot(p).every(Number.isSafeInteger)) ||
+    !pair(epoch.components) || !epoch.components.every(c=>c && [c.speed,c.jump,c.gravity].every(Number.isSafeInteger)) ||
+    !Array.isArray(epoch.commands) || !epoch.commands.length || epoch.commands.length>30 ||
+    !pair(proof?.end) || !proof.end.every(row=>Array.isArray(row) && row.length===4 && row.every(Number.isSafeInteger)) ||
+    !Array.isArray(proof.contacts) || proof.contacts.length>epoch.commands.length || !proof.contacts.every(Number.isSafeInteger))
+    return {status:'invalid'};
+  const missing=[],commands=[];
+  for(const [index,row] of epoch.commands.entries()){
+    if(!pair(row))return {status:'invalid'};
+    commands.push(row.slice());
+    for(const [seat,input] of row.entries()){
+      if(input===null)missing.push({index,seat});
+      else if(!validInput(input))return {status:'invalid'};
+    }
+  }
+  if(missing.length>2)return {status:'unknown',missing:missing.length};
+  const expected=JSON.stringify({end:proof.end,contacts:proof.contacts});
+  const count=alphabet.length**missing.length;
+  let matches=0,inferred;
+  for(let n=0;n<count;n++){
+    let code=n;
+    for(const {index,seat} of missing){
+      commands[index][seat]=alphabet[code%alphabet.length];
+      code=Math.floor(code/alphabet.length);
+    }
+    const replay=replayPeerEpoch({...epoch,commands});
+    const match=JSON.stringify(replay)===expected;
+    if(!missing.length)return {status:match?'verified':'mismatch',replay};
+    if(!match)continue;
+    if(++matches===1)inferred=missing.map(({index,seat})=>({slot:epoch.first+index,seat,input:{...commands[index][seat]}}));
+    else return {status:'ambiguous'};
+  }
+  return matches?{status:'compatible',inferred}:{status:'mismatch'};
+}
 // Both participants replay the same two ordered input streams from the
 // agreed rendezvous. Only matching independently computed epochs count.
 export function createPeerRace(anchor,initiator,send,finish) {
@@ -32,7 +76,11 @@ export function createPeerRace(anchor,initiator,send,finish) {
   let held={x:0,z:0,jump:false},pulse=false;
   let generation=0,baseline=0,paused=false,lastDirection={x:0,z:0};
   const snapshots=new Map([[0,poses]]),earlyInputs=[];
-  let lastPair=[{x:0,z:0,jump:false},{x:0,z:0,jump:false}];
+  const peer='seat-'+(1-local),updater=createStrawmanUpdater({actor:peer,kind:'controls',horizon:150});
+  function observed(pair){
+    const {x,z}=pair[1-local];
+    updater.observe(peer,slot,{x,z});
+  }
   function remember() {
     snapshots.set(slot,poses);
     if(snapshots.size>peerRewindSlots)snapshots.delete(snapshots.keys().next().value);
@@ -40,11 +88,12 @@ export function createPeerRace(anchor,initiator,send,finish) {
   function agree(id) {
     const batch=epochs.get(id),proof=proofs.get(id);
     if(!batch || !proof)return;
-    const replay=replayPeerEpoch(batch);
-    if(JSON.stringify(replay)!==JSON.stringify(proof)){
-      finish({...batch,status:'disputed',proof:replay,peerProof:proof});
+    const check=rationalizePeerEpoch(batch,proof);
+    if(check.status!=='verified'){
+      finish({...batch,status:'disputed',proof:check.replay??replayPeerEpoch(batch),peerProof:proof,diagnosis:check.status});
       throw new Error('Peer race replay disagreed. The disputed epoch is retained locally.');
     }
+    const replay=check.replay;
     hits+=replay.contacts.length;confirmed=id;
     finish({...batch,status:'agreed',proof:replay});epochs.delete(id);proofs.delete(id);
   }
@@ -52,7 +101,7 @@ export function createPeerRace(anchor,initiator,send,finish) {
     while(commands[0].has(slot+1) && commands[1].has(slot+1)){
       slot++;
       const pair=commands.map(buffer=>{const c=buffer.get(slot);buffer.delete(slot);return c;});
-      poses=step(poses,components,pair).next;lastPair=pair;remember();inputs.push(pair);
+      poses=step(poses,components,pair).next;observed(pair);remember();inputs.push(pair);
       if(inputs.length===30){
         if(epochs.size>=5)throw new Error('Peer race confirmation timed out.');
         const batch={first,start,components,commands:inputs},proof=replayPeerEpoch(batch);
@@ -71,6 +120,7 @@ export function createPeerRace(anchor,initiator,send,finish) {
       const saved=snapshots.get(at);
       if(!saved)return false;
       poses=saved;slot=issued=remote=at;generation=round;baseline=at;
+      updater.rewind(at);
       for(const buffer of commands)buffer.clear();
       proofs.clear();epochs.clear();inputs=[];start=poses;first=at+1;earlyInputs.length=0;
       snapshots.clear();remember();return true;
@@ -83,7 +133,7 @@ export function createPeerRace(anchor,initiator,send,finish) {
     },
     turnStep(pair){
       const next=step(poses,components,pair),landed=poses.map((pose,index)=>pose.y>0 && next.next[index].y===0);
-      poses=next.next;lastPair=pair;slot++;remember();return {contact:next.contact,landed};
+      poses=next.next;slot++;observed(pair);remember();return {contact:next.contact,landed};
     },
     turnReceipt(){return poses.flatMap(snapshot);},
     recordDispute(batch,diagnosis){
@@ -94,12 +144,15 @@ export function createPeerRace(anchor,initiator,send,finish) {
       if(replay){confirmed=slot;hits+=replay.contacts.length;finish({...batch,status:'agreed',proof:replay});}
     },
     turnStart(){return {first:slot+1,start:poses,components,commands:[]};},
+    prediction:updater.decision,proposePrediction:updater.propose,
     *predictions(draft){
-      const origin=poses, remoteCommand={...lastPair[1-local],jump:false};
+      const origin=poses,at=slot,decision=updater.decision();
       for(const choice of new Set([draft.choice,'continue','reverse','stop'])){
         const plan=this.draft(choice,draft.ability,draft.reaction,draft.size,draft.landing);
         let forecast=origin,contact=false,landed=false;
         for(let i=0;i<150;i++){
+          if(decision.revision!==updater.revision)return;
+          const remoteCommand={x:0,z:0,...projectStrawman(decision,at+i+1),jump:false};
           const branch=reactionChoice('continue',contact,landed,plan);
           const input={...turnVector(plan.x,plan.z,branch),jump:plan.jump && i===0};
           const next=step(forecast,components,local===0?[input,remoteCommand]:[remoteCommand,input]);
