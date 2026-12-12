@@ -952,6 +952,29 @@ test('a compact loadout exposes a small grab margin around painted keys and leav
   assert.deepEqual(f.keys,[]);
 });
 
+test('a first touch can wake the bumper and start looking from the scene or minimap strip',()=>{
+  for(const id of ['scene','map-look']){
+    const f=bumperFixture(customHud());
+    const target=id==='scene'?f.canvas:f.doc.createElement('div');
+    target.id=id;
+    let stopped=false,prevented=false;
+    const start={target,pointerId:3,pointerType:'touch',clientX:173,clientY:179,
+      stopImmediatePropagation(){stopped=true;},preventDefault(){prevented=true;}};
+    f.doc.emit('pointerdown',start);
+    assert.equal(f.bar.hidden,false);
+    assert.equal(stopped,false);
+    assert.equal(prevented,true,'a wake tap cannot also pick a cabinet');
+    f.doc.emit('pointerup',start);
+    assert.equal(stopped,false);
+    f.board.close();
+    f.cap('KeyW').rect={left:120,top:150,right:170,bottom:190,width:50,height:40};
+    prevented=false;
+    f.doc.emit('pointerdown',start);
+    assert.equal(stopped,false,'touch outside a painted key stays with look');
+    assert.equal(prevented,false);
+  }
+});
+
 test('a blank world tap passes through a compact loadout with no visible controls',()=>{
   const f=bumperFixture();
   f.wake(120,300,'touch');f.board.close();

@@ -104,7 +104,9 @@ for(const [name,createRenderer] of [['WebGL',createPlateRenderer],['Canvas',crea
     const turns=[];
     let scopeOpen=false,scopePower=2;
     let smooth=false;
-    const renderer=createRenderer(canvas,{cameraSmoothing:()=>smooth,turnAvatar:(...angles)=>{turns.push(angles);return true;},
+    const captured=[],lookStrip=Object.assign(new EventTarget(),{setPointerCapture:id=>captured.push(id)});
+    let blocked=false;
+    const renderer=createRenderer(canvas,{lookStrip,canControl:()=>!blocked,cameraSmoothing:()=>smooth,turnAvatar:(...angles)=>{turns.push(angles);return true;},
       zoomControl:{read:()=>scopeOpen?scopePower:renderer.viewState().zoom,
         set:value=>{if(scopeOpen)scopePower=value;else renderer.setZoom(value);}}});
     const check=(view,zoom)=>{
@@ -140,6 +142,44 @@ for(const [name,createRenderer] of [['WebGL',createPlateRenderer],['Canvas',crea
     drag(0);
     assert.equal(renderer.cameraInputRevision,beforeDrag+1);
     assert.deepEqual(turns.pop(),[-80,80,0]);
+    function touch(surface,type,x,y,pointerId=7,pointerType='touch'){
+      surface.dispatchEvent(Object.assign(new Event(type),{pointerType,pointerId,button:0,clientX:x,clientY:y}));
+    }
+    // Contact can start on the map, in either corner, or in the scene.
+    for(const x of [1,400,799]){
+      touch(lookStrip,'pointerdown',x,648);
+      touch(lookStrip,'pointermove',x-18,568);
+      touch(lookStrip,'pointerup',x-18,568);
+      assert.deepEqual(turns.pop(),[-18,-80,0]);
+    }
+    assert.deepEqual(captured,[7,7,7]);
+    touch(canvas,'pointerdown',400,570);
+    touch(canvas,'pointermove',418,650);
+    touch(canvas,'pointerup',418,650);
+    assert.deepEqual(turns.pop(),[18,80,0]);
+    for(const end of ['pointercancel','lostpointercapture','blur']){
+      touch(lookStrip,'pointerdown',100,630);
+      if(end==='blur')window.dispatchEvent(new Event('blur'));
+      else touch(lookStrip,end,100,630);
+      touch(lookStrip,'pointermove',150,560);
+      assert.equal(turns.length,0);
+    }
+    blocked=true;
+    touch(lookStrip,'pointerdown',28,610);
+    blocked=false;
+    touch(lookStrip,'pointermove',80,620);
+    touch(lookStrip,'pointerdown',28,610,8,'mouse');
+    touch(lookStrip,'pointermove',80,620,8,'mouse');
+    assert.equal(turns.length,0);
+    const zoomBefore=renderer.viewState().zoom;
+    touch(lookStrip,'pointerdown',110,660);
+    touch(canvas,'pointerdown',110,560,9);
+    touch(lookStrip,'pointermove',110,610);
+    assert.equal(renderer.viewState().zoom,zoomBefore/2);
+    touch(canvas,'pointerup',110,560,9);
+    touch(lookStrip,'pointerup',110,610);
+    assert.equal(turns.length,0);
+    renderer.setZoom(zoomBefore);
     renderer.setView('director');
     const original=renderer.viewAngles().slice(1,3);
     drag(0);assert.equal(turns.length,0);

@@ -11,6 +11,7 @@ import {forEachDrivingBody} from './driving-avatars.js';
 import {createPlateOccupants} from './plate-occupants.js';
 import {createDistantActorView} from './distant-actor-view.js';
 import {eyeHeading,bankFromDrag} from './avatar-eye.js';
+import {bindLookPointers} from './look-lock.js';
 import {createCommaRoadLines} from './comma-road-lines.js';
 import {createDrivingTrailPass} from './driving-trail-pass.js';
 import {pixelPose,applyCameraFraction,defaultFollowLift,cameraModes,createCameraViewState,createFollowCameraHeight,applyNearEndpoint,shoulderZoomPivot,stabilizeFollowFrame,setSecondViewEye,secondViewZoom,hasFollowHeight,avatarCrownHeight,projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,avatarScreenFootprint,createDrawingCamera,cameraBasis} from './plate-camera.js';
@@ -268,7 +269,7 @@ export function createEyeSurfacePass(T,stage,depth,eye,bindRimMaterial){
   };
 }
 
-export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, canControl=()=>true, mouseTurn=()=>1,cameraSmoothing=()=>false,inspectHologram,turnAvatar,eyeBasis,zoomControl,onFrameVertices,transientView}={}) {
+export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, canControl=()=>true, mouseTurn=()=>1,cameraSmoothing=()=>false,inspectHologram,turnAvatar,eyeBasis,zoomControl,onFrameVertices,transientView,lookStrip}={}) {
   const T = globalThis.THREE;
   if (!T) return null;
   const preference=gpuPreference();
@@ -953,12 +954,13 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   };
   function down(event) {
     if (![0,2].includes(event.button) || contacts.has(event.pointerId) || !canControl()) return;
-    contacts.set(event.pointerId,{startX:event.clientX,startY:event.clientY,x:event.clientX,y:event.clientY,dragged:false,body:event.button===2});
+    contacts.set(event.pointerId,{startX:event.clientX,startY:event.clientY,x:event.clientX,y:event.clientY,dragged:false,body:event.button===2,
+      pick:event.currentTarget===canvas && !event.defaultPrevented});
     if (contacts.size>=2) {
       for (const contact of contacts.values()) contact.dragged=true;
       pinch={span:span(),zoom:inputZoom.read()};
     }
-    try { canvas.setPointerCapture(event.pointerId); } catch { /* Bumper-relayed pointer. */ }
+    try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* Bumper-relayed pointer. */ }
   }
   function move(event) {
     const contact=contacts.get(event.pointerId);
@@ -983,7 +985,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     if (!contact) return;
     contacts.delete(event.pointerId);
     pinch=contacts.size>=2?{span:span(),zoom:inputZoom.read()}:null;
-    if (event.type==='pointerup' && !contact.body && !contact.dragged && canControl() &&
+    if (event.type==='pointerup' && contact.pick && !contact.body && !contact.dragged && canControl() &&
       Math.hypot(event.clientX-contact.startX,event.clientY-contact.startY)<6) pickCabinet(event.clientX,event.clientY);
   }
   function wheel(event) {
@@ -997,9 +999,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   window.addEventListener('blur',clearContacts);
   canvas.addEventListener('contextmenu',contextMenu);
   canvas.addEventListener('wheel',wheel,{passive:false});
-  canvas.addEventListener('pointerdown',down);
-  canvas.addEventListener('pointermove',move);
-  for (const type of ['pointerup','pointercancel','lostpointercapture']) canvas.addEventListener(type,release);
+  const unbindLook=bindLookPointers(canvas,lookStrip,down,move,release);
   function draw(state,options={}) {
     if(disposed || !state?.map || !state.actor) return;
     const {map,actor:source}=state;
@@ -1359,9 +1359,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     window.removeEventListener('blur',clearContacts);
     canvas.removeEventListener('contextmenu',contextMenu);
     canvas.removeEventListener('wheel',wheel);
-    canvas.removeEventListener('pointerdown',down);
-    canvas.removeEventListener('pointermove',move);
-    for (const type of ['pointerup','pointercancel','lostpointercapture']) canvas.removeEventListener(type,release);
+    unbindLook();
     releaseScreenMaterials(new Set());
     badges.clear();
     traveler.dispose();

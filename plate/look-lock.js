@@ -1,3 +1,16 @@
+// The look strip fills the space below the scene. Share the renderer gesture state
+// across the seam without routing keyboard contacts or dock taps to world picks.
+export function bindLookPointers(canvas,lookStrip,down,move,release){
+  const start=event=>{
+    if(event.currentTarget===canvas || event.pointerType==='touch')down(event);
+  };
+  const surfaces=lookStrip?[canvas,lookStrip]:[canvas];
+  const handlers=[['pointerdown',start],['pointermove',move],['pointerup',release],
+    ['pointercancel',release],['lostpointercapture',release]];
+  for(const surface of surfaces)for(const [type,handler] of handlers)surface.addEventListener(type,handler);
+  return ()=>{for(const surface of surfaces)for(const [type,handler] of handlers)surface.removeEventListener(type,handler);};
+}
+
 // Relative mouse input keeps turning even after the cursor would reach an edge.
 export function createLookLock(canvas, {canLook, look, notice}) {
   const doc=canvas.ownerDocument;

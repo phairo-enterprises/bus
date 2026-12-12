@@ -341,7 +341,8 @@
     if(event.button!==0 || doc.pointerLockElement || event.target.closest('.cb-layout-editor'))return;
     let panel=event.target.closest('.command-board');
     const control=event.target.closest('button,a,input,textarea,select,label,[contenteditable=true]');
-    if(!panel && !control && !event.target.closest('dialog')){
+    const lookTouch=event.pointerType==='touch' && (event.target.id==='scene' || event.target.id==='map-look');
+    if(!lookTouch && !panel && !control && !event.target.closest('dialog')){
       const hud=doc.querySelector('.command-board'),{clientX:x,clientY:y}=event;
       // Keep empty gameplay space interactive. Only the rim around a painted key can start a drag.
       if(hud && !hud.hidden && hud.hasAttribute('data-hud') && keyOverlaps(visibleKeys(hud),x-5,y-5,x+5,y+5))panel=hud;
@@ -358,6 +359,8 @@
       if(control || event.target.closest('dialog') || !recoverAt(event.clientX,event.clientY))return;
     }else show(event.clientX,event.clientY);
     if(control || event.target.closest('dialog'))return;
+    // A wake tap still belongs to the bumper. A drag can turn on the first contact.
+    if(lookTouch){event.preventDefault();return;}
     wakePointer=event.pointerId;
     event.preventDefault();event.stopImmediatePropagation();
   },true);

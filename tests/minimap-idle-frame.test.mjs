@@ -140,6 +140,11 @@ test('holographic view coasts at courtyard cadence, survives first person and pa
   runtime.minimapPins.revision++;
   frame(659);
   assert.equal(submissions.length,beforeHold+1);
+  // The keyboard's quick size command bypasses the settings dialog.
+  runtime.ObservationMap.size='small';
+  frame(659.5);
+  assert.equal(runtime.root.dataset.mapSize,'small');
+  assert.equal(submissions.length,beforeHold+2);
 
   // A projection-only loadout must restore the ordinary picture when removed,
   // even during a held render turn. Re-enabling recovers the saved projection.
