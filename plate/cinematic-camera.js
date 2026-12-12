@@ -201,6 +201,21 @@ function zoneViews(map,zone){
   if(adjacent)shots.push(adjacent);
   return shots.sort(byFramingDistance);
 }
+// A saved view can point back across an unloaded courtyard tile. Rebuild
+// the same sightlines from the stable catalog, including the source grade
+// and slab thickness. Only a remote manual lookup needs this index.
+const catalogPlates=new WeakMap();
+function stationMap(map){
+  const sites=map.space?.populationSites;
+  if(!sites)return map;
+  let plates=catalogPlates.get(sites);
+  if(!plates){
+    plates=sites.map(p=>p.owner?{...p,thickness:p.previewThickness??p.thickness,
+      gradeX:p.previewGradeX??p.gradeX,gradeZ:p.previewGradeZ??p.gradeZ}:p);
+    catalogPlates.set(sites,plates);
+  }
+  return {...map,space:{...map.space,plates}};
+}
 function lookupZone(map,id){
   const [type,name,a,b]=id.split('/');
   if((type==='court' || type==='gallery') && map.id==='backup-strats')return {id:type};
@@ -208,7 +223,7 @@ function lookupZone(map,id){
     return {id,name:map.name??map.id,x:name*cellSize,y:a*cellSize,z:b*cellSize};
   if(type!=='plate' || !Number.isSafeInteger(+a) || !Number.isSafeInteger(+b))return null;
   const match=p=>encodeURIComponent(p.id)===name;
-  const p=map.space?.plates?.find(match)??map.space?.populationSites?.find(match);
+  const p=map.space?.plates?.find(match);
   if(!p || +a<0 || +b<0 || +a>=Math.ceil((p.maxX-p.minX)/cellSize) || +b>=Math.ceil((p.maxZ-p.minZ)/cellSize))return null;
   const x=midpoint(p.minX,p.maxX,+a),z=midpoint(p.minZ,p.maxZ,+b);
   return {id,sourceId:p.id,name:p.name??p.id,x,y:plateFloorAt(p,x,z),z,across:p.maxZ-p.minZ>p.maxX-p.minX};
@@ -245,8 +260,13 @@ export function createCinematicCamera(){
     if(typeof id!=='string' || !id || id==='auto' || !map)return null;
     const existing=tracks.find(s=>s.id===id)??stations.find(s=>s.id===id)??nearby.find(s=>s.id===id);
     if(existing)return existing;
-    const zone=lookupZone(map,id.slice(0,id.lastIndexOf('/')));
-    return zone && zoneViews(map,zone).find(s=>s.id===id);
+    const key=id.slice(0,id.lastIndexOf('/'));
+    const source=stationMap(map);
+    const zone=lookupZone(source,key);
+    if(zone)return zoneViews(source,zone).find(s=>s.id===id);
+    // Runtime additions such as a chat slab only exist in the live map.
+    const live=source!==map && lookupZone(map,key);
+    return live && zoneViews(map,live).find(s=>s.id===id);
   }
   function choices(id){
     if(subject && map)refresh(subject);

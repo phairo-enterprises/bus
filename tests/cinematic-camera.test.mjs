@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
+import {readFileSync} from 'node:fs';
+import {TERRAIN_CHUNKS} from '../plate/courtyard-catalog.js';
 import {createPlateGame} from '../plate/plate-runtime.js';
 import {cameraStations,createCinematicCamera,cinematicFov,clearCameraSight} from '../plate/cinematic-camera.js';
 import {createCameraAim} from '../plate/camera-aim.js';
@@ -182,4 +184,39 @@ test('zones offer ordered viewpoints and a recoverable cross-zone shot without a
   assert.deepEqual(other.camera.position.toArray(),origin);
   assert.equal(other.cinema.has('plate/removed/0/0/0'),false);
   assert.equal(other.cinema.has({}),false);
+});
+
+test('fixed stations recover the same neighbour and ramp grade after courtyard tiles unload',async t=>{
+  let reads=0;
+  const game=createPlateGame(null,{readTerrainTile:async id=>{
+    reads++;
+    return JSON.parse(readFileSync(new URL('..'+TERRAIN_CHUNKS[id].url,import.meta.url)));
+  }});
+  t.after(()=>game.destroy());
+  game.start({mode:'play'});
+  async function visit(x){
+    game.placeActor({x,y:430,z:6730},{arrival:true});
+    await new Promise(resolve=>setImmediate(resolve));
+    game.step();
+    return game.getState();
+  }
+  const origin=await visit(-5057),view=fixture(origin);
+  view.draw(origin);
+  const neighbour=view.cinema.choices().find(s=>s.name==='From hollow-K3-PORT_C2-x-1');
+  assert.ok(neighbour);
+  const ramp=view.draw(origin,'plate/quarry-descent/0/0/0');
+  assert.equal(ramp.id,'plate/quarry-descent/0/0/0');
+  const away=await visit(2000),restored=fixture(away),before=reads;
+  for(const id of ['hollow-K3-PORT_C2-x-1','quarry-descent']){
+    assert.ok(origin.map.space.plates.some(p=>p.id===id));
+    assert.ok(!away.map.space.plates.some(p=>p.id===id));
+  }
+  for(const saved of [neighbour,ramp]){
+    assert.ok(restored.cinema.has(saved.id));
+    const shot=restored.draw(away,saved.id);
+    assert.equal(shot.id,saved.id);
+    assert.deepEqual(shot.eye,saved.eye);
+    assert.deepEqual(shot.target,saved.target);
+  }
+  assert.equal(reads,before);
 });
