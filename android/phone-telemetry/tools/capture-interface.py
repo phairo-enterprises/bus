@@ -219,8 +219,15 @@ def capture(name, world, *commands):
 
 
 def settle():
-    page.call("Runtime.evaluate", expression="new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))))",
-              awaitPromise=True, returnByValue=True)
+    # On a software GPU the first two courtyard frames can take over 30s.
+    # Keep the shorter deadline for commands and the connection handshake.
+    previous = page.sock.gettimeout()
+    try:
+        page.sock.settimeout(120)
+        page.call("Runtime.evaluate", expression="new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))))",
+                  awaitPromise=True, returnByValue=True)
+    finally:
+        page.sock.settimeout(previous)
 
 
 def exercise():
