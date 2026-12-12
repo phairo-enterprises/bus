@@ -953,7 +953,11 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
         }
       }
     }
-    game.placeActor(resumedCut?.arrival??mapPose('world',outer),{arrival:true});
+    // Scene coordinates use the same integer millimetres as live poses.
+    // Rebuild a supporting grade inside that cell after terrain is present.
+    // An authored relocation already has exact plate coordinates.
+    const restored=resumedCut?.arrival??{...mapPose('world',outer),grounded:outer.grounded,inVoid:outer.inVoid};
+    game.placeActor(restored,{arrival:true,wireMillimetres:!resumedCut});
     snapshotSource=snapshot;
     snapshotStart=activeTick();
     outerPose=room==='world'?null:{...outer};
@@ -987,7 +991,8 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     const local=state(), prior=snapshotSource, oldSession=prior?.session;
     const room=local.mapId===hub?'world':localRoom;
     const current=practice.snapshotApp();
-    const pose=room==='world'?outerCoordinates(local.actor):activityCoordinates(local.actor);
+    const pose=room==='world'?{...outerCoordinates(local.actor),grounded:local.actor.grounded,
+      inVoid:local.actor.inVoid}:activityCoordinates(local.actor);
     const elapsedTicks=elapsedSinceRestore();
     const tick=(oldSession?.tick ?? 0)+elapsedTicks;
     if (!Number.isSafeInteger(tick)) throw new Error('This scene exceeds the supported tick range.');

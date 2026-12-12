@@ -7,6 +7,7 @@ import {activityPose, WORLD_ACTIVITY_MAPS} from '../plate/activities-world.js';
 import {parseSceneSnapshot} from '../world/scene-snapshots.js';
 import {readClassicRecorder} from '../world/classic-recorder.js';
 import {worldSpace} from '../plate/world-landmarks.js';
+import {plateFloorAt} from '../plate/tectonic-plates.js';
 
 function localScene(cameraBasis=()=>null,options={}) {
   const game = createPlateGame(null, {maps:WORLD_ACTIVITY_MAPS,cameraBasis,...options});
@@ -18,6 +19,58 @@ function localScene(cameraBasis=()=>null,options={}) {
   }
   return {game, world, advance};
 }
+
+for(const [name,z,wire] of [
+  ['ramp stop',540.904296875,[8693,-393,7617]],
+  ['deck edge',486.998046875,[8693,0,5759]]
+]){
+  test('a local Peer '+name+' reloads on the board inside the same millimetre',()=>{
+    const {game,world,advance}=localScene(()=>({rightX:1024,rightZ:0}));
+    try{
+      const board=game.getState().map.space.plates.find(p=>p.id==='nook-peer-1-0');
+      const x=852.096923828125;
+      assert.ok(game.placeActor({x,y:plateFloorAt(board,x,z),z}));
+      assert.equal(game.getState().actor.grounded,true);
+      const snapshot=parseSceneSnapshot(JSON.stringify(world.capture()));
+      const coords=({x,y,z})=>[x,y,z];
+      assert.deepEqual(coords(snapshot.session.actor),wire);
+      // Previously saved files have coordinates without a contact flag.
+      delete snapshot.session.actor.grounded;
+      delete snapshot.session.actor.inVoid;
+      for(let i=0;i<2;i++){
+        assert.ok(world.restore(i?parseSceneSnapshot(JSON.stringify(world.capture())):snapshot));
+        const restored=game.getState();
+        assert.equal(restored.actor.grounded,true);
+        assert.equal(restored.actor.inVoid,false);
+        assert.equal(restored.atNookMouth,true);
+        assert.deepEqual(coords(JSON.parse(JSON.stringify(world.capture())).session.actor),wire);
+      }
+      game.press('crawl',true);game.press('forward',true);
+      advance(48);
+      const moved=game.getState().actor;
+      assert.ok(moved.grounded && moved.z<z-1);
+    }finally{game.destroy();}
+  });
+}
+
+test('an airborne save in the same millimetre as the ramp cannot gain a ground contact',()=>{
+  const {game,world}=localScene();
+  try{
+    const board=game.getState().map.space.plates.find(p=>p.id==='nook-peer-1-0');
+    const x=852.096923828125,z=540.904296875,y=plateFloorAt(board,x,z);
+    game.placeActor({x,y:y-.001,z});
+    assert.equal(game.getState().actor.grounded,false);
+    const saved=parseSceneSnapshot(JSON.stringify(world.capture()));
+    assert.equal(saved.session.actor.grounded,false);
+    assert.ok(world.restore(saved));
+    assert.equal(game.getState().actor.grounded,false);
+    assert.equal(game.getState().atNookMouth,false);
+    game.placeActor({x,y,z});
+    const landed=parseSceneSnapshot(JSON.stringify(world.capture()));
+    assert.ok(world.restore(landed));
+    assert.equal(game.getState().actor.grounded,true);
+  }finally{game.destroy();}
+});
 
 test('a snapshot at a retired wing arrival only moves a proven unsupported visit',()=>{
   // Captured by the old courtyard's World destinations menu, in wire millimetres.
