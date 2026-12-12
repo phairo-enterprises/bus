@@ -395,9 +395,9 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const volume=createVisionVolume(T);
   const submissions=createDrawSubmissions(renderer,onFrameVertices);
   let programsPrepared=false;
-  let sphereComparison=null,sourceRevision=null;
+  let sphereComparison=null,sourceRevision=null,hudSourceRevision=null;
   function releaseComparison(){
-    sphereComparison?.dispose();sphereComparison=null;sourceRevision=null;
+    sphereComparison?.dispose();sphereComparison=null;sourceRevision=hudSourceRevision=null;
   }
   const batches=renderer.capabilities.isWebGL2?createCourtBatches(T,stage):null;
   const eyeDepth=createAvatarDepth(T,renderer,stage,undefined,submissions.eye,batches);
@@ -1457,6 +1457,12 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
         sourceRevision??=createSphereSourceRevision(T);
         const shellInk=eyeBody.mesh.visible?eyeBody.mesh.material.color.getHex():-1;
         revision=sourceRevision(scene,state.tick,volume)+'/'+shellInk;
+        // Widget faces draw in cutScene, outside the world scan. Their layout
+        // and pressed material can change while the camera and tick are held.
+        if(avatarHud?.vehicle.visible){
+          hudSourceRevision??=createSphereSourceRevision(T);
+          revision+='/'+hudSourceRevision(avatarHud.vehicle,state.tick,volume);
+        }else hudSourceRevision=null;
       }else{
         // A single comparison always draws fresh and releases the targets.
         scene.updateMatrixWorld();

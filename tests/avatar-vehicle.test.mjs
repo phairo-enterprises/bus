@@ -116,3 +116,48 @@ test('cinematic widget projection remembers an empty crop only while the vehicle
   draw(.5,'follow');assert.equal(hasAvatarHudProjection(root),false);
   draw(.5);hud.destroy();assert.equal(hasAvatarHudProjection(root),false);
 });
+
+test('overlapping vehicle faces follow the live controls across crop replacements',()=>{
+  const {draw,hud,widget,key,nodes,w,h}=fixture(),[grid]=hud.vehicle.children;
+  const widgets=nodes['.cb-widgets .cb-widget'];
+  key.hasAttribute=k=>k==='data-held';
+  const upper=element('upper',804,201,192,128);
+  upper.children.push(element('key',12,3,52,33));
+  widgets.push(upper);
+  function stack(inks){
+    const camera=draw(.5),painted=[];
+    hud.paint({save(){},restore(){},fillRect(){painted.push(this.fillStyle);}},camera,w,h);
+    assert.deepEqual(painted,inks,'Canvas must paint frontmost controls last');
+    const faces=grid.children.flatMap(p=>p.children);
+    // The bundled transparent pass breaks equal-depth ties by mesh id.
+    faces.sort((a,b)=>a.id-b.id);
+    assert.deepEqual(faces.map(m=>'#'+m.material.color.getHexString()),inks);
+    for(const m of faces){
+      assert.equal(m.renderOrder,0);
+      assert.equal(m.parent.renderOrder,0);
+      assert.ok(m.material.depthTest && !m.material.depthWrite);
+    }
+    return faces;
+  }
+  const held='#25675c',rest='#103745';
+  const first=stack([held,rest]);
+  for(const width of [224,192]){
+    const resized=element('lower',804,201,width,128);
+    const face=element('key',12,3,width-140,33);
+    face.hasAttribute=key.hasAttribute;resized.children.push(face);
+    widgets[0]=resized;
+    const current=stack([held,rest]);
+    assert.equal(widget.matrix(),undefined);
+    assert.equal(current[0].scale.x,width-140);
+    assert.equal(current[1],first[1]);
+  }
+  widgets.reverse();
+  stack([rest,held]);
+  upper.children.push(element('extra',72,3,52,33));
+  stack([rest,rest,held]);
+  upper.children[0].offsetWidth=0;
+  stack([rest,held]);
+  widgets.length=0;stack([]);
+  widgets.push(widget);stack([held]);
+  hud.destroy();
+});
