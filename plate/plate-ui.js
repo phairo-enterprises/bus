@@ -3909,7 +3909,7 @@ function frame(time) {
   const mapAvailable=!program && !hollow.visible && local.mode==='play';
   const openingCamera=state.mode==='demo' && ObservationMap.automatic && state.mapId===hubId && !program && !hollow.visible;
   const scoped=Boolean(mapAvailable && !practice.visible && reviveOptics.enabled);
-  renderer.setCinematic(!scoped && (state.actor.eyeManeuver || openingCamera));
+  renderer.setCinematic(!scoped && (state.actor.eyeManeuver || openingCamera),openingCamera);
   const displayGap=lastDisplayTime===null?undefined:time-lastDisplayTime;
   lastDisplayTime=time;
   const obscured=panel.open || commandsBlocked;

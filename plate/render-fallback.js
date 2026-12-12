@@ -781,7 +781,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       }else build(state,options.cabinetStills);
     }
     const inspecting=Boolean(options.newsroomExpanded);
-    if(!inspecting)lensState.setCinematic(!options.scoped && (state.actor.eyeManeuver || options.openingCamera));
+    if(!inspecting)lensState.setCinematic(!options.scoped && (state.actor.eyeManeuver || options.openingCamera),options.openingCamera);
     const {view,zoom}=options.newsroomExpanded?{view:'first',zoom:1}:lensState;
     const optic=options.opticalEye;
     const source=optic && !optic.fromLens?optic:state.actor;
@@ -1478,7 +1478,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     mapFootprint:()=>physicalFootprint,mapAnchor:()=>insetAnchor,
     warmView(point,actor,deadline){return environmentProxies.warm(point,actor,camera,surface.height*.5*Math.abs(camera.projectionMatrix.elements[5]),deadline);},
     newsroomAt:(x,y)=>pickClient(x,y,true),
-    setCinematic:active=>lensState.setCinematic(active),opticalBasis:()=>cameraBasis,overviewProgress:()=>overviewProgress,
+    setCinematic:(active,opening)=>lensState.setCinematic(active,opening),opticalBasis:()=>cameraBasis,overviewProgress:()=>overviewProgress,
     movementBasis:(id=mapId,sequence=arrival)=>eyeBasis?eyeBasis(id,sequence):id===mapId && sequence===arrival && lensState.view!=='free' && lensState.view!=='director'
       ? {rightX:Math.round(Math.cos(yaw)*BASIS_SCALE),rightZ:Math.round(-Math.sin(yaw)*BASIS_SCALE)} : null,
     viewState:()=>({modes:cameraModes,view:lensState.view,zoom:lensState.zoom,minZoom:lensState.minZoom,cameraHeight:followHeight.at(lensState.zoom),levelFollow:followHeight.level,sightline:followHeight.sightline,nearEndpoint:followHeight.nearEndpoint,slots:stations,slot:slotsByMap[mapId] || 'auto',active:lensState.view==='director'?shot?.name:''}),resetView(){setView('follow');setZoom(1);pitch=.33;arrival=null;},

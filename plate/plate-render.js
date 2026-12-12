@@ -1021,7 +1021,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     commaRoad?.update(state.commaRoad?.actor,state.commaRoad?.preview);
     courseCamera.selectMap(map);
     const inspecting=Boolean(options.newsroomExpanded);
-    if(!inspecting)lensState.setCinematic(!options.scoped && (actor.eyeManeuver || options.openingCamera));
+    if(!inspecting)lensState.setCinematic(!options.scoped && (actor.eyeManeuver || options.openingCamera),options.openingCamera);
     const {view,zoom}=options.newsroomExpanded?{view:'first',zoom:1}:lensState;
     webLine.visible=state.web?.mode==='swing' || state.web?.mode==='zip';
     if(webLine.visible){
@@ -1405,7 +1405,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     actorLighting:bounceLighting.inspect,
     get cameraInputRevision(){return cameraInputRevision;},
     mountAndroidWorld,
-    newsroomAt:(x,y)=>pickCabinet(x,y,true),setCinematic:active=>lensState.setCinematic(active),
+    newsroomAt:(x,y)=>pickCabinet(x,y,true),setCinematic:(active,opening)=>lensState.setCinematic(active,opening),
     warmView(point,actor,deadline){return fields.warmView(point,actor,camera,canvas.height*.5*Math.abs(camera.projectionMatrix.elements[5]),deadline);},
     sampledOccupants:distantActors.snapshot,
     graphicsDevice,sphereComparison:()=>sphereComparison?.inspect()??{ready:false,draws:0,captures:0,faces:[],faceSize:0},drawSubmissions:submissions.inspect,opticalBasis:()=>cameraBasis(camera),
