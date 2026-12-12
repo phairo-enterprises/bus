@@ -52,16 +52,27 @@ export function createFeatureKeyboard(root, keyboard, report) {
     return true;
   }
   function back(){keyboard().openApps();}
-  function edit(label,initialValue,submit,cancel=back,onClose,showLabel=true){
-    const field=doc.createElement('input');
-    field.type='text';
+  function edit(label,initialValue,submit,cancel=back,onClose,inputOrLabel=true,{multiline=false}={}){
+    // Android draws the label in the world. Browser editors pass a live draft
+    // listener in the same position. Preserve both existing call signatures.
+    const showLabel=inputOrLabel!==false;
+    const onInput=typeof inputOrLabel==='function'?inputOrLabel:null;
+    const field=doc.createElement(multiline?'textarea':'input');
+    if(multiline){
+      field.rows=1;
+      field.wrap='off';
+      if(field.style)field.style.resize='none';
+    }else field.type='text';
     field.className='cb-search';
     field.inputMode='none';
     field.autocomplete='off';
     field.value=initialValue??'';
+    // A textarea exposes LF even for imported CRLF. Keep unchanged source intact.
+    const initialDisplay=field.value;
+    const value=()=>multiline && field.value===initialDisplay ? initialValue??'' : field.value;
     field.placeholder=label;
     field.setAttribute('aria-label',label);
-    const accept=guarded(()=>submit(field.value));
+    const accept=guarded(()=>submit(value()));
     field.addEventListener('keydown',event=>{
       if(event.key==='Enter' && !event.isComposing){
         event.preventDefault();
@@ -69,6 +80,12 @@ export function createFeatureKeyboard(root, keyboard, report) {
       }
     });
     if(!show({id:'feature-text-entry',title:label,description:showLabel?label:'',field,items:[],back:cancel,onClose}))return;
+    if(onInput){
+      const visit=activeContent;
+      field.addEventListener('input',guarded(()=>{
+        if(visit===activeContent&&keyboard().editingField===field)onInput(value());
+      }));
+    }
     keyboard().openField(field,cancel,accept);
     field.select();
   }

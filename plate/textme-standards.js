@@ -26,6 +26,7 @@ export function textmeCandidate(raw) {
 // A participant can assess the nominated version under a current or future
 // objective without supplying a lifecycle plan or a forecast of transition costs.
 const phases = [['timely','Current'],['timeless','Future']];
+export {phases as textmePhases};
 const gaugeModel = globalThis.AxiomGauge;
 export function textmeParticipantLens(candidate, phase, report) {
   if (!phases.some(([key])=>key===phase)) throw Error('Choose a current or future assessment.');
@@ -182,8 +183,16 @@ async function inRegister(browser,key,update) {
 export async function listTextmeStandards(browser=window) {
   return (await inRegister(browser,'contents')).candidates;
 }
-async function saveRecords(browser,delta) {
+async function saveRecords(browser,delta,expectedRevision) {
   const result = await inRegister(browser,'contents',old => {
+    // Signing can overlap another tab's import or edit. Compare inside the
+    // same read/write transaction as the replacement, only for local edits.
+    if (expectedRevision !== undefined) {
+      const key = ballotKey(delta.ballots[0]);
+      const stored = old.ballots.find(b=>ballotKey(b)===key);
+      if ((stored?.revision ?? 0) !== expectedRevision)
+        throw new BallotConflict('Ballot changed. Reopen the candidate to review the latest revision.');
+    }
     const next = merge(old,delta);
     if (encoder.encode(writeTextmeRegister(next)).length > limit) throw Error('The register would exceed the 4 MB exchange limit.');
     return next;
@@ -198,7 +207,49 @@ async function identity(browser) {
   return inRegister(browser,'identity',old => old ?? fresh);
 }
 
+// Expose only public records. Reading a candidate never creates a signing key.
+export function textmeStandards(browser=window) {
+  const read = () => inRegister(browser,'contents');
+  return {
+    read,
+    async nominate(fields) {
+      const candidate = textmeCandidate(fields);
+      await saveRecords(browser,{candidates:[candidate],ballots:[]});
+      return candidate;
+    },
+    async review(candidate) {
+      const pair = await inRegister(browser,'identity');
+      const voter = pair && hex(await crypto.subtle.exportKey('raw',pair.publicKey));
+      const key = candidateKey(candidate);
+      const ballots = (await read()).ballots.filter(b=>candidateKey(b.candidate)===key);
+      return {ballots,local:ballots.find(b=>b.voter===voter)};
+    },
+    async saveBallot(candidate,revision,fields) {
+      if (!Number.isSafeInteger(revision) || revision < 0) throw Error('Invalid ballot revision.');
+      // Freeze the choice at Sign, before the first asynchronous key lookup.
+      const record = structuredClone({...fields,candidate,revision:revision+1});
+      const pair = await identity(browser);
+      const ballot = await signTextmeBallot(pair,record);
+      await saveRecords(browser,{candidates:[],ballots:[ballot]},revision);
+      return ballot;
+    },
+    async importRegister(file) {
+      if (!/\.txt$/i.test(file.name) || file.size>limit) throw Error('Select a register .txt file of at most 4 MB.');
+      return saveRecords(browser,await readTextmeRegister(await file.text()));
+    },
+    async exportRegister() {return writeTextmeRegister(await read());}
+  };
+}
+
+export function downloadTextmeRegister(browser,text) {
+  const url=browser.URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}));
+  const link=browser.document.createElement('a');
+  try {link.href=url;link.download='textme-standards.txt';link.click();}
+  finally {browser.setTimeout(()=>browser.URL.revokeObjectURL(url),1000);}
+}
+
 export function textmeStandardsPanel(browser=window) {
+  const operations=textmeStandards(browser);
   const doc = browser.document;
   function el(tag, text='') {const n=doc.createElement(tag); n.textContent=text; return n;}
   function input(type='text') {const n=el('input'); n.type=type;return n;}
@@ -228,8 +279,8 @@ export function textmeStandardsPanel(browser=window) {
   for(const [control,max] of [[name,100],[id,128],[version,80],[proof,512]])control.maxLength=max;
   let register=empty(),ready=false,sequence=0;
   action(add,'Save nomination',async()=>{
-    const c=textmeCandidate({kind:kind.value,name:name.value,id:id.value,version:version.value,proof:proof.value});
-    await saveRecords(browser,{candidates:[c],ballots:[]});add.open=false;
+    await operations.nominate({kind:kind.value,name:name.value,id:id.value,version:version.value,proof:proof.value});
+    add.open=false;
     for(const n of [name,id,version,proof])n.value='';
     await refresh();status.textContent='Nomination saved.';
   });
@@ -337,38 +388,33 @@ export function textmeStandardsPanel(browser=window) {
         form.addEventListener('toggle',async()=>{
           if (!form.open || loaded) return;
           try {
-            const pair=await inRegister(browser,'identity');
-            if (pair){
-              const key=hex(await crypto.subtle.exportKey('raw',pair.publicKey)),prior=rows.find(b=>b.voter===key);
-              if (prior){
-                support.checked=prior.support;trial.value=prior.trial;ref.value=prior.evidence;
-                gauge.value=prior.gauge?JSON.stringify(prior.gauge):'';participant.load(prior.participantGauge);shownRevision=prior.revision;
-              }
+            const {local:prior}=await operations.review(c);
+            if (prior){
+              support.checked=prior.support;trial.value=prior.trial;ref.value=prior.evidence;
+              gauge.value=prior.gauge?JSON.stringify(prior.gauge):'';participant.load(prior.participantGauge);shownRevision=prior.revision;
             }
             loaded=true;
           }catch(e){status.textContent=e.message;}
         });
         action(form,'Save signed ballot',async()=>{
           if (!loaded) throw Error('The previous ballot is still loading.');
-          const pair=await identity(browser);
-          const ballot=await signTextmeBallot(pair,{candidate:c,revision:shownRevision+1,support:support.checked,
-            trial:trial.value,evidence:ref.value,gauge:gauge.value.trim()?JSON.parse(gauge.value):null,participantGauge:participant.read()});
-          let result;
-          try {result=await saveRecords(browser,{candidates:[],ballots:[ballot]});}
+          try {
+            await operations.saveBallot(c,shownRevision,{support:support.checked,trial:trial.value,evidence:ref.value,
+              gauge:gauge.value.trim()?JSON.parse(gauge.value):null,participantGauge:participant.read()});
+          }
           catch(e){
             if(!(e instanceof BallotConflict))throw e;
             await refresh();status.textContent='Another tab revised this ballot. Reopen the candidate to review its latest ballot.';return;
           }
           await refresh();
-          const saved=result.ballots.find(b=>ballotKey(b)===ballotKey(ballot));
-          status.textContent=equal(checkedBallot(saved),checkedBallot(ballot))?'Signed ballot saved.':'A newer ballot is on file. Reopen the candidate to revise it.';
+          status.textContent='Signed ballot saved.';
         });
       });
     }
     if (!reports.childElementCount) reports.append(el('p','No candidates in this selection.'));
   }
   async function refresh(){
-    const version=++sequence, data=await inRegister(browser,'contents');
+    const version=++sequence, data=await operations.read();
     if(version!==sequence)return;
     register=data;ready=true;paint();
   }
@@ -378,16 +424,12 @@ export function textmeStandardsPanel(browser=window) {
   file.onchange=async()=>{
     const f=file.files[0];if(!f)return;
     try {
-      if(!/\.txt$/i.test(f.name) || f.size>limit)throw Error('Select a register .txt file of at most 4 MB.');
-      await saveRecords(browser,await readTextmeRegister(await f.text()));
+      await operations.importRegister(f);
       await refresh();status.textContent='Register merged. Each signed ballot counts once per key and candidate version.';
     }catch(e){status.textContent=e.message;}finally{file.value='';}
   };
   action(exchange,'Export register',async()=>{
-    const data=await inRegister(browser,'contents');
-    const url=browser.URL.createObjectURL(new Blob([writeTextmeRegister(data)],{type:'text/plain;charset=utf-8'}));
-    const link=el('a');link.href=url;link.download='textme-standards.txt';link.click();
-    browser.setTimeout(()=>browser.URL.revokeObjectURL(url),1000);
+    downloadTextmeRegister(browser,await operations.exportRegister());
   });
   refresh().catch(e=>{status.textContent=e.message;});
   return panel;

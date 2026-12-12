@@ -355,6 +355,11 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
   }
   const waitRooms={
     scope:()=>live()?sharedSession:deviceRooms.scope(),
+    place:()=>live()?seat.publicDatabase:devicePlace(),
+    layout(){
+      if(live()||!waitRooms.available())throw Error('Open a device room before exporting.');
+      return deviceRooms.layout();
+    },
     state(){
       if(!waitRooms.available())return outsideRooms;
       return live()?seat.waitView:deviceRooms.state();
@@ -388,6 +393,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
       if(!waitRooms.available())throw Error(live()?'Return to the shared courtyard to use its rooms.':'Wait for the shared connection or continue on this device.');
       if(cmd.op==='leave')cmd={...cmd,roomId:cmd.roomId??waitRooms.state().currentId};
       if(live()){
+        if(cmd.op==='retrySave'||cmd.op==='importLayout')throw Error('Device room actions require local play.');
         const scope=sharedSession;
         try{return await seat.waitRoom(cmd);}
         finally{
@@ -395,7 +401,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
           if(scope===sharedSession && live() && seat.waitView)updateWaitFrame(seat.waitView);
         }
       }
-      return deviceRooms.command(cmd);
+      return deviceRooms.command(cmd,()=>!live()&&waitRooms.available());
     }
   };
   function sceneConditions(map,actor) {

@@ -110,6 +110,7 @@ import {museumAssessmentPanel,outsideAssessmentTerm} from './museum-assessments.
 import {atNewsroomTable,createNewsroomControls,newsroomId,newsroomInspection} from './newsroom-controls.js';
 import {bindPanelBackdrop} from './panel-backdrop.js';
 import {museumComparisonsPanel} from './museum-comparisons.js';
+import {createAxiomCommands} from './axiom-commands.js';
 import {createAxiomPanel} from './axiom-panel.js';
 import {createLocalAxiom} from './axiom-local.js';
 import {readCityExamples} from './gauge-city-roster.js';
@@ -483,7 +484,12 @@ globalThis.addEventListener('max-city-example-play',event=>{
   const {id,destination,receiptId}=event.detail;
   void cityAttention.visit(id,destination,receiptId).catch(()=>toast('Compilation entered. Its usage receipt could not be saved.'));
 });
-const gauge=createAxiomPanel({
+const gauge=(commandBoard?createAxiomCommands:createAxiomPanel)({
+  begin:()=>{
+    if(panel.open)closeDialog();
+    return startFeature('Axiom Gauge');
+  },
+  getHost:currentWorldHost,
   call:callGauge, getScope:gaugeScope, reviewableGames:workshopCandidates,
   setBoard:setAxiomWorldPage,
   open:content=>openDialog('axiom-gauge','Axiom Gauge',content),

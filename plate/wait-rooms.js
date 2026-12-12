@@ -132,8 +132,35 @@ export function changeWaitRoom(book,actor,cmd){
 }
 
 const deviceKey='max.wait-rooms.device.v1';
+const layoutSchema='max.device-room-layout.v1';
+const roomFields=['id','parentId','name','anchor',...Object.keys(rules)];
+const exactFields=(row,keys)=>row && typeof row==='object' && !Array.isArray(row) &&
+  Object.keys(row).length===keys.length && keys.every(k=>Object.hasOwn(row,k));
+function deviceLayout(book,place){
+  const rooms=book.rooms.filter(r=>!r.waitingRoomFor).map(r=>({
+    id:r.id,parentId:r.parentId,name:r.name,anchor:{x:r.anchor.x,y:r.anchor.y,z:r.anchor.z},...settings(r)
+  }));
+  return {schema:layoutSchema,place,rooms};
+}
+// Parents precede children in the authored book. Imported IDs are package-local
+// references, never authority to replace an existing room or restore a seat.
+function appendLayout(book,layout,place){
+  if(!exactFields(layout,['schema','place','rooms'])||layout.schema!==layoutSchema||layout.place!==place||
+      !Array.isArray(layout.rooms)||!layout.rooms.length||layout.rooms.length>ownerLimit)
+    fail('Choose a device layout for the current place with 1–64 rooms.');
+  const ids=new Map([[null,null]]);
+  for(const r of layout.rooms){
+    if(!exactFields(r,roomFields)||typeof r.id!=='string'||!/^cubby-[1-9]\d*$/.test(r.id)||ids.has(r.id)||
+        !ids.has(r.parentId)||typeof r.name!=='string'||!r.name.trim()||r.name.length>64||
+        !exactFields(r.anchor,['x','y','z'])||!Object.values(r.anchor).every(Number.isSafeInteger)||
+        !Number.isSafeInteger(book.next+1))fail('Invalid room name, entrance, identity or parent link.');
+    const room=add(book,r.name,ids.get(r.parentId),r.anchor,'local',settings(r));
+    ids.set(r.id,room.id);
+  }
+  book.version++;
+}
 function parseDeviceBook(raw){
-  if(!raw)return emptyWaitRooms();
+  if(raw==null)return emptyWaitRooms();
   const book=JSON.parse(raw);
   if(!Number.isSafeInteger(book.version)||book.version<0||!Number.isSafeInteger(book.next)||book.next<1||
       !Array.isArray(book.rooms)||book.rooms.length>catalogLimit||!book.locations||typeof book.locations!=='object')throw Error('Invalid saved rooms.');
@@ -156,45 +183,70 @@ export function createDeviceWaitRooms(browser,readActor,readPlace=()=>null){
     const place=readPlace();
     return place ? deviceKey+'/'+place : deviceKey;
   }
-  function install(store,book){
+  function install(store,book,retention){
     store.book=book;
-    store.view=waitRoomView(book,actor);
+    store.view={...waitRoomView(book,actor),retention};
   }
   function load(key,store){
+    if(store.dirty)return;
     try{
-      const raw=browser.localStorage?.getItem(key);
-      if(raw){
-        const book=parseDeviceBook(raw);
-        if(book.version>=store.book.version)install(store,book);
+      const raw=browser.localStorage.getItem(key)??null;
+      if(raw===store.confirmed)return;
+      const book=parseDeviceBook(raw);
+      store.confirmed=raw;
+      install(store,book,raw===null?'empty':'saved');
+    }catch{
+      if(!store.book)install(store,emptyWaitRooms(),'unavailable');
+    }
+  }
+  // A rejected write keeps the editable branch in memory. Retry never replaces a
+  // different revision saved in another tab or a damaged, unreadable room book.
+  function retain(key,store,next){
+    const raw=JSON.stringify(next);
+    let status='session';
+    try{
+      const saved=browser.localStorage.getItem(key)??null;
+      if(saved===raw)status='saved';
+      else if(saved!==(store.confirmed??null) && saved!==store.pending)status='conflict';
+      else {
+        browser.localStorage.setItem(key,raw);
+        store.pending=raw;
+        if(browser.localStorage.getItem(key)===raw)status='saved';
       }
-    }catch{/* A blocked or damaged device store leaves this place usable. */}
+    }catch{/* Storage access, quota or verification failure. */}
+    store.dirty=status!=='saved';
+    if(!store.dirty){store.confirmed=raw;delete store.pending;}
+    install(store,next,status);
+    return store.view;
   }
   function at(key){
     if(!stores.has(key)){
       const store={identity:{}};
-      install(store,emptyWaitRooms());load(key,store);
+      load(key,store);
       stores.set(key,store);
     }
     return stores.get(key);
   }
   browser.addEventListener?.('storage',event=>{
-    if(event.key===null){stores.clear();return;}
-    if(!stores.has(event.key))return;
-    if(event.newValue===null)stores.delete(event.key);
-    else load(event.key,stores.get(event.key));
+    for(const [key,store] of stores)if(event.key===null||event.key===key){
+      if(store.dirty)store.view.retention='conflict';
+      else if(event.newValue==null)stores.delete(key);
+      else load(key,store);
+    }
   });
-  function command(request){
+  function command(request,valid=()=>true){
     if(request?.op==='plateQuote'||request?.op==='subscribePlate')throw Error('Connect to the shared World for a paid chat plate.');
-    const key=currentKey(), priorRoom=at(key).view.currentId;
+    const key=currentKey(), prior=at(key), priorRoom=prior.view.currentId;
     function apply(){
-      if(currentKey()!==key)throw Error('The current map changed. Open the room again.');
+      if(!valid()||currentKey()!==key)throw Error('The current map changed. Open the room again.');
       const store=at(key);
       load(key,store);
-      if(store.view.currentId!==priorRoom)throw Error('The current room changed. Review the room and try again.');
+      if(store!==prior||store.view.currentId!==priorRoom)throw Error('The current room changed. Review the room and try again.');
+      if(request?.op==='retrySave')return store.dirty?retain(key,store,store.book):store.view;
       const next=structuredClone(store.book);
-      changeWaitRoom(next,{...actor,anchor:readActor()},request);
-      try{browser.localStorage?.setItem(key,JSON.stringify(next));}catch{}
-      install(store,next);return store.view;
+      if(request?.op==='importLayout')appendLayout(next,request.layout,readPlace());
+      else changeWaitRoom(next,{...actor,anchor:readActor()},request);
+      return retain(key,store,next);
     }
     let locks;
     try{locks=browser.navigator?.locks;}catch{}
@@ -207,5 +259,6 @@ export function createDeviceWaitRooms(browser,readActor,readPlace=()=>null){
     }
     return true;
   }
-  return {scope:()=>at(currentKey()).identity,state:()=>at(currentKey()).view,command,canSaveSpeech};
+  return {scope:()=>at(currentKey()).identity,state:()=>at(currentKey()).view,command,canSaveSpeech,
+    layout:()=>deviceLayout(at(currentKey()).book,readPlace()),place:readPlace};
 }

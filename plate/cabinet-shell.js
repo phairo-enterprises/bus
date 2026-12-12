@@ -151,9 +151,14 @@ function enclosure(T,small,colorset,detailed,glazed) {
     casing([[small?28:49,width-5,19,0],[small?30:52,width-2,22,0,edge],
       [top-3,width-2,22,0,enamel],[top-1,width-3,21,0,edge],
       [top,width-5,19,0,dark]],enamel,2);
-    bezel(0,cy,[[screen+5,sh+5,11.02],[screen+3,sh+3,13.5,[edge,enamel,shine,edge]],
-      [screen+.4,sh+.4,12.26,[tesseractLook?edge:0x48616b,tesseractLook?enamel:0x344c55,shadow,dark]]]);
-    panel(0,cy,12.10,screen+.4,sh+.4,tesseractLook?shadow:0x101820);
+    const innerW=screen+.4,innerH=sh+.4,backZ=12.10;
+    const frame=[[screen+5,sh+5,11.02],[screen+3,sh+3,13.5,[edge,enamel,shine,edge]],
+      [innerW,innerH,12.26,[tesseractLook?edge:0x48616b,tesseractLook?enamel:0x344c55,shadow,dark]]];
+    // Close the short return to the backing inside the glazed case. At a
+    // steep angle the open seam showed the court ring above the video.
+    if(glazed)frame.push([innerW,innerH,backZ,[shadow,shadow,shadow,shadow]]);
+    bezel(0,cy,frame);
+    panel(0,cy,backZ,innerW,innerH,tesseractLook?shadow:0x101820);
     panel(0,top-2.8,11.15,width-6,2.0,accent);
     if(tesseractLook){
       // A narrow spectrum label follows the physical marquee, including its

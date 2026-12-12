@@ -31,6 +31,48 @@ async function group(){
 }
 const roomTask=(peer,id)=>peer.state().tasks.find(t=>t.id===id);
 
+async function timedOffer(op){
+  const {leader:requester,get,drain,make,time}=await group();
+  const task=await requester.create('Check offer clock');await drain();
+  await requester.tick();await drain();
+  const {to,token,expiresAt}=roomTask(requester,task).offer,driver=get(to);
+  if(op==='confirm'){
+    time.value+=10;
+    await driver.accept(task,token);await drain();
+  }
+  const actor=op==='confirm'?requester:driver,journal=actor.snapshot();
+  await actor.close();
+  const resume=now=>make(actor.name,{identity:actor.identity,journal,now});
+  return {resume,task,token,start:time.value,expiresAt,count:journal.length};
+}
+
+for(const op of ['accept','decline','confirm']){
+  test('Q-Star '+op+' refuses a clock earlier than its prerequisite without signing',async()=>{
+    const {resume,task,token,start,expiresAt,count}=await timedOffer(op);
+    let clock=start-1;
+    const peer=await resume(()=>clock);
+    await assert.rejects(peer[op](task,token));
+    assert.equal(peer.snapshot().length,count);
+    clock=expiresAt;
+    await assert.rejects(peer[op](task,token));
+    assert.equal(peer.snapshot().length,count);
+    clock=start;
+    await peer[op](task,token);
+    assert.equal(roomTask(peer,task).status,{accept:'accepted',decline:'open',confirm:'committing'}[op]);
+  });
+
+  test('Q-Star '+op+' signs at the instant validated before expiry',async()=>{
+    const {resume,task,token,expiresAt}=await timedOffer(op);
+    let clock=expiresAt-1;
+    const peer=await resume(()=>clock++);
+    await peer[op](task,token);
+    const last=peer.snapshot().at(-1).body;
+    assert.equal(last.at,expiresAt-1);
+    assert.equal(last.op,op==='confirm'?'assign':op);
+    assert.equal(roomTask(peer,task).history.at(-1).op,last.op);
+  });
+}
+
 test('one sequencer routes one live offer, requester confirms its token, independent replica anchors physical assignment',async()=>{
   const {peers,get,leader,drain,tick,make,wire}=await group();
   const requester=peers.find(p=>p!==leader);

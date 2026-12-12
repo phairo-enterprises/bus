@@ -290,13 +290,14 @@
     }
     function openField(field,onBack,onSubmit){
       if(hud.entries(currentProfile()).keyboard?.removed || !win.MAXTouchDeck?.keyboard)return false;
-      const previous=view,content=fieldSlot.firstElementChild;
+      const previous=view,previousBack=fieldBack,content=fieldSlot.firstElementChild;
       endField();
       fieldContent=content===field || content?.contains?.(field)?content:null;
       setView('field');
-      fieldBack=onBack || (()=>{
+      // Replacing an editor keeps its route back. Tab may have changed the current field.
+      fieldBack=onBack || previousBack || ((target=fieldEditor?.field)=>{
         setView(previous);
-        if(field.isConnected)field.focus({preventScroll:true});
+        if(target?.isConnected)target.focus({preventScroll:true});
       });
       fieldEditor=win.MAXTouchDeck.keyboard(grid,{keyGrid:grid,onClose:fieldBack,onSubmit});
       fieldEditor.open(field);
@@ -304,7 +305,21 @@
     }
     function openPage(next) {
       if(!next?.id||!Array.isArray(next.items))return;
+      // A live repaint can keep a press only while the same command occupies the same key.
+      if(view==='page' && next.refreshKey!=null && next.id===page.id && next.refreshKey===page.refreshKey){
+        const previous=activeTable;
+        if(next!==page)page.onClose?.();
+        page=next;refresh(true);
+        for(const [token,press] of pending){
+          if(press.kind!=='key')continue;
+          const item=activeTable.get(press.code);
+          if(item?.id!==press.command || item?.targetId!==previous.get(press.code)?.targetId)pending.delete(token);
+        }
+        return;
+      }
+      const resume=view==='search' && next===page;
       setView('page',{page:next});
+      if(resume)next.onResume?.();
     }
     function taskItems() {
       const live = new Map([['game',{id:'game',label:'Game',run:close}]]);
@@ -344,10 +359,11 @@
     }
     function launchApp(app) {
       const origin=view;
+      const search=origin==='search'?{query,range:[searchField.selectionStart,searchField.selectionEnd,searchField.selectionDirection]}:null;
       close();
       app.run();
       if(view==='page' && (origin==='apps' || origin==='search')) {
-        launcher={origin,pageId:page.id};
+        launcher={pageId:page.id,search};
         refresh(true);
       }
     }
@@ -577,9 +593,13 @@
       if(view==='search'&&page){openPage(page);return;}
       if(['reformat','search','tasks'].includes(view)){openApps();return;}
       if(view==='page'&&launcher?.pageId===page.id) {
-        const origin=launcher.origin;
+        const {search}=launcher;
         launcher=null;
-        if(origin==='search')setView('search',{page:null});else openApps();
+        if(search){
+          query=search.query;
+          setView('search',{page:null});
+          if(search.range[0]!=null)searchField.setSelectionRange(...search.range);
+        }else openApps();
         return;
       }
       if(view==='page'&&page.back){page.back();return;}
@@ -911,6 +931,7 @@
       }
       if(code==='Enter'){finishSearch();return;}
       if(code==='Backspace'){
+        if(start===0 && end===0)return;
         const previous=Array.from(query.slice(0,start)).at(-1);
         searchField.setRangeText('',start===end?Math.max(0,start-(previous?.length||0)):start,end,'end');
       }else {

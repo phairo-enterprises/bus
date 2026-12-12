@@ -14,15 +14,27 @@ function step(poses,components,commands) {
 }
 const snapshot=p=>[p.x,p.y,p.z,p.vy];
 const validInput=c=>c && [-1,0,1].includes(c.x) && [-1,0,1].includes(c.z) && typeof c.jump==='boolean';
-export function replayPeerEpoch(epoch) {
-  if(!epoch || !Array.isArray(epoch.commands) || epoch.commands.length>30)return null;
-  let poses=epoch.start, contacts=[];
-  for(const [i,inputs] of epoch.commands.entries()){
-    if(!Array.isArray(inputs) || inputs.length!==2 || !inputs.every(validInput))return null;
+// Array.every skips holes in a truncated recording. Each seat, control
+// and proof coordinate must actually be present. Only null denotes an
+// intentionally omitted control in a Rationalizer copy.
+const validPair=(row,valid)=>Array.isArray(row) && row.length===2 && valid(row[0]) && valid(row[1]);
+const validEpoch=epoch=>Number.isSafeInteger(epoch?.first) && epoch.first>=1 &&
+  Array.isArray(epoch.commands) && epoch.commands.length<=30 &&
+  Number.isSafeInteger(epoch.first+(epoch.commands.length-1)) &&
+  validPair(epoch.start,p=>p && snapshot(p).every(Number.isSafeInteger)) &&
+  validPair(epoch.components,c=>c && [c.speed,c.jump,c.gravity].every(Number.isSafeInteger));
+function playEpoch(epoch,commands){
+  let poses=epoch.start,contacts=[];
+  for(const [i,inputs] of commands.entries()){
     const {next,contact}=step(poses,epoch.components,inputs);poses=next;
     if(contact)contacts.push(epoch.first+i);
   }
   return {end:poses.map(snapshot),contacts};
+}
+export function replayPeerEpoch(epoch) {
+  if(!validEpoch(epoch))return null;
+  for(const row of epoch.commands)if(!validPair(row,validInput))return null;
+  return playEpoch(epoch,epoch.commands);
 }
 
 // Rationalize a retained receipt, including a sparse copy missing at most
@@ -31,17 +43,13 @@ export function replayPeerEpoch(epoch) {
 const alphabet=[];
 for(const x of [-1,0,1])for(const z of [-1,0,1])for(const jump of [false,true])alphabet.push({x,z,jump});
 export function rationalizePeerEpoch(epoch,proof){
-  const pair=a=>Array.isArray(a) && a.length===2;
-  if(!Number.isSafeInteger(epoch?.first) || epoch.first<1 ||
-    !pair(epoch.start) || !epoch.start.every(p=>p && snapshot(p).every(Number.isSafeInteger)) ||
-    !pair(epoch.components) || !epoch.components.every(c=>c && [c.speed,c.jump,c.gravity].every(Number.isSafeInteger)) ||
-    !Array.isArray(epoch.commands) || !epoch.commands.length || epoch.commands.length>30 ||
-    !pair(proof?.end) || !proof.end.every(row=>Array.isArray(row) && row.length===4 && row.every(Number.isSafeInteger)) ||
-    !Array.isArray(proof.contacts) || proof.contacts.length>epoch.commands.length || !proof.contacts.every(Number.isSafeInteger))
-    return {status:'invalid'};
+  if(!validEpoch(epoch) || !epoch.commands.length ||
+    !validPair(proof?.end,row=>Array.isArray(row) && row.length===4 && Array.from(row).every(Number.isSafeInteger)) ||
+    !Array.isArray(proof.contacts) || proof.contacts.length>epoch.commands.length ||
+    !Array.from(proof.contacts).every(Number.isSafeInteger))return {status:'invalid'};
   const missing=[],commands=[];
   for(const [index,row] of epoch.commands.entries()){
-    if(!pair(row))return {status:'invalid'};
+    if(!Array.isArray(row) || row.length!==2)return {status:'invalid'};
     commands.push(row.slice());
     for(const [seat,input] of row.entries()){
       if(input===null)missing.push({index,seat});
@@ -58,7 +66,7 @@ export function rationalizePeerEpoch(epoch,proof){
       commands[index][seat]=alphabet[code%alphabet.length];
       code=Math.floor(code/alphabet.length);
     }
-    const replay=replayPeerEpoch({...epoch,commands});
+    const replay=playEpoch(epoch,commands);
     const match=JSON.stringify(replay)===expected;
     if(!missing.length)return {status:match?'verified':'mismatch',replay};
     if(!match)continue;
@@ -74,7 +82,7 @@ export function createPeerRace(anchor,initiator,send,finish) {
   const components=anchor.map(a=>a.component);
   let poses=anchor.map(a=>({...a.pose})),start=poses,inputs=[],first=1,slot=0,issued=0,remote=0,confirmed=0,hits=0;
   let held={x:0,z:0,jump:false},pulse=false;
-  let generation=0,baseline=0,paused=false,lastDirection={x:0,z:0};
+  let generation=0,baseline=0,paused=false,lastDirection={x:0,z:0},turn=null;
   const snapshots=new Map([[0,poses]]),earlyInputs=[];
   // Keep only sent replay results for the active pair. The control channel
   // can request a lost proof without copying either player's inputs.
@@ -160,7 +168,7 @@ export function createPeerRace(anchor,initiator,send,finish) {
     seam(at,round){
       const saved=snapshots.get(at);
       if(!saved)return false;
-      poses=saved;slot=issued=remote=at;generation=round;baseline=at;
+      turn=null;poses=saved;slot=issued=remote=at;generation=round;baseline=at;
       updater.rewind(at);
       for(const buffer of commands)buffer.clear();
       // An in-flight proof for a completed batch may arrive after the hold.
@@ -178,17 +186,43 @@ export function createPeerRace(anchor,initiator,send,finish) {
     },
     turnStep(pair){
       const next=step(poses,components,pair),landed=poses.map((pose,index)=>pose.y>0 && next.next[index].y===0);
-      poses=next.next;slot++;observed(pair);remember();return {contact:next.contact,landed};
+      poses=next.next;slot++;observed(pair);remember();
+      if(turn){
+        if(turn.played.commands.length>=30 || !validPair(pair,validInput))turn=null;
+        else{
+          turn.played.commands.push(pair.map(({x,z,jump})=>({x,z,jump})));
+          if(next.contact)turn.contacts.push(slot);
+        }
+      }
+      return {contact:next.contact,landed};
     },
     turnReceipt(){return poses.flatMap(snapshot);},
     recordDispute(batch,diagnosis){
+      if(turn?.batch===batch)turn=null;
       if(batch)finish({...batch,status:'disputed',proof:replayPeerEpoch(batch),diagnosis});
     },
     finishTurn(batch){
-      const replay=replayPeerEpoch(batch);
-      if(replay){confirmed=slot;hits+=replay.contacts.length;finish({...batch,status:'agreed',proof:replay});}
+      if(!turn || turn.batch!==batch)return;
+      const {played,contacts}=turn;
+      // A compatible history can end at the same pose even with a different
+      // jump in flight. Only the actual steps of this turn can earn credit.
+      if(!played.commands.length || slot!==played.first+played.commands.length-1 ||
+          batch.first!==played.first || !Array.isArray(batch.commands) || batch.commands.length!==played.commands.length)return;
+      for(const [i,pair] of played.commands.entries()){
+        const supplied=batch.commands[i];
+        if(!validPair(supplied,validInput) || pair.some((c,s)=>c.x!==supplied[s].x ||
+            c.z!==supplied[s].z || c.jump!==supplied[s].jump))return;
+      }
+      const check=rationalizePeerEpoch(played,{end:poses.map(snapshot),contacts});
+      if(check.status!=='verified')return;
+      turn=null;confirmed=slot;hits+=contacts.length;
+      finish({...played,status:'agreed',proof:check.replay});
     },
-    turnStart(){return {first:slot+1,start:poses,components,commands:[]};},
+    turnStart(){
+      const played=structuredClone({first:slot+1,start:poses,components,commands:[]});
+      turn={played,batch:structuredClone(played),contacts:[]};
+      return turn.batch;
+    },
     prediction:updater.decision,proposePrediction:updater.propose,
     *predictions(draft){
       const origin=poses,at=slot,decision=updater.decision();
@@ -210,7 +244,7 @@ export function createPeerRace(anchor,initiator,send,finish) {
     // Still-unproved direct batches expire at resume. No old traffic may
     // grant credit once the new direct generation begins.
     resume(){
-      epochs.clear();proofs.clear();paused=false;pulse=false;baseline=slot;first=slot+1;issued=remote=slot;start=poses;inputs=[];
+      turn=null;epochs.clear();proofs.clear();paused=false;pulse=false;baseline=slot;first=slot+1;issued=remote=slot;start=poses;inputs=[];
       for(const message of earlyInputs.splice(0))if(message.slot>slot)this.receive(message);},
     receive(m){
       if(paused && m.t==='proof'){recover(m);return;}

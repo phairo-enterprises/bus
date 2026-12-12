@@ -48,6 +48,7 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose, onSubmit, k
   }
   function setField(el) {
     if (field === el) return;
+    for (const [token,h] of held) if (h.timer) release(token,false);
     restoreField();
     if (editable(el)) {
       field = el;
@@ -55,6 +56,12 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose, onSubmit, k
       field.setAttribute('inputmode','none');
       win.navigator.virtualKeyboard?.hide?.();
     }
+  }
+  // A background WebView can change activeElement without delivering
+  // focusin. Never carry a pending edit or repeat into a different field.
+  function followFocus() {
+    const current=doc.activeElement;
+    if (field && current!==field && editable(current)) setField(current);
   }
   function placeStandalone() {
     if (panel.hidden) return;
@@ -86,14 +93,35 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose, onSubmit, k
     const chars = Array.from(forward?value.slice(pos):value.slice(0,pos));
     return forward ? pos+(chars[0]?.length||0) : pos-(chars.at(-1)?.length||0);
   }
+  function vertical(value,caret,up) {
+    // Match horizontal navigation's grapheme boundaries, including its code point fallback.
+    const lineStart=pos=>pos>0?value.lastIndexOf('\n',pos-1)+1:0;
+    const start=lineStart(caret),end=value.indexOf('\n',caret);
+    if (up && !start) return 0;
+    if (!up && end<0) return value.length;
+    let next=up?lineStart(start-1):end+1;
+    const prefix=value.slice(start,caret),tail=value.slice(next);
+    let column=Array.from(segmenter?.segment(prefix)??prefix).length;
+    for (const part of segmenter?.segment(tail)??tail) {
+      const text=part.segment??part;
+      if (!column || text==='\n') break;
+      next+=text.length;
+      column--;
+    }
+    return next;
+  }
   function edit(kind, value) {
-    const el=field;
+    const el=field,original=el.value;
     let start=el.selectionStart ?? el.value.length, end=el.selectionEnd ?? start;
     if (kind==='deleteContentBackward' && start===end) start=boundary(el.value,start,false);
     if (kind==='deleteContentForward' && start===end) end=boundary(el.value,end,true);
-    if (el.maxLength>=0 && value.length>el.maxLength-(el.value.length-end+start)) return;
+    if (!value && start===end) return;
+    if (value && el.maxLength>=0 && value.length>el.maxLength-(original.length-end+start)) return;
     const data = kind.startsWith('delete') ? null : value;
-    if (!el.dispatchEvent(new win.InputEvent('beforeinput',{inputType:kind,data,bubbles:true,cancelable:true}))) return;
+    const accepted=el.dispatchEvent(new win.InputEvent('beforeinput',{inputType:kind,data,bubbles:true,cancelable:true}));
+    // A beforeinput listener can synchronously replace the field or its contents.
+    followFocus();
+    if (!accepted || el!==field || el.value!==original || !editable(el)) return;
     if (el.selectionStart!=null) el.setRangeText(value,start,end,'end');
     else el.value = el.value.slice(0,start)+value+el.value.slice(end);
     el.dispatchEvent(new win.InputEvent('input',{inputType:kind,data,bubbles:true}));
@@ -128,13 +156,7 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose, onSubmit, k
       if (id==='End') next=el.value.length;
       if (id==='ArrowLeft') next=!active('Shift') && start!==end?start:boundary(el.value,caret,false);
       if (id==='ArrowRight') next=!active('Shift') && start!==end?end:boundary(el.value,caret,true);
-      if (id==='ArrowUp'||id==='ArrowDown') {
-        const line=el.value.lastIndexOf('\n',caret-1)+1, column=caret-line;
-        const endLine=el.value.indexOf('\n',caret);
-        if (id==='ArrowUp') next=line?Math.min(line-1,el.value.lastIndexOf('\n',Math.max(0,line-2))+1+column):0;
-        else if (endLine===-1) next=el.value.length;
-        else { const nextEnd=el.value.indexOf('\n',endLine+1);next=Math.min(nextEnd<0?el.value.length:nextEnd,endLine+1+column); }
-      }
+      if (id==='ArrowUp'||id==='ArrowDown') next=vertical(el.value,caret,id==='ArrowUp');
       if (active('Shift')) el.setSelectionRange(Math.min(anchor,next),Math.max(anchor,next),next<anchor?'backward':'forward');
       else el.setSelectionRange(next,next);
       return;
@@ -148,6 +170,7 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose, onSubmit, k
   }
   function press(id,code,token) {
     if (held.has(token) || panel.hidden) return;
+    followFocus();
     if (id==='CapsLock') {if(toggles.has(id))toggles.delete(id);else toggles.add(id);updateKeys();return;}
     if (keyGrid && !editable(field)) {dismiss();return;}
     if (field && !editable(field)) setField(null);
@@ -160,9 +183,16 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose, onSubmit, k
       target.focus?.({preventScroll:true});
       if (![...held.values()].some(prior=>prior!==h && prior.target===target && prior.code===code)) gameEvent('keydown',h);
     } else if (!mod) {
+      const owner=field;
       textKey(id);
-      if (field && ['Backspace','Delete','ArrowLeft','ArrowRight'].includes(id)) {
-        const repeat=()=>{if(held.has(token)&&field){textKey(id);h.timer=win.setTimeout(repeat,65);}};
+      if (field===owner && held.get(token)===h && ['Backspace','Delete','ArrowLeft','ArrowRight'].includes(id)) {
+        const repeat=()=>{
+          if (held.get(token)!==h) return;
+          followFocus();
+          if (field!==owner || !editable(owner)) {release(token,false);return;}
+          textKey(id);
+          if (held.get(token)===h) h.timer=win.setTimeout(repeat,65);
+        };
         h.timer=win.setTimeout(repeat,440);
       }
     }
@@ -196,6 +226,8 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose, onSubmit, k
     const key=event.target.closest('[data-qkey]');
     if (!key || event.button!==0) return;
     event.preventDefault();
+    // A synchronous submit can turn this same cap into a command before the event bubbles.
+    if (keyGrid) event.stopPropagation?.();
     key.setPointerCapture(event.pointerId);
     press(key.dataset.qkey,key.dataset.code,event.pointerId);
   },{signal});
@@ -204,13 +236,14 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose, onSubmit, k
     if (event.target.closest('[data-dismiss]')) {dismiss();return;}
     const key=event.target.closest('[data-qkey]');
     if (key && event.detail===0 && !event.pointerType) {
+      if (keyGrid) event.stopPropagation?.();
       press(key.dataset.qkey,key.dataset.code,'keyboard');release('keyboard',true);
     }
   },{signal});
   panel.addEventListener('keydown',e=>{if(e.isTrusted)e.stopPropagation();},{signal});
   panel.addEventListener('keyup',e=>{if(e.isTrusted)e.stopPropagation();},{signal});
   doc.addEventListener('focusin',e=>{
-    if (panel.hidden||panel.contains(e.target))return;
+    if (panel.hidden)return;
     if(editable(e.target))setField(e.target);
     else if(e.target===getGameTarget?.())setField(null);
   },{signal});

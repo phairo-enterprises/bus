@@ -19,6 +19,18 @@ function fixture(){
   return {keyboard,deck,get page(){return page;},press:id=>page.items.find(item=>item.id===id).run()};
 }
 
+test('Android labels and draft listeners use independent field options on the shared keyboard',()=>{
+  const f=fixture(),ctx=f.keyboard.begin('Recorder'),saved=[];
+  ctx.edit('Camera','',assert.fail,ctx.back,null,false);
+  assert.equal(f.page.description,'');
+  ctx.edit('Draft','',assert.fail,ctx.back,null,text=>saved.push(text));
+  const field=f.deck.editingField;
+  assert.equal(f.page.description,'Draft');
+  field.value='First';field.dispatchEvent(new Event('input'));
+  f.deck.openApps();field.value='Stale';field.dispatchEvent(new Event('input'));
+  assert.deepEqual(saved,['First']);
+});
+
 test('a delayed drive read cannot replace a reopened directory, including reuse of the same page object',async()=>{
   const {keyboard,deck,press}=fixture();
   const ctx=keyboard.begin('PassApp');
