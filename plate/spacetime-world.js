@@ -115,7 +115,7 @@ function retryAfterMs(header) {
   return Number.isFinite(deadline) ? Math.max(0, deadline - Date.now()) : undefined;
 }
 
-export function createSpacetimeWorld(browser) {
+export function createSpacetimeWorld(browser,onSeatExpired) {
   const connections = new Map(), identities = new Map(), pending = new Map();
   const retryDeadlines = new Map();
   const now = () => browser.performance?.now() ?? Date.now();
@@ -202,8 +202,15 @@ export function createSpacetimeWorld(browser) {
     const encoded=await post(seat.base+'/call/'+name,args,seat.token,keepalive,seat.policy);
     const data=typeof encoded==='string'?JSON.parse(encoded):encoded;
     if (!data || typeof data!=='object') throw Object.assign(new Error('SpacetimeDB returned an invalid world receipt.'),{protocol:true});
-    if (data.error || data.status>=400) throw Object.assign(new Error(data.error || 'The database declined the command.'),{
-      status:data.status,code:data.code,expected:data.expected,retryAfterMs:data.retryAfterMs});
+    if (data.error || data.status>=400) {
+      const error=Object.assign(new Error(data.error || 'The database declined the command.'),{
+        status:data.status,code:data.code,expected:data.expected,retryAfterMs:data.retryAfterMs});
+      // Some World procedures report a missing seat without an error code.
+      // This is a decoded receipt. HTTP failures are handled by post().
+      if (data.status===401 && (!data.code || data.code==='seat_expired') && connections.get(seat.id)===seat)
+        onSeatExpired?.(seat.id,error);
+      throw error;
+    }
     return data;
   }
   async function join(name,pose) {
@@ -246,7 +253,8 @@ export function createSpacetimeWorld(browser) {
     return afterCooldown(seat.base+'/call/world_sync',()=>call(seat,'world_sync',[id,JSON.stringify(command),cursor,packCursor || '']));
   }
   function editPlate(id,command) {
-    return call(connection(id),'world_plate_edit',[id,JSON.stringify(command)]);
+    const seat=connection(id);
+    return afterCooldown(seat.base+'/call/world_plate_edit',()=>call(seat,'world_plate_edit',[id,JSON.stringify(command)]));
   }
   function waitRoom(id,command){return call(connection(id),'world_wait_room',[id,JSON.stringify(command)]);}
   function portalCommand(id,command){return call(connection(id),'world_portal',[id,JSON.stringify(command)]);}
