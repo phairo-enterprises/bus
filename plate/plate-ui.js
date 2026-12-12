@@ -44,6 +44,7 @@ import {courtyardTourView} from './card-tour-view.js';
 import {createReviveOptics,createScopeControls} from './revive-optics.js';
 import {courtyardCadence} from './courtyard-cadence.js';
 import {createWorkshop,createPieceLibrary,composeWorkshop,workshopKey} from './plate-workshop.js';
+import {openWorkshopCommands} from './workshop-commands.js';
 import {createWorkshopPanel} from './workshop-panel.js';
 import {withWorkshopLock} from './workshop-revisions.js';
 import {budgetFields,budgetLimits,setBudgetLimits,chargeFrame,budgetPressure,playBudget} from './play-budget.js';
@@ -343,6 +344,13 @@ function backgroundWorkshopRead(){
 globalThis.addEventListener('max-editor-library-change',backgroundWorkshopRead);
 function openWorkshop(){
   try{if(workshop.reload())refreshWorkshopWorld();}catch(error){toast(error.message);}
+  if(!commandBoard)return openAdvancedWorkshop();
+  if(panel.open)closeDialog();
+  openWorkshopCommands({...startFeature('Tectonic plate editor'),releaseInputs},{workshop,actor:()=>game.getState().actor,
+    changed:refreshWorkshopWorld,advanced:openAdvancedWorkshop,lock:withWorkshopLock});
+  backgroundWorkshopRead();
+}
+function openAdvancedWorkshop(){
   editorPanel=createWorkshopPanel(workshop,{actor:()=>game.getState().actor,changed:refreshWorkshopWorld,
     network:editorNetwork,refresh:readWorkshopNetwork});
   editorPanel.prepend(museumRelocationPanel(world));

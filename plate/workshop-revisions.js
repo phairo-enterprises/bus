@@ -107,12 +107,25 @@ export function saveWorkshop(storage,before,documents,active,load,makeId,resolvi
       if(same(proposed,base))continue;
       const row={...saved};
       if(!same(proposed.document,base?.document)){
-        if(same(saved.document,base?.document))row.document=proposed.document;
+        if(same(saved.document,base?.document)){
+          // A receipt or a review record can advance independently of geometry.
+          // Carry the accepted document and its own edit chain together.
+          if(!same(saved.vertexDraft,base?.vertexDraft))throw Error('A mesh draft changed in another window. Reopen the Workshop.');
+          row.document=proposed.document;
+          for(const key of ['history','authoredTurns','original','origin','vertexOwner']){
+            if(!same(proposed[key],base?.[key]))row[key]=proposed[key];
+          }
+        }
         else if(!same(proposed.document,saved.document)){
           const change={id:makeId('choice'),base:base?.document??null,alternative:proposed.document};
           row.localRevisions=[...(saved.localRevisions??[]),change];
           conflicts.push(id);
         }
+      }
+      if(!same(proposed.vertexDraft,base?.vertexDraft) && !conflicts.includes(id)){
+        if(!same(saved.vertexDraft,base?.vertexDraft) || !same(saved.vertexOwner,base?.vertexOwner))
+          throw Error('The saved mesh draft changed. Reopen the Workshop before editing.');
+        row.vertexDraft=proposed.vertexDraft;
       }
       // A publication receipt can advance the committed base without
       // replacing an edit made while the host was responding.

@@ -1,3 +1,33 @@
+// Shared, display-only drawing. The panel owns pointer input; keyboard previews do not.
+export function drawVertexGrid(canvas,draft){
+  if(!canvas?.getContext)return;
+  canvas.width=360;canvas.height=220;
+  let c;
+  try{c=canvas.getContext('2d');}catch{return;}
+  if(!c?.fillRect||!c.beginPath)return;
+  const axes=draft.plane.split(',').map(Number),value=Number(draft.grid);
+  const step=Number.isInteger(value)&&value>=1&&value<=4096?value:16;
+  c.fillStyle='#172531';c.fillRect(0,0,360,220);c.lineWidth=1;
+  for(let tick=-12;tick<=12;tick++){
+    c.strokeStyle=tick?'#314956':'#66818d';c.beginPath();
+    c.moveTo(180+tick*16,0);c.lineTo(180+tick*16,220);c.moveTo(0,110+tick*16);c.lineTo(360,110+tick*16);c.stroke();
+  }
+  const at=v=>[180+16*v[axes[0]]/step,110-16*v[axes[1]]/step];
+  c.strokeStyle='#78c5b8';c.fillStyle='rgba(92,192,177,.18)';
+  for(const face of draft.faces){
+    c.beginPath();face.forEach((i,j)=>{const p=at(draft.vertices[i]);if(j)c.lineTo(...p);else c.moveTo(...p);});
+    c.closePath();c.fill();c.stroke();
+  }
+  if(draft.strip.length>1){
+    c.strokeStyle='#ffd990';c.beginPath();
+    c.moveTo(...at(draft.vertices[draft.strip.at(-2)]));
+    c.lineTo(...at(draft.vertices[draft.strip.at(-1)]));c.stroke();
+  }
+  for(const [i,v] of draft.vertices.entries()){
+    const [x,y]=at(v);c.fillStyle=i===draft.selected?'#ffd990':'#c7e8ea';c.fillRect(x-2,y-2,5,5);
+  }
+}
+
 export function createVertexPanel(workshop,{section,el,field,input,options,button,belt,pose,selected,apply,color}){
   const s=section('Vertex construction');
   const title=field(s,'Mesh name',input('text','Vertex strip'));title.maxLength=64;
