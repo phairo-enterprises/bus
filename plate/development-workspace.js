@@ -20,7 +20,7 @@ function changed(row){return Error(row.label+' changed. Review workspace conflic
 
 // Only explicit application owners participate. No origin-wide storage scan,
 // automatic activation, play, publication or implicit replacement.
-export function createWorkspace({owners,storage=globalThis.localStorage,factory=globalThis.indexedDB}){
+export function createWorkspace({owners,reviewLabel,storage=globalThis.localStorage,factory=globalThis.indexedDB}){
   const catalog=new Map(),reviews=new WeakMap(),journal=workspaceRecovery({storage,factory});
   for(const owner of owners){
     if(!/^[a-z][\w-]{0,63}$/i.test(owner.kind) || catalog.has(owner.kind))throw Error('Invalid workspace owner.');
@@ -81,6 +81,13 @@ export function createWorkspace({owners,storage=globalThis.localStorage,factory=
       const prior=structuredClone(await owner.read(row.id)??null);
       const status=prior===null?'add':await matches(owner,prior,entry)?'same':'conflict';
       const choices=status==='conflict'?[...(owner.choices??['keep',owner.copyId?'copy':'replace'])]:[];
+      // A file caption cannot identify the destination of a replacement.
+      // Display the validated source and the actual local owner side by side.
+      if(reviewLabel){
+        const title=value=>identity(row.kind,row.id,reviewLabel(row.kind,row.id,value)).label;
+        row.label=title(entry.payload);
+        if(status==='conflict')row.currentLabel=title(prior);
+      }
       rows.push({...row,status,choices:[...choices]});
       plan.push({...row,status,choices,prior,payload:entry.payload});
     }

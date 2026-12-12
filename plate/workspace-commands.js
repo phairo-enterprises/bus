@@ -14,12 +14,29 @@ const names={plate:'Plate and draft',scene:'Scene','movement-variant':'Movement 
   rehearsal:'Rehearsal',challenge:'Dev Spiral',pins:'Pin set','native-trial':'Trial',comparison:'Image pair','comparison-sequence':'Sequence'};
 const decisions={keep:'Keep current',copy:'Restore as a copy',replace:'Replace current'};
 const size=8;
-const describe=row=>names[row.kind]+' · '+row.label;
+const describe=row=>row.label.startsWith(names[row.kind]+' · ')?row.label:names[row.kind]+' · '+row.label;
+const numbered=(index,text)=>(index+1)+' · '+text;
+const caption=value=>value.replace(/[\x00-\x1f]/g,' ').trim();
+
+function reviewLabel(kind,id,value){
+  if(value.occupied)return 'Occupied · '+id.slice(-12);
+  if(kind==='plate'){
+    const draft=value.vertexDraft?.name;
+    return [value.plate.document.name,draft&&'Draft '+draft,'r'+value.plate.source.revision].filter(Boolean).map(caption).join(' · ');
+  }
+  if(kind==='pins')return id+' · '+value.pins.length+' pins · '+value.angle;
+  if(kind==='native-trial'){
+    const [,source,span]=id.split('/'),[first,last,digest]=span.split('-');
+    return 'Ticks '+first+'–'+last+' · '+source.slice(0,12)+' · '+digest.slice(-8);
+  }
+  const revision=kind==='scene'?value.version:value.revision;
+  return caption(value.name)+(revision?' · r'+revision:'');
+}
 const progress=s=>s.done+' of '+(s.total-s.skipped)+' writes confirmed · '+s.skipped+' unchanged or kept';
 
 export function savedWorkspace(ctx,browser=globalThis){
   const storage=browser.localStorage,factory=browser.indexedDB,options={storage,factory};
-  return createWorkspace({...options,owners:[
+  return createWorkspace({...options,reviewLabel,owners:[
     ...plateWorkspaceOwners(ctx.workshop),...sceneWorkspaceOwners(options),...movementWorkspaceOwners(storage),
     ...rehearsalWorkspaceOwners(ctx.world.rehearsals),...challengeWorkspaceOwners(storage),
     ...pinWorkspaceOwners({store:ctx.minimapPins,currentMapId:()=>ctx.game.getState().mapId}),
@@ -36,7 +53,8 @@ export function openWorkspaceCommands(ctx,back,browser=globalThis){
     function guarded(run){
       return (...args)=>{if(current?.())return run(...args);};
     }
-    ctx.show({id:'workspace-'+id,title,description,items:items.map(i=>({...i,run:guarded(i.run)})),back:guarded(()=>Promise.resolve(exit()).catch(error=>{if(current())ctx.toast(error.message);}))});
+    ctx.show({id:'workspace-'+id,title,description,items:items.map(i=>({...i,run:guarded(i.run)})),
+      back:guarded(async()=>{try{await exit();}catch(error){if(current())ctx.toast(error.message);}})});
     current=ctx.currentVisit();
   }
   // A retired picker or read cannot take over another feature. A restore
@@ -55,8 +73,9 @@ export function openWorkspaceCommands(ctx,back,browser=globalThis){
   }
   function select(rows,source){
     function show(at=0,note=''){
-      const items=rows.slice(at,at+size).map((row,i)=>({
-        ...key('item-'+(at+i),describe(row),()=>{
+      const visible=rows.slice(at,at+size);
+      const items=visible.map((row,i)=>({
+        ...key('item-'+(at+i),numbered(at+i,describe(row)),()=>{
           if(selected.has(row.key))selected.delete(row.key);
           else selected.add(row.key);
           show(at);
@@ -72,7 +91,8 @@ export function openWorkspaceCommands(ctx,back,browser=globalThis){
         });
       },!selected.size));
       page('selection','Choose saved work',[note,rows.length?selected.size+' selected · '+rows.length+' available':'No retained entries.',
-        'Pins use the current map. Trials use the selected scene. Each trial needs the original recording.'].filter(Boolean).join('\n'),
+        ...visible.map((row,i)=>numbered(at+i,(selected.has(row.key)?'✓ ':'')+describe(row))),
+        'Pins use the current map. Trials need the selected scene and original recording.'].filter(Boolean).join('\n'),
         items,()=>home());
     }
     selected.clear();show();
@@ -91,19 +111,23 @@ export function openWorkspaceCommands(ctx,back,browser=globalThis){
       const items=row.choices.map(choice=>({...key(choice,decisions[choice],()=>{
         choices[row.key]=choice;show(at);
       }),pressed:choices[row.key]===choice}));
-      page('conflict','Resolve conflict',describe(row)+'\n'+row.id,items,()=>show(at));
+      page('conflict','Resolve conflict',[names[row.kind],'File · '+row.label,'Local · '+row.currentLabel,row.id].join('\n'),
+        items,()=>show(at));
     }
     function show(at=0){
       const pending=conflicts.filter(row=>!choices[row.key]);
-      const items=rows.slice(at,at+size).map((row,i)=>key('row-'+(at+i),summary(row)+' · '+describe(row),
-        ()=>choose(row,at),row.status!=='conflict'));
+      // The mounted board deliberately hides disabled actions. Retain all
+      // eight names and decisions in the page, including unchanged records.
+      const lines=rows.slice(at,at+size).map((row,i)=>numbered(at+i,summary(row)+' · '+describe(row)));
+      const items=lines.map((line,i)=>key('row-'+(at+i),line,()=>choose(rows[at+i],at),
+        rows[at+i].status!=='conflict'));
       pages(items,rows,at,show);
       if(pending.length)items.push(key('resolve','Next unresolved conflict',()=>{
         const row=pending[0];choose(row,Math.floor(rows.indexOf(row)/size)*size);
       }));
       items.push(key('restore','Restore reviewed selection',()=>restore(()=>app.restore(review,choices)),!!pending.length));
       page('review','Review partial workspace',rows.length+' items · '+conflicts.length+' conflicts · '+pending.length+
-        ' unresolved. Only reviewed items can change. No automatic playback or publication.',items,()=>home());
+        ' unresolved.\n'+lines.join('\n')+'\nNo automatic playback or publication.',items,()=>home());
     }
     show();
   }

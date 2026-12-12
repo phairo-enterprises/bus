@@ -14,6 +14,14 @@ import {rehearsalDraft,rehearsalPoint} from '../plate/rehearsal-actor.js';
 import {movementMacros,newMovementMacro,playMovementMacro} from '../plate/movement-macro.js';
 import {selectedScene,selectCatalogScene,parseSceneSnapshot} from '../world/scene-snapshots.js';
 import {sceneCatalog} from '../world/scene-catalog.js';
+import {createMovementLibrary} from '../plate/component-traversal.js';
+import {MOVEMENT_COMPONENTS} from '../plate/plate-movement.js';
+import {nativeVariant,compareNativeVariants,nativeTrialReference,readNativeTrials} from '../plate/native-movement-trials.js';
+import {privateWorkStore} from '../plate/private-work-store.js';
+import {comparisonStore} from '../plate/frame-comparison-record.js';
+import {sequenceStore} from '../plate/frame-comparison-sequence.js';
+import {replayDigest} from '../plate/replay-digest.js';
+import {sample,original,sequence} from './workspace-frame-fixture.mjs';
 
 const body='max.rehearsal.body.v1',defs='max.rehearsal.definition.v1/';
 const route='1,610,320>2,940,320';
@@ -251,4 +259,89 @@ test('stale chooser completion, invalid bytes, oversized files and old conflict 
   assert.equal(d.r.list().length,0);
   assert.equal(await d.workspace.pending(),null);
   assert.deepEqual(await d.browser.indexedDB.databases(),[]);
+});
+
+test('the visible page names additions and unchanged records even with disabled actions filtered from the board',async t=>{
+  const a=cabinet(t),d=cabinet(t),r=a.actor(),c=a.challenges.save({name:'Climb',code:route});
+  d.challenges.importDefinition(c);
+  const packet=await a.workspace.exportText(['rehearsal/'+r.id,'challenge/'+c.id]);
+  const k=keyboard(t,d);
+  k.open();await k.press('workspace');await k.review(packet);
+  const visible=[k.page.description,...k.page.items.filter(i=>!i.disabled).map(i=>i.label)].join('\n');
+  assert.match(visible,/Add[^\n]*Doorway/);
+  assert.match(visible,/Unchanged[^\n]*Climb/);
+  assert.equal(await d.workspace.pending(),null);
+  await k.back();await k.press('choose');
+  assert.match(k.page.description,/Climb/);
+  await k.press('item-0');
+  assert.match(k.page.description,/✓[^\n]*Climb/);
+});
+
+test('conflict review identifies the actual incoming and local work even when a file caption disagrees',async t=>{
+  const a=cabinet(t),d=cabinet(t);
+  const row=a.macros.save({...newMovementMacro('New jump','gravy'),sequence:[{action:'left',ticks:5}]});
+  d.macros.save({...row,name:'Local jump'});
+  const packet=JSON.parse(await a.workspace.exportText(['movement-macro/'+row.id]));
+  packet.rows[0].label='Unrelated caption';
+  const k=keyboard(t,d);
+  k.open();await k.press('workspace');await k.review(JSON.stringify(packet));await k.press('resolve');
+  assert.match(k.page.description,/New jump/);
+  assert.match(k.page.description,/Local jump/);
+  assert.ok(!k.page.description.includes('Unrelated caption'));
+  await k.press('keep','restore');
+  assert.equal(d.macros.open(row.id).name,'Local jump');
+});
+
+test('one partial file crosses all ten owners and reopens the chosen trial with its original scene',async t=>{
+  const a=cabinet(t),d=cabinet(t);
+  const rehearsal=a.actor();
+  a.game.press('right');a.game.step(14);a.game.press('jump');a.game.step(4);
+  a.game.press('jump',false);a.game.step(12);
+  const scene=await a.scenes.save({name:'Steps',text:JSON.stringify(a.world.capture())});
+  const archive=privateWorkStore(a.browser),record=await a.scenes.open(scene.id);
+  const branch=selectCatalogScene(record),reference=nativeTrialReference(branch);
+  const trial=compareNativeVariants(branch,['runner','spring'],{last:16}),text=JSON.stringify(trial);
+  const id='wf.native-movement-trials.v1/'+reference+'/'+trial.first+'-'+trial.last+'-'+replayDigest(text);
+  await archive.add({key:id,category:'native-movement-trials',group:reference},text,()=>true);
+  const origin='gravy@'+nativeVariant('gravy').component.sourceDigest;
+  const variant=createMovementLibrary(a.storage).saveVariant({name:'Starting set',origin,preset:'gravy',source:MOVEMENT_COMPONENTS.gravy});
+  const macro=a.macros.save({...newMovementMacro('Outbound',variant),sequence:[{action:'left',ticks:8}]});
+  const challenge=a.challenges.save({name:'Bend',code:route});
+  const map=a.game.getState().mapId;
+  a.pins.setAngle(map,.5);
+  a.workshop.newPlate('Ballast','ballast');a.workshop.vertexDraft.set({name:'Offcut'});
+  a.workshop.newPlate('Unselected','outside');
+  await comparisonStore(a.browser).save('Still',await original());
+  await sequenceStore(a.browser).save('Three times',(await sequence()).packages);
+  const rows=(await a.workspace.list()).filter(row=>row.kind!=='plate'||row.id==='ballast');
+  assert.deepEqual(rows.map(row=>row.kind),['plate','scene','movement-variant','movement-macro','rehearsal','challenge',
+    'pins','native-trial','comparison','comparison-sequence']);
+  const packet=await a.workspace.exportText(rows.map(r=>r.key));
+  assert.ok(!packet.includes('Unselected'));
+  const before=selectCatalogScene({name:'Different',branch:d.world.capture()});
+  const k=keyboard(t,d);
+  k.open();await k.press('workspace');await k.review(packet);
+  assert.equal(k.page.id,'workspace-review',k.errors.join(' '));
+  for(const name of ['Ballast','Offcut','Steps','Starting set','Outbound','Doorway','Bend',map,'Ticks'])
+    assert.ok(k.page.description.includes(name),name);
+  await k.press('next');
+  assert.match(k.page.description,/Still/);assert.match(k.page.description,/Three times/);
+  assert.deepEqual(await d.browser.indexedDB.databases(),[]);
+  await k.press('restore');
+  assert.match(k.page.description,/10 of 10/);
+  assert.equal(selectedScene().branch,before);
+  assert.equal(d.r.status().actor,undefined);assert.deepEqual(d.r.open(rehearsal.id),rehearsal);
+  assert.equal(d.pins.angle(map),.5);assert.deepEqual(d.challenges.open(challenge.id),challenge);
+  assert.equal((await d.workspace.list()).some(r=>r.kind==='native-trial'),false);
+  assert.deepEqual(createMovementLibrary(d.storage).openVariant(variant.id),variant);
+  assert.deepEqual(d.macros.open(macro.id),macro);
+  d.workshop.reload();d.workshop.select('ballast');
+  assert.equal(d.workshop.vertexDraft.read().draft.name,'Offcut');
+  assert.deepEqual(await comparisonStore(d.browser).open('1'),sample());
+  assert.deepEqual((await sequenceStore(d.browser).open('1')).ticks,[21,7,19]);
+  await k.back();await k.press('choose','scene-'+scene.id);
+  assert.ok((await d.workspace.list()).some(r=>r.kind==='native-trial'&&r.id===id));
+  const received=await privateWorkStore(d.browser).get(id);
+  assert.equal(received,text);assert.deepEqual(readNativeTrials(selectedScene().branch,received),JSON.parse(text));
+  assert.deepEqual(k.errors,[]);
 });
