@@ -178,6 +178,10 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
       nearby.reset();
       peers.clear();
       cursor=null;
+    }else if(Array.isArray(view.currentRoom?.members)){
+      // Once a departure is known, a return needs a new movement sample.
+      const present=new Set(view.currentRoom.members.map(member=>member.id));
+      for(const id of peers.keys())if(!present.has(id)){peers.delete(id);cursor=null;}
     }
     owner.waitView=view;
   }
@@ -187,10 +191,12 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     }
     seat.portals=frame.portals;
     setWaitView(seat,frame.waitRooms);
-    if((frame.waitRoomId??null)!==(seat.waitView?.currentId??null) || frame.waitRoomVersion<seat.waitView?.version){
-      frame={...frame,peers:[],peerExits:[],nearbyPeers:undefined,peerView:null};
-    }
-    if(seat.waitView)frame={...frame,waitRooms:seat.waitView};
+    const sameRoom=(frame.waitRoomId??null)===(seat.waitView?.currentId??null);
+    const staleRoom=!sameRoom || frame.waitRoomVersion<seat.waitView?.version;
+    if(staleRoom)frame={...frame,peers:[],peerExits:[],nearbyPeers:undefined,peerView:null};
+    // A delayed full or delta frame must describe the same membership as its view.
+    if(seat.waitView)frame={...frame,waitRooms:seat.waitView,waitRoomId:seat.waitView.currentId,
+      waitRoomVersion:seat.waitView.version};
     lastPeerPose=frame.actor;
     const {nearbyPeers:mail,...publicFrame}=frame;
     frame=publicFrame;
@@ -198,7 +204,11 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     const view = frame.peerView;
     const hasCursor=view?.version===1 || view?.version===2;
     const sameRoster = room === frame.app.room && hasCursor && !view.reset && cursor;
-    if (!sameRoster) peers.clear();
+    // A late poll contributes no poses or grants. Only previously observed
+    // direct members of the same interior can remain until the fresh poll.
+    const retained=staleRoom && sameRoom && room==='world' && frame.app.room===room &&
+      Array.isArray(seat.waitView?.currentRoom?.members);
+    if(!sameRoster && !retained)peers.clear();
     if (frame.app.room !== room || !frame.packRace) retainedPack = packView = null;
     room = frame.app.room;
     cursor = hasCursor ? view.cursor : null;
@@ -537,17 +547,21 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     globSession=null;
     if(!seat || current.mode!=='live') return;
     const owner=seat;
-    const ready=transport.beginGlobRun(owner.token,runId,levelId).then(
-      ()=>({accepted:true}), error=>({accepted:false,error}));
+    const ready=transport.beginGlobRun(owner.token,runId,levelId);
+    // An abandoned run may never submit its controls.
+    ready.catch(()=>{});
     globSession={runId,owner,ready};
   }
   async function completeGlobRun(runId,proof) {
     const session=globSession;
     if(!session || session.runId!==runId || session.owner!==seat) return null;
-    const result=await session.ready;
-    if(!result.accepted) throw result.error;
-    if(seat!==session.owner) return null;
-    return transport.completeGlobRun(session.owner.token,runId,proof);
+    // Reserve the upload's place before a new start can supersede this run.
+    // A final receipt still belongs in device history after the player leaves.
+    try {return await transport.completeGlobRun(session.owner.token,runId,proof,session.ready);}
+    catch(error){
+      if(seat!==session.owner && session.owner.endedBy!==error)return null;
+      throw error;
+    }
   }
   function globEconomy() {
     return seat && current.mode==='live' ? transport.globEconomy(seat.token) : null;
@@ -574,12 +588,15 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
   async function waitRoom(command){
     const owner=seat;
     if(!owner?.waitView||current.mode!=='live')throw Error('Wait 4 Me is unavailable on this host.');
+    const changed='The room changed. Review its current admission and try again.';
+    // Never renew an older approval by attaching the latest roster version.
+    if(command.version!==undefined && command.version!==owner.waitView.version)throw Error(changed);
     const receipt=await transport.waitRoom(owner.token,{...command,version:owner.waitView.version});
     if(seat!==owner)throw Error('The shared session ended.');
     if(!receipt.view||!Number.isSafeInteger(receipt.view.version))throw Error('Invalid room receipt.');
     setWaitView(owner,receipt.view);
     schedule();
-    if(receipt.stale)throw Error('The room changed. Review its current admission and try again.');
+    if(receipt.stale || (command.op==='plateQuote' && receipt.view.version!==owner.waitView.version))throw Error(changed);
     return command.op==='plateQuote'?{plateTerms:receipt.plateTerms??null}:owner.waitView;
   }
   async function portalCommand(packet){

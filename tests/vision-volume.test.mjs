@@ -11,6 +11,42 @@ import {projectHollowSoulFloor} from '../plate/hollow-soul-floor.js';
 
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
 const actor={x:0,y:0,z:0,lookX:0,lookZ:1};
+test('a cached r128 world program recovers the live floor lengths after an optical or unclipped draw',()=>{
+  for(const pass of ['optical','unclipped']){
+    const scene=new T.Scene(),mesh=new T.Mesh(),camera=new T.PerspectiveCamera();
+    scene.add(mesh);
+    const record={},properties=new WeakMap([[mesh.material,record]]);
+    const renderer={capabilities:{isWebGL2:true,maxFragmentUniforms:256},properties,clippingPlanes:[],localClippingEnabled:false};
+    const planes=n=>Array.from({length:n},()=>new T.Plane());
+    const volume={planes:planes(37),floorShadows:[planes(5),planes(6),planes(6)]};
+    const draw=createAvatarClipPass(T,renderer,scene,volume);
+    const tint={value:0xff9933};
+    const compile=()=>{
+      const shader={uniforms:{tint},fragmentShader:'#include <clipping_planes_fragment>'};
+      mesh.material.onBeforeCompile(shader,renderer);
+      // r128 keeps the last compiled uniform dictionary per material.
+      record.uniforms=shader.uniforms;
+    };
+    draw(camera,compile);
+    const first=record.uniforms;
+    assert.deepEqual(first.avatarFloorLengths.value.toArray(),[5,6,6,0]);
+    if(pass==='optical')draw(camera,compile,planes(1));
+    else compile();
+    assert.notEqual(record.uniforms,first);
+    volume.floorShadows=[planes(6)];
+    // A program-cache hit skips compilation, even after a material update.
+    draw(camera,()=>{
+      assert.equal(record.uniforms.avatarWorldCount,first.avatarWorldCount,pass);
+      assert.equal(record.uniforms.avatarFloorLengths,first.avatarFloorLengths,pass);
+      assert.deepEqual(record.uniforms.avatarFloorLengths.value.toArray(),[6,0,0,0]);
+      assert.equal(record.uniforms.tint,tint);
+    });
+    assert.equal(mesh.material.clippingPlanes,null);
+    assert.equal(renderer.localClippingEnabled,false);
+    mesh.material.dispose();mesh.geometry.dispose();
+  }
+});
+
 test('downward clearance reaches the foot inside the player and ends at the player’s sides',()=>{
   const volume=createVisionVolume(T);
   for(const pitch of [0,-Math.PI/6,-Math.PI/2,Math.PI/3]){

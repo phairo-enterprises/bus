@@ -1002,15 +1002,19 @@ function watchRatRace(){
   game.setPaused(true);
   raceSpectator.start();
 }
+// A collection can settle while the earlier replay reply is still in flight.
+const pendingGlobUploads=new Map();
 async function recordGlobSet({id,level,proof,count,ticks,timeClass}) {
   const record={id,level,proof,count,ticks,timeClass,at:Date.now(),status:'Collected on this device'};
+  pendingGlobUploads.set(id,record);
   const receipt=Promise.resolve(proof && world?.completeGlobRun(id,proof)).then(
     value=>({value}),error=>({error:error.message || 'Verification unavailable'}));
   const [best]=await Promise.all([globPersonalBest(timeClass,ticks),keepGlobSet(record)]);
   toast((knownMaps.get(level)?.name??level)+' · All '+count+' Globs in '+raceTime(ticks)+
     (best?' · Local best '+raceTime(best):' · Practice'));
   const {value,error}=await receipt;
-  if(value || error) await keepGlobSet({...record,status:value?.status ?? 'Verification incomplete',receipt:value,error});
+  if(pendingGlobUploads.delete(id) && (value || error))
+    await keepGlobSet({...record,status:value?.status ?? 'Verification incomplete',receipt:value,error});
 }
 function retryGlobCourse(level) {
   if(game.getState().mapId!==level){
@@ -1044,6 +1048,17 @@ function globReceiptText(receipt) {
   return parts.join(' · ');
 }
 function openGlobs(settledReceipt,present=openDialog) {
+  const scope=()=>world?.live()?world.plateScope:null;
+  const origin=scope(),current=()=>scope()===origin;
+  const changed='The World session changed. Reopen Gravy Globs to check the current wallet.';
+  async function exchangeCall(packet){
+    if(!current())throw Error(changed);
+    try {
+      const result=await world.creatorCurrency(packet);
+      if(current())return result;
+    }catch(error){if(current())throw error;}
+    throw Error(changed);
+  }
   const claims=tex('div','');
   const balance=tex('p','Reading World wallet…'),history=tex('ol','');
   const description=tex('p','Collect every story Glob in a Subgame Zero level to finish the World’s Fastest all-Globs challenge. The host replays the run. A World wallet payment requires separate verification of human play and available Gravy Globs in the unnamed architect’s printed reserve.');
@@ -1062,7 +1077,7 @@ function openGlobs(settledReceipt,present=openDialog) {
       if(game.getState().mapId===slot.map){activeFile=file;globPracticeFile=null;}
     }));
   }
-  const exchange=button('Creator currencies and exchange',()=>openDialog('currency-exchange','Creator currencies and exchange',creatorCurrencyPanel(world.creatorCurrency)));
+  const exchange=button('Creator currencies and exchange',()=>openDialog('currency-exchange','Creator currencies and exchange',creatorCurrencyPanel(exchangeCall)));
   present('gravy-globs','Gravy Globs',trial,description,balance,exchange,claims,history);
   if(present!==openDialog)return;
   const savedStatuses=new Map(),hostReceipts=new Map();
@@ -1095,6 +1110,7 @@ function openGlobs(settledReceipt,present=openDialog) {
     }
   });
   Promise.resolve(world?.globEconomy()).then(data=>{
+    if(!current()){balance.textContent=changed;return;}
     showHostReceipt(data?.latest);
     if(data?.latest && data.latest.runId!==settledReceipt?.runId && !data.pending?.some(set=>set.runId===data.latest.runId)){
       claims.append(tex('p','Latest host receipt · '+(knownMaps.get(data.latest.levelId)?.name??data.latest.levelId)+' · '+globReceiptText(data.latest)));
@@ -1105,22 +1121,29 @@ function openGlobs(settledReceipt,present=openDialog) {
       const collect=button('Collect World Gravy Globs',async()=>{
         collect.disabled=true;
         try{
+          if(!current()){note.textContent=changed;return;}
           const awarded=await world.collectGlobSet(set.completionId);
           if(awarded.status!=='mined'){
-            note.textContent='The printed reserve cannot cover this set yet.';
-            collect.disabled=false;return;
+            note.textContent=current()?'The printed reserve cannot cover this set yet.':changed;
+            collect.disabled=!current();return;
           }
-          const local=(await latestGlobSets()).find(r=>r.id===awarded.runId);
+          // Save the confirmed credit on its run, even after the wallet changed.
+          const local=pendingGlobUploads.get(awarded.runId) ?? (await latestGlobSets()).find(r=>r.id===awarded.runId);
+          pendingGlobUploads.delete(awarded.runId);
           if(local)await keepGlobSet({...local,status:awarded.status,receipt:awarded});
-          if(claims.isConnected)openGlobs(awarded);
-        }catch(error){note.textContent=error.message||'Collection could not be confirmed.';collect.disabled=false;}
+          if(claims.isConnected && current())openGlobs(awarded);
+          else if(!current())note.textContent=changed;
+        }catch(error){
+          note.textContent=current()?(error.message||'Collection could not be confirmed.'):changed;
+          collect.disabled=!current();
+        }
       });
       line.append(note,collect);claims.append(line);
     }
     balance.textContent=data?'World wallet · '+data.balance+' spendable Gravy Globs · '+data.completedSets+' complete sets · '+data.minedSets+' mined sets'+
       (data.unminedPrintedUnits===undefined?'':' · '+data.unminedPrintedUnits+' in the shared reserve'):
       'Connect to a shared host to read the World wallet.';
-  },()=>{balance.textContent='The shared host could not return the World wallet.';});
+  },()=>{balance.textContent=current()?'The shared host could not return the World wallet.':changed;});
 }
 function openHost(fromText=false,present=openDialog) {
   const inText=fromText===true;
@@ -3808,7 +3831,7 @@ function paintObservationPanes(snapshot,options,compact,opacity){
     regularFeed:options.feeds?.some(request=>request.source==='regular')};
 }
 function refreshMapPresentation(){
-  lastPinSample=null;
+  lastPinSample=null;loadoutRepaint=true;
   if(!ObservationMap.panes.includes('first') || ObservationMap.mode!=='second')dockViews.clear();
   root.dataset.observationView=ObservationMap.mode;
   touchDeck?.refresh();
@@ -3847,13 +3870,18 @@ const campaignForecast={
   get predictionRevision(){return cabinetPredictionRevision();},
   turnPredictions:()=>cabinetTurnPredictions()
 };
-let mapRequested=false;
+let mapRequested=false,dockCheckPending=true,paintedDockBounds,paintedDockRatio;
+function dockBounds(){
+  const dock=observationMap.parentElement;
+  return [root.clientWidth,root.clientHeight,dock.clientWidth,dock.clientHeight,dock.offsetLeft,dock.offsetTop];
+}
 
 let settingsFrame=null;
 const staticMenus=new Set(['','camera','graphics','settings','minimap','frame-comparison','receipts','textme','housing','local-play','spatial-chat','online','world-session','world-host','link-plates']);
 const courtyardInterval=courtyardCadence();
 let commandsBlocked = false;
 function syncDisplayLoadout(){
+  dockCheckPending=true;
   const extra=commandBoard?.loadoutVisible?.('extraView')!==false;
   const status=commandBoard?.loadoutVisible?.('status')!==false;
   const mapChanged=extra!==extraViewVisible,statusChanged=status!==statusVisible;
@@ -4005,6 +4033,9 @@ function frame(time) {
     paint=state.map!==paintedMap || !settingsFrame || optics.some((v,i)=>v!==settingsFrame[i]);
     settingsFrame=optics;
   }else if(settingsFrame){settingsFrame=null;paint=true;}
+  // A map or equipment change can select a different saved dock. Apply it
+  // before measuring the panes and capturing the image for a held turn.
+  if(!hollow.visible)updateHud(local);
   const activeMode=scoped?'second':ObservationMap.mode;
   const viewMode=extraViewVisible && mapAvailable && !obscured?activeMode:'cinematic';
   const {normal,hologram}=scoped?ObservationMap.layers[0]:ObservationMap.layer;
@@ -4023,6 +4054,12 @@ function frame(time) {
     root.dataset.mapSize=ObservationMap.size;
     loadoutRepaint=true;
   }
+  // A fixed-height dock can change pane widths when the display or size
+  // setting changes. A held turn may have no later paint to correct it.
+  const dockChanged=showMap && (loadoutRepaint || paintedDockRatio!==devicePixelRatio ||
+    dockCheckPending && dockBounds().some((value,i)=>value!==paintedDockBounds?.[i]));
+  dockCheckPending=false;
+  if(dockChanged){lastPinSample=null;loadoutRepaint=true;}
   const showForwardVision=()=>!showMap || normal>0;
   let mapWork=null;
   const feeds=[];
@@ -4141,6 +4178,8 @@ function frame(time) {
       x:state.actor.x,y:state.actor.y,z:state.actor.z,activity:state.openingActivity,adapter:renderer.graphicsDevice?.()??'Canvas 2D',actorLight:renderer.actorLighting?.(),draw:renderer.drawSubmissions?.()});
     loadoutRepaint=false;
     if(showMap)paintedPinRevision=minimapPins.revision;
+    // An auto-sized dock has its final dimensions only once the row is visible.
+    if(dockChanged){paintedDockBounds=dockBounds();paintedDockRatio=devicePixelRatio;}
     paintedMap=state.map;lastPaint=time;
   }
   if(currentDialog==='graphics'){
@@ -4155,8 +4194,7 @@ function frame(time) {
     }
   }
   if(game.driving.pose)updateDrivingControls();
-  if (!hollow.visible) updateHud(local);
-  else {
+  if(hollow.visible){
     drawTurnControls(currentCabinetTurn(),hollow.plate??local);
     const label=(hollow.view?.roomLabel || 'Hollow Soul')+', MAX Engine';
     if (canvas.getAttribute('aria-label')!==label) canvas.setAttribute('aria-label',label);

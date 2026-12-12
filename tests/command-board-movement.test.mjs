@@ -336,6 +336,57 @@ function ownershipFixture(){
   return {...f,back:slot('board.back'),up:slot('play.up'),use:slot('play.use'),tap};
 }
 
+function overlappingForward(){
+  const f=ownershipFixture();
+  for(const id of ['widget-1','widget-2'])f.win.MAXCommandBoard.changeLoadout(id,{keys:['play.up']});
+  const host=f.root.querySelector('.cb-widgets');
+  const faces=()=>[f.panel.querySelector('[data-code="KeyW"]'),...host.querySelectorAll('.cb-widget-face')];
+  const widgets=()=>host.children.forEach((group,i)=>host.emit('pointerdown',{target:group.firstElementChild,pointerId:11+i}));
+  const hardware=down=>f.win.emit(down?'keydown':'keyup',{code:'KeyW',target:f.canvas});
+  return {...f,faces,widgets,hardware};
+}
+
+test('overlapping Forward starts on the bumper and paints both cropped keys through the last release',()=>{
+  const f=overlappingForward(),idle=f.board.widgetImage;
+  f.up.emit('pointerdown',{pointerId:10});
+  const held=f.board.widgetImage;
+  assert.notEqual(held,idle);
+  assert.equal(f.faces().length,3);
+  assert.ok(f.faces().every(key=>key.hasAttribute('data-held')));
+  f.widgets();f.hardware(true);
+  f.up.emit('pointercancel',{pointerId:10});
+  f.win.emit('lostpointercapture',{pointerId:11});
+  f.hardware(false);
+  assert.equal(f.board.widgetImage,held);
+  assert.ok(f.faces().every(key=>key.hasAttribute('data-held')&&!key.hasAttribute('data-physical')));
+  f.win.emit('pointerup',{pointerId:12});
+  assert.equal(f.board.widgetImage,idle);
+  assert.ok(f.faces().every(key=>!key.hasAttribute('data-held')));
+  assert.equal(f.keys.filter(([,down])=>down).length,4);
+  assert.equal(f.keys.filter(([,down])=>!down).length,4);
+});
+
+test('overlapping Forward releases during keyboard removal leave both restored widgets idle',()=>{
+  const f=overlappingForward();
+  const view=mode=>{f.win.ObservationMap={mode};f.board.refresh(true);};
+  view('cinematic');f.win.MAXCommandBoard.changeLoadout('keyboard',{removed:true});view('second');
+  f.hardware(true);f.widgets();f.up.emit('pointerdown',{pointerId:10});
+  assert.ok(f.faces().every(key=>key.hasAttribute('data-physical')));
+  view('cinematic');
+  assert.equal(f.panel.hidden,true);
+  assert.equal(f.keys.filter(([,down])=>!down).length,4);
+  f.hardware(false);
+  f.win.emit('pointercancel',{pointerId:11});f.win.emit('pointerup',{pointerId:12});
+  f.up.emit('lostpointercapture',{pointerId:10});
+  view('second');
+  assert.equal(f.keys.length,8);
+  assert.equal(f.faces().length,3);
+  assert.ok(f.faces().every(key=>!key.hasAttribute('data-physical')&&!key.hasAttribute('data-held')));
+  const idle=f.board.widgetImage;
+  f.hardware(true);assert.notEqual(f.board.widgetImage,idle);
+  f.hardware(false);assert.equal(f.board.widgetImage,idle);
+});
+
 test('bumper ownership respects nested commands, blocked play, and the layout editor',()=>{
   const f=ownershipFixture();
   const inner={id:'inner',title:'Inner',items:[],back:()=>f.board.close()};
@@ -1142,6 +1193,151 @@ test('rotation during editing ends the old drag and resolves widget membership i
   assert.equal(saved().landscape['arcade.second']['widget-1'],undefined);
   rotate();hit('Insert');
   assert.deepEqual(saved().portrait['arcade.second']['widget-1'].keys,['play.up','play.left']);
+});
+
+test('Control layout edits the active shared key after a swap, a loadout switch and a nested return',()=>{
+  for(const swap of [false,true]){
+    const memory=new Map(),create=()=>fixture(memory,undefined,[],undefined,['warp','recall']);
+    const f=create(),hit=code=>{
+      for(const type of ['keydown','keyup'])f.win.emit(type,{code,target:f.canvas});
+    };
+    f.context({keys:['up','warp']});
+    if(swap){f.board.openRemap();hit('KeyT');hit('KeyW');}
+    const code=swap?'KeyW':'KeyT',up=swap?'KeyT':'KeyW';
+    f.context({keys:['up','recall']});
+    f.win.MAXCommandBoard.changeLoadout('widget-1',{keys:['play.up']});
+    f.win.MAXCommandBoard.changeLoadout('widget-2',{keys:['play.right']});
+    const key=f.cap(code);
+    assert.equal(key.dataset.command,'play.recall');
+    const nested=()=>f.board.openPage({id:'instruments',title:'Key bindings',items:[]});
+    if(swap)nested();
+    f.board.openLayout(swap?nested:undefined,'widget-1');
+    const editor=f.root.querySelector('.cb-layout-editor');
+    hit('F1');hit('F2');
+    editor.querySelector('[data-id="widget-1"]').emit('click');
+    key.closest('.cb-layout-keyboard').emit('click',{target:key});
+    assert.equal(editor.dataset.selected,'play.recall');
+    assert.equal(caption(f.cap('Insert')),'Add key to Widget 1');
+    hit('Insert');hit('Escape');
+    if(swap){assert.equal(f.board.pageId,'instruments');f.board.close();}
+    const saved=JSON.parse(memory.get('max.command-board.v1')).hud.portrait['arcade.second'];
+    assert.deepEqual(saved['widget-1'].keys,['play.up','play.recall']);
+    assert.deepEqual(saved['widget-2'].keys,['play.right']);
+    for(const replay of [f,create()]){
+      const codes=()=>replay.root.querySelectorAll('.cb-widget-face').map(k=>k.dataset.code);
+      replay.context({keys:['up','recall']});
+      assert.deepEqual(codes(),[up,code]);
+      assert.equal(replay.panel.querySelector('[data-code="'+code+'"]').dataset.command,'play.recall');
+      replay.context({keys:['up','warp']});
+      assert.deepEqual(codes(),[up]);
+    }
+  }
+});
+
+test('Control layout previews the live owner of a shared crop regardless of saved member order',()=>{
+  for(const action of ['warp','recall']){
+    const f=fixture(new Map(),undefined,[],undefined,['warp','recall']);
+    f.context({keys:['up',action]});
+    const other=action==='warp'?'recall':'warp';
+    f.win.MAXCommandBoard.changeLoadout('widget-1',{keys:['play.'+other,'play.'+action,'play.up']});
+    const before=f.root.querySelectorAll('.cb-widget-face').map(k=>k.style['--cell-x']);
+    f.board.openLayout();
+    const preview=f.root.querySelectorAll('.cb-widget-face');
+    assert.deepEqual(preview.map(k=>k.style['--cell-x']),before);
+    assert.equal(caption(preview[0]),caption(f.cap('KeyT')));
+    assert.equal(f.cap('KeyT').dataset.layoutId,'play.'+action);
+    assert.equal(f.root.querySelectorAll('.command-board').length,1);
+  }
+});
+
+test('a temporarily unavailable command keeps its displaced slot in the saved widget crop',()=>{
+  for(const [first,other] of [['warp','recall'],['recall','warp']]){
+    const memory=new Map(),create=()=>fixture(memory,undefined,[],undefined,[first,other]);
+    const f=create(),hit=code=>f.win.emit('keydown',{code,target:f.canvas});
+    f.context({keys:['up',first]});
+    f.board.openRemap();hit('KeyT');hit('KeyW');
+    f.context({keys:['up',other]});
+    f.win.MAXCommandBoard.changeLoadout('widget-1',{keys:['play.up','play.'+other]});
+    const geometry=board=>{
+      const [up]=board.root.querySelectorAll('.cb-widget-face');
+      return [up.dataset.code,up.style['--cell-x'],up.style['--cell-w']];
+    };
+    const expected=geometry(f);
+    assert.equal(f.cap('KeyW').dataset.command,'play.'+other);
+    assert.deepEqual(expected,['KeyT','75%','25%']);
+    for(const board of [f,create()]){
+      for(const keys of [['up'],['up',first]]){
+        board.context({keys});
+        assert.equal(board.root.querySelectorAll('.cb-widget-face').length,1);
+        assert.deepEqual(geometry(board),expected);
+      }
+    }
+  }
+});
+
+test('Warp and Recall can share a remapped empty key and swap together with an occupied key',()=>{
+  const memory=new Map(),create=()=>fixture(memory,undefined,[],undefined,['warp','recall']);
+  const f=create(),move=(from,to)=>{
+    f.board.openRemap();
+    for(const code of [from,to])f.win.emit('keydown',{code,target:f.canvas});
+  };
+  f.win.MAXCommandBoard.changeLoadout('widget-1',{keys:['play.up','play.warp','play.recall']});
+  for(const action of ['warp','recall']){
+    f.context({keys:['up',action]});
+    assert.equal(f.cap('KeyI').dataset.command,undefined);
+    move('KeyT','KeyI');
+  }
+  function verify(shared,up){
+    for(const board of [f,create()])for(const action of ['warp','recall']){
+      board.context({keys:['up',action]});
+      assert.equal(board.cap(shared).dataset.command,'play.'+action);
+      assert.equal(board.cap(up).dataset.command,'play.up');
+      const faces=board.root.querySelectorAll('.cb-widget-face');
+      assert.deepEqual(faces.map(k=>k.dataset.code),[up,shared]);
+      assert.equal(faces[1].dataset.command,'play.'+action);
+    }
+  }
+  verify('KeyI','KeyW');
+  move('KeyI','KeyW');verify('KeyW','KeyI');
+  move('KeyW','KeyU');
+  f.context({keys:['up','warp']});
+  assert.equal(f.cap('KeyW').dataset.command,'play.warp');
+  f.context({keys:['up','recall']});
+  assert.equal(f.cap('KeyU').dataset.command,'play.recall');
+});
+
+test('bound Settings actions follow Demo availability on the same map and survive reload',()=>{
+  const memory=new Map(),id='app.page.settings.demo',calls=[];
+  let demo=false,reads=0;
+  const discover=()=>{
+    reads++;
+    return [{id:demo?'page.settings.take-control':'page.settings.demo',searchOnly:true,
+      label:(demo?'Take control':'Demo')+' · Settings',run:()=>calls.push('settings')}];
+  };
+  const create=()=>fixture(memory,undefined,[],discover,['launch']);
+  const f=create(),hit=code=>f.win.emit('keydown',{code,target:f.canvas});
+  f.board.openRemap();hit('KeyI');hit(f.command(id).dataset.code);
+  f.win.MAXCommandBoard.changeLoadout('widget-1',{keys:['play.up',id]});
+  const visible=(board,on)=>{
+    assert.equal(board.cap('KeyI').dataset.command,on?id:undefined);
+    assert.deepEqual(board.root.querySelectorAll('.cb-widget-face').map(k=>k.dataset.code),on?['KeyW','KeyI']:['KeyW']);
+  };
+  visible(f,true);
+  const saved=memory.get('max.command-board.v1');
+  demo=true;f.context({keys:['up','launch']});
+  visible(f,false);hit('KeyI');assert.deepEqual(calls,[]);
+  const count=reads;
+  f.board.refresh();f.board.refresh(true);
+  assert.equal(reads,count);
+  const reopened=create();reopened.context({keys:['up','launch']});
+  visible(reopened,false);
+  demo=false;
+  for(const board of [f,reopened]){
+    board.context({keys:['up']});visible(board,true);
+    assert.equal(caption(board.cap('KeyI')),'Demo · Settings');
+  }
+  assert.equal(memory.get('max.command-board.v1'),saved);
+  hit('KeyI');assert.deepEqual(calls,['settings']);
 });
 
 test('a cropped keyboard switches the shared T slot between Warp and Recall without moving adjacent keys',()=>{

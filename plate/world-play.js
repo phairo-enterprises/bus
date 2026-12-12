@@ -180,7 +180,8 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
   const practiceNow=()=>( (pausedAt ?? state().tick)-pauseTicks )*1000/120;
   function applyFrame(next,roster) {
     const wasPortalWalking=Boolean(frame?.portals?.control);
-    if(frame && (frame.portals?.realm??'world')!==(next.portals?.realm??'world'))visitingSpeakers.clear();
+    if(frame && (frame.waitRoomId!==next.waitRoomId ||
+        (frame.portals?.realm??'world')!==(next.portals?.realm??'world')))visitingSpeakers.clear();
     const previousPlate=frame?.plateId;
     const oldRoom=frame?.app.room, room=next.app.room, target=mapId(room);
     const local=state();
@@ -300,6 +301,8 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     restorePose:pose=>game.placeActor(mapPose('world',pose),{arrival:true,wireMillimetres:true}),
     onStatus(status){
     const sharedScene=status.mode==='live' || status.mode==='interrupted' || status.holdScene;
+    // Keep the held layout, but invalidate callbacks from the retired seat.
+    if(status.mode==='interrupted')sharedSession=null;
     if(status.holdScene||status.mode==='interrupted'||status.connection==='retrying')sharedNewsReaders.view(clock(),false);
     if(sharedScene||status.mode==='joining')game.setArchiveVisit?.(null);
     sandbox?.setOnline?.(sharedScene);
@@ -330,6 +333,26 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
   const readSharedNews=()=>sharedNewsReaders.view(clock(),live()&&seat.state().connection==='connected');
   const deviceRooms=createDeviceWaitRooms(browser,()=>outerCoordinates(state().actor),devicePlace);
   const outsideRooms=waitRoomView(emptyWaitRooms(),{id:'',owner:''});
+  function updateWaitFrame(view){
+    if(!frame || frame.waitRooms===view)return;
+    const previous=frame.waitRooms?.currentRoom;
+    if((frame.waitRoomId??null)!==view.currentId){
+      peers=[];peerExits=[];peerSpace=null;visitingSpeakers.clear();
+      forecastSeats.clear();approaches.clear();lastRosterPoll=undefined;
+      frame={...frame,peers:[],peerExits:[],peerView:null};
+    }else if(previous?.members && view.currentRoom?.members){
+      // A newer room receipt may already exclude a peer from the last movement poll.
+      const departed=new Set(previous.members.map(m=>m.id));
+      for(const member of view.currentRoom.members)departed.delete(member.id);
+      if(departed.size){
+        const keep=peer=>!departed.has(peer.id);
+        peers=peers.filter(keep);
+        frame={...frame,peers:frame.peers?.filter(keep)};
+        for(const id of departed){visitingSpeakers.delete(id);forecastSeats.delete(id);approaches.delete(id);}
+      }
+    }
+    frame={...frame,waitRooms:view,waitRoomId:view.currentId,waitRoomVersion:view.version};
+  }
   const waitRooms={
     scope:()=>live()?sharedSession:deviceRooms.scope(),
     state(){
@@ -364,7 +387,14 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     async command(cmd){
       if(!waitRooms.available())throw Error(live()?'Return to the shared courtyard to use its rooms.':'Wait for the shared connection or continue on this device.');
       if(cmd.op==='leave')cmd={...cmd,roomId:cmd.roomId??waitRooms.state().currentId};
-      if(live())return seat.waitRoom(cmd);
+      if(live()){
+        const scope=sharedSession;
+        try{return await seat.waitRoom(cmd);}
+        finally{
+          // Even a declined stale request can carry a fresh room view.
+          if(scope===sharedSession && live() && seat.waitView)updateWaitFrame(seat.waitView);
+        }
+      }
       return deviceRooms.command(cmd);
     }
   };
@@ -1137,7 +1167,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
         interiorSource=local.map;interiorScope=scope;
         interior={...local.map,name:room.name,waitRoom:room,devices:[],
           worldLayout:{...local.map.worldLayout,signature:JSON.stringify([local.map.worldLayout?.signature,'wait-room',room.id,room.plateSubscription?.active??false])}};
-      }
+      }else if(!digital && interior.waitRoom!==room)interior={...interior,waitRoom:room};
       return {...base,map:interior,devices:interior.devices,nearDeviceId:null,arcadeRide:null,
         markers:[],peers:shared?displayPeers:[],housing:null,mobilePlates:null};
     }

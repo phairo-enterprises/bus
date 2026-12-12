@@ -1,5 +1,5 @@
 /* The HUD edits presentation only. Every physical binding stays on the shared command board. */
-window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKeys,keyFor,editBoard,changed}) {
+window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKeys,keyFor,ownerFor,editBoard,changed}) {
   const win=doc.defaultView;
   const directions=['up','left','down','right'];
   const common=[...directions,'jump','dash','use','warp','recall','dive','clutch','crawl','camera','zoomIn','zoomOut','mapFocus','mapVisibility','pushMuseum','launch'];
@@ -55,7 +55,7 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
   }
   // Crop the physical keyboard to the membership bounds. Empty positions
   // inside the rectangle still belong to the layout, even on a remap.
-  function widgetKeys(p,id,owner){
+  function widgetKeys(p,id,owner=code=>ownerFor?.(p,code)){
     const slots=new Map();
     for(const command of controls(p)[id]?.keys??[]){
       if(typeof command!=='string'||!isKey(command))continue;

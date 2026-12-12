@@ -49,7 +49,7 @@ test('initial and restored minimaps measure the visible pane rectangles before p
   assert.ok(canvases.every(pane=>!pane.hidden));
 });
 
-test('holographic view coasts at courtyard cadence, survives first person and pauses behind menus',()=>{
+function displayFixture(){
   const idle=()=>{},off=()=>false,on=()=>true,identity=value=>value;
   const scene={mapId:'backup-strats',map:{},mode:'play',actor:{}};
   const lens={view:'follow',zoom:1,pitch:0};
@@ -92,7 +92,14 @@ test('holographic view coasts at courtyard cadence, survives first person and pa
     localPortalWalk:idle,renderPortalNetwork:idle,ARCHITECT_GATES:[],renderSpeech:idle,nearbyRoom:null,
     renderWaitRooms:idle,broadcast:null,requestAnimationFrame:idle
   };
-  const [frame,sync]=runInNewContext(displayState+'\n'+frameSource+'\n'+loadoutSync+'\n[frame,syncDisplayLoadout]',runtime);
+  const refresh=ui.slice(ui.indexOf('function refreshMapPresentation()'),ui.indexOf('function enterMovementView()'));
+  const [frame,sync]=runInNewContext(displayState+'\n'+refresh+'\n'+frameSource+'\n'+loadoutSync+'\n[frame,syncDisplayLoadout]',runtime);
+  return {frame,sync,runtime,renderer,lens,mapCanvas,panel,panes,allowed,toast,submissions,ticks,activePaints,
+    hold:()=>{hold=true;},get releases(){return releases;},get closed(){return closed;},get cleared(){return cleared;}};
+}
+
+test('holographic view coasts at courtyard cadence, survives first person and pauses behind menus',()=>{
+  const f=displayFixture(),{frame,sync,runtime,lens,mapCanvas,panel,panes,allowed,toast,submissions,ticks,activePaints}=f;
   frame(0);
   frame(400);
   const beforeIdle=submissions.length;
@@ -132,7 +139,7 @@ test('holographic view coasts at courtyard cadence, survives first person and pa
   lens.view='follow';
   frame(656);
   assert.equal(submissions.at(-1),true);
-  hold=true;
+  f.hold();
   const beforeHold=submissions.length;
   frame(657);frame(658);
   assert.equal(submissions.length,beforeHold);
@@ -181,7 +188,7 @@ test('holographic view coasts at courtyard cadence, survives first person and pa
   sync();sync();
   assert.equal(panes.length,1);assert.equal(mapCanvas.hidden,true);
   assert.equal(runtime.preparePinMap,null);assert.equal(runtime.lastPinSample,null);
-  assert.equal(releases,1);assert.equal(closed,1);assert.equal(cleared,1);
+  assert.equal(f.releases,1);assert.equal(f.closed,1);assert.equal(f.cleared,1);
   assert.equal(toast.textContent,'');assert.equal(runtime.turnNotice.hidden,true);
   frame(660);
   assert.equal(submissions.at(-1),false);
@@ -192,5 +199,81 @@ test('holographic view coasts at courtyard cadence, survives first person and pa
   allowed.extraView=true;allowed.status=true;sync();frame(662);
   assert.equal(submissions.length,parked+1);assert.equal(submissions.at(-1),true);
   assert.equal(runtime.root.dataset.viewLayout,'projection');assert.equal(runtime.statusVisible,true);
-  assert.equal(releases,1);
+  assert.equal(f.releases,1);
+});
+
+function heldDock(auto=false){
+  const f=displayFixture(),{runtime,renderer,mapCanvas,sync,frame}=f;
+  const dock=mapCanvas.parentElement,canvases=[];
+  Object.assign(runtime.root,{clientWidth:1331,clientHeight:900});
+  Object.assign(dock,{clientWidth:1000,clientHeight:45});
+  if(auto)Object.defineProperty(dock,'clientWidth',{get:()=>mapCanvas.hidden?0:1000});
+  const snapshot={primary:{x:0,y:0,z:0},cameraBasis:{
+    eye:{x:0,y:0,z:-100},right:{x:1,y:0,z:0},up:{x:0,y:1,z:0},forward:{x:0,y:0,z:1},
+    projection:{x:1,y:1,offsetX:0,offsetY:0}
+  }};
+  runtime.ObservationMap={...globalThis.ObservationMap,mode:'second',size:'small',panes:[1],layer:{normal:1,hologram:.74}};
+  runtime.minimapPins={revision:0,angle:()=>0,forMap:()=>[]};
+  runtime.preparePinMap=()=>({geometry:[],revision:1});
+  const end=ui.indexOf('function refreshMapPresentation()');
+  runtime.paintObservationPanes=runInNewContext(ui.slice(ui.indexOf('function paintObservationPanes('),end)+'\npaintObservationPanes',runtime);
+  runtime.arcadeColors={};
+  Object.assign(mapCanvas,{style:{},setAttribute(){},getAttribute(){},getContext:()=>({clearRect(x,y,w,h){canvases.push([w,h]);}})});
+  Object.defineProperties(mapCanvas,{
+    clientWidth:{get:()=>mapCanvas.hidden?0:Math.min(dock.clientWidth,runtime.ObservationMap.size==='small'?180:360)},
+    clientHeight:{get:()=>mapCanvas.hidden?0:dock.clientHeight}
+  });
+  renderer.fields.mapFrame=()=>snapshot;
+  const requests=[];
+  renderer.draw=(_state,options)=>{
+    requests.push(options.wakeMap);
+    options.drawMap?.();
+  };
+  f.hold();frame(0);
+  assert.deepEqual(canvases,[[128,32]]);
+  return {frame,sync,dock,requests,canvases,runtime};
+}
+
+test('held minimap uses the newly selected HUD dimensions before capturing a turn',()=>{
+  const {runtime,frame,dock,sync,requests,canvases}=heldDock();
+  let changed=false;
+  runtime.updateHud=()=>{
+    if(changed)return;
+    changed=true;dock.clientHeight=81;sync();
+  };
+  frame(15);
+  assert.deepEqual(canvases,[[128,32],[142,64]]);
+  assert.deepEqual(requests,[true,true]);
+  sync();frame(16);frame(400);
+  assert.equal(requests.length,2,'unchanged HUD must keep the held image');
+});
+
+test('held minimap invalidates the pane width after a quick size change inside a fixed dock',()=>{
+  const {runtime,frame,canvases,requests}=heldDock();
+  runtime.ObservationMap.size='large';frame(12);frame(240);
+  assert.deepEqual(canvases,[[128,32],[128,16]]);
+  assert.deepEqual(requests,[true,true]);
+});
+
+test('held minimap wakes the software draw on a viewport change without resizing a saved dock',()=>{
+  const {runtime,frame,sync,requests}=heldDock();
+  runtime.root.clientWidth=1047;sync();frame(9);frame(20);
+  assert.deepEqual(requests,[true,true]);
+  runtime.devicePixelRatio=1.75;frame(28);frame(29);
+  assert.deepEqual(requests,[true,true,true]);
+});
+
+test('held minimap measures an automatic dock after showing all canvases',()=>{
+  const {frame,sync,requests}=heldDock(true);
+  sync();frame(16);frame(250);
+  assert.deepEqual(requests,[true],'the visible row already fits');
+});
+
+test('held minimap wakes a source change inside an unchanged row',()=>{
+  const {frame,runtime,requests}=heldDock();
+  Object.assign(runtime,{dockViews:{clear(){}},touchDeck:{refresh(){}}});
+  runtime.ObservationMap.panes=[.55];
+  runtime.refreshMapPresentation();
+  frame(16);frame(32);
+  assert.deepEqual(requests,[true,true]);
 });
