@@ -341,10 +341,12 @@ export function preloadCourtyardPrograms(T,renderer,scene,stage,camera,volume,de
   samples.environment=scene.environment;
   stage.traverse(object=>{
     const m=object.material,d=object.userData;
-    if(picked.size===4 || !m || Array.isArray(m) || object.isInstancedMesh)return;
+    if(picked.size===5 || !m || Array.isArray(m) || object.isInstancedMesh)return;
     const key=m.isMeshStandardMaterial && d.staticGround && !d.surveySurface && !d.terrainPreview && m.flatShading && !m.vertexColors && m.side===T.DoubleSide?'ramp':
       object.isSprite && d.hitUv && m.map && !m.depthWrite && !m.alphaTest?'label':
       d.newsroomChart && m.map && !m.transparent?'chart':
+      m.isMeshLambertMaterial && object.parent?.userData?.landmarkId && m.transparent && !m.depthWrite &&
+        m.side===T.DoubleSide && !m.map && !m.vertexColors && !m.alphaMap && !m.alphaTest?'landmark':
       d.spiralBoard && m.isMeshBasicMaterial && !m.map?'board':null;
     if(!key || picked.has(key))return;
     picked.add(key);
