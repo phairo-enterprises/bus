@@ -22,9 +22,13 @@ function clipped(poly,axis,sign){
 function visitBins(points,visit){
   const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];
   for(const v of points)for(let k=0;k<3;k++){lo[k]=Math.min(lo[k],v[k]);hi[k]=Math.max(hi[k],v[k]);}
-  for(let octant=0;octant<8;octant++){
+  // Strict signs constrain the endpoint octants. A zero coordinate
+  // deliberately leaves both sides eligible, in the same traversal order.
+  const first=(lo[0]>0?1:0)|(lo[1]>0?2:0)|(lo[2]>0?4:0);
+  const last=(hi[0]<0?0:1)|(hi[1]<0?0:2)|(hi[2]<0?0:4);
+  for(let octant=first;octant<=last;octant++){
     let poly=points;
-    for(let k=0;k<3 && poly.length;k++){
+    if(first!==last)for(let k=0;k<3 && poly.length;k++){
       const positive=Boolean(octant&(1<<k));
       if(positive?hi[k]<0:lo[k]>0){poly=[];break;}
       if(positive?lo[k]<0:hi[k]>0)poly=clipped(poly,k,positive?1:-1);
@@ -262,6 +266,46 @@ export function createCanvasEyeOcclusion(){
     }
     return item.planes;
   }
+  // Bin visits already produce ordered runs. Merge adjacent runs stably so
+  // equal depths retain the original first-bin order, including late batches.
+  const runEnds=[];
+  function orderedPlanes(hits){
+    const length=hits.length;
+    runEnds.length=0;
+    for(let i=1;i<length;i++){
+      const a=hits[i-1].depth,b=hits[i].depth;
+      if(a<=b)continue;
+      if(!(a>b)){
+        // Preserve the original comparator for unordered values.
+        hits.sort((left,right)=>left.depth-right.depth);
+        runEnds.length=0;break;
+      }
+      runEnds.push(i);
+    }
+    if(!runEnds.length){
+      for(let i=0;i<length;i++)hits[i]=clipPlanes(hits[i]);
+      return hits;
+    }
+    runEnds.push(length);
+    let input=hits,output=new Array(length);
+    while(runEnds.length>1){
+      let runs=0,dest=0;
+      const last=runEnds.length===2;
+      for(let j=0;j<runEnds.length;j+=2){
+        const cut=runEnds[j],end=runEnds[j+1]??length;
+        let a=dest,b=cut;
+        while(dest<end){
+          const left=b===end || (a<cut && input[a].depth<=input[b].depth);
+          const item=input[left?a++:b++];
+          output[dest++]=last?clipPlanes(item):item;
+        }
+        runEnds[runs++]=end;
+      }
+      runEnds.length=runs;
+      const swap=input;input=output;output=swap;
+    }
+    return input;
+  }
   function query(a,b,c){
     if(!count)return [];
     const hits=[],stamp=++serial;
@@ -290,7 +334,7 @@ export function createCanvasEyeOcclusion(){
         hits.push(item);
       }
     });
-    return covered?null:hits.sort((a,b)=>a.depth-b.depth).map(clipPlanes);
+    return covered?null:orderedPlanes(hits);
   }
   return {eye,reset,add,finish,blockers(a,b,c){finish();return query(a,b,c);},get active(){return count+pending.length>0;}};
 }

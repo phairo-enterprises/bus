@@ -125,3 +125,19 @@ test('stationary resubmission checks both registration planes and vertices moved
   assert.deepEqual(frame(false,true),[]);
   assert.equal(frame(),null);
 });
+
+test('late depth runs merge stably across the zero axis regardless of insertion order',()=>{
+  const depth=createCanvasEyeOcclusion();
+  depth.reset(0,0,0);
+  for(const z of [13,5,12,6,11,7,10,8,9]){
+    // The two centroids have opposite x coordinates and equal squared depths.
+    // Submit the positive side first. The negative bin is visited first.
+    panel(depth,3,6,-2,2,z);
+    panel(depth,-5,-2,-2,2,z);
+    depth.finish();
+  }
+  const hits=depth.blockers(ray(-50,0,32),ray(50,0,32));
+  const expected=[];
+  for(let z=5;z<=13;z++)expected.push([-z-.0001,1],[-z-.0001,-1]);
+  assert.deepEqual(hits.map(p=>[p[0].constant,Math.sign(p[1].normal.z)]),expected);
+});
