@@ -43,7 +43,7 @@ export async function verifiedPost(browser,room,author,packet){
 export function createStrawmanRoom(browser=globalThis,pinStore=createPinStore(browser)){
   let identity=null,room=null,host=false,note='',version=0,output=null,joined=false;
   let session=0;
-  let members=new Map(),poses=new Map(),transcript=[],pins=[],current=null,previous='',nextPose=0;
+  let members=new Map(),poses=new Map(),transcript=[],pins=[],previous='',nextPose=0;
   let origin=null,sampledTick,settle=false,motion;
   const sample={scope:null},standing={map:null,x:0,y:0,z:0};
   const links=new Map(),storage=()=>browser.localStorage;
@@ -61,7 +61,20 @@ export function createStrawmanRoom(browser=globalThis,pinStore=createPinStore(br
   }
   const send=(link,packet)=>{
     if(!open(link)||link.channel.bufferedAmount>131072)return false;
-    try{link.channel.send(JSON.stringify(packet));return true;}catch{return false;}
+    try{link.channel.send(JSON.stringify(packet));}catch{return false;}
+    if(packet.type==='pose' && packet.from===identity.id){
+      // A joining seat can start between broadcasts. Track the last local
+      // report each seat could accept, including its admission snapshot.
+      const last=link.report,from=last?.pose,to=packet.pose;
+      const same=to && from?.map===to.map;
+      const moved=same && (from.x!==to.x || from.y!==to.y || from.z!==to.z);
+      // A same-map duplicate cannot replace a pending stop or a position.
+      if(!same || last.sampledTick!==packet.sampledTick){
+        link.report=packet;link.moving=moved;
+      }
+      if(moved || link.moving)settle=true;
+    }
+    return true;
   };
   function detach(link){
     if(!attached(link))return false;
@@ -82,8 +95,11 @@ export function createStrawmanRoom(browser=globalThis,pinStore=createPinStore(br
     announce(message);
   }
   function fan(packet,except){
-    for(const link of links.values())if(link!==except && open(link) && !send(link,packet))
+    for(const link of links.values())if(link!==except && open(link) && !send(link,packet)){
       closeLink(link,'A congested peer disconnected.');
+      // Closing a seat already sent the survivors a replacement roster.
+      if(packet.type==='roster')return;
+    }
   }
   function roster(){
     if(!host)return;
@@ -95,7 +111,7 @@ export function createStrawmanRoom(browser=globalThis,pinStore=createPinStore(br
     // Closing the whole room needs no intermediate rosters.
     session++;
     for(const link of [...links.values()])detach(link);
-    identity=room=current=output=null;host=joined=false;note=previous='';nextPose=0;
+    identity=room=output=null;host=joined=false;note=previous='';nextPose=0;
     origin=null;sampledTick=motion=undefined;settle=false;sample.scope=standing.map=null;
     members.clear();poses.clear();pins=[];transcript=[];visibleCache=null;version++;
   }
@@ -157,19 +173,22 @@ export function createStrawmanRoom(browser=globalThis,pinStore=createPinStore(br
       // A new seat can make a transfer or exit due in the very same tick.
       // Ordered delivery distinguishes it from a same-map duplicate.
       if(prior?.at!==undefined && at!==undefined &&
-          (at<prior.at || at===prior.at && pose?.map===prior.pose.map))return;
+          (at<prior.at || at===prior.at && pose && pose.map===prior.pose?.map))return;
       if(pose){
         // RTC channels are ordered. Each sender has an independent clock.
         // Preserve sender intervals across the host relay and use the least
         // delay in the current prediction window to age queued reports.
         let updater;
         if(at!==undefined){
-          const same=prior?.pose.map===pose.map && prior.updater;
+          const same=prior?.pose?.map===pose.map && prior.updater;
           updater=same || createRoomPredictor({actor:author.id,horizon,limit:coordinateLimit,rate});
           const received=ticks(browser.performance.now());
           updater.observe(at,pose,travel,received);
         }
         poses.set(author.id,{pose,at,updater,motion:travel});
+      }else if(at!==undefined){
+        // Keep the exit tick with this seat so a delayed position stays hidden.
+        poses.set(author.id,{pose:null,at});
       }else poses.delete(author.id);
       visibleCache=null;
       if(host)fan({type:'pose',from:author.id,pose,sampledTick:at,motion:travel},link);
@@ -200,7 +219,7 @@ export function createStrawmanRoom(browser=globalThis,pinStore=createPinStore(br
         roster();
         if(!attached(link))return;
         for(const entry of pins)if(!blocked(entry.author.id))send(link,{type:'history',author:entry.author,event:entry});
-        for(const [id,{pose,at,motion}] of poses)send(link,{type:'pose',from:id,pose,sampledTick:at,motion});
+        for(const [id,{pose,at,motion}] of poses)if(pose)send(link,{type:'pose',from:id,pose,sampledTick:at,motion});
         // Admission can fall between reports, including after a transfer.
         if(isPose(standing))send(link,{type:'pose',from:identity.id,pose:copyPose(standing),sampledTick,motion});
       }
@@ -311,8 +330,7 @@ export function createStrawmanRoom(browser=globalThis,pinStore=createPinStore(br
     if(!actor || sample.scope!==scope)sample.scope=null;
     if(time>=nextPose){
       nextPose=time+intervalMs;
-      const last=current;
-      current=isPose(standing)?copyPose(standing):null;
+      const current=isPose(standing)?copyPose(standing):null;
       const key=JSON.stringify(current);
       // One final stationary observation closes a moving sequence. Remaining
       // still costs no periodic traffic. Older clients ignore motion.
@@ -323,8 +341,7 @@ export function createStrawmanRoom(browser=globalThis,pinStore=createPinStore(br
           motion=readMotion([Math.round((actor.x-sample.x)*intervalMs/elapsed),
             Math.round((actor.z-sample.z)*intervalMs/elapsed)]);
         }
-        settle=Boolean(current && last?.map===scope && (last.x!==current.x || last.y!==current.y || last.z!==current.z));
-        previous=key;
+        settle=false;previous=key;
         fan({type:'pose',from:identity.id,pose:current,sampledTick,motion});
       }
     }
@@ -336,7 +353,7 @@ export function createStrawmanRoom(browser=globalThis,pinStore=createPinStore(br
     }
     if(!visibleCache || visibleCache.scope!==scope){
       const visiblePeers=[],markers=[];
-      for(const [id,track] of poses)if(track.pose.map===scope && members.has(id))
+      for(const [id,track] of poses)if(track.pose && track.pose.map===scope && members.has(id))
         visiblePeers.push({track,peer:{...track.pose,id:'strawman:'+id,name:members.get(id).name,kind:'player'}});
       for(const pin of pins)if(pin.pose.map===scope && !blocked(pin.author.id))
         markers.push({...pin.pose,id:'strawman:'+pin.author.id+':'+pin.key,kind:'localRegion'});
