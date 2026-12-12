@@ -3471,6 +3471,8 @@ function keyboard(event, down) {
   const flying=freeFlight();
   const action = ((flying || state.map.space || state.map.depthCourse || isHollowSoul() || reviveActive()) && fourWayBindings[event.code]) || bindings.get(event.code);
   if (!action || (action==='dive' && !flying && !state.canDive) || (action==='clutch' && (flying || !state.hasClutch))) return;
+  // An unavailable dash must not latch the runner's previous direction for a tick.
+  if(action==='dash' && !state.hasDash && state.map.campaign==='Rat Race')return;
   if(action==='crawl' && (flying || isHollowSoul() || reviveActive() || !state.hasCrawl))return;
   if((action==='shoot' && !state.equipment?.gun) || (action==='switchMode' && !canSwitchMode(state)))return;
   if (!flying && !integrated && !world.watching && state.mode === 'demo' && state.mapId === hubId && ['left','right'].includes(action)) {
