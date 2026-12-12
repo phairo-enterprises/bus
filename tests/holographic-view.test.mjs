@@ -124,6 +124,24 @@ test('a fixed cinematic refreshes moving mesh transforms, tint and opacity cuts 
   mesh.geometry.dispose();mesh.material.dispose();
 });
 
+test('the film excludes text plates in the sight gaps and retains avatar sprites and the regular map',()=>{
+  const image={width:384,height:64},portrait={width:32,height:32};
+  const solid=source=>{
+    const model=new T.Sprite(new T.SpriteMaterial({map:new T.CanvasTexture(source)}));
+    model.position.copy(body);model.scale.set(48,8,1);model.updateMatrixWorld();
+    return {...primary,w:2,h:1,d:1,model};
+  };
+  const sign=solid(image),player=solid(portrait);
+  sign.model.userData.hitUv=[0,1,0,1];
+  const frame={primary,cameraBasis:cameraBasis(camera()),solids:[sign,player]};
+  const r=recorder();
+  ObservationMap.draw(r.canvas,frame,{viewport,projection:true,cinematic:true,hidePortrait:true});
+  assert.deepEqual(r.images.map(row=>row[0]),[portrait]);
+  ObservationMap.draw(r.canvas,frame,{viewport,projection:true,hidePortrait:true});
+  assert.deepEqual(r.images.map(row=>row[0]),[image,portrait]);
+  for(const {model} of frame.solids){model.material.map.dispose();model.material.dispose();}
+});
+
 test('near-plane triangles retain visible polygons and rejection bounds hold at every viewport edge',()=>{
   const c=camera();c.position.set(0,0,0);c.rotation.set(0,0,0);c.updateMatrixWorld();
   const lens=ObservationMap.makeLens(cameraBasis(c),640,360,1);
@@ -173,6 +191,27 @@ test('an expensive moving panel reduces its raster, keeps projection current and
   draw(120,10);assert.equal(r.canvas.width,320);
   draw(135,11,true);draw(150,12,true);assert.equal(reads,5);
   draw(260,12,true);assert.equal(r.canvas.width,640);
+});
+
+test('a held cinematic keeps full resolution across actor motion and cuts, while a moving lens still adapts',t=>{
+  let elapsed=0,reads=0;
+  t.mock.method(performance,'now',()=>elapsed);
+  const c=camera(),r=recorder();
+  function frame(time,eye){
+    c.position.x=eye;c.updateMatrixWorld();
+    ObservationMap.draw(r.canvas,{primary:{...primary,x:time/100},cameraBasis:cameraBasis(c)},{
+      viewport:{width:1280,height:720},time,projection:true,cinematic:true,hidePortrait:true,
+      readSolids(){reads++;elapsed+=18;return [];}
+    });
+    return r.canvas.width;
+  }
+  for(const time of [0,20,85,100,200])assert.equal(frame(time,0),640);
+  assert.equal(reads,3);
+  assert.equal(frame(210,420),640);
+  assert.equal(frame(230,421),480);
+  assert.equal(frame(250,422),320);
+  assert.equal(frame(360,422),640);
+  assert.equal(frame(470,422),640);
 });
 
 test('small yaw, pitch and bank repaint the second view at the current world angle after an expensive frame',t=>{

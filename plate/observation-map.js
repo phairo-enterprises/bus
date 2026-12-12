@@ -293,14 +293,16 @@ globalThis.ObservationMap=(()=>{
       // Moving eyes keep a fresh, registered frame. When the preceding
       // survey used a frame's paint budget, reduce only its raster and
       // projected LOD. Restore the full survey as soon as the eye settles.
-      if(!compact && prev && !prev.compact && (cinematic || !same) && !canvas.hidden && time-prev.time<250){
+      // A held cinematic amortizes its full raster across the whole shot.
+      // A cut from a cached shot starts fresh. A sustained pan still adapts.
+      if(!compact && prev && !prev.compact && !same && !(cinematic && prev.surfaces) && !canvas.hidden && time-prev.time<250){
         const cost=prev.cost;
         cap=cost>12?Math.max(320,prev.cap-160):cost<4?Math.min(640,prev.cap+80):prev.cap;
       }
       record={layout,pose,time,cap,cost:0,eye:{...basis.eye},actor:{x:a.x,y:a.y,z:a.z},width,height,scale,terrain,compact,cinematic,selection:selection?.revision,angle};
       // A new or moving lens cannot reuse projected faces. Build the
       // cache only after the lens settles, at the retained raster size.
-      if(cinematic && !selection && same && (cap===prev.cap || cap===320))
+      if(cinematic && !selection && same)
         record.surfaces=cap===prev.cap && prev.surfaces || new WeakMap();
       previousFrames.set(canvas,record);
     }
@@ -439,6 +441,10 @@ globalThis.ObservationMap=(()=>{
     const filter=survey?{physicalPlates,hasTrack:survey.hasTrack}:undefined;
     const solids=selection?empty:readSolids?.(undefined,filter)??snapshot.solids??empty;
     for(const solid of solids){
+      // Landmark labels belong to the live sightline. A distant canvas
+      // sign sampled into the underlay collapses to a dark bar of pixels.
+      if(cinematic && solid.model?.isSprite && solid.model.userData?.hitUv &&
+          solid.model.material.map?.isCanvasTexture)continue;
       if(solid.terrainSurface && physicalPlates.has(solid.plateId))continue;
       // Track cells batch many disconnected rails. The authored track slabs
       // above carry the route; filling a cell's box makes a wall across empty air.
