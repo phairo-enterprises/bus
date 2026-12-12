@@ -70,7 +70,7 @@ export function createPhoneTraversalPanel() {
   file.type = 'file'; file.accept = '.json,application/json';
   if(!globalThis.maxAndroid){
     const recorder = el('a','Download MAX for Android');
-    recorder.href = 'https://backupstrats.com/downloads/MAX-Android-0.3.apk';
+    recorder.href = 'https://backupstrats.com/downloads/MAX-Android-0.5.apk';
     section.append(recorder);
   }
   section.append(field('Derived phone traversal', file),load,status,output);
