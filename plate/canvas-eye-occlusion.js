@@ -100,19 +100,61 @@ export function createCanvasEyeOcclusion(){
   // can move geometry between those steps. Never reuse exported plane objects.
   const maxSnapshot=4*1024*1024/Float64Array.BYTES_PER_ELEMENT;
   let snapshot,recordedFaces=0,stationary=false,lastX,lastY,lastZ;
+  // Store the exact vertex stream when a raw record would exceed the cap.
+  // Each bit skips one coordinate equal to its predecessor. A leading one
+  // preserves vertex counts, including all-zero and repeated coordinates.
+  function compactBatch(same){
+    let index=0,px,py,pz;
+    for(const {probe:vertices,depth} of pending){
+      // Up to 17 triples plus the leading bit fit exactly in a Number.
+      if(vertices.length>17 || index+2+vertices.length*3>maxSnapshot)return false;
+      if(same && !Object.is(snapshot[index],depth))same=false;
+      snapshot[index++]=depth;
+      const header=index++;
+      let bits=1;
+      for(const {x,y,z} of vertices){
+        bits*=8;
+        if(Object.is(x,px))bits+=1;
+        else{
+          if(same && !Object.is(snapshot[index],x))same=false;
+          snapshot[index++]=x;
+        }
+        if(Object.is(y,py))bits+=2;
+        else{
+          if(same && !Object.is(snapshot[index],y))same=false;
+          snapshot[index++]=y;
+        }
+        if(Object.is(z,pz))bits+=4;
+        else{
+          if(same && !Object.is(snapshot[index],z))same=false;
+          snapshot[index++]=z;
+        }
+        px=x;py=y;pz=z;
+      }
+      if(same && snapshot[header]!==bits)same=false;
+      snapshot[header]=bits;
+    }
+    lastX=eye.x;lastY=eye.y;lastZ=eye.z;recordedFaces=pending.length;
+    return same;
+  }
   function sameBatch(){
     // Each block stores four coefficients per plane including the cap.
     // Snapshot three coordinates per vertex plus depth and vertex count.
     const size=coefficientCount/4*3-pending.length;
     // Later additions in a frame are sorted separately and invalidate reuse.
-    if(count || !stationary || size>maxSnapshot){
+    if(count || !stationary || 2*pending.length>maxSnapshot){
       recordedFaces=0;return false;
     }
     let same=matching && recordedFaces===pending.length && coefficientCount===data.length &&
       Object.is(eye.x,lastX) && Object.is(eye.y,lastY) && Object.is(eye.z,lastZ);
-    if(!snapshot || snapshot.length<size)snapshot=new Float64Array(size);
+    const slots=Math.min(maxSnapshot,size);
+    if(!snapshot || snapshot.length<slots)snapshot=new Float64Array(slots);
+    if(size>maxSnapshot){
+      recordedFaces=0;
+      return compactBatch(same);
+    }
     let index=0;
-    for(const {vertices,depth} of pending){
+    for(const {probe:vertices,depth} of pending){
       if(same && (!Object.is(snapshot[index],depth)||snapshot[index+1]!==vertices.length))same=false;
       snapshot[index++]=depth;snapshot[index++]=vertices.length;
       for(const p of vertices){
@@ -186,7 +228,9 @@ export function createCanvasEyeOcclusion(){
         return;
       }
     }
-    pending.push({vertices,depth:ax*ax+ay*ay+az*az,start,end:coefficientCount,seen:0,planes:null});
+    // Before indexing, probe holds the points needed by coveredByOne. Afterward
+    // that same slot remembers a plane likely to reject a nearby triangle.
+    pending.push({probe:vertices,depth:ax*ax+ay*ay+az*az,start,end:coefficientCount,seen:0,planes:null});
   }
   function appendPlane(n,p,toward,offset=0){
     const magnitude=Math.hypot(n.x,n.y,n.z);
@@ -209,9 +253,11 @@ export function createCanvasEyeOcclusion(){
   // Registration asks only about complete coverage by a single blocker.
   // Reject the candidate on the first outside vertex or plane. Keep every
   // original bin, including both sides of an octant boundary.
-  function contains(start,end,x,y,z){
-    for(let i=start;i<end;i+=4){
-      if(!(data[i]*x+data[i+1]*y+data[i+2]*z+data[i+3]>=0))return false;
+  function contains(item,x,y,z){
+    let i=item.probe;
+    for(let left=item.end-item.start;left>0;left-=4){
+      if(!(data[i]*x+data[i+1]*y+data[i+2]*z+data[i+3]>=0)){item.probe=i;return false;}
+      i=i+4===item.end?item.start:i+4;
     }
     return true;
   }
@@ -226,8 +272,7 @@ export function createCanvasEyeOcclusion(){
         const item=bin[i];
         if(item.seen===stamp)continue;
         item.seen=stamp;
-        const {start,end}=item;
-        if(contains(start,end,a.x,a.y,a.z) && contains(start,end,b.x,b.y,b.z) && contains(start,end,c.x,c.y,c.z)){
+        if(contains(item,a.x,a.y,a.z) && contains(item,b.x,b.y,b.z) && contains(item,c.x,c.y,c.z)){
           covered=true;return;
         }
       }
@@ -245,12 +290,12 @@ export function createCanvasEyeOcclusion(){
     if(!count && indexedFaces)for(const bin of bins)bin.length=0;
     pending.sort((a,b)=>a.depth-b.depth);
     for(const blocker of pending){
-      const v=blocker.vertices;
+      const v=blocker.probe;
       let hidden=true;
       for(let i=1;i+1<v.length && hidden;i++)hidden=coveredByOne(v[0],v[i],v[i+1]);
       if(hidden)continue;
       visitBins(v.map(relative),index=>bins[index].push(blocker));
-      blocker.vertices=null;
+      blocker.probe=blocker.start;
       count++;
     }
     pending.length=0;
@@ -324,11 +369,15 @@ export function createCanvasEyeOcclusion(){
         // An all-negative plane excludes a hit. Complete containment hides
         // the primitive. Keep partial hits in the same stable depth order.
         let full=true;
-        for(let i=item.start;i<item.end;i+=4){
+        // Visit the last rejecting plane first. The plane array itself stays
+        // in registration order for orderedPlanes and the clipping pass.
+        let i=item.probe;
+        for(let left=item.end-item.start;left>0;left-=4){
           const x=data[i],y=data[i+1],z=data[i+2],d=data[i+3];
           const da=x*ax+y*ay+z*az+d,db=x*bx+y*by+z*bz+d,dc=x*cx+y*cy+z*cz+d;
-          if(da<0 && db<0 && dc<0)continue next;
+          if(da<0 && db<0 && dc<0){item.probe=i;continue next;}
           if(!(da>=0 && db>=0 && dc>=0))full=false;
+          i=i+4===item.end?item.start:i+4;
         }
         if(full){covered=true;return;}
         hits.push(item);
