@@ -3216,15 +3216,11 @@ function drawTurnControls(turn,state) {
   controls.addEventListener('keydown',event=>event.stopPropagation());
   turnNotice.append(controls);
 }
-function updateHud(state) {
-  if (program) return;
-  const turn=cabinetMode?currentCabinetTurn():game.playTurn;
-  drawTurnControls(turn,state);
-  if (currentDialog==='link-plates') refreshLinkOptions?.();
-  const hub = state.mapId === hubId, demo = state.mode === 'demo', title = demo && hub && !world.watching;
+function updateRaceLine(state,hub) {
+  let line='';
   if(hub && spiralPortals.active){
     const run=spiralPortals.active;
-    $('race').textContent='Dev Spiral · '+run.from.level+' → '+run.to.level+
+    line='Dev Spiral · '+run.from.level+' → '+run.to.level+
       (run.started===null?' · Reach start':' · '+raceTime(Math.max(0,state.tick-run.started)));
   } else if (state.race && !hub) {
     const race = state.race;
@@ -3233,14 +3229,28 @@ function updateHud(state) {
     if (race.gateCount) lines.push('Gates ' + race.gateIndex + '/' + race.gateCount);
     if (race.coins) lines.push('Coins ' + race.coins);
     if(state.monkey?.equipped)lines.push(state.monkey.boosted?'Monkey Ball boost':'Monkey Ball');
-    $('race').textContent = lines.join('   ·   ');
+    line = lines.join('   ·   ');
   } else if (state.globRun) {
     const gear=state.equipment;
-    $('race').textContent=(globPracticeFile?'Practice · ':'')+'Gravy Globs '+state.globRun.found+'/'+state.globRun.total+
+    line=(globPracticeFile?'Practice · ':'')+'Gravy Globs '+state.globRun.found+'/'+state.globRun.total+
       ' · '+raceTime(state.globRun.elapsedTicks)+
       (gear?.magnetShield?' · Magnet Shield':'')+
       (gear?.gun?' · '+gear.mode+' · '+gear.ammo+' charges'+(gear.units?'':' · Find a Gun Power Unit'):'');
-  } else if ($('race').textContent) $('race').textContent = '';
+  }
+  // Keep the text node attached. Replacing the child every tick forces a
+  // layout on the next canvas size read even with the command board open.
+  const output=$('race'),text=output.firstChild;
+  if(line && text?.nodeType===3 && !text.nextSibling){
+    if(text.data!==line)text.data=line;
+  }else if(line || text)output.textContent=line;
+}
+function updateHud(state) {
+  if (program) return;
+  const turn=cabinetMode?currentCabinetTurn():game.playTurn;
+  drawTurnControls(turn,state);
+  if (currentDialog==='link-plates') refreshLinkOptions?.();
+  const hub = state.mapId === hubId, demo = state.mode === 'demo', title = demo && hub && !world.watching;
+  updateRaceLine(state,hub);
   // Rebuild controls on a visible state transition. Physics can tick 120 times a second.
   if (state.warpSequence !== lastWarpSequence) {
     lastWarpSequence = state.warpSequence;
