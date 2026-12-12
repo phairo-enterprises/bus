@@ -1,5 +1,6 @@
 import {terrainTemplate} from './courtyard-stream.js';
 import {WORKSHOP_DETAIL_METRES} from './object-lod.js';
+import {rememberWorkshopMesh} from './geometry-inspection.js';
 import {distanceGlass} from './plate-materials.js';
 import {court} from './arcade-court.js';
 import {buildPaving,buildLandmark,buildHollowCutDetails,worldSpace,WORLD_PLACES} from './world-landmarks.js';
@@ -196,6 +197,7 @@ export function buildWorkshopMeshes(T,stage,own,layout,devices,doc){
       // Keep the indexed physical mesh intact. A painted replacement shares
       // its bounds and transform, and can be selected separately per observer.
       const mesh=new T.Mesh(template.base,template.material);
+      rememberWorkshopMesh(mesh,part);
       if(part.plateId)mesh.userData.plateId=part.plateId;
       if(template.detail){
         const placement=part.placement??[part.x,part.y,part.z].join(',');

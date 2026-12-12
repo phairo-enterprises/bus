@@ -10,6 +10,7 @@ import {minimapPins} from './minimap-pins.js';
 import {openMinimapPinControls} from './minimap-pin-controls.js';
 import {createFeatureKeyboard} from './feature-keyboard.js';
 import {openCopyEvidenceCommands} from './copy-evidence-commands.js';
+import {openGeometryInspection} from './geometry-inspection.js';
 import {openCarStoreCommands} from './car-store-commands.js';
 import {openWaitRoomCommands,openWaitTextCommands} from './wait-room-commands.js';
 import {workRecordApps} from './work-record-commands.js';
@@ -3698,6 +3699,8 @@ if (commandBoard) {
       {id:'car-store',label:'Car Store',keywords:'phone photo storefront inventory orders pickup QR',run:()=>openCarStoreCommands(startFeature('Car Store'))},
       {id:'copy-evidence',label:'Game copy evidence',keywords:'private photo camera import saved game copy',run:()=>openCopyEvidence()},
       {id:'snapshots',label:'Saved work',keywords:'development editor save reopen import export replay pins',run:openSnapshots},
+      {id:'inspect-geometry',label:'Inspect geometry',keywords:'source physical mesh bounds display representation field',
+        run:()=>openGeometryInspection(startFeature('Inspect geometry'),()=>renderer?.fields)},
       ...recordApps.filter(app=>app.id!=='textme')],onStick:moveWithStick,
     isActive:()=>shellActive() && (!panel.open || dialogSearch?.active) && !lessonOpen,openSettings:openMenu,
     tasks:() => {

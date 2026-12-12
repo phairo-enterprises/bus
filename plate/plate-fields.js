@@ -1,5 +1,6 @@
 import {createPlateSnapshots,snapshotPlateId} from './plate-snapshots.js';
 import {createRenderBorders} from './render-borders.js';
+import {inspectGeometry} from './geometry-inspection.js';
 import {lodDistance,objectLodChoices,WORKSHOP_DETAIL_METRES} from './object-lod.js';
 import {createEnvironmentProxies} from './environment-proxy.js';
 import {selectGlass} from './plate-materials.js';
@@ -339,6 +340,7 @@ export function createPlateFields(T, renderer, scene, stage, lights, submitPanor
   }
   return {indexStage, addTerrain, removeTerrain, trackObject, untrackObject, update, dispose, mapFrame,mapSolids,mapSnapshot,pickRoots:borders.pickRoots,
     warmView:proxies.warm,
+    inspectGeometry:selection=>inspectGeometry(entries,selection,snapshots.active,borders.admits),
     centerProjection(){return {primary:fields[0].origin,secondary:lastScope?fields[1].origin:null,
       radius:centerDistance*PLATE_UNITS_PER_METRE};},
     activePlateSnapshots:()=>snapshots.active,farStartMetres:()=>middleDistance,drawVisible,hasVisibleNear:()=>visibleNear,
