@@ -77,3 +77,50 @@ test('Resume file restores save ownership when a cold checkpoint actually opens'
   assert.equal(f.shell.activeFile,'Blue');
   assert.equal(f.shell.globPracticeFile,null);
 });
+function selectFile(f,name,launch){
+  const {shell}=f;
+  shell.preferences.files.Teal??={map:'dupeland',abilities:{groundJump:true,airJump:true},record:82};
+  Object.assign(shell,{file:name,device:{id:'subgame-0'},previousHud:'',save(){},loadCabinetScene:launch});
+  const select=runInNewContext([
+    '(()=>{',
+    section('function enter(id,','function openTextMe('),
+    section('function saveStory(','root.classList.toggle(\'program\''),
+    'function updateHud(state){',
+    section("  if (state.mode === 'play' && activeFile && state.map.campaign === 'Subgame Zero') {",'const bindings = new Map'),
+    section('  const loadFile = (resume) => {',"  const confirm = button('Play selected file'"),
+    'return {loadFile,updateHud};})()'
+  ].join('\n'),shell);
+  select.loadFile(true);
+  return ()=>select.updateHud(f.game.getState());
+}
+
+for(const ok of [true,false])test('Search from Blue to Teal protects both checkpoints on '+(ok?'arrival':'rejection'),async t=>{
+  const f=fixture(t),{shell}=f;
+  const paint=selectFile(f,'Teal',(_device,enter)=>enter());
+  assert.equal(f.jobs[0].id,'dupeland');
+  assert.equal(shell.preferences.file,'Teal');
+  assert.equal(shell.activeFile,'Blue');
+  assert.equal(shell.preferences.files.Teal.map,'dupeland');
+  if(ok)f.jobs[0].resolve(ZERO_MAPS.find(m=>m.id==='dupeland'));
+  else f.jobs[0].reject(Error('offline'));
+  await settle();paint();
+  assert.equal(shell.activeFile,ok?'Teal':'Blue');
+  assert.equal(f.game.mapId,ok?'dupeland':'doomland');
+  assert.equal(shell.preferences.files.Blue.map,'doomland');
+  assert.equal(shell.preferences.files.Teal.map,'dupeland');
+  assert.equal(shell.preferences.files.Teal.record,82);
+});
+
+test('a second file picker cannot change the owner of the cabinet already walking to green',t=>{
+  const f=fixture(t),{shell}=f;
+  shell.activeFile=null;
+  let gate;
+  const load=(_device,enter)=>{gate??=enter;};
+  selectFile(f,'Blue',load);
+  const paint=selectFile(f,'Teal',load);
+  const before=JSON.stringify(shell.preferences.files);
+  assert.equal(shell.preferences.file,'Teal');
+  gate();paint();
+  assert.equal(shell.activeFile,'Blue');
+  assert.equal(JSON.stringify(shell.preferences.files),before);
+});

@@ -2412,15 +2412,19 @@ function zeroFiles(device,initial=preferences.file,present=openDialog) {
     files.append(element);
   }
   const loadFile = (resume) => {
-    globPracticeFile=null;
-    activeFile = file;
-    preferences.file = file;
+    // Search can reopen the selector while a different file is at the gate.
+    // Remember the preference now. Only an actual arrival can retarget saves.
+    const selected=file;
+    preferences.file=selected;
     save();
-    const slot = preferences.files[file] || {};
+    const slot=preferences.files[selected] || {};
     const savedMap = knownMaps.get(slot.map);
     previousHud = '';
     const destination=resume && savedMap?.campaign==='Subgame Zero' ? savedMap.id : 'safeside-jungle';
-    loadCabinetScene(device,()=>enter(destination,slot),destination);
+    loadCabinetScene(device,()=>enter(destination,slot,false,()=>{
+      activeFile=selected;
+      globPracticeFile=null;
+    }),destination);
   };
   const confirm = button('Play selected file', () => loadFile(true), 'start');
   const visitEntrance = button('Return to Safeside Jungle', () => loadFile(false));
