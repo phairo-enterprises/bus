@@ -56,3 +56,57 @@ test('legacy seat receipts interpolate once per observation and stop at the last
   assert.equal(precise.x,112);
   assert.equal(world.update([peer],map,145,{...start},range)[0].x,113);
 });
+
+test('a Jungle trial hides pending resident exits without interrupting the admitted race roster',()=>{
+  const world=createDistantActorView(),ordinary=createDistantActorView(),room={};
+  const a={x:180,y:430,z:-10},b={x:146,y:430,z:-58},origin={x:15646,y:430,z:-58};
+  const farMotion={...distantObservation(a,b,2721,24,b),x:a.x,z:a.z};
+  const resident={...a,id:'sandbox-B0005',kind:'approximation',farMotion,farClock:2721};
+  const racer={...a,id:'racer',kind:'bot',liveSeat:true,farMotion};
+  for(const tick of [2721,2721,2722,2727,2733,2746]){
+    const show=tick===2721 && !world.snapshot().tracks.size;
+    const rival={...racer,farClock:tick};
+    const poses=show?[resident,rival]:[rival];
+    const shown=world.update(poses,room,tick,origin,range,null,null,[],show);
+    const expected=ordinary.update(poses,room,tick,origin,range);
+    assert.deepEqual(shown,show?expected:expected.filter(p=>p.id===racer.id));
+    if(tick===2722)assert.equal(expected.length,2,'visible World still animates the doorway exit');
+    assert.equal(world.snapshot().tracks.has(resident.id),show);
+  }
+  assert.deepEqual(world.update([],room,2747,origin,range,null,null,[],true),[]);
+});
+
+test('hidden exterior ignores stale observer seeds, parked bodies and late exit receipts',()=>{
+  const world=createDistantActorView(),scope=createDistantActorView(),room={};
+  const parked={...start,id:'plate-body:home',kind:'parked'};
+  const visitor={...start,id:'visitor',kind:'approximation',farMotion:{...distantObservation(start,end,0,30,end),x:start.x,z:start.z}};
+  const racer={...start,id:'racer',kind:'player',liveSeat:true};
+  const seats=[parked,visitor,racer];
+  world.update(seats,room,0,eye,range);
+  const held=world.snapshot(),exits=seats.map(({id})=>({...end,id}));
+  scope.update([],room,0,eye,range);
+  const departed=scope.update([],room,1,eye,range,held,null,exits,false);
+  assert.deepEqual(departed.map(p=>p.id),[racer.id]);
+  assert.equal(held.tracks.size,3);
+  const dormant=createDistantActorView();
+  dormant.update(seats,room,0,eye,range);
+  dormant.update([],room,undefined,eye,range,null,null,[],false);
+  assert.deepEqual(dormant.update([],room,1,eye,range),[]);
+  assert.deepEqual(scope.update(seats,room,undefined,eye,range,held,null,exits,false),[racer]);
+  assert.deepEqual(world.update([],room,1,eye,range,null,null,exits,false),departed);
+  assert.deepEqual(world.update([],room,2,eye,range,null,null,[],true).map(p=>p.id),[racer.id]);
+  assert.deepEqual(world.update([],{},3,eye,range,null,null,exits,true),[]);
+});
+
+test('an admitted seat reusing an exterior ID starts at the admitted position',()=>{
+  const world=createDistantActorView(),scope=createDistantActorView();
+  const old={...start,id:'guest',kind:'parked'};
+  const admitted={...end,id:'guest',kind:'player',liveSeat:true};
+  world.update([old],map,0,eye,range);
+  const held=world.snapshot();
+  for(const view of [world,scope]){
+    const shown=view.update([old,admitted],map,1,end,range,held,null,[],false);
+    assert.deepEqual(shown,[admitted]);
+    assert.equal(view.snapshot().tracks.get('guest').peer,admitted);
+  }
+});
