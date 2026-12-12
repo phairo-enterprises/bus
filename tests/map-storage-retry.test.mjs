@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import test from 'node:test';
-import {readMapResource} from '../plate/map-storage.js';
+import {cacheAddress,chunkCache,readMapResource} from '../plate/map-storage.js';
 import {readNetworkReceipts} from '../plate/network-receipts.js';
 
 const realFetch=globalThis.fetch.bind(globalThis);
@@ -27,6 +27,97 @@ function network(t,path,replies) {
   return calls;
 }
 globalThis.location=new URL(origin);
+
+function chunks(t,cache){
+  const previous=Object.getOwnPropertyDescriptor(globalThis,'caches');
+  Object.defineProperty(globalThis,'caches',{value:{match:async (key,options)=>{
+    assert.equal(options.cacheName,chunkCache);return cache.match(key);
+  },open:async name=>{
+    assert.equal(name,chunkCache);return cache;
+  }},configurable:true});
+  t.after(()=>previous?Object.defineProperty(globalThis,'caches',previous):delete globalThis.caches);
+}
+
+test('a verified chunk is decoded without reading back a newly stored body, then reused offline',async t=>{
+  const path='/incoming-tile.json',calls=network(t,path,[body]),ref={...asset,chunk:true};
+  const address=cacheAddress(integrity),storage=new Map(),removed=[];
+  const old=cacheAddress('old');
+  storage.set(old,new Response('old',{headers:{'x-map-content-bytes':String(32*1024*1024)}}));
+  storage.set(address,new Response('x'.repeat(asset.bytes)));
+  let reads=0,writes=0;
+  chunks(t,{
+    async match(key){if(key===address)reads++;return storage.get(key)?.clone();},
+    async matchAll(){return [...storage.values()].map(response=>response.clone());},
+    async put(key,response){writes++;storage.set(key,response);},
+    async delete(key){removed.push(key);return storage.delete(key);},
+    async keys(){return [...storage.keys()];}
+  });
+  assert.equal(await (await readMapResource(path,ref,true)).text(),body);
+  assert.equal(writes,1);assert.equal(reads,2,'one lookup of the damaged entry plus the size check');
+  assert.deepEqual(removed,[address,old]);
+  assert.equal(storage.get(address).headers.get('x-map-content-bytes'),String(asset.bytes));
+  assert.equal(await (await readMapResource(path,ref,true)).text(),body);
+  assert.equal(calls.length,1);
+  const rows=(await readNetworkReceipts()).rows.filter(r=>r.resource===path);
+  assert.equal(rows.length,1);assert.equal(rows[0].responseBytes,asset.bytes);
+  assert.equal(rows[0].outcome,'ok');
+});
+
+test('adding a tile below the cache limit uses one bulk query instead of visiting every key',async t=>{
+  const path='/joined-tile.json',calls=network(t,path,[body]);
+  let entries=0,scans=0,lookups=0;
+  chunks(t,{async match(){lookups++;},async put(){entries++;},
+    async matchAll(){scans++;return [new Response(body,{headers:{'x-map-content-bytes':String(asset.bytes)}})];},
+    async keys(){lookups++;return [];}});
+  assert.equal(await (await readMapResource(path,{...asset,chunk:true},true)).text(),body);
+  assert.equal(calls.length,1);
+  assert.deepEqual({entries,scans,lookups},{entries:1,scans:1,lookups:1});
+});
+
+test('a page can decode a signed tile while the worker still waits for one durable write',async t=>{
+  const path='/travelling.json',calls=network(t,path,['stale',body]),ref={...asset,chunk:true};
+  let release,writes=0,finished=false;
+  const gate=new Promise(resolve=>{release=resolve;});
+  chunks(t,{async match(){},async put(){writes++;await gate;},async keys(){return [];}});
+  const first=readMapResource(path,ref,true,{earlyChunk:true});
+  await new Promise(resolve=>setImmediate(resolve));
+  const second=readMapResource(path,ref,true).then(r=>{finished=true;return r.text();});
+  try{
+    assert.equal(await (await first).text(),body);
+    assert.equal(await (await readMapResource(path,ref,true,{earlyChunk:true})).text(),body);
+    assert.equal(finished,false);
+    assert.equal(writes,1);
+  }finally{release();}
+  assert.equal(await second,body);
+  assert.equal(calls.length,2);
+  const rows=(await readNetworkReceipts()).rows.filter(r=>r.resource===path);
+  assert.deepEqual(rows.map(r=>r.outcome).sort(),['failed','ok']);
+  assert.equal(rows.find(r=>r.outcome==='ok').responseBytes,asset.bytes);
+});
+
+test('an early reader never admits a failed retry and can retry again after the failure',async t=>{
+  const path='/invalid-tile.json',calls=network(t,path,['wrong','still wrong',body]),ref={...asset,chunk:true};
+  let writes=0;
+  chunks(t,{async match(){},async put(){writes++;},async keys(){return [];}});
+  const immediate=()=>readMapResource(path,ref,true,{earlyChunk:true});
+  const results=await Promise.allSettled([immediate(),readMapResource(path,ref,true)]);
+  assert.ok(results.every(r=>r.status==='rejected' && r.reason.name==='TypeError'));
+  assert.equal(writes,0);assert.equal(calls.length,2);
+  assert.equal(await (await immediate()).text(),body);
+  assert.equal(calls.length,3);assert.equal(writes,1);
+});
+
+test('a refused cache write still delivers independent verified copies and a single receipt',async t=>{
+  const path='/quota-tile.json',calls=network(t,path,[body]),ref={...asset,chunk:true};
+  let writes=0;
+  chunks(t,{async match(){},async put(){writes++;throw new Error('Quota exceeded');}});
+  const pair=await Promise.all([readMapResource(path,ref,true),readMapResource(path,ref,true)]);
+  assert.deepEqual(await Promise.all(pair.map(r=>r.text())),[body,body]);
+  assert.equal(writes,1);assert.equal(calls.length,1);
+  const rows=(await readNetworkReceipts()).rows.filter(r=>r.resource===path);
+  assert.equal(rows.length,1);assert.equal(rows[0].responseBytes,asset.bytes);
+  assert.equal(rows[0].outcome,'ok');
+});
 
 test('correct first response needs one request and one terminal receipt',async t=>{
   const path='/first.js',calls=network(t,path,[body]);

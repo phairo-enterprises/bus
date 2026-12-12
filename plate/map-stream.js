@@ -12,7 +12,7 @@ export async function loadMapChunk(ref,verifyInPage=false) {
     const controller=navigator.serviceWorker?.controller;
     const controlled=controller && new URL(controller.scriptURL).pathname==='/map-stream-worker.js';
     request=(controlled && !verifyInPage ? fetch(ref.url+'?v='+encodeURIComponent(ref.integrity)) :
-      readMapResource(ref.url,{...ref,chunk:true},verifyInPage)).then(async response=>{
+      readMapResource(ref.url,{...ref,chunk:true},verifyInPage,{earlyChunk:verifyInPage})).then(async response=>{
         if(!response.ok)throw new Error('Course data is unavailable');
         return response.json();
       });
