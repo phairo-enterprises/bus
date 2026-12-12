@@ -5,7 +5,7 @@ const number=value=>Number.isFinite(value)?value.toFixed(1):'—';
 
 function reading(s){
   const m=s?.metrics;
-  const lines=[s?.status || 'Connecting to Android…'];
+  const lines=[s?.status];
   if(s?.active && Number.isFinite(m?.xMetres)){
     lines.push([m.mode,Number.isFinite(m.speedMps)?number(m.speedMps)+' m/s':'Speed unknown',
       m.steps+' steps'].join(' · '),
@@ -20,16 +20,18 @@ function reading(s){
 // to the active world scene. Retire the old display before mounting its successor.
 function worldCommands(base,android,display){
   const invalidate=base.invalidate??(()=>{});
-  let placement;
+  let placement,panel;
   function mount(page){
     // A native response can refresh the actions on the same open page.
     // Keep that page in world space even while marking corners on a moving phone.
     if(placement?.id!==page.id)placement={id:page.id};
     const view=display({...page,placement,game:base.game,renderer:base.renderer,android,invalidate});
+    if(page.id!=='android-field')panel=page.id.startsWith('android-atlas')?'atlas':'recorder';
+    const release=android.observe?.(panel);
     invalidate();
     return {
       update(changes){view.update(changes);invalidate();},
-      close(){view.close();invalidate();}
+      close(){release?.();view.close();invalidate();}
     };
   }
   function show({id,title,description,content,items,back,onClose,trail,world}){
@@ -156,7 +158,7 @@ export function openAndroidRecorder(base,android,display,back=base.back){
         items:Array.from({length:pages},(_,page)=>key('part-'+page,'Part '+(page+1)+' of '+pages,()=>save(page)))});
     }
     watch({id:'android-export',title:'Export a recording',back:home,
-      description:s?.loading?'Reading recordings…':rows.length?'Select a recording.':s?.feedback || 'No recording contains movement yet.',
+      description:s?.loading?'':rows.length?'Select a recording.':s?.feedback || 'No recording contains movement yet.',
       items:rows.map(row=>key(row.id,row.label,()=>select(row)))},()=>{if(signature(state())!==before)sessions();});
   }
   function data(){

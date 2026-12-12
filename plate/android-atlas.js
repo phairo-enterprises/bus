@@ -85,7 +85,7 @@ export function openAndroidAtlas(ctx,back){
       return 'View '+name+' · '+(v?.id?(v.reviewed?'Reviewed':'Unreviewed')+' · '+v.marks.length+' corners':'Empty');
     });
     show({id:'android-atlas',title:'Photos, video and local map',content,
-      description:[s?.status??'Connecting to Android…',...lines,
+      description:[s?.status??'',...lines,
         'One view creates a colored panel at an assumed depth of 3 m.',
         'For measured depth, mark matching corners in order on two level views. Use groups of three.'].join('\n'),
       items:[
@@ -148,7 +148,7 @@ export function openAndroidAtlas(ctx,back){
       if(s.more)items.push(key('next','Next maps',()=>send('maps',{offset:s.offset+10})));
     }
     show({id:'android-atlas-maps',title:'Export saved Workshop map',
-      description:s?.status??'Connecting to Android…',items,back:home},maps);
+      description:s?.status??'',items,back:home},maps);
   }
   home();
 }
