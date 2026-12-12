@@ -69,12 +69,13 @@ async function receive(url,integrity,cache,address,chunk,verified,fresh=false) {
     const body=response.body.pipeThrough(new TransformStream({transform(part,controller){
       read+=part.byteLength;controller.enqueue(part);
     },flush(){complete=true;}}));
-    const data=new Response(body,{headers}), spare=data.clone();
+    // A completed cache write consumed the stream. Keep the verified
+    // independent branch for current readers without a disk round trip.
+    const data=new Response(body,{headers}), spare=cache?data.clone():data;
     if(cache){
       try {
         await cache.put(address,data);
-        const local=await cache.match(address);
-        if(local)return local;
+        if(complete)return spare;
       } catch {} // Continue in memory when storage quota or policy prevents a write.
     }
     return new Response(await spare.arrayBuffer(),{headers});
@@ -133,14 +134,17 @@ async function readResource(url,asset,verifyCached,earlyChunk,consume) {
     let verified;
     const early=asset.chunk && new Promise(resolve=>{verified=resolve;});
     const stored=receive(url,asset.integrity,cache,address,asset.chunk,verified);
-    request={stored,early};
+    request={stored,early,readers:1};
     pending.set(key,request);
     const release=()=>pending.delete(key);
     stored.then(release,release);
-  }
+  }else request.readers++;
   const data=await (request.early && earlyChunk && verifyCached
     ? Promise.race([request.early,request.stored]) : request.stored);
-  return asset.chunk?consume(data.bytes,data.headers):data.clone();
+  if(asset.chunk)return consume(data.bytes,data.headers);
+  // The release handler runs before these readers resume, closing the
+  // group. Keep a separate stream per consumer, using the original last.
+  return --request.readers ? data.clone() : data;
 }
 
 export async function removeObsolete(files,manifestIntegrity,retained=[]) {
