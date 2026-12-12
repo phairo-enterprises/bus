@@ -90,9 +90,13 @@ export function openWaitSpeechCommands(ctx,back,quick=false) {
       // Reopening even the same draft requires its own confirmation.
       let current;
       const guard=run=>()=>{if(current?.())return run();};
-      const items=[action('send','Send '+entry.kind,async()=>{
+      function verify(){
+        if(!current())throw Error('Speech review ended. Review the draft again.');
         validate(visit);
         if(audience()!==listeners)throw Error('Audience changed. Review the draft again.');
+      }
+      const items=[action('send','Send '+entry.kind,async()=>{
+        verify();
         const online=world.live();
         const sent=await world.speak(entry,Boolean(visit));
         // A late receipt still belongs to the original draft. Peer status may now belong to another room.
@@ -110,6 +114,7 @@ export function openWaitSpeechCommands(ctx,back,quick=false) {
       page('confirm','Review '+entry.kind,items.map(item=>({...item,run:guard(item.run)})),guard(next),
         {description:[saved?'Device draft':'Session only · save failed',target,entry.text].join('\n')});
       current=ctx.currentVisit();
+      if(world.live())session?.reviewSpeech?.(entry,visit?.id??null,verify);
     }
     if(direct)return draft('text','Speech · up to 500 characters');
     const text=read('text'),script=read('script'),audio=read('audio');
