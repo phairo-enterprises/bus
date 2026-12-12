@@ -558,15 +558,11 @@ export function createPlateGame(canvas, options={}) {
     setWorldLayout(baseWorldLayout,true);
     return archiveDeck?.arrival??null;
   }
-  // A queued course may still fail or be replaced. Carry its completion
-  // through preparation and admission, before exposing the new map to the HUD.
-  function advanceMapEntry(request,keepInput=false,entry=null,admittedTarget=null) {
-    if(!moveToMap(request.id,keepInput,request.storyFile,entry,admittedTarget))return false;
-    if(loadingMap)loadingMap.onEntered=request.onEntered;
-    else request.onEntered?.();
-    return true;
+  function moveToMap(id,keepInput=false,storyFile=null,entry=null,onEntered) {
+    return advanceMapEntry({id,keepInput,storyFile,entry,onEntered});
   }
-  function moveToMap(id, keepInput=false, storyFile=null,entry=null,admittedTarget=null) {
+  function advanceMapEntry(request,admittedTarget=null) {
+    const {id,keepInput,storyFile,entry}=request;
     const target=catalog.get(id);
     if (!target) return false;
     const bonusStory=playableBonusChapter(target);
@@ -574,39 +570,41 @@ export function createPlateGame(canvas, options={}) {
     const singleChapter=entry==='bonus-chapter' && map.id===hubId;
     if(bonusStory && !singleChapter && bonusStory!==bonusRoute.chapters[0] && (!bonus || entry!=='bonus-portal' ||
       bonus.nextId!==id || bonus.journey.carry!==bonus.story.carryOut))return false;
+    // Reuse the pending read or admission, but keep the entire latest launch
+    // together, including a deliberate switch back to independent play.
+    if(loadingMap?.id===id){
+      Object.assign(loadingMap,request);
+      return true;
+    }
     if(Number.isInteger(target.chunk) && !target.platforms && options.loadMap){
-      if(loadingMap?.id===id){if(storyFile)loadingMap.storyFile=storyFile;return true;}
       if(failedMap?.id===id && Date.now()<failedMap.retry)return false;
-      const request={id,storyFile};
       loadingMap=request;
       notice='';
       prepareMap(id).then(()=>{
         if(loadingMap!==request || !active)return;
         loadingMap=null;
-        if(!advanceMapEntry(request,keepInput,entry) && bonus && entry==='bonus-portal'){
+        if(!advanceMapEntry(request) && bonus && request.entry==='bonus-portal'){
           loadingMap=null;bonus.missingSuccessor();
         }
         emit();
       }).catch(error=>{
         if(loadingMap!==request || !active)return;
         loadingMap=null;failedMap={id,retry:Date.now()+3000};
-        if(bonus && entry==='bonus-portal')bonus.missingSuccessor();
+        if(bonus && request.entry==='bonus-portal')bonus.missingSuccessor();
         notice=error?.code==='source-scenario-mismatch'?error.message:'Connect to download '+target.name+'.';emit();
       });
       return true;
     }
     const requirement=copyScenarioRequirement(target.sourceScenario);
     if(admittedTarget!==target && (requirement.kind==='required' || requirement.kind==='incomplete')){
-      if(loadingMap?.id===id){if(storyFile)loadingMap.storyFile=storyFile;return true;}
       if(failedMap?.id===id && Date.now()<failedMap.retry)return false;
-      const request={id,storyFile};
       loadingMap=request;
       notice='';
       checkScenarioCopy(requirement,options.copyEvidenceStore).then(result=>{
         if(loadingMap!==request || !active)return;
         loadingMap=null;
         if(result.allowed){
-          advanceMapEntry(request,keepInput,entry,target);
+          advanceMapEntry(request,target);
         }else{
           // Holding an exit open must not interrupt a camera, picker or preview.
           // A fresh launch or explicit portal interaction retries immediately.
@@ -616,7 +614,7 @@ export function createPlateGame(canvas, options={}) {
           if(result.gameId)options.onCopyEvidenceRequired?.(result.gameId,result.message,()=>{
             if(!active || loadingMap || failedMap!==refusal || map.id!==origin)return false;
             failedMap=null;
-            const queued=advanceMapEntry(request,keepInput,entry);
+            const queued=advanceMapEntry(request);
             if(queued)emit();
             return queued;
           });
@@ -687,6 +685,7 @@ export function createPlateGame(canvas, options={}) {
       placeActor(bonusEntrance,{arrival:true});
       notice='Returned to the Dev Spiral.';
     }
+    request.onEntered?.();
     return true;
   }
   async function prepareMap(id) {
@@ -725,7 +724,7 @@ export function createPlateGame(canvas, options={}) {
   function enterMap(id, storyFile, onEntered) {
     if (!catalog.has(id)) return false;
     failedMap=null;
-    if(!advanceMapEntry({id,storyFile,onEntered}))return false;
+    if(!moveToMap(id,false,storyFile,null,onEntered))return false;
     emit();
     return true;
   }
@@ -797,7 +796,7 @@ export function createPlateGame(canvas, options={}) {
     if (![x,y,z].every(Number.isSafeInteger)) return false;
     // An accepted local landmark replaces a pending launch even when the
     // player is already in the courtyard. Ordinary pose updates do not.
-    if(destination && map.id===hubId)loadingMap=null;
+    if(destination && map.id===hubId){loadingMap=null;failedMap=null;}
     if(globRun)globClass=null;
     if((map.raceRecordId || map.componentRoute) && race)race.ranked=false;
     if (map.id===hubId && stream && !stream.around(pose.x,pose.z,960)) {

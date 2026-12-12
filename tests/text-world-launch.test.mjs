@@ -71,3 +71,50 @@ test('a failed Text world launch retains the story until an independent retry en
   assert.equal(state().mapId,jungleRace.id);
   assert.equal(shell.activeFile,null);
 });
+for(const place of ['course-rat-001','rat']){
+  test('an accepted '+place+' visit retires the earlier course prompt',async t=>{
+    const sourceScenario={relationship:'identical-original',sourceGameId:'Admission fixture',sourceScenarioId:'transfer'};
+    const target={...jungleRace,id:'course-fixture',sourceScenario};
+    const effects=[];
+    let retry,confirmed=false;
+    const game=createPlateGame(null,{maps:[target],copyEvidenceStore:{async has(){return confirmed;}},
+      onCopyEvidenceRequired(id,message,resume){retry=resume;}});
+    t.after(()=>game.destroy());
+    game.start({mode:'play'});
+    const world=createWorldPlay(game,()=>game.eyeBasis(),()=>{});
+    assert.ok(game.enterMap(target.id,undefined,()=>effects.push('earlier')));
+    await settle();
+    assert.equal(typeof retry,'function');
+    assert.ok(world.go(creatorCourses.get(place)??world.places.find(row=>row.id===place)));
+    const held=game.getState();
+    confirmed=true;
+    assert.equal(retry(),false);
+    await settle();
+    assert.equal(game.mapId,held.mapId);
+    assert.deepEqual(game.getState().actor,held.actor);
+    assert.deepEqual(effects,[]);
+    assert.ok(game.enterMap(target.id,undefined,()=>effects.push('fresh')));
+    await settle();
+    assert.equal(game.mapId,target.id);
+    assert.deepEqual(effects,['fresh']);
+  });
+}
+
+for(const independent of [true,false]){
+  test('the latest '+(independent?'independent':'story')+' Safeside entry owns a shared pending read',async t=>{
+    const load=Promise.withResolvers(),seen=[];
+    let reads=0;
+    const meta=MAP_CATALOG.find(m=>m.id===jungleStory.id);
+    const game=createPlateGame(null,{maps:[meta],loadMap:()=>{reads++;return load.promise;}});
+    t.after(()=>game.destroy());
+    game.start({mode:'play'});
+    const blue={abilities:{groundJump:true,groundDash:true}};
+    const choose=free=>game.enterMap(meta.id,free?undefined:blue,()=>seen.push(free?'independent':'Blue'));
+    assert.ok(choose(!independent));assert.ok(choose(independent));
+    assert.equal(reads,1);assert.deepEqual(seen,[]);
+    load.resolve(jungleStory);await settle();
+    assert.equal(game.mapId,jungleStory.id);
+    assert.deepEqual(seen,[independent?'independent':'Blue']);
+    assert.equal(game.getState().abilities.groundDash,!independent);
+  });
+}

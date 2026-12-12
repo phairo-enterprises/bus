@@ -172,3 +172,19 @@ test('a live frame stops at the Jungle finish before the board releases the old 
     assert.equal(game.getState().actor.x,next.spawn[0]);
   }
 });
+test('a fresh Peaks launch sharing a finish download owns the input reset and single arrival',async t=>{
+  const sim=driver(t,996,{deferred:true,held:true});
+  sim.frame(100);
+  assert.equal(sim.game.getState().courseLoading,true);
+  const visits=[];
+  assert.ok(sim.game.enterMap(next.id,undefined,()=>visits.push(sim.game.mapId)));
+  assert.deepEqual(visits,[]);
+  await sim.resolve();
+  assert.deepEqual(visits,[next.id]);
+  sim.game.step(4);
+  assert.equal(sim.game.getState().actor.x,next.spawn[0]);
+  assert.equal(sim.exits.length,1);
+  sim.game.press('right',false);sim.game.press('right');
+  sim.game.step();
+  assert.ok(sim.game.getState().actor.x>next.spawn[0]);
+});
