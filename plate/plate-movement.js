@@ -621,12 +621,17 @@ function walkAcrossSeam(from,to,x,z,nextX,nextZ) {
   return matchingPlateSeam(from,to,Math.round(x+dx*exit),Math.round(z+dz*exit));
 }
 function slidePlateRims(from,to,cross,axis,other,plates,y,radius,support,otherEnd) {
+  const reach=radius*scale;
   for (const plate of plates) {
-    if (cross<=(plate['min'+other]-radius)*scale || cross>=(plate['max'+other]+radius)*scale) continue;
+    // Cabinet projections can straddle fixed-point units. Use the same rounded
+    // bounds as platesAtFixed on both axes so sliding along a rim stays clear.
+    if (cross<=Math.round(plate['min'+other]*scale)-reach ||
+        cross>=Math.round(plate['max'+other]*scale)+reach) continue;
     const edges=plate.corners?boardEdges(plate,cross,axis,scale):null;
     if(plate.corners && !edges)continue;
-    const lowerEdge=edges?edges[0]:plate['min'+axis]*scale, upperEdge=edges?edges[1]:plate['max'+axis]*scale;
-    const low=lowerEdge-radius*scale, high=upperEdge+radius*scale;
+    const lowerEdge=edges?edges[0]:Math.round(plate['min'+axis]*scale);
+    const upperEdge=edges?edges[1]:Math.round(plate['max'+axis]*scale);
+    const low=lowerEdge-reach, high=upperEdge+reach;
     const forward=from<lowerEdge && to>from && to>low, backward=from>upperEdge && to<from && to<high;
     if(!forward && !backward)continue;
     const edge=forward?lowerEdge:upperEdge;
