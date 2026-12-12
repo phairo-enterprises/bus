@@ -1,7 +1,7 @@
 import {readWorkshopPackage,workshopFileLimit} from './workshop-package.js';
 import {expandWorkshopParts} from './workshop-parts.js';
 import {openVertexCommands,vertexDraftLabel} from './workshop-vertex-commands.js';
-import {loadTerrainTemplates} from './courtyard-stream.js';
+import {prepareSavedTerrain} from './courtyard-stream.js';
 import {court} from './arcade-court.js';
 import {colorParts,primitiveDimensions} from './plate-workshop.js';
 import {phoneAtlasLimit} from './phone-atlas-import.js';
@@ -128,9 +128,8 @@ export function openWorkshopCommands(feature,{workshop,changed,actor,advanced,lo
         const terrain=parts=>parts.filter(p=>p.asset.startsWith('terrain/')).map(p=>p.asset.slice(8));
         const incoming=terrain(expandWorkshopParts(document));
         if(incoming.length){
-          const ready=await loadTerrainTemplates([...terrain(workshop.projected()),...incoming]);
+          await prepareSavedTerrain(incoming);
           if(!current())return;
-          if(!ready)throw Error('Workshop changed. Select the file again.');
         }
         await commit(current,()=>{
           const result=workshop.importPlate(text);

@@ -10,7 +10,25 @@ for(const p of TERRAIN_OVERVIEW)ownerCounts.set(p.owner,(ownerCounts.get(p.owner
 // The release catalog bounds the cache (51 chunks, 188 kB of source data).
 // Cache successful reads only. A new release loads a fresh catalog.
 const templates=new Map(), loading=new Map(), decoded=new Map();
-export function terrainTemplate(id) {return templates.get(id);}
+// Reuse the verified release tiles without changing the editor's live request
+// or retiring a template still referenced by saved work. Values point into
+// the same bounded decoded tile cache.
+const savedTemplates=new Map();
+export function terrainTemplate(id) {return templates.get(id)??savedTemplates.get(id);}
+export async function prepareSavedTerrain(ids){
+  const needed=new Map();
+  for(const id of new Set(ids)){
+    if(!byId.has(id) || savedTemplates.has(id))continue;
+    const owner=byId.get(id).owner;
+    if(!needed.has(owner))needed.set(owner,new Set());
+    needed.get(owner).add(id);
+  }
+  const tiles=await Promise.all([...needed].map(async ([owner,entries])=>{
+    try{return (await readTile(owner)).filter(([,p])=>entries.has(p.id));}
+    catch{throw Error('Unavailable courtyard tile '+owner+' for '+[...entries].join(', ')+'.');}
+  }));
+  for(const rows of tiles)for(const [,p] of rows)savedTemplates.set(p.id,p);
+}
 
 async function readTile(id) {
   if(decoded.has(id))return decoded.get(id);
@@ -39,7 +57,7 @@ export async function loadTerrainTemplates(ids) {
   for(const rows of tiles)for(const [,p] of rows)if(wanted.has(p.id))templates.set(p.id,p);
   return true;
 }
-export const hasTerrainTemplate=id=>!byId.has(id) || templates.has(id);
+export const hasTerrainTemplate=id=>!byId.has(id) || templates.has(id) || savedTemplates.has(id);
 export async function readPopulationSupport(site) {
   const tile=await readTile(site.owner);
   return tile.find(([,p])=>p.id===site.id)?.[1];
