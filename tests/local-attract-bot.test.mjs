@@ -3,6 +3,7 @@ import test from 'node:test';
 import {createPlateGame} from '../plate/plate-runtime.js';
 import {createWorldPlay} from '../plate/world-play.js';
 import {createWorldDemo,PROOF_COURSE} from '../plate/world-demo.js';
+import {plateFloorAt} from '../plate/tectonic-plates.js';
 
 const key='max.local-demo.attract.v1';
 function device(){
@@ -202,6 +203,42 @@ test('a saved tour behind the Peer counter clears the counter once and resumes m
     }
     assert.equal(jumps,1);
     assert.ok(arrived && resumed);
+    assert.deepEqual(game.getState().actor,state.actor);
+  }finally{game.destroy();}
+});
+
+test('a saved bot or the end of a walk can rejoin the tour from the Peer entry board',()=>{
+  const game=createPlateGame(null);
+  try{
+    const state=game.start({mode:'play'});
+    const board=state.map.space.plates.find(p=>p.id==='nook-peer-1-0');
+    for(const [x,z,clip] of [
+      [852.096923828125,487.010986328125,false],
+      [852.096923828125,540.904296875,true],
+      [829,622,false],
+      [875,488,false]
+    ]){
+      const browser=device(),demo=createWorldDemo(browser);
+      const at=(depth,tick)=>({...state,tick,actor:{...state.actor,x,z:depth,y:plateFloorAt(board,x,depth)}});
+      const start=at(z,4);
+      if(clip){demo.record(at(z-1,0));demo.record(start);}
+      demo.start(start);
+      assert.equal(demo.source,clip?'recent':'bot');
+      let prior=start.actor,deck=false,jumps=0,spiral=false,rat=false;
+      for(let tick=5;tick<=2000;tick++){
+        const a=demo.view({...start,tick}).actor;
+        assert.ok(Math.hypot(a.x-prior.x,a.z-prior.z)<4);
+        if(a.grounded && a.y===430 && a.z<=487)deck=true;
+        if(!a.grounded && prior.grounded){assert.ok(deck && a.vy<0);jumps++;}
+        if(a.grounded && Math.hypot(a.x-600,a.z-320)<12)spiral=true;
+        if(spiral && a.grounded && Math.hypot(a.x-600,a.z-610)<18){rat=true;break;}
+        prior=a;
+      }
+      assert.ok(rat,'missing tour from '+x+','+z);
+      assert.equal(jumps,1);
+      demo.stop();
+      assert.equal(browser.values.has(key),!clip);
+    }
     assert.deepEqual(game.getState().actor,state.actor);
   }finally{game.destroy();}
 });

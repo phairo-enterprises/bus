@@ -3,6 +3,7 @@ import {readAttractBot,writeAttractBot} from './attract-bot-state.js';
 import {createResidentNavigation,residentPathBlocked} from './resident-navigation.js';
 import {WORLD_PLACES} from './world-landmarks.js?v=void-20261202-1';
 import {restaurantCounter,restaurantServicePoint} from './restaurant-sections.js';
+import {nookMouthAt} from './nook-ride.js';
 import {plateFloorAt,platesAtFixed} from './tectonic-plates.js?v=void-20261202-1';
 import {PROOF_COURSE,PROOF_MAP,proofPosition,readProofReplay,sampleAt} from './demo-proof-course.js';
 export {PROOF_COURSE,PROOF_MAP,proofPosition,buildProofCourseScene} from './demo-proof-course.js';
@@ -46,7 +47,19 @@ function makeBot(state,browser,local,canWrite) {
   const service=place && restaurantCounter(restaurantServicePoint(place));
   const counter=service && map.space.solids?.find(s=>s.x===service.x && s.z===service.z && s.top===service.top);
   function leaveCounter(x,z){
-    if(!counter || x<Math.max(peer.minX,counter.x-counter.halfWidth-map.space.radius) || x>peer.maxX ||
+    if(!counter)return;
+    const left=Math.max(peer.minX,counter.x-counter.halfWidth-map.space.radius);
+    // A local save or the final frame of a recent walk can be on the
+    // sloping entry, outside the deck's graph. Line up on the actual board
+    // and walk back to the deck before using the counter exit.
+    const entry=body.grounded && z>=peer.maxZ && nookMouthAt(map,body,scale);
+    if(entry?.id==='nook-peer-1-0'){
+      const dx=entry.nookTrack.from[0]-x,align=Math.abs(dx)>3;
+      const rim=peer.maxZ+map.space.radius;
+      if(align || z>peer.maxZ)return {left:dx< -3,right:dx>3,
+        backward:x>peer.maxX && z<rim,forward:!align || z>rim+Math.abs(dx),crawl:true};
+    }
+    if(x<left || x>peer.maxX ||
         z>peer.maxZ || z<=counter.z-counter.halfDepth-map.space.radius ||
         body.y>peer.floor*scale)return;
     const rear=counter.z+counter.halfDepth+map.space.radius;
