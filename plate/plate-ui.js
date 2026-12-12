@@ -1134,12 +1134,16 @@ function openGlobs(settledReceipt,present=openDialog) {
   }
   if(globPracticeFile && !activeFile){
     const file=globPracticeFile,slot=preferences.files[file];
+    const canResume=()=>!activeFile && globPracticeFile===file && preferences.files[file]===slot;
     if(slot?.map)trial.append(button('Resume '+file+' file at '+(knownMaps.get(slot.map)?.name??slot.map),()=>{
+      // A different file may have opened while the panel stayed on screen.
+      // Entry restores the cast before the arrival callback can run.
+      if(!canResume())return;
       enter(slot.map,slot,false,()=>{
-        if(activeFile || globPracticeFile!==file || preferences.files[file]!==slot)return;
+        if(!canResume())return;
         activeFile=file;globPracticeFile=null;
       });
-    }));
+    },'panel-option glob-resume'));
   }
   const exchange=button('Creator currencies and exchange',()=>openDialog('currency-exchange','Creator currencies and exchange',creatorCurrencyPanel(exchangeCall)));
   present('gravy-globs','Gravy Globs',trial,description,balance,exchange,claims,history);
@@ -3297,6 +3301,7 @@ function updateHud(state) {
   const controls=fingerprint+(state.monkey?.prompt??'')+[bonusGate,state.bonus?.objective,state.bonus?.notice,state.bonus?.canUse].join('/');
   if (controls === previousHud) return;
   previousHud = controls;
+  if(currentDialog==='gravy-globs' && !globPracticeFile)panelBody.querySelector('.glob-resume')?.remove();
   if(!scopeAvailable() && reviveOptics?.enabled)scopeControls.enable(false);
   touchDeck?.refresh();
   root.classList.toggle('hub', hub); root.classList.toggle('demo', demo); root.classList.toggle('play', !demo);
