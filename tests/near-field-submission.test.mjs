@@ -147,6 +147,60 @@ test('only native writers ahead of later Center glass reach its depth buffer; th
   assert.deepEqual(clears,[['center',true,true],['center',true,false],['alpha',false,true]]);
 });
 
+test('back-facing glass skips only its color, depth and rim draws while preserving the capture schedule',()=>{
+  for(const [z,near,count] of [[50,true,2],[250,true,3],[250,false,1]]){
+    const items=[['floor',200,true,solid],['pane',z,near,glass],['window',40,true,glass]];
+    const draw=enabled=>trace(items,world=>{
+      const [,pane,window]=world.children;
+      pane.rotation.y=Math.PI;
+      pane.material=window.material;
+      if(enabled)pane.glassLod=[pane.material];
+    });
+    const baseline=draw(false),actual=draw(true);
+    const kept=baseline.records.filter(record=>!record.includes(' pane '));
+    assert.equal(baseline.records.length-kept.length,count);
+    assert.deepEqual(actual,{...baseline,records:kept});
+  }
+});
+
+test('pane culling preserves front faces, uncertain projections, material hooks and animated geometry',()=>{
+  const items=[['floor',200,true,solid],['pane',100,true,glass]];
+  const cases=[
+    pane=>{pane.rotation.y=0;},
+    pane=>{pane.rotation.y=Math.PI/2+1e-7;},
+    pane=>{pane.geometry.setIndex([0,2,1,2,1,3]);},
+    pane=>{pane.position.x=75;},
+    pane=>{pane.scale.x=-1;},
+    pane=>{pane.material.side=T.DoubleSide;},
+    pane=>{pane.material.side=T.BackSide;},
+    pane=>{pane.material.wireframe=true;},
+    pane=>{pane.material.precision='mediump';},
+    pane=>{pane.geometry.index.setUsage(T.DynamicDrawUsage);},
+    pane=>{pane.material.alphaTest=.25;},
+    pane=>{pane.material.depthWrite=true;},
+    pane=>{pane.material.onBeforeCompile=()=>{};},
+    pane=>{pane.onBeforeRender=()=>{};},
+    pane=>{pane.onAfterRender=()=>{};},
+    pane=>{pane.morphTargetInfluences=[.4];},
+    pane=>{pane.geometry.attributes.position.setUsage(T.DynamicDrawUsage);},
+    pane=>{pane.geometry.setDrawRange(1,3);},
+    (_,world)=>{world.overrideMaterial=world.children[0].material;},
+    (_,world,camera,renderer)=>{renderer.shadowMap={enabled:true};},
+    (_,world,camera,renderer)=>{renderer.xr={isPresenting:true};}
+  ];
+  for(const configure of cases){
+    const draw=enabled=>trace(items,(world,camera,renderer)=>{
+      const pane=world.children[1];
+      pane.rotation.y=Math.PI;
+      if(enabled)pane.glassLod=[pane.material];
+      configure(pane,world,camera,renderer);
+    });
+    const baseline=draw(false);
+    assert.ok(baseline.records.includes('center pane color'));
+    assert.deepEqual(draw(true),baseline,String(configure));
+  }
+});
+
 test('only the duplicate opaque depth draw behind all Center glass is removed',()=>{
   const scene=[['front',60,false,solid],['equal',100,false,solid],['far',240,false,solid],
     ['crossing',240,false,solid,true],['pane',100,true,glass]];
