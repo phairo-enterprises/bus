@@ -4,10 +4,11 @@ import {triangleCollider} from './editor-face-contact.js';
 import {court,sharedGameStart} from './arcade-court.js';
 import {BASIS_SCALE} from './plate-movement.js';
 
-// Match the west edge of the lower basin to the existing creator walkway
-// at X 6560, floor Y 430, inside the first turn of Dev Spiral. Source +Y points up.
+// The original survey points up. One registration covers every measured
+// vertex, starting contact, pickup and finish. Older source tables keep
+// the previous registration.
 const [sx,sy,sz]=survey.origin;
-const dx=sharedGameStart.x-sx+8514,dy=sharedGameStart.y+sy-79,dz=sharedGameStart.z-sz+2150;
+const [dx,dy,dz]=survey.registration??[sharedGameStart.x-sx+8514,sharedGameStart.y+sy-79,sharedGameStart.z-sz+2150];
 export const surveyPoint=([x,y,z])=>[x+dx,dy-y,z+dz];
 export const modelPoint=p=>surveyPoint(p.map(q=>Math.round(q*survey.unit)));
 export const measuredPoint=([x,y,z])=>[(x-dx)/survey.unit,(dy-y)/survey.unit,(z-dz)/survey.unit];
