@@ -1017,7 +1017,15 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     const observed=new Set(),resolvedHandoffs=new Set(),handoffs=[];targets=[];surveyBodies=[];surveyByX=null;surveyMaxRadius=0;surveyPass++;surveySelection=state.selectedDeviceId;
     function enqueueTrails(){
       if(androidView?.root.visible){
-        for(const item of androidView.softwareItems(facePaint))enqueue(item,project,focal,w,h,queue);
+        // WebGL mounts Android objects outside the avatar depth pass. Keep the
+        // same field clips and camera depth order without casting eye shadows
+        // onto the recorder, recorded trail or atlas.
+        const projectAndroid=p=>{
+          const at=project(p);
+          at.eyeOcclusion=undefined;
+          return at;
+        };
+        for(const item of androidView.softwareItems(facePaint))enqueue(item,projectAndroid,focal,w,h,queue);
       }
       if(state.commaRoad)forEachCommaRoadSegment(state.commaRoad.actor,state.commaRoad.preview,(first,last,color)=>{
         const tint='#'+color.toString(16).padStart(6,'0');

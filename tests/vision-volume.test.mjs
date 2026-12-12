@@ -351,3 +351,45 @@ test('the world draw skips fully rear and underfloor meshes and restores them fo
   });
   for(const mesh of stage.children)assert.equal(mesh.visible,true);
 });
+
+test('fixed WebGL2 clip slots track each active prefix and leave compact clipping available',()=>{
+  const scene=new T.Scene(),mesh=new T.Mesh(),camera=new T.PerspectiveCamera();
+  scene.add(mesh);
+  const renderer={capabilities:{isWebGL2:true,maxFragmentUniforms:256},
+    properties:new WeakMap(),clippingPlanes:[],localClippingEnabled:false};
+  const planes=n=>Array.from({length:n},(_,i)=>new T.Plane(new T.Vector3(1,0,0),i+1));
+  const volume={planes:planes(37),floorShadows:[planes(8),planes(4),[],planes(6)]};
+  const draw=createAvatarClipPass(T,renderer,scene,volume);
+  const source=()=>{
+    const shader={uniforms:{},fragmentShader:'#include <clipping_planes_fragment>'};
+    mesh.material.onBeforeCompile(shader,renderer);
+    return shader;
+  };
+  draw(camera,()=>{
+    const {uniforms,fragmentShader}=source();
+    assert.match(fragmentShader,/i<avatarWorldCount/);
+    assert.match(fragmentShader,/avatarFloorLengths\[group\]/);
+    assert.deepEqual(uniforms.avatarFloorLengths.value.toArray(),[8,4,0,6]);
+    const floor=mesh.material.clippingPlanes;
+    assert.equal(floor.length,32);
+    for(const [index,group] of volume.floorShadows.entries()){
+      for(const [side,p] of group.entries())assert.ok(floor[index*8+side].equals(p.clone().negate()));
+    }
+    for(const n of [37,1,4,8,16,37,38,1]){
+      const active=planes(n),slots=draw.selectPlanes(active);
+      assert.equal(slots.length,37);
+      assert.equal(uniforms.avatarWorldCount.value,Math.min(n,37));
+      for(let i=0;i<slots.length;i++)assert.equal(slots[i],active[i]??active[0]);
+    }
+  });
+  volume.floorShadows=[planes(9),planes(3)];
+  draw(camera,()=>{
+    const {fragmentShader,uniforms}=source();
+    assert.equal(uniforms.avatarFloorLengths,undefined);
+    assert.doesNotMatch(fragmentShader,/avatarWorldCount/);
+    assert.equal(mesh.material.clippingPlanes.length,12);
+  });
+  assert.equal(renderer.localClippingEnabled,false);
+  assert.equal(mesh.material.clippingPlanes,null);
+  mesh.material.dispose();mesh.geometry.dispose();
+});

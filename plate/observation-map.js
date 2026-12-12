@@ -124,10 +124,20 @@ globalThis.ObservationMap=(()=>{
   // Seven 42%-opaque sheets transmit about 2% of a broad face. In the
   // courtyard removal replay, retaining two sheets preserved fine outlines.
   const layerLimit=7,fineLayers=2;
-  function coverageBuffer(width,height,opaque=false){
+  // The transparent local survey admits all layers and never writes depth.
+  const clearGlass={hidden:()=>false,cover:()=>{},occupied:false};
+  function coverageBuffer(frame,width,height,opaque=false){
     const cell=opaque?2:4,cols=Math.ceil(width/cell),rows=Math.ceil(height/cell);
-    const counts=new Uint8Array(cols*rows),lastDepth=new Float64Array(cols*rows),fineDepth=new Float64Array(cols*rows);
-    const source=new Int32Array(cols*rows).fill(-1);
+    const size=cols*rows;
+    // Keep only the latest panel's workspace. The count is the validity bit
+    // for the other arrays, so one byte per cell resets the whole frame.
+    let grid=frame?.grid;
+    if(!grid || grid.counts.length!==size){
+      grid={counts:new Uint8Array(size),source:new Int32Array(size),
+        lastDepth:new Float64Array(size),fineDepth:new Float64Array(size)};
+      if(frame)frame.grid=grid;
+    }else grid.counts.fill(0);
+    const {counts,source,lastDepth,fineDepth}=grid;
     let saturated=0;
     function hidden(box,near){
       if(!saturated)return false;
@@ -158,10 +168,12 @@ globalThis.ObservationMap=(()=>{
           else if(k<0){hi=-1;break;}
         }
         for(let i=y*cols+lo,end=y*cols+hi;i<=end;i++){
-          if(counts[i]>=(opaque?1:layerLimit) || source[i]===order)continue;
+          const n=counts[i];
+          if(n && (n>=(opaque?1:layerLimit) || source[i]===order))continue;
           source[i]=order;
-          lastDepth[i]=Math.max(lastDepth[i],far);
-          if(++counts[i]===(opaque?1:fineLayers)){fineDepth[i]=lastDepth[i];saturated++;}
+          lastDepth[i]=n?Math.max(lastDepth[i],far):far;
+          counts[i]=n+1;
+          if(n+1===(opaque?1:fineLayers)){fineDepth[i]=lastDepth[i];saturated++;}
         }
       }
     }
@@ -309,6 +321,7 @@ globalThis.ObservationMap=(()=>{
       // cache only after the lens settles, at the retained raster size.
       if(cinematic && !selection && same)
         record.surfaces=cap===prev.cap && prev.surfaces || new WeakMap();
+      if(!selection?.localReach)record.grid=prev?.grid;
       previousFrames.set(canvas,record);
     }
     const started=performance.now();
@@ -323,7 +336,7 @@ globalThis.ObservationMap=(()=>{
     const lens=makeLens(basis,w,h,unit);
     const localGlass=compact && Boolean(selection?.localReach);
     if(canvas.dataset && canvas.dataset.localGlass!==String(localGlass))canvas.dataset.localGlass=String(localGlass);
-    const queue=[],candidates=[],coverage=coverageBuffer(w,h,compact && !localGlass);
+    const queue=[],candidates=[],coverage=localGlass?clearGlass:coverageBuffer(record,w,h,compact);
     const portraitMasks=new Map();
     const ink=compact && palette?value=>retroSwatch(value,palette):swatch;
     let skippedModels=0,skippedFaces=0,sourceOrder=0,recording;
@@ -591,6 +604,7 @@ globalThis.ObservationMap=(()=>{
       visit.image('minimap',pane);
       const frame=previousFrames.get(pane)??copiedFrames.get(pane);
       if(frame?.terrain)visit.survey(terrainSurveys.get(frame.terrain));
+      if(frame?.grid)for(const data of Object.values(frame.grid))visit.buffer('minimap',data);
     }
   }
   return Object.freeze({draw,hide,paintFeed,copyFrame,allocations,cameraFor,makeLens,meshLimit,modes,layers,select,moved,maxPanes,addPane,removePane,setPaneScale,get panes(){return panes.slice();},

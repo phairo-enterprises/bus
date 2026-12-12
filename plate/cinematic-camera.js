@@ -83,16 +83,18 @@ function crosses(eye,at,x0,x1,z0,z1,top,bottom,plate){
   return upper>=0 && lower<=(plate.thickness??0);
 }
 
-export function clearCameraSight(map,eye,at){
+export function clearCameraSight(map,eye,at,local=null){
   const x0=Math.min(eye.x,at.x),x1=Math.max(eye.x,at.x),z0=Math.min(eye.z,at.z),z1=Math.max(eye.z,at.z);
   const highest=Math.min(eye.y,at.y),lowest=Math.max(eye.y,at.y);
   if(map.space){
-    for(const s of solidsInBounds(map,x0,x1,z0,z1)){
+    for(const s of local?.solids??solidsInBounds(map,x0,x1,z0,z1)){
+      if(local && (x1<s.x-s.halfWidth || x0>s.x+s.halfWidth || z1<s.z-s.halfDepth || z0>s.z+s.halfDepth))continue;
       const bottom=s.bottom??map.space.floor??Infinity;
       if(s.top>lowest || bottom<highest)continue;
       if(crosses(eye,at,s.x-s.halfWidth,s.x+s.halfWidth,s.z-s.halfDepth,s.z+s.halfDepth,s.top,bottom))return false;
     }
-    for(const p of platesInBounds(map,x0,x1,z0,z1)){
+    for(const p of local?.plates??platesInBounds(map,x0,x1,z0,z1)){
+      if(local && (x1<p.minX || x0>p.maxX || z1<p.minZ || z0>p.maxZ))continue;
       const y=p.floor;
       if(!p.nookTrack && (y+Math.min(0,p.gradeX||0)+Math.min(0,p.gradeZ||0)>lowest ||
          y+Math.max(0,p.gradeX||0)+Math.max(0,p.gradeZ||0)+(p.thickness??0)<highest))continue;
@@ -166,7 +168,7 @@ function zoneAt(map,actor,support){
     const i=cell(actor.x,p.minX,p.maxX),j=cell(actor.z??0,p.minZ,p.maxZ);
     const x=midpoint(p.minX,p.maxX,i),z=midpoint(p.minZ,p.maxZ,j);
     if(!p.corners || plateContains(p,x,z))return {id:'plate/'+encodeURIComponent(p.id)+'/'+i+'/'+j,
-      sourceId:p.id,name:p.name??p.id,x,y:plateFloorAt(p,x,z),z,across:p.maxZ-p.minZ>p.maxX-p.minX};
+      surface:p,name:p.name??p.id,x,y:plateFloorAt(p,x,z),z,across:p.maxZ-p.minZ>p.maxX-p.minX};
   }
   const [i,j,k]=[actor.x,actor.y,actor.z??0].map(n=>Math.round(n/cellSize));
   return {id:'area/'+i+'/'+j+'/'+k,name:map.name??map.id,x:i*cellSize,y:j*cellSize,z:k*cellSize};
@@ -177,30 +179,62 @@ function zoneAt(map,actor,support){
 const angles=[
   ['Approach',132,229,597],['Reverse',-273,316,-641],
   ['Overlook',685,574,339],['Overhead',-400,962,405],['Wide',-350,734,-1010]
-];
+].map(([name,a,b,c])=>{
+  // Nearest angular alternative first. Mirroring either horizontal axis
+  // preserves the exact height and distance of the original lens.
+  const alternatives=[[-a,c],[a,-c],[c,a],[-c,-a],[c,-a],[-c,a],[-a,-c]];
+  alternatives.sort(([x,z],[u,v])=>(u-x)*a+(v-z)*c);
+  return {name,a,b,c,alternatives};
+});
 function zoneViews(map,zone){
   if(zone.id==='court')return courtAngles;
   if(zone.id==='gallery')return galleryAngles;
-  const {x,y,z,across}=zone,target={x,y:y-48,z};
-  const shots=angles.map(([name,a,b,c],i)=>({
-    id:zone.id+'/'+i,name:zone.name+' · '+name,adjustable:true,target,
-    eye:{x:x+(across?c:a),y:y-b,z:z+(across?-a:c)}
-  }));
+  const {x,y,z,across,surface}=zone,target={x,y:y-48,z};
+  // Collect possible blockers once for all shots in the occupied zone.
+  const local={plates:[...platesInBounds(map,x-1100,x+1100,z-1100,z+1100)],
+    solids:[...solidsInBounds(map,x-1100,x+1100,z-1100,z+1100)]};
   // Prefer an actual neighbouring surface to an arbitrary remote offset.
   // Look back from above its centre rather than moving the camera with the body.
   let adjacent,nearest=Infinity;
-  for(const p of platesInBounds(map,x-1100,x+1100,z-1100,z+1100)){
-    if(p.drifting || p.id===zone.sourceId)continue;
+  for(const p of local.plates){
+    if(p.drifting || p.id===surface?.id)continue;
     const px=(p.minX+p.maxX)/2,pz=(p.minZ+p.maxZ)/2;
     const distance=(px-x)**2+(pz-z)**2;
     if(distance<480**2 || distance>=nearest || distance>1100**2)continue;
     const py=plateFloorAt(p,px,pz);
     if(Math.abs(py-y)>480)continue;
     const eye={x:px,y:Math.min(py,y)-528,z:pz};
-    if(!clearCameraSight(map,eye,target))continue;
+    if(!clearCameraSight(map,eye,target,local))continue;
     adjacent={id:zone.id+'/5',name:'From '+(p.name??p.id),adjustable:true,eye,target};
     nearest=distance;
   }
+  const focus=surface?{x,y:y-avatarRadius,z}:null;
+  const clear=(eye,at)=>clearCameraSight(map,eye,at,
+    Math.abs(at.x-x)<=1100 && Math.abs(at.z-z)<=1100?local:null);
+  let crossing;
+  if(surface?.nookTrack){
+    const {from:[x0,,z0],to:[x1,,z1]}=surface.nookTrack;
+    const onTrack=(x,z)=>({x,y:plateFloorAt(surface,x,z)-avatarRadius,z});
+    crossing=[onTrack(x0,z0),onTrack(x1,z1),onTrack((x0+x1)/2,(z0+z1)/2)];
+  }
+  const shots=angles.map(({name,a,b,c,alternatives},i)=>{
+    const position=(u,v)=>({x:x+(across?v:u),y:y-b,z:z+(across?-u:v)});
+    let eye=position(a,c);
+    // A rounded area cell has no known walkable centre. Only reject an
+    // embedded eye there. Preserve sight of a track's entry or exit.
+    if(map.space && !clear(eye,focus??eye) && !crossing?.some(at=>clear(eye,at))){
+      let open;
+      for(const [u,v] of alternatives){
+        const other=position(u,v);
+        if(clear(other,focus??other) && (!crossing || clear(other,crossing[2]))){
+          eye=other;open=null;break;
+        }
+        if(!open && clear(other,other))open=other;
+      }
+      if(open && !clear(eye,eye))eye=open;
+    }
+    return {id:zone.id+'/'+i,name:zone.name+' · '+name,adjustable:true,target,eye};
+  });
   if(adjacent)shots.push(adjacent);
   return shots.sort(byFramingDistance);
 }
@@ -229,7 +263,7 @@ function lookupZone(map,id){
   const p=map.space?.plates?.find(match);
   if(!p || +a<0 || +b<0 || +a>=Math.ceil((p.maxX-p.minX)/cellSize) || +b>=Math.ceil((p.maxZ-p.minZ)/cellSize))return null;
   const x=midpoint(p.minX,p.maxX,+a),z=midpoint(p.minZ,p.maxZ,+b);
-  return {id,sourceId:p.id,name:p.name??p.id,x,y:plateFloorAt(p,x,z),z,across:p.maxZ-p.minZ>p.maxX-p.minX};
+  return {id,surface:p,name:p.name??p.id,x,y:plateFloorAt(p,x,z),z,across:p.maxZ-p.minZ>p.maxX-p.minX};
 }
 
 export function createCinematicCamera(){
@@ -275,7 +309,8 @@ export function createCinematicCamera(){
     if(subject && map)refresh(subject);
     // The menu progresses from close framing to an overshot. Keep the
     // automatic route's authored crossing order and saved ids intact.
-    const list=[...tracks,...nearby.slice().sort(byFramingDistance),...stations];
+    const ordered=nearby===courtAngles || nearby===galleryAngles?nearby.slice().sort(byFramingDistance):nearby;
+    const list=[...tracks,...ordered,...stations];
     if(id && id!=='auto' && !list.some(s=>s.id===id)){
       const fixed=lookup(id);
       if(fixed)list.push(fixed);
@@ -307,20 +342,38 @@ export function createCinematicCamera(){
     }
     // Prefer cover of the incoming leg. A nearer view of a single point
     // must not cause rapid cuts when crossing adjacent cabinet boundaries.
-    let near,next=route?.target && {...route.target,y:430-avatarRadius};
+    const ramp=floor && (floor.gradeX || floor.gradeZ || floor.nookTrack)?floor:null;
+    let middle,near,next=route?.target && {...route.target,y:430-avatarRadius};
     if(!opening && current && previous){
-      // At a forced cut check the actual travel direction, including ramps.
-      // A shot covering one or two ball diameters past a boundary avoids
-      // an immediate reverse cut. Never pan a held eye or extrapolate a warp.
-      const x=actor.x-previous.x,y=actor.y-previous.y,z=at.z-(previous.z??0);
-      const distance=Math.hypot(x,y,z);
-      if(distance && distance<=cellSize){
-        const ahead=k=>({x:at.x+x*k,y:at.y+y*k,z:at.z+z*k});
+      // A diagonal walk alternates rounded step directions at pixel
+      // boundaries. Use the movement vector when aligned with actual travel.
+      let x=actor.x-previous.x,z=at.z-(previous.z??0);
+      const y=actor.y-previous.y,vx=actor.vx??0,vz=actor.vz??0;
+      if(actor.grounded && vx*x+vz*z>0){
+        const scale=Math.hypot(x,z)/Math.hypot(vx,vz);
+        x=vx*scale;z=vz*scale;
+      }
+      const travel=Math.hypot(x,y,z);
+      const distance=actor.grounded && (x || z)?Math.hypot(x,z):travel;
+      if(distance && travel<=cellSize){
+        const ahead=k=>{
+          const p={x:at.x+x*k,y:at.y+y*k,z:at.z+z*k};
+          // At a ramp exit the next supported position may be level.
+          if(actor.grounded && ramp){
+            const ground=supportBelow(map,p);
+            if(ground){
+              const h=plateFloorAt(ground,p.x,p.z)-avatarRadius;
+              if(Math.abs(h-p.y)<avatarRadius)p.y=h;
+            }
+          }
+          return p;
+        };
+        // Check the near half of the segment for thin intervening posts.
+        middle=ahead(avatarRadius/distance);
         near=ahead(2*avatarRadius/distance);
         next=ahead(4*avatarRadius/distance);
       }
     }
-    const ramp=floor && (floor.gradeX || floor.gradeZ || floor.nookTrack)?floor:null;
     const height=ramp && plateFloorAt(ramp,at.x,at.z);
     // A rounded pose can just clear a lip for one frame. At a cut also
     // verify the centre ray at the continuous support height.
@@ -329,7 +382,7 @@ export function createCinematicCamera(){
     let candidate,leg;
     const covers=shot=>{
       candidate??=shot;
-      if((near && !usable(shot,near)) || (contact && !usable(shot,contact)))return false;
+      if((near && (!usable(shot,near) || !usable(shot,middle))) || (contact && !usable(shot,contact)))return false;
       leg??=shot;
       return !next || usable(shot,next);
     };

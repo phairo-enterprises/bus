@@ -173,6 +173,47 @@ test('overlapping sheets saturate locally before resolving distant meshes and le
   assert.deepEqual(calls,[hiddenModel,visibleModel]);
 });
 
+test('a held shot reuses coverage memory but never keeps the previous walls or their depth',()=>{
+  const c=camera([0,0,0]);c.rotation.set(0,0,0);c.updateMatrixWorld();
+  const sheets=Array.from({length:10},(_,i)=>({
+    x:0,y:0,z:-3-i*.16,w:1.5,h:1.5,d:.005,color:i%2?0x35c9df:0xe93f75
+  }));
+  const {canvas}=recorder(),model={},calls=[];
+  const lens={cameraBasis:cameraBasis(c),primary,cabinetHologram(root){calls.push(root);return {parts:[]};}};
+  function draw(walls,time,view=viewport){
+    calls.length=0;
+    return ObservationMap.draw(canvas,{...lens,solids:[
+      {x:0,y:0,z:-8,w:.12,h:.12,d:.05,model},...walls
+    ]},{time,viewport:view,unitsPerMetre:1,cinematic:true,hidePortrait:true});
+  }
+  function inventory(){
+    const arrays=[];
+    ObservationMap.allocations([canvas],{image(){},survey(){},buffer(key,b){
+      assert.equal(key,'minimap');arrays.push(b);
+    }});
+    return arrays;
+  }
+  assert.ok(draw(sheets,0).skippedModels>0);
+  assert.deepEqual(calls,[]);
+  const initial=inventory();
+  assert.equal(initial.length,4);
+  assert.equal(initial.reduce((n,b)=>n+b.byteLength,0),21*(viewport.width/4)*(viewport.height/4));
+  draw(sheets.slice(0,1),110);
+  assert.deepEqual(calls,[model]);
+  assert.ok(inventory().every((b,i)=>b===initial[i]));
+  assert.ok(draw(sheets,220).skippedModels>0);
+  assert.deepEqual(calls,[]);
+  draw([],330,{width:320,height:360});
+  assert.deepEqual(calls,[model]);
+  assert.ok(inventory().every(b=>!initial.includes(b)));
+  ObservationMap.hide(canvas);
+  assert.deepEqual(inventory(),[]);
+  ObservationMap.draw(canvas,lens,{viewport,time:440,unitsPerMetre:1,compact:true,
+    selection:{localReach:384,revision:1,geometry:[]}});
+  assert.equal(canvas.hidden,false);
+  assert.deepEqual(inventory(),[]);
+});
+
 test('an expensive moving panel reduces its raster, keeps projection current and restores full detail at rest',t=>{
   const previous=Object.getOwnPropertyDescriptor(globalThis,'performance');
   let elapsed=0,reads=0;

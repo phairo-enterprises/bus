@@ -99,6 +99,39 @@ test('variable clipping skips the preload without allocating resources',()=>{
   assert.equal(owned.length,0);
 });
 
+test('only translucent landmark panes prime the clipped double-sided Lambert variant once',()=>{
+  const {stage,renderer,run,owned}=fixture();
+  const group=new T.Group(),geometry=stage.children[0].geometry;
+  group.userData.landmarkId='museum';stage.add(group);
+  const add=(parent,options={})=>{
+    const pane=new T.Mesh(geometry,new T.MeshLambertMaterial({
+      opacity:.34,transparent:true,depthWrite:false,side:T.DoubleSide,...options
+    }));
+    parent.add(pane);return pane;
+  };
+  add(stage,{opacity:.5});
+  for(const options of [{side:T.FrontSide},{transparent:false},{depthWrite:true},
+    {alphaTest:.5},{map:new T.Texture()},{alphaMap:new T.Texture()},{vertexColors:true}])add(group,options);
+  const source=add(group);add(group,{opacity:.62});
+  const prior=source.material.customProgramCacheKey();
+  let samples;
+  renderer.render=world=>{samples=world.children.filter(o=>o.material?.isMeshLambertMaterial);
+    for(const {material,geometry} of samples){
+      assert.ok(owned.includes(material));
+      assert.notEqual(material,source.material);
+      assert.equal(material.opacity,.34);
+      assert.equal(geometry.attributes.position,undefined);
+      assert.equal(geometry.index,null);
+      assert.equal(material.customProgramCacheKey(),prior+'/center-rim/avatar-surface/1/floor:fixed');
+    }
+  };
+  assert.ok(run());
+  assert.equal(samples.length,1);
+  assert.equal(source.material.customProgramCacheKey(),prior);
+  assert.equal(source.parent,group);
+  assert.equal(source.geometry,geometry);
+});
+
 test('a failed preload restores automatic clears, floor clipping and the eye pass',()=>{
   const {run,renderer,active}=fixture(),planes=renderer.clippingPlanes;
   renderer.autoClear=false;

@@ -252,3 +252,50 @@ for(const [name,create] of [['WebGL',createPlateRenderer],['Canvas',createFallba
     }
   });
 }
+
+test('a layout replacement keeps old program owners until the new draw, even through an interrupted frame',async t=>{
+  const game=createPlateGame(null,{async readTerrainTile(id){
+    return JSON.parse(readFileSync(new URL('..'+TERRAIN_CHUNKS[id].url,import.meta.url)));
+  }});
+  t.after(()=>game.destroy());
+  game.start();
+  for(let i=0;i<8;i++){game.step();await new Promise(done=>setImmediate(done));}
+  let renderer;
+  t.after(()=>renderer?.destroy());
+  renderer=createPlateRenderer(graphics(t));
+  const stop=Error('display interrupted');
+  const dispose=T.Material.prototype.dispose,orders=new Map();
+  let phase;
+  T.Material.prototype.dispose=function(){
+    if(!orders.has(this))orders.set(this,[]);
+    orders.get(this).push(phase);
+    return dispose.call(this);
+  };
+  t.after(()=>{T.Material.prototype.dispose=dispose;});
+  function draw(){
+    phase='building';
+    assert.throws(()=>renderer.draw(game.getState(),{reducedMotion:true,observeCabinet(){
+      phase='drawing';
+      throw stop;
+    }}),error=>error===stop);
+  }
+  draw();
+  const released=new Set();
+  for(let i=0;i<3;i++){
+    const previous=game.getState().map.space.courtyardResidency;
+    game.refreshWorldLayout();
+    assert.notEqual(previous.base,game.getState().map.space.courtyardResidency.base);
+    orders.clear();
+    draw();
+    const owners=[...orders].filter(([,events])=>events.includes('drawing'));
+    assert.ok(owners.length>0,'old program owners released after replacement');
+    for(const [mat,events] of owners){
+      assert.deepEqual(events,['drawing']);
+      assert.ok(!released.has(mat));
+      released.add(mat);
+    }
+    orders.clear();
+    draw();
+    assert.ok([...orders.keys()].every(m=>!released.has(m)));
+  }
+});
