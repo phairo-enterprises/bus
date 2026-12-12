@@ -4,8 +4,135 @@ import test from 'node:test';
 import {buildCourt} from '../plate/arcade-court.js';
 import {bakePrimitiveGeometry} from '../plate/primitive-proxy.js';
 import {createEnvironmentProxies} from '../plate/environment-proxy.js';
+import {createTurnRendering} from '../plate/turn-rendering.js';
 
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
+const origin={x:0,y:0,z:0};
+
+test('an observed turn prepares the actual courtyard arch before the frame budget runs out',t=>{
+  const stage=new T.Group(),resources=new Set(),own=r=>(resources.add(r),r);
+  buildCourt(T,stage,own,own(new T.BoxGeometry(1,1,1)));
+  const [ring,bezel]=stage.children.filter(o=>o.geometry?.type==='TorusGeometry');
+  const original=ring.geometry,paint=ring.material,camera=new T.PerspectiveCamera(45,1,1,10000);
+  const budget={spent:2,unclaimed:0},proxies=createEnvironmentProxies(T,budget);
+  try{
+    stage.updateWorldMatrix(true,true);
+    proxies.index(stage,new Set([ring,bezel]),'backup-strats');
+    camera.position.copy(ring.position);camera.position.z+=4000;
+    camera.lookAt(ring.position);camera.rotateY(.6);camera.updateMatrixWorld(true);
+    const aim=camera.quaternion.clone(),turn={...origin,yawDelta:-.6};
+    assert.equal(proxies.select(ring,130,28,camera,512),false);
+    proxies.warm(origin,origin,camera,512,Infinity);
+    assert.equal(budget.unclaimed,0);
+    proxies.warm(turn,origin,camera,512,0);
+    assert.equal(budget.unclaimed,0);
+    // Feed the real display predictor a turn of 0.12 radians in 28 ms.
+    // The 140 ms projection should find the ring beyond the current frustum.
+    let idle,angle=.72;
+    const ownerDocument={hidden:false,createElement:()=>({setAttribute(){}}),
+      defaultView:{requestIdleCallback(fn){idle=fn;return 1;}}};
+    const renderer={frameSource:()=>({ownerDocument}),viewAngles:()=>['follow',angle,0],
+      warmView:(point,actor,deadline)=>proxies.warm(point,actor,camera,512,deadline)};
+    const turns=createTurnRendering(renderer),state={map:{},actor:origin},game={};
+    t.mock.method(performance,'now',()=>28);
+    turns.prepare(state,0,game);
+    angle=.6;turns.prepare(state,28,game);
+    idle({timeRemaining:()=>2});
+    assert.equal(budget.unclaimed,1);
+    assert.equal(proxies.warm(turn,origin,camera,512,Infinity),true);
+    assert.ok(camera.quaternion.equals(aim));
+    assert.equal(ring.geometry,original);
+    camera.lookAt(ring.position);camera.updateMatrixWorld(true);
+    assert.equal(proxies.select(ring,20,28,camera,512),false);
+    assert.equal(proxies.select(ring,130,28,camera,1e6),false);
+    assert.equal(proxies.select(ring,130,28,camera,512),true);
+    assert.equal(proxies.select(bezel,130,28,camera,512),true);
+    assert.equal(bezel.geometry,ring.geometry);
+    assert.equal(ring.geometry.index.count/3,192);
+    assert.equal(ring.material,paint);
+    assert.deepEqual(budget,{spent:2,unclaimed:0});
+    let disposed=0;
+    ring.geometry.addEventListener('dispose',()=>disposed++);
+    proxies.clearStage();
+    assert.equal(ring.geometry,original);assert.equal(disposed,1);
+  }finally{proxies.dispose();for(const r of resources)r.dispose();}
+});
+
+test('edited spheres discard forecasts and leave the ordinary fallback available',()=>{
+  const lens=new T.PerspectiveCamera(60,1,1,10000);
+  lens.position.z=4000;lens.updateMatrixWorld(true);
+  for(const edit of ['before warm','before crossing','after crossing']){
+    const budget={spent:2,unclaimed:0},proxies=createEnvironmentProxies(T,budget);
+    const original=new T.SphereGeometry(5,16,12),mesh=new T.Mesh(original,new T.MeshBasicMaterial());
+    try{
+      proxies.indexRoots([mesh],'sphere');
+      if(edit==='before warm')original.rotateX(.3);
+      proxies.warm(origin,origin,lens,512,Infinity);
+      assert.equal(budget.unclaimed,edit==='before warm'?0:1);
+      if(edit==='after crossing')assert.equal(proxies.select(mesh,130,28,lens,512),true);
+      if(edit!=='before warm')original.rotateX(.3);
+      assert.equal(proxies.select(mesh,130,28,lens,512),false);
+      assert.equal(mesh.geometry,original);
+      assert.equal(budget.unclaimed,0);
+      assert.equal(mesh.environmentLod.planar,undefined);
+      budget.spent=0;
+      assert.equal(proxies.select(mesh,130,28,lens,512),false);
+      assert.equal(mesh.environmentLod.planar,null);
+    }finally{proxies.dispose();original.dispose();mesh.material.dispose();}
+  }
+});
+
+test('a short slice can defer construction without reusing a changed sphere',t=>{
+  let clock=0;
+  t.mock.method(performance,'now',()=>clock);
+  const lens=new T.PerspectiveCamera(60,1,1,10000),material=new T.MeshBasicMaterial();
+  lens.position.z=4000;lens.updateMatrixWorld(true);
+  for(const edit of [false,true]){
+    const budget={spent:2,unclaimed:0},geometry=new T.SphereGeometry(5,16,12),mesh=new T.Mesh(geometry,material);
+    let created=0;
+    class TimedSphere extends T.SphereGeometry{
+      constructor(...args){super(...args);created++;clock+=1.7;}
+    }
+    const p=createEnvironmentProxies({...T,SphereGeometry:TimedSphere},budget);
+    try{
+      p.indexRoots([mesh],'split');
+      assert.equal(p.warm(origin,origin,lens,512,clock+.6),false);
+      assert.equal(created,0);
+      assert.equal(p.warm(origin,origin,lens,512,clock+2),false);
+      assert.equal(created,1);
+      assert.equal(budget.unclaimed,0);
+      if(edit)geometry.rotateX(.3);
+      p.warm(origin,origin,lens,512,clock+2);
+      assert.equal(created,edit?1:2);
+      assert.equal(p.select(mesh,130,28,lens,512),!edit);
+      assert.equal(budget.unclaimed,0);
+    }finally{p.dispose();geometry.dispose();}
+  }
+  material.dispose();
+});
+
+test('bounded warm scans skip oversized meshes, share four slots across tiles and resume after eviction',()=>{
+  const budget={spent:2,unclaimed:0},proxies=createEnvironmentProxies(T,budget);
+  const lens=new T.PerspectiveCamera(60,1,1,10000),material=new T.MeshBasicMaterial();
+  lens.position.z=4000;lens.updateMatrixWorld(true);
+  const large=new T.Mesh(new T.SphereGeometry(5,64,48),material);
+  large.geometry.computeBoundingSphere=()=>assert.fail('oversized bounds requested');
+  const cells=Array.from({length:5},()=>new T.Mesh(new T.SphereGeometry(5,12,8),material));
+  const sources=cells.map(m=>m.geometry);
+  try{
+    proxies.indexRoots([large],'oversized');
+    const tiles=cells.map((m,i)=>proxies.addTerrain(i,[m],'tile'));
+    for(let i=0;i<10;i++)proxies.warm(origin,origin,lens,512,Infinity);
+    assert.equal(budget.unclaimed,4);
+    proxies.removeTerrain(0);
+    assert.equal(budget.unclaimed,3);
+    assert.equal(proxies.warm(origin,origin,lens,512,Infinity),true);
+    assert.equal(budget.unclaimed,4);
+    for(let i=1;i<tiles.length;i++)assert.equal(tiles[i].select(cells[i],130,28,lens,512),true);
+    assert.equal(budget.unclaimed,0);
+  }finally{proxies.dispose();large.geometry.dispose();material.dispose();for(const g of sources)g.dispose();}
+});
+
 test('the real courtyard arch uses a lower-triangle ring at distance and preserves material and aperture',()=>{
   const stage=new T.Group(),resources=new Set(),own=r=>(resources.add(r),r);
   buildCourt(T,stage,own,own(new T.BoxGeometry(1,1,1)));

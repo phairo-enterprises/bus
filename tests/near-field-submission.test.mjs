@@ -191,3 +191,66 @@ test('materials drawn as geometry groups keep their passes even when single-mate
   assert.ok(records.includes('center tail depth'));
   assert.ok(records.filter(r=>r==='display grouped color').length>=2);
 });
+
+test('sparse glass passes preserve the ordered full-stage layer trace, lights and compound roots',()=>{
+  const scene=new T.Scene(),stage=new T.Group(),camera=new T.PerspectiveCamera(46,16/9,.1,5000);
+  scene.add(stage);
+  const shape=new T.PlaneGeometry(1000,5),solid=new T.MeshBasicMaterial();
+  const glass=new T.MeshBasicMaterial({transparent:true,depthWrite:false,opacity:.5});
+  const add=(parent,material,z)=>{
+    const item=new T.Mesh(shape,material);parent.add(item);
+    item.position.z=-z;item.layers.set(NEAR_FIELD_LAYER);
+    return item;
+  };
+  for(let i=0;i<100;i++)add(stage,solid,200+i);
+  const compound=new T.Group(),nested=new T.Group();
+  stage.add(compound);compound.add(nested);compound.renderOrder=2;
+  const pane=add(nested,glass,72);
+  const light=new T.DirectionalLight();
+  light.layers.enable(NEAR_FIELD_LAYER);light.layers.enable(NEAR_RIM_LAYER);stage.add(light);
+  add(stage,glass,80);add(stage,glass,90);add(nested,glass,100);
+  const outside=add(stage,glass,110);outside.position.x=5000;
+  add(stage,glass,60).visible=false;
+  add(stage,glass,65).layers.set(0);
+  const detached=add(scene,glass,95);
+  const roots=stage.children,original=roots.slice(),masks=[];
+  scene.traverse(o=>masks.push(o.layers.mask));
+  let target=null,observed,visits,fail;
+  const renderer={domElement:{clientWidth:1280,clientHeight:720},autoClear:true,
+    getRenderTarget:()=>target,getActiveCubeFace:()=>0,getActiveMipmapLevel:()=>0,
+    getClearAlpha:()=>1,getClearColor:c=>c.set(0),setClearColor(){},clear(){},
+    getDrawingBufferSize:v=>v.set(1280,720),setRenderTarget:t=>{target=t;},
+    render(world,lens){
+      if(world!==scene){observed.push('composite');return;}
+      const row=[Boolean(target),lens.layers.mask];
+      world.traverseVisible(o=>{
+        visits++;
+        if((o.material || o.isLight) && o.layers.test(lens.layers))row.push([o.id,o.material?.colorWrite,o.material?.depthWrite]);
+      });
+      if(fail && stage.children!==roots && !glass.colorWrite)throw Error('interrupted alpha pass');
+      observed.push(row);
+    }};
+  const baseline=createNearFieldPass(T,renderer),sparse=createNearFieldPass(T,renderer,undefined,stage);
+  function draw(pass){
+    observed=[];visits=0;
+    pass.draw(scene,camera,true,null,{primary:new T.Vector3(),radius:400});
+    return {observed,visits};
+  }
+  function restored(){
+    assert.equal(stage.children,roots);assert.deepEqual(roots,original);
+    assert.equal(target,null);assert.equal(glass.colorWrite,true);assert.equal(glass.depthWrite,false);
+    const current=[];scene.traverse(o=>current.push(o.layers.mask));assert.deepEqual(current,masks);
+  }
+  const mode=centerRasterMode();setCenterRaster('standard',false);
+  try{
+    const full=draw(baseline),reduced=draw(sparse);
+    assert.deepEqual(reduced.observed,full.observed);
+    assert.ok(reduced.visits<full.visits*.6);restored();
+    fail=true;assert.throws(()=>draw(sparse),/interrupted alpha/);restored();fail=false;
+    pane.visible=false;outside.position.x=0;detached.visible=false;
+    assert.deepEqual(draw(sparse).observed,draw(baseline).observed);restored();
+    renderer.shadowMap={enabled:true};assert.deepEqual(draw(sparse),draw(baseline));
+  }finally{
+    baseline.dispose();sparse.dispose();shape.dispose();solid.dispose();glass.dispose();setCenterRaster(mode,false);
+  }
+});
