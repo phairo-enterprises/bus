@@ -64,15 +64,19 @@ export function createCourtyardStream(changed,read=readTile) {
     if(courtBounds && lastBounds===courtBounds.key) courtBounds.owners=installedOwners;
     rows=[...wanted].flatMap(id=>resident.get(id)).sort((a,b)=>a[0]-b[0]).map(([,p])=>p);
     preview=previewBatches.filter(batch=>!wanted.has(batch.owner));
-    // Retain admitted rows without extending the active collision footprint.
-    for(const id of wanted)visited.set(id,resident.get(id));
     for(const id of resident.keys())if(!wanted.has(id))resident.delete(id);
     changed();
+  }
+  function admit(id,content){
+    // One owner can finish before a neighbor. A reversal can cancel the
+    // installation, but cannot make a second read of that owner necessary.
+    // Only install() changes the visible and collidable set.
+    visited.set(id,content);resident.set(id,content);
   }
   function requestTile(id,forecast=false){
     if(pending.has(id) || Date.now()<(failed.get(id)??0))return;
     const request=Promise.resolve().then(()=>read(id)).then(content=>{
-      if(wanted.has(id))resident.set(id,content);
+      if(wanted.has(id))admit(id,content);
       else if(forecast){
         prefetched.set(id,content);
       }
@@ -84,18 +88,40 @@ export function createCourtyardStream(changed,read=readTile) {
   }
   // A forecast may fill the read cache. Only the admitted
   // movement apron below can install geometry or change collision.
-  function warm(point){
-    if(pending.size || prefetched.size>=4 || !Number.isFinite(point.x) || !Number.isFinite(point.z))return;
+  function warm(point,approaching=false){
+    if((!approaching && pending.size) || pending.size+prefetched.size>=4 || !Number.isFinite(point.x) || !Number.isFinite(point.z))return;
     const apron=960;
     if(point.x<TERRAIN_BOUNDS.minX-apron || point.x>TERRAIN_BOUNDS.maxX+apron ||
         point.z<TERRAIN_BOUNDS.minZ-apron || point.z>TERRAIN_BOUNDS.maxZ+apron)return;
+    // Crossing a single cell edge can require several owners. Count their
+    // combined bytes before fetching, including any earlier idle request.
+    let reserved=0;
+    for(const id of pending.keys()){
+      if(wanted.has(id))return;
+      reserved+=TERRAIN_CHUNKS[id].bytes;
+    }
     for(let x=Math.floor((point.x-apron)/TERRAIN_CELL_SIZE);x<=Math.floor((point.x+apron)/TERRAIN_CELL_SIZE);x++)
       for(let z=Math.floor((point.z-apron)/TERRAIN_CELL_SIZE);z<=Math.floor((point.z+apron)/TERRAIN_CELL_SIZE);z++)
         for(const id of TERRAIN_CELLS[x+','+z]??[]){
-          if(!wanted.has(id) && !visited.has(id) && !prefetched.has(id) && Date.now()>=(failed.get(id)??0) && canPrefetchBytes(TERRAIN_CHUNKS[id]?.bytes)){
-            requestTile(id,true);return;
+          if(!wanted.has(id) && !visited.has(id) && !prefetched.has(id) && !pending.has(id) &&
+              Date.now()>=(failed.get(id)??0) && canPrefetchBytes(reserved+TERRAIN_CHUNKS[id].bytes)){
+            requestTile(id,true);reserved+=TERRAIN_CHUNKS[id].bytes;
+            if(!approaching || pending.size+prefetched.size>=4)return;
           }
         }
+  }
+  // Busy frames can leave no idle callback for the view predictor. A
+  // moving apron needs only the leading cell edge to hint the same reads.
+  // Keep the real cell set, collision and previews under around() alone.
+  function approach(x,z,dx,dz){
+    if(pending.size+prefetched.size>=4 || Math.abs(dx)>960 || Math.abs(dz)>960)return;
+    const apron=960;
+    const crosses=(at,delta)=>{
+      if(!delta)return false;
+      const edge=at+Math.sign(delta)*apron;
+      return Math.floor(edge/TERRAIN_CELL_SIZE)!==Math.floor((edge+delta)/TERRAIN_CELL_SIZE);
+    };
+    if(crosses(x,dx) || crosses(z,dz))warm({x:x+dx,z:z+dz},true);
   }
   function around(x,z,radius,recall=null) {
     if(courtBounds && !recall && radius===courtBounds.radius &&
@@ -116,7 +142,7 @@ export function createCourtyardStream(changed,read=readTile) {
     let ready=true;
     for(const id of wanted){
       if(visited.has(id))resident.set(id,visited.get(id));
-      if(prefetched.has(id)){resident.set(id,prefetched.get(id));prefetched.delete(id);}
+      if(prefetched.has(id)){admit(id,prefetched.get(id));prefetched.delete(id);}
       if(resident.has(id))continue;
       ready=false;
       requestTile(id);
@@ -154,7 +180,7 @@ export function createCourtyardStream(changed,read=readTile) {
       space:{...base.space,plates:physical,courtyardResidency:{base:baseRevision,layout:base.signature,revision},terrainPreview:preview,installedTerrainOwners:installedOwners,populationSites:sites,
         residentSupport:new Map(physical.map(p=>[p.id,p]))}};
   }
-  return {around,layout,warm,prepareCourt,
+  return {around,layout,warm,approach,prepareCourt,
     get courtReady(){return Boolean(courtBounds && lastBounds===courtBounds.key && installedOwners===courtBounds.owners);},
     get loading(){return pending.size>0;}};
 }

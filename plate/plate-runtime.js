@@ -1076,6 +1076,11 @@ export function createPlateGame(canvas, options={}) {
       const recall=trail?.count?{x:trail.samples[trail.first*4+1]/scale,z:trail.samples[trail.first*4+3]/scale}:null;
       const vehicle=driving.manual?null:driving.pose;
       if(!stream.around(vehicle?.x??actor.x/scale,vehicle?.z??actor.z/scale,apron,recall)){waitingForTerrain=true;return;}
+      if(!vehicle && !recall && !turnInput && !parkedMovement && controller==='play' && (actor.vx || actor.vz)){
+        // Match the half-second horizon of the ordinary movement forecast.
+        const lead=PLATE_HZ/2/scale;
+        stream.approach(actor.x/scale,actor.z/scale,actor.vx*lead,actor.vz*lead);
+      }
       waitingForTerrain=false;
     }
     tick++; mapTick++;
