@@ -1,3 +1,5 @@
+import {installShellPigment} from './marble-shader.js';
+
 // A single tint overlay for the existing shell. Alpha here is the amount
 // of pigment in the glass. The shell's visibility and opacity stay separate.
 const size=64;
@@ -24,6 +26,7 @@ function finishOf(actor,phase){
 // The shell keeps its original size, opacity, depth and number of draws.
 const studio=[1,0,0,0,0,1,0,0,0,0,1];
 const facets={spiral:[],glass:[],crystal:[]};
+const ribbons=[];
 for(const [finish,turns,offset,colors] of [
   ['spiral',1.55,0,[0x0249ff,0x00edff,shine,0x00bfff,0x0265ff]],
   ['glass',.56,.65,[0x146ac4,0x67ffcf,shine]],
@@ -35,11 +38,15 @@ for(const [finish,turns,offset,colors] of [
   const profile=finish==='spiral'?
     [[.41,-.16],[.56,-.29],[.71,.06],[.65,.20],[.43,.20],[.41,-.16]]:
     [[.55,-.24],[.55,-.12],[.55,.12],[.55,.20]];
+  const rows=[],ring=new Float32Array(37*3);
+  ribbons.push({finish,turns,offset,colors,profile,rows,ring});
   for(let i=0;i<=36;i++){
     const u=i/36,y=(2*u-1)*.89,r=Math.sqrt(1-y*y),a=(u-.5)*turns*2*Math.PI+offset;
     const row=profile.map(([width,side])=>[
       r*(width*Math.cos(a)-side*Math.sin(a)),y,r*(width*Math.sin(a)+side*Math.cos(a))
     ]);
+    rows.push(row);
+    ring.set([r*Math.cos(a),y,r*Math.sin(a)],i*3);
     if(previous)for(let j=0;j<colors.length;j++){
       facets[finish].push([previous[j],previous[j+1],row[j],colors[j]],
         [row[j],row[j+1],previous[j+1],colors[j]]);
@@ -219,29 +226,23 @@ export function residentPortrait(doc,tint,frameRatio,finish,view,owner=doc){
   return art;
 }
 
+// Reference for the software renderer and the reduced portraits.
+export function marblePigment(data,actor,view=studio){
+  const phase=phaseOf(actor),finish=finishOf(actor,phase);
+  if(!finish){data.fill(0);return;}
+  paint(data,finish,Number.isFinite(actor.spinAngle)?actor.spinAngle:0,phase,speedOf(actor),view);
+}
+
 export function bindMarbleShell(T,own,material){
-  let texture,lastFinish,lastAngle,lastPhase,lastSpeed;
+  const update=installShellPigment(T,material,{ribbons,facets,shadow,shine});
+  let lastFinish,lastAngle,lastPhase,lastSpeed;
   const cache={};
-  material.onBeforeCompile=shader=>{
-    if(!material.map)return;
-    // Project the same square used by Canvas onto the visible hemisphere.
-    shader.vertexShader=shader.vertexShader.replace('#include <uv_vertex>',
-      'vUv=vec2(.5)+vec2(.5,-.5)*normalize(normalMatrix*normal).xy;');
-    shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
-      vec4 marble=texture2D(map,vUv);
-      diffuseColor.rgb=mix(diffuseColor.rgb,marble.rgb,marble.a);`);
-  };
-  return (actor,view)=>{
+  return (actor,view=studio)=>{
     const phase=phaseOf(actor),speed=speedOf(actor),finish=finishOf(actor,phase);
     const angle=Number.isFinite(actor.spinAngle)?actor.spinAngle:0;
-    if(finish && !texture)texture=own(new T.DataTexture(new Uint8Array(size*size*4),size,size));
-    if(Boolean(material.map)!==Boolean(finish)){
-      material.map=finish?texture:null;
-      material.needsUpdate=true;
-    }
-    if(!finish || (!rotated(cache,view) && finish===lastFinish && angle===lastAngle && phase===lastPhase && speed===lastSpeed))return;
-    paint(texture.image.data,finish,angle,phase,speed,view);
-    texture.needsUpdate=true;
+    const orient=rotated(cache,view) || finish!==lastFinish || angle!==lastAngle;
+    if(!orient && phase===lastPhase && speed===lastSpeed)return;
+    update(finish,angle,phase,speed,view,orient);
     lastFinish=finish;lastAngle=angle;lastPhase=phase;lastSpeed=speed;
   };
 }
@@ -263,7 +264,7 @@ export function paintMarbleShell(ctx,actor,point,{halfW,halfH},view){
   const tint=Number.parseInt(ctx.fillStyle.slice(1),16);
   if(rotated(tile,view) || tile.finish!==finish || tile.angle!==angle || tile.tint!==tint || tile.phase!==phase || tile.speed!==speed){
     const data=tile.image.data;
-    paint(data,finish,angle,phase,speed,view);
+    marblePigment(data,actor,view);
     // Resolve pigment into the base tint first. Blend this opaque texture
     // through the shell's alpha only once, including on the rear backing.
     for(let i=0;i<data.length;i+=4){

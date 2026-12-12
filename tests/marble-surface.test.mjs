@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {avatarArt,avatarMaterial,createAvatarEyeMesh,drawGravyAvatar,preloadResidentArt} from '../plate/gravy-avatar.js';
 import {ZERO_CAST} from '../plate/zero-cast.js';
-import {paintMarbleShell} from '../plate/marble-surface.js';
+import {createHash} from 'node:crypto';
+import {marblePigment,paintMarbleShell} from '../plate/marble-surface.js';
 import {createMarbleMotion,finishForSlot,peerFinish} from '../plate/marble-motion.js';
 import {PLATE_SCALE,WORLD_DASH_SPEED,WORLD_TOP_SPEED} from '../plate/plate-movement.js';
 import {pixelPose} from '../plate/plate-camera.js';
@@ -127,40 +128,112 @@ test('a backward stop in first person keeps the same phase when the shell return
   assert.deepEqual(draw('follow'),backward);
 });
 
-test('spin turns the pigment without moving, reshaping, or duplicating the shell',()=>{
+function pigment(a,view){
+  const cells=new Uint8Array(64*64*4);
+  marblePigment(cells,a,view);
+  return cells;
+}
+function program(material,isWebGL2=true,maxFragmentUniforms=224){
+  const shader={...T.ShaderLib.basic,uniforms:{}};
+  material.onBeforeCompile(shader,{capabilities:{isWebGL2,maxFragmentUniforms}});
+  return shader;
+}
+
+test('software samples match the prior shell at three spins and four camera orientations',()=>{
+  // Captured before removing the local texture from ccd05b7d7fa5.
+  const expected={
+    spiral:'d025fff144e3fba79471840c7c9580cb12bc4be8607b56784fb74c572bb205c3',
+    glass:'ba8b293c6e9658f4aae9c34a324275b89108dbb1c4bb78ae1c950bd724f673d6',
+    crystal:'6267fddfea25bcb4efb7aabdd52fed8d42af4fb22c878b514b72409e453c6e22',
+    plain:'f1fb1e5c36ae5911f95ce9dbd9ede29aac8b8098764e66c1ed304f6a77693181'
+  };
+  const camera=new T.PerspectiveCamera();
+  for(const marbleFinish of finishes){
+    const hash=createHash('sha256');
+    for(const spinAngle of [0,.7,1.125]){
+      const motion=spinAngle>1?{pixelPhase:.73,speedRatio:.62}:{};
+      hash.update(pigment({...actor,marbleFinish,spinAngle,...motion}));
+    }
+    if(marbleFinish)for(const [yaw,pitch,roll=0] of [[0,0],[Math.PI/2,0],[0,-Math.PI/2],[0,0,.65]]){
+      camera.rotation.set(pitch,yaw,roll,'YXZ');camera.updateMatrixWorld();
+      hash.update(pigment({...actor,marbleFinish},camera.matrixWorld.elements));
+    }
+    assert.equal(hash.digest('hex'),expected[marbleFinish??'plain']);
+  }
+});
+
+test('spin updates procedural pigment without moving, reshaping, mapping or duplicating the shell',()=>{
   const owned=[],body=createAvatarEyeMesh(T,item=>{owned.push(item);return item;});
   const {mesh}=body,{material,geometry}=mesh;
   body.update(actor,eye,.32);
-  const pose=mesh.quaternion.clone();
-  assert.equal(material.map,null);
+  const pose=mesh.quaternion.clone(),empty=program(material),keys=new Set();
+  assert.ok(!empty.vertexShader.includes('vMarbleUV'));
+  assert.equal(geometry.index.count/3,720);
   const firstFrames=[];
   for(const marbleFinish of finishes){
-    const paint=spinAngle=>body.update({...actor,marbleFinish,spinAngle},eye,.32);
-    paint(0);
-    const map=material.map,first=map.image.data.slice(),version=map.version;
-    assert.equal(map.image.width,64);
-    assert.equal(map.magFilter,T.NearestFilter);
-    assert.equal(map.flipY,false);
+    const paint=spinAngle=>{
+      const a={...actor,marbleFinish,spinAngle};
+      body.update(a,eye,.32);
+      return pigment(a);
+    };
+    const first=paint(0),version=material.version,shader=program(material);
+    keys.add(material.customProgramCacheKey());
+    assert.equal(material.map,null);
+    assert.match(shader.vertexShader,/normalMatrix\*normal/);
+    assert.match(shader.fragmentShader,/diffuseColor\.rgb=mix/);
+    assert.equal(material.lightMap,null);
+    assert.doesNotMatch(shader.fragmentShader,/include <map_fragment>|sampler2D/);
+    // r128 keeps a disabled USE_LIGHTMAP branch in the basic material.
+    assert.deepEqual(shader.fragmentShader.match(/texture2D\([^\n]+/g),empty.fragmentShader.match(/texture2D\([^\n]+/g));
+    assert.match(shader.fragmentShader,/floor\(uv\*64\.0\)/);
+    const {marbleSpin,marbleView,marbleCount,marbleBounds}=shader.uniforms;
+    assert.equal(marbleSpin,empty.uniforms.marbleSpin);
+    assert.deepEqual(marbleSpin.value.toArray(),[1,0,0,0]);
+    if(marbleFinish){
+      const [rows,faces]=marbleCount.value;
+      assert.deepEqual([rows,faces],{glass:[72,6],spiral:[36,10],crystal:[8,0]}[marbleFinish]);
+      if(faces)assert.equal(marbleBounds.value.length,rows*4);
+      assert.equal(marbleView.value[0],1);
+    }
     for(const previous of firstFrames)assert.notDeepEqual(first,previous);
     firstFrames.push(first);
     paint(0);
-    assert.equal(map.version,version,'a stationary shell reuses the previous texture');
-    paint(.7);
-    assert.notDeepEqual(map.image.data,first);
-    assert.equal(map.version,version+1);
+    assert.equal(material.version,version);
+    assert.notDeepEqual(paint(.7),first);
+    assert.equal(material.version,version,'a new spin reuses the compiled program');
+    assert.deepEqual(marbleSpin.value.toArray(),[Math.cos(.7),Math.sin(.7),0,0]);
+    if(marbleFinish)assert.equal(marbleView.value[0],Math.fround(Math.cos(.7)));
     assert.equal(mesh.geometry,geometry);assert.equal(mesh.children.length,0);
     assert.deepEqual(mesh.position,eye);assert.ok(mesh.quaternion.equals(pose));
     assert.equal(material.color.getHex(),actor.color);
     assert.equal(material.opacity,.32);assert.equal(material.depthWrite,false);
   }
-  assert.equal(owned.filter(item=>item.isTexture).length,1);
-  const shader={...T.ShaderLib.basic};
-  material.onBeforeCompile(shader);
-  assert.match(shader.vertexShader,/normalMatrix\*normal/);
-  assert.match(shader.fragmentShader,/diffuseColor\.rgb=mix/);
-  assert.doesNotMatch(shader.fragmentShader,/include <map_fragment>/);
+  assert.equal(keys.size,4);
+  assert.equal(owned.filter(item=>item.isTexture).length,0);
   body.update(actor,eye,.32);
   assert.equal(material.map,null);
+  assert.equal(program(material).fragmentShader,empty.fragmentShader);
+});
+
+test('shader variants share current bindings across finish changes and respect the low WebGL 1 uniform limit',()=>{
+  const body=createAvatarEyeMesh(T,x=>x),{material}=body.mesh;
+  const shaders=new Map();
+  for(const marbleFinish of ['glass','crystal',undefined,'spiral','glass','crystal','spiral']){
+    body.update({...actor,marbleFinish,spinAngle:.25,pixelPhase:.75,speedRatio:.55},eye,.32);
+    const fast=program(material),compact=program(material,false,16),key=material.customProgramCacheKey();
+    assert.doesNotMatch(compact.fragmentShader,/marbleRing\[|marbleBounds\[|uniform vec\d marble(Profile|Colors)\[/);
+    assert.ok(!compact.fragmentShader.includes('sampler2D'));
+    if(marbleFinish)assert.ok(fast.fragmentShader.includes('marbleFace')&&compact.fragmentShader.includes('marbleFace'));
+    assert.equal(compact.uniforms.marbleSpin.value.z,.75);
+    assert.equal(compact.uniforms.marbleSpin.value.w,.55);
+    assert.equal(fast.uniforms.marbleSpin,compact.uniforms.marbleSpin);
+    if(shaders.has(key)){
+      const old=shaders.get(key);
+      assert.equal(fast.fragmentShader,old.fragmentShader);
+      for(const name of Object.keys(fast.uniforms))assert.equal(fast.uniforms[name],old.uniforms[name]);
+    }else shaders.set(key,fast);
+  }
+  assert.equal(shaders.size,4);
 });
 
 test('Canvas clips a single solid texture tinted from the same pigment as WebGL',()=>{
@@ -183,7 +256,9 @@ test('Canvas clips a single solid texture tinted from the same pigment as WebGL'
   for(const marbleFinish of finishes){
     const a={...actor,marbleFinish,spinAngle:1.125,pixelPhase:.73,speedRatio:.62};
     body.update(a,eye,.32);draw(a);draw(a);
-    const pigment=body.mesh.material.map.image.data,pixels=pen.image.data;
+    assert.equal(body.mesh.material.map,null);
+    const pigment=new Uint8Array(64*64*4),pixels=pen.image.data;
+    marblePigment(pigment,a);
     for(let i=0;i<pigment.length;i+=4){
       const mix=pigment[i+3]/255;
       for(let channel=0;channel<3;channel++){
@@ -200,8 +275,10 @@ test('Canvas clips a single solid texture tinted from the same pigment as WebGL'
 test('one rotating rim cue wraps at the pixel edge and remains bright at whole-pixel speeds',()=>{
   const body=createAvatarEyeMesh(T,item=>item);
   function frame(pixelPhase,speedRatio=0,spinAngle=0){
-    body.update({...actor,pixelPhase,speedRatio,spinAngle},eye,.32);
-    return body.mesh.material.map.image.data.slice();
+    const a={...actor,pixelPhase,speedRatio,spinAngle};
+    body.update(a,eye,.32);
+    assert.equal(program(body.mesh.material).uniforms.marbleSpin.value.z,pixelPhase%1);
+    return pigment(a);
   }
   const at=(pixels,x,y)=>Array.from(pixels.slice(4*(y*64+x),4*(y*64+x+1)));
   const zero=frame(0),quarter=frame(.25),half=frame(.5),near=frame(.99);
@@ -227,7 +304,11 @@ test('an orbit exposes the inside of a stationary marble in world axes without r
       camera.position.set(0,0,100).applyQuaternion(camera.quaternion).add(eye);
       camera.updateMatrixWorld();
       body.update({...actor,marbleFinish},eye,.32,1,camera);
-      return body.mesh.material.map.image.data.slice();
+      const u=program(body.mesh.material).uniforms,m=camera.matrixWorld.elements;
+      const expected=[m[0],-m[4],m[8],m[1],-m[5],m[9],m[2],-m[6],m[10]];
+      assert.deepEqual(Array.from(u.marbleView.value,n=>n||0),expected.map(n=>Math.fround(n)||0));
+      assert.equal(u.marbleSpin.value.z,-1);
+      return pigment({...actor,marbleFinish},m);
     };
     const front=read(0,0),side=read(Math.PI/2,0),above=read(0,-Math.PI/2),bank=read(0,0,.65);
     const images=[front,side,above,bank];
@@ -243,9 +324,9 @@ test('an orbit exposes the inside of a stationary marble in world axes without r
       assert.ok(changed>150,marbleFinish+' '+changed);
     }
     assert.deepEqual(read(0,0),front);
-    const {map}=body.mesh.material,revision=map.version;
+    const revision=body.mesh.material.version;
     read(0,0);
-    assert.equal(map.version,revision);
+    assert.equal(body.mesh.material.version,revision);
     assert.equal(body.mesh.children.length,0);
     assert.equal(body.mesh.material.opacity,.32);
   }
