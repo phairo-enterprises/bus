@@ -61,7 +61,8 @@ export function driveBoundaries(record,raw,problems=[]) {
       const ms=t-prior.point.tMs,delta=(row.order??row.index)-(prior.order??prior.index);
       const limit=prior.source==='Comma capture' && row.source==='Comma capture'?749:maximumReplayIntervalMs;
       if (delta>1) note('gap',(delta-1)+' missing offsets after '+prior.index);
-      if (delta<1) note('gap','Nonconsecutive source order · cause unknown');
+      if (delta<1 && !(ms===0 && row.order!=null && delta===0))
+        note('gap','Nonconsecutive source order · cause unknown');
       if (ms>limit) note('gap',ms+' ms between observations · continuity limit '+limit+' ms');
       if (!ms) note('conflict','Repeated observation clock');
     }

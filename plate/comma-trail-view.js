@@ -149,10 +149,15 @@ export function createTrailPlayback() {
   // less coverage. A missing forecast becomes an empty interval.
   function revise(next) {
     if (!record || !next.sampleTimes.length) throw Error('No saved drive to revise.');
+    const selected=selectedIndex!==null && sampleTime(selectedIndex)===time ? record.sampleRow?.(selectedIndex) : null;
     record = next;
     loop = null;
     firstTime = next.sampleTimes[0];
     selectedIndex = previousFrame = null;
+    if (selected) {
+      const i=next.sampleTimes.findIndex((t,index)=>t===time && next.sampleRow?.(index)?.index===selected.index);
+      if (i>=0) selectedIndex=i;
+    }
     if (time >= endTime()) playing = false;
   }
   return {receive, revise, frame, seek, select, repeat, step, suspend(){ previousFrame = null; },

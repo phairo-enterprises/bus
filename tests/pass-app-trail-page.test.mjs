@@ -119,6 +119,34 @@ test('local segment names and notes survive reopening and metadata searches with
   assert.deepEqual(f.errors,[]);
 });
 
+test('late observations at another offset preserve the selected duplicate and the saved interval across reopen',async t=>{
+  const trip='88'.repeat(16),segment=8,schema='wf.comma.trail.v1';
+  const sample=(tMs,xMm)=>({tMs,xMm,yMm:0,zMm:0,yawMrad:0});
+  const samples=[sample(50,0),sample(50,80),sample(250,200)];
+  await retainDriveObservations([{trip,segment,start:3,samples}],'Recorder');
+  const f=fixture(t);
+  await f.press('drives');await f.press(trip+'/8');
+  f.press('next');f.press('start-interval');f.press('next');await f.press('save-interval');
+  const selected=/Observed at 0\.050 s · 0\.080 .+offset 4/;
+  assert.match(f.reading(),selected);
+  await f.late(new Blob([JSON.stringify({trip,segment,schema,start:6,samples:[sample(150,100)]})]));
+  assert.match(f.reading(),selected);
+  assert.match(f.reading(),/3 fitted samples/);
+  const active=await readVehicle({trip,segment});
+  assert.equal(active.events.length,1);
+  assert.equal(active.events[0].page.seed.x,0);
+  await f.page.back();await f.press(trip+'/8');
+  await f.press('next-bookmark');
+  assert.match(f.reading(),selected);
+  f.press('loop');f.advance(200);assert.match(f.reading(),/offset 5/);
+  f.advance(1);assert.match(f.reading(),selected);
+  f.press('loop');f.press('previous');assert.match(f.reading(),/offset 3/);
+  f.press('next');assert.match(f.reading(),selected);
+  assert.deepEqual(await readVehicle({trip,segment}),active);
+  await f.page.back();f.assertReleased();
+  assert.deepEqual(f.errors,[]);
+});
+
 test('partial delayed observations keep incompatible readings separate in the viewer and after reopening',async t=>{
   const trip='87'.repeat(16),segment=7,schema='wf.comma.trail.v1';
   const initial=[0,100,200].map(tMs=>({tMs,xMm:tMs,yMm:0,zMm:0,yawMrad:0}));

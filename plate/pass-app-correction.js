@@ -73,6 +73,16 @@ function timeline(rows, retained) {
           !compatibleObservation(other,first))) reviewSupplements=true;
     }
     const entry={...combine(first,choices),order:ordered.length};
+    if (choices.length>1) {
+      // A single clock governs fitting. Keep other original offsets at that
+      // clock selectable without adding a second input to the simulation.
+      const indices=new Set([first.index]);
+      for (const choice of choices) {
+        if (indices.has(choice.index)) continue;
+        indices.add(choice.index);
+        (entry.otherOffsets??=[]).push({...choice,order:entry.order});
+      }
+    }
     if (gaps.has(first.point)) entry.gapAfter=gaps.get(first.point);
     ordered.push(entry);
   }
