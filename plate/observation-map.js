@@ -257,18 +257,15 @@ globalThis.ObservationMap=(()=>{
         offsetX:p.offsetX*(p.y/p.x)*height/width,offsetY:p.offsetY}};
     }
     if(compact && selection?.localReach){
-      // The starting eye may be hundreds of units from a small local volume.
-      // Fit that volume to the dock with a uniform crop about the player.
-      // Only the map's projection changes. Bearings, pitch and depth are live.
-      const p=basis.projection,at=snapshot.primary;
-      const offset={x:at.x*unit-basis.eye.x,y:at.y*unit-basis.eye.y,z:at.z*unit-basis.eye.z};
-      const depth=dot(offset,basis.forward);
-      if(depth>selection.localReach){
-        const magnification=Math.max(1,depth/(p.x*selection.localReach)*scale);
-        basis={...basis,projection:{...p,x:p.x*magnification,y:p.y*magnification,
-          offsetX:dot(offset,basis.right)*p.x*magnification/depth,
-          offsetY:dot(offset,basis.up)*p.y*magnification/depth}};
-      }
+      // Keep the map's heading, pitch and roll. Frame the *whole* point light
+      // about the player on a separate lens, even at the first-person stop.
+      // The shorter pane dimension controls magnification in both axes.
+      const reach=selection.localReach,at=snapshot.primary,forward=basis.forward;
+      const pivot={x:at.x*unit,y:at.y*unit,z:at.z*unit};
+      const depth=Math.max(2*reach,dot(difference(pivot,basis.eye),forward));
+      const eye={x:pivot.x-forward.x*depth,y:pivot.y-forward.y*depth,z:pivot.z-forward.z*depth};
+      const span=scale*Math.min(width,height)*depth/reach;
+      basis={...basis,eye,projection:{x:span/width,y:span/height,offsetX:0,offsetY:0}};
     }
     let cap=compact?Math.min(320,Math.max(128,height*1.75)):640,record;
     if(Number.isFinite(time)){
@@ -311,7 +308,8 @@ globalThis.ObservationMap=(()=>{
     canvas.hidden=false;
     ctx.clearRect(0,0,w,h);
     const lens=makeLens(basis,w,h,unit);
-    const queue=[],candidates=[],coverage=coverageBuffer(w,h,compact);
+    const localGlass=compact && Boolean(selection?.localReach);
+    const queue=[],candidates=[],coverage=coverageBuffer(w,h,compact && !localGlass);
     const portraitMasks=new Map();
     const ink=compact && palette?value=>retroSwatch(value,palette):swatch;
     let skippedModels=0,skippedFaces=0,sourceOrder=0;
@@ -365,7 +363,7 @@ globalThis.ObservationMap=(()=>{
         const {material,opacityScale}=fragment;
         const occludes=!portrait && opacityScale===1 && material.opacity===1 && !material.transparent &&
           material.depthWrite!==false && !material.alphaMap && !material.alphaTest;
-        primitive(vertices,fragment.color,vertices.length===2,false,0,opacityScale*material.opacity,portrait,occludes);
+        primitive(vertices,fragment.color,vertices.length===2,false,0,opacityScale*material.opacity,portrait,!localGlass && occludes);
       }
     }
     const survey=!selection && compact?compactTerrain(terrain??empty,terrainPreview??empty,unit):null;
@@ -463,7 +461,7 @@ globalThis.ObservationMap=(()=>{
     function flush(){
       if(!batch)return;
       const color=ink(batch.color);
-      if(!batch.line){ctx.fillStyle=color;ctx.globalAlpha=(compact?1:.42)*batch.opacity;ctx.fill();}
+      if(!batch.line){ctx.fillStyle=color;ctx.globalAlpha=(compact && !localGlass?1:.42)*batch.opacity;ctx.fill();}
       if(batch.line || batch.edge){ctx.strokeStyle=color;ctx.globalAlpha=.78*batch.opacity;ctx.stroke();}
       batch=null;
     }

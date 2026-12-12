@@ -1,30 +1,41 @@
 import {eyeHeading} from './avatar-eye.js';
 import {avatarCrownHeight} from './plate-camera.js';
 
-// Test the four corners of the dock against the finite rear surface. Use
-// the full play area for the candidate lens, never the reduced canvas
-// height. Otherwise a near-threshold dock can oscillate between layouts.
-export function fitsRearDeck(snapshot,width,height,top){
+// Along either side of the display a ray is affine in screen height.
+// Multiply the near/far and finite deck tests by the positive ray denominator.
+// Their intersection gives the full-width blind strip without pixel readback,
+// a search, or a dependency on the previous frame's compact canvas height.
+export function rearDeckHeight(snapshot,width,height){
   const {cameraBasis:b,rearDeck:deck}=snapshot??{};
-  if(!b || deck?.length!==4 || !(width>0 && height>0 && top>0 && top<height))return false;
+  if(!b || deck?.length!==4 || !(width>0 && height>0))return 0;
   const {eye,projection:p,forward,right,up}=b;
   const sub=(a,b)=>({x:a.x-b.x,y:a.y-b.y,z:a.z-b.z});
   const dot=(a,b)=>a.x*b.x+a.y*b.y+a.z*b.z;
   const across=sub(deck[1],deck[0]),back=sub(deck[3],deck[0]),offset=sub(eye,deck[0]);
   const n={x:across.y*back.z-across.z*back.y,y:across.z*back.x-across.x*back.z,z:across.x*back.y-across.y*back.x};
-  const above=dot(offset,n);
-  if(!(above>0 && dot(offset,back)>0))return false;
-  const ax=dot(across,across),az=dot(back,back);
-  const fx=p.y*height/width;
-  for(const x of [-1,1])for(const y of [-1,1-2*top/height]){
-    const u=(x+p.offsetX)/fx,v=(y+p.offsetY)/p.y;
-    const ray={x:forward.x+u*right.x+v*up.x,y:forward.y+u*right.y+v*up.y,z:forward.z+u*right.z+v*up.z};
-    const depth=-above/dot(n,ray);
-    if(!(depth>=b.near && depth<=b.far))return false;
-    const i=dot(offset,across)+depth*dot(ray,across),j=dot(offset,back)+depth*dot(ray,back);
-    if(!(i>=0 && i<=ax && j>=0 && j<=az))return false;
+  const above=dot(offset,n),ox=dot(offset,across),oz=dot(offset,back);
+  if(!(above>0 && oz>0 && p.y>0 && b.near>0 && b.far>=b.near))return 0;
+  const ax=dot(across,across),az=dot(back,back),fx=p.y*height/width;
+  // s=0 is the bottom edge, s=1 the top edge. All four corners must fit.
+  let span=1;
+  function constrain(value,delta){
+    if(value<0)span=0;
+    else if(delta<0)span=Math.min(span,-value/delta);
   }
-  return true;
+  const slope=2/p.y,dd=-dot(n,up)*slope,di=ox*dd+above*dot(across,up)*slope,dj=oz*dd+above*dot(back,up)*slope;
+  for(const x of [-1,1]){
+    const u=(x+p.offsetX)/fx,v=(p.offsetY-1)/p.y;
+    const ray={x:forward.x+u*right.x+v*up.x,y:forward.y+u*right.y+v*up.y,z:forward.z+u*right.z+v*up.z};
+    const d=-dot(n,ray),i=ox*d+above*dot(ray,across),j=oz*d+above*dot(ray,back);
+    constrain(d-above/b.far,dd);
+    constrain(above/b.near-d,-dd);
+    constrain(i,di);constrain(ax*d-i,ax*dd-di);
+    constrain(j,dj);constrain(az*d-j,az*dd-dj);
+  }
+  return span*height;
+}
+export function fitsRearDeck(snapshot,width,height,top){
+  return top>0 && top<height && rearDeckHeight(snapshot,width,height)>=height-top;
 }
 
 // Use the character's crown and look axes even with the primary camera

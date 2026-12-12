@@ -2,7 +2,7 @@ import {renderingResources} from './rendering-resources.js';
 import {createTraversalScene} from './traversal-scene.js';
 import {EngineLessons} from '../tutorial-catalog.js';
 import {createPinMapFrame} from './pin-map-frame.js';
-import {createDockViews,fitsRearDeck} from './dock-views.js';
+import {createDockViews,rearDeckHeight} from './dock-views.js';
 import {eyeHeading,eyeManeuvers} from './avatar-eye.js';
 import {hasAvatarHudProjection} from './avatar-hud.js';
 import {createPlayTurnClock} from './play-turn-clock.js';
@@ -4175,8 +4175,17 @@ function frame(time) {
       const version=minimapPins.revision,dock=observationMap.parentElement;
       if(dock.getBoundingClientRect){
         const frame=root.getBoundingClientRect(),strip=dock.getBoundingClientRect();
-        const fits=normal>0 && fitsRearDeck(snapshot,frame.width,frame.height,strip.top-frame.top);
+        const available=normal>0?Math.floor(rearDeckHeight(snapshot,frame.width,frame.height)):0;
+        // The user's placed or resized panes keep their saved box. On a stock
+        // dock, grow up from the safe-area inset to the actual vision edge.
+        // Read the unexpanded height independently to avoid resize feedback.
+        const custom=dock.hasAttribute('data-loadout-placed') || dock.hasAttribute('data-loadout-height');
+        const inset=frame.bottom-strip.bottom;
+        const minimum=custom?frame.bottom-strip.top:inset+frame.height*({small:.1,medium:.15,large:.2}[ObservationMap.size]??.1);
+        const fits=available>=minimum;
         if(root.dataset.dockInside!==String(fits))root.dataset.dockInside=String(fits);
+        const band=fits && !custom?available+'px':'';
+        if(root.style.getPropertyValue('--rear-band')!==band)root.style.setProperty('--rear-band',band);
       }
       const panes=ObservationMap.panes.join(','),width=dock.clientWidth,height=dock.clientHeight;
       const last=lastPinSample;

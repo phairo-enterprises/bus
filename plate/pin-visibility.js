@@ -152,20 +152,21 @@ export function createPinVisibilitySelector(T) {
   }
 
   return function select({map, queryGeometry, revisionFor, staticRevisionFor, local, localPortrait,
-      pins = [], localExtent = LOCAL_PIN_REACH, localOpacity = LOCAL_PIN_OPACITY, metrics}) {
+      pins = [], localHologram = false, localExtent = LOCAL_PIN_REACH, localOpacity = LOCAL_PIN_OPACITY, metrics}) {
     const maxReach = pinReachLimit(map);
     const nextBearings = new Map();
     const singlePoint=local?.type==='point' && !pins.some(pin=>pin.enabled!==false);
+    const throughWalls=localHologram && singlePoint;
     if (metrics) Object.assign(metrics, {bearings:0, reusedBearings:0, candidateParts:0, preparedPrimitives:0});
 
     function selectBearing(view, lookX, lookZ, pitch, roll, extent, worldBatches, portraitBatches) {
       const eye = view.position;
       const separatePortraits = !!(portraitBatches && staticRevisionFor);
-      const key = [separatePortraits,eye.x,eye.y,eye.z,lookX,lookZ,pitch,roll,extent].join(',');
+      const key = [separatePortraits,throughWalls,eye.x,eye.y,eye.z,lookX,lookZ,pitch,roll,extent].join(',');
       const cached = nextBearings.get(key) ?? bearings.get(key);
       const sight = separatePortraits ? cached?.sight ?? createVisionVolume(T) : localSight;
       const depth = separatePortraits ? cached?.depth ?? createCanvasEyeOcclusion() : localDepth;
-      sight.update({x:eye.x, y:-eye.y, z:eye.z, lookX, lookZ}, map, undefined, pitch, roll, extent, 0);
+      sight.update({x:eye.x, y:-eye.y, z:eye.z, lookX, lookZ}, throughWalls?{}:map, undefined, pitch, roll, extent, 0);
       const bounds = new T.Box3().setFromPoints(sight.vertices).expandByPoint(sight.origin);
       const parts = Array.from(queryGeometry(bounds, sight.planes)).filter(p =>
         p.material.visible && p.material.opacity > 0 && !(singlePoint && p===localPortrait));
@@ -179,8 +180,8 @@ export function createPinVisibilitySelector(T) {
         let world = cached?.world;
         if (staticRevision == null || cached?.map !== map || cached.staticRevision !== staticRevision) {
           const worldParts = separatePortraits ? parts.filter(p => !p.mesh.portrait) : parts;
-          prepareDepth(sight, depth, worldParts, bounds, eye);
-          world = visibleFragments(sight, depth, worldParts, bounds, eye, metrics);
+          if(!throughWalls)prepareDepth(sight, depth, worldParts, bounds, eye);
+          world = visibleFragments(sight, throughWalls?null:depth, worldParts, bounds, eye, metrics);
         }
         const portraits = separatePortraits
           ? visibleFragments(sight, depth, parts.filter(p => p.mesh.portrait), bounds, eye, metrics) : null;

@@ -1,4 +1,4 @@
-import {PIN_REACH_DEFAULT} from './pin-range.js';
+import {PIN_REACH_DEFAULT,pinReachLimit} from './pin-range.js';
 import {cabinetHologram} from './cabinet-hologram.js';
 import {createPinVisibilitySelector} from './pin-visibility.js';
 import {geometryBounds} from './render-borders.js';
@@ -47,6 +47,9 @@ export function createPinMapFrame(T){
     // Without a placed source the local eye supplies the actual dock image.
     // Keep a pin's dim surroundings and the projection blend independent.
     const unpinned=display?.compact && !pins.some(pin=>pin.enabled!==false);
+    // Use the next wider point-light stop only for the ordinary local map.
+    // Placed pins retain their chosen reach, direction and sight blockers.
+    const localReach=unpinned?Math.min(pinReachLimit(map),2*PIN_REACH_DEFAULT):undefined;
     const extent=display?.compact?16:18;
     const own=display && portrait(localPortraitId,{...local.position,hw:extent,hh:extent,character:true,color:display.actorColor,opacity:1});
     const ownBounds=own && new T.Box3().setFromPoints(own.vertices);
@@ -131,13 +134,13 @@ export function createPinMapFrame(T){
       [...previousQueries.values()].every(query=>read(query.box,query.planes).revision===query.revision);
     if(!unchanged){
       const geometry=select({map,local,localPortrait:own,pins,metrics,
-        localExtent:unpinned?PIN_REACH_DEFAULT:undefined,localOpacity:unpinned?1:undefined,queryGeometry:(box,planes)=>read(box,planes).parts,
+        localExtent:localReach,localHologram:unpinned,localOpacity:unpinned?1:undefined,queryGeometry:(box,planes)=>read(box,planes).parts,
         revisionFor:(box,planes)=>read(box,planes).revision,staticRevisionFor:(box,planes)=>read(box,planes).staticRevision});
       previous={source,geometry,revision:++version};
     }
     previousQueries=queries;
     previousPortraits=portraits;
-    return {geometry:previous.geometry,localReach:unpinned?PIN_REACH_DEFAULT:undefined,revision:previous.revision,candidates:candidateMeshes.size,boundsTested:metrics.boundsTested,admitted:admittedRoots.size,
+    return {geometry:previous.geometry,localReach,revision:previous.revision,candidates:candidateMeshes.size,boundsTested:metrics.boundsTested,admitted:admittedRoots.size,
       prepared:metrics.preparedPrimitives??0,selected:previous.geometry.length,selectionMs:performance.now()-started};
   }
   prepare.allocations=visit=>visit.selection(previousQueries,previous?.geometry,previousPortraits);

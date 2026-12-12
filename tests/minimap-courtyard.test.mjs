@@ -143,7 +143,7 @@ for(const [name,create] of [['WebGL',createPlateRenderer],['Canvas',createFallba
     let path=[];
     const ctx={clearRect(){shapes.length=0;fills=0;},save(){},restore(){},beginPath(){path=[];},closePath(){},clip(){},
       moveTo(x,y){path.push([x,y]);},lineTo(x,y){path.push([x,y]);},ellipse(){},
-      fill(){if(this.globalAlpha>0)fills++;if(this.globalAlpha===1)shapes.push([this.fillStyle,path]);},stroke(){}};
+      fill(){if(this.globalAlpha>0)fills++;if(this.globalAlpha===1 || this.globalAlpha===.42)shapes.push([this.fillStyle,path]);},stroke(){}};
     const dock={dataset:{},clientWidth:836,clientHeight:39};
     const observationMap={hidden:true,style:{},clientWidth:78,clientHeight:39,parentElement:dock,
       getContext:()=>ctx,setAttribute(){},getAttribute(){}};
