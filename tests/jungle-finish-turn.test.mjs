@@ -22,7 +22,8 @@ function approachTo(game,at){
 }
 function driver(t,at,{deferred=false,held=false}={}){
   let callback,link=null;
-  const exits=[],admitted=[],plays=[],load=Promise.withResolvers();
+  const exits=[],admitted=[],plays=[];
+  let load=Promise.withResolvers();
   const maps=[race,deferred?{id:next.id,name:next.name,campaign:next.campaign,chunk:6}:next];
   const game=createPlateGame(null,{maps,loadMap:()=>load.promise,
     requestFrame:fn=>{callback=fn;return 1;},cancelFrame(){},readBudgetPressure:()=>link,
@@ -44,6 +45,8 @@ function driver(t,at,{deferred=false,held=false}={}){
     callback(due);link=null;callback(due+100);
   }
   return {game,exits,admitted,plays,frame:ms=>callback(start+ms),automatic,
+    pressure(ms){link={interval:500};callback(start+ms);link=null;},
+    async reject(){load.reject(Error('offline'));load=Promise.withResolvers();await new Promise(setImmediate);},
     async resolve(){load.resolve(next);await new Promise(setImmediate);}};
 }
 
@@ -187,4 +190,65 @@ test('a fresh Peaks launch sharing a finish download owns the input reset and si
   sim.game.press('right',false);sim.game.press('right');
   sim.game.step();
   assert.ok(sim.game.getState().actor.x>next.spawn[0]);
+});
+for (const delay of [false,true]) {
+  const when=delay?'after a loading frame':'before the next frame';
+  test('a rejected Peaks load '+when+' retires submitted motion and leaves fresh controls available',async t=>{
+    for(const held of [false,true]){
+      const sim=driver(t,996,{deferred:true,held});
+      sim.frame(100);
+      const finish=sim.game.getState();
+      assert.equal(finish.tick,1000);assert.ok(finish.courseLoading);
+      if(delay)sim.frame(110);
+      await sim.reject();
+      sim.frame(125);sim.frame(150);
+      const s=sim.game.getState();
+      assert.equal(s.courseLoading,false);
+      assert.equal(s.mapId,race.id);
+      assert.equal(sim.game.playTurn,null);
+      if(held)assert.ok(s.actor.x>finish.actor.x);
+      else assert.equal(s.actor.x,finish.actor.x);
+      sim.game.press('right',false);sim.game.press('left');
+      sim.frame(200);
+      assert.ok(sim.game.getState().actor.x<s.actor.x);
+      assert.equal(sim.exits.length,1);assert.equal(s.race.bestTicks,1000);
+    }
+  });
+
+  test('another plan after rejection '+when+' starts from current input',async t=>{
+    for(const key of [null,'right','left']){
+      const sim=driver(t,996,{deferred:true});
+      sim.frame(100);
+      if(delay)sim.frame(110);
+      await sim.reject();
+      if(key)sim.game.press(key);
+      sim.pressure(125);
+      assert.ok(sim.game.submitTurn());
+      const move=key==='right'?1:key==='left'?-1:0;
+      assert.equal(sim.game.playTurn.script.x,move);
+      assert.equal(sim.game.playTurn.script.firstMove.x,move);
+      assert.equal(sim.exits.length,1);
+    }
+  });
+}
+test('a released Jungle finish retries after a fast rejection without a second manual turn',async t=>{
+  let wall=10000;
+  t.mock.method(Date,'now',()=>wall);
+  const sim=driver(t,996,{deferred:true}),{game}=sim;
+  sim.frame(100);
+  const exit=game.getState().actor.x;
+  await sim.reject();
+  for(let ms=125;ms<3100;ms+=25){
+    wall=10000+ms-100;
+    sim.frame(ms);
+    assert.equal(game.getState().courseLoading,false);
+  }
+  assert.equal(game.getState().actor.x,exit);
+  assert.equal(game.playTurn,null);
+  wall=13000;sim.frame(3100);
+  assert.ok(game.getState().courseLoading);
+  await sim.resolve();
+  const s=game.getState();
+  assert.deepEqual([s.mapId,s.actor.x,s.mapTick],[next.id,next.spawn[0],0]);
+  assert.deepEqual(sim.exits,[{id:race.id,ticks:1000,bestTicks:1000,gateCount:3,ranked:true}]);
 });

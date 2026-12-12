@@ -878,9 +878,19 @@ export function createPlateGame(canvas, options={}) {
   function near(x,y,radiusX=27,radiusY=48,z=0) {
     return (!map.depthCourse || Math.abs(actor.z-z*scale)<=20*scale) && Math.abs(actor.x-x*scale)<=radiusX*scale && Math.abs(actor.y-y*scale)<=radiusY*scale;
   }
+  function enterSuccessor() {
+    const entered=moveToMap(map.next,true);
+    // A streamed finish can reject before the next frame observes loading.
+    // Retire the finished plan now, leaving actual held controls intact.
+    if(entered && loadingMap && race && finishReported){
+      lastTravel={x:0,z:0,stick:null};
+      if(playClock.state)playClock.reset({sameScene:true});
+    }
+    return entered;
+  }
   function finish() {
     if(finishReported && map.next && failedMap?.id===map.next && Date.now()>=failedMap.retry &&
-      near(...map.exit,32,60))return moveToMap(map.next,true);
+      near(...map.exit,32,60))return enterSuccessor();
     if (!map.exit || finishReported || !near(...map.exit,32,60)) return false;
     if(race?.components && (!actor.grounded || Math.abs(actor.y/scale-map.exit[1])>4 ||
       !map.coins.some((p,i)=>p.component===movement.id && race.found.has(i))))return false;
@@ -897,7 +907,7 @@ export function createPlateGame(canvas, options={}) {
       result={ticks:elapsed,bestTicks:currentRaceBest(),gateCount:race.gateIndex,ranked:race.ranked};
       if(race.components)result.component=movement.id;
     }
-    if (map.next && catalog.has(map.next)) moveToMap(map.next,true);
+    if (map.next && catalog.has(map.next)) enterSuccessor();
     else {
       moveToMap(hubId);
       notice=oldMap.name+' complete';
