@@ -75,3 +75,53 @@ test('axis crossings in every direction keep the same full, partial and clear cl
     assert.equal(depth.blockers(r(-10,0),r(10,0),r(0,8)).length,1);
   }
 });
+
+test('stationary resubmission has fresh public planes, stable late additions and an empty reset',()=>{
+  const depth=createCanvasEyeOcclusion();
+  const sample=()=>depth.blockers(ray(-18,0,20),ray(18,0,20));
+  let previous;
+  for(let frame=0;frame<5;frame++){
+    depth.reset(0,0,0);
+    assert.equal(depth.active,false);
+    assert.deepEqual(sample(),[]);
+    panel(depth,-2,2,-2,2,4);
+    panel(depth,2,4,-2,2,6);
+    panel(depth,-1,1,-1,1,9);
+    const current=sample();
+    assert.deepEqual(current.map(p=>p[0].constant),[-4.0001,-6.0001]);
+    assert.notStrictEqual(current[0],previous);
+    assert.strictEqual(sample()[0],current[0]);
+    if(frame===2){
+      panel(depth,-5,-3,-2,2,7);
+      const late=sample();
+      assert.deepEqual(late.map(p=>p[0].constant),[-4.0001,-6.0001,-7.0001]);
+      assert.strictEqual(late[0],current[0]);
+    }
+    previous=current[0];
+    previous[0].constant=999;
+  }
+  depth.reset(0,0,0);
+  assert.deepEqual(sample(),[]);
+});
+
+test('stationary resubmission checks both registration planes and vertices moved before finish',()=>{
+  const depth=createCanvasEyeOcclusion();
+  function frame(mirror=false,shift=false){
+    depth.reset(0,0,0);
+    const a=point(2,-2,4),b=point(2,2,4),c=point(4,2,4),d=point(4,-2,4);
+    const vertices=[a,b,c,d];
+    if(mirror)for(const p of vertices)p.x=-p.x;
+    depth.add(a,b,c,2,false,d);
+    // Reflection preserves centroid depth. Restoring the coordinates before
+    // finish must not replace the registered planes with the previous set.
+    if(mirror)for(const p of vertices)p.x=-p.x;
+    if(shift)for(const p of vertices)p.x+=100;
+    depth.finish();
+    return depth.blockers(ray(6,0,8),ray(6,1,8));
+  }
+  for(let i=0;i<3;i++)assert.equal(frame(),null);
+  assert.deepEqual(frame(true,false),[]);
+  for(let i=0;i<3;i++)assert.equal(frame(),null);
+  assert.deepEqual(frame(false,true),[]);
+  assert.equal(frame(),null);
+});

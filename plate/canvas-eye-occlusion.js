@@ -88,12 +88,50 @@ export function createCanvasEyeOcclusion(){
   // One frame of double-precision plane coefficients. A block contains the
   // biased cap first, then the edge planes in the original polygon order.
   // Only partial hits need plane objects for the clipping and picking passes.
-  const pending=[],data=[];
+  const pending=[],data=[],materialized=[];
+  let coefficientCount=0,matching=false,indexedFaces=0;
   let serial=0,count=0,clearance=eye;
+  // A stationary eye can reuse the previous complete bin index. Match
+  // coefficients during registration and vertices at finish, since callers
+  // can move geometry between those steps. Never reuse exported plane objects.
+  const maxSnapshot=4*1024*1024/Float64Array.BYTES_PER_ELEMENT;
+  let snapshot,recordedFaces=0,stationary=false,lastX,lastY,lastZ;
+  function sameBatch(){
+    // Each block stores four coefficients per plane including the cap.
+    // Snapshot three coordinates per vertex plus depth and vertex count.
+    const size=coefficientCount/4*3-pending.length;
+    // Later additions in a frame are sorted separately and invalidate reuse.
+    if(count || !stationary || size>maxSnapshot){
+      recordedFaces=0;return false;
+    }
+    let same=matching && recordedFaces===pending.length && coefficientCount===data.length &&
+      Object.is(eye.x,lastX) && Object.is(eye.y,lastY) && Object.is(eye.z,lastZ);
+    if(!snapshot || snapshot.length<size)snapshot=new Float64Array(size);
+    let index=0;
+    for(const {vertices,depth} of pending){
+      if(same && (!Object.is(snapshot[index],depth)||snapshot[index+1]!==vertices.length))same=false;
+      snapshot[index++]=depth;snapshot[index++]=vertices.length;
+      for(const p of vertices){
+        if(same && (!Object.is(snapshot[index],p.x)||!Object.is(snapshot[index+1],p.y)||!Object.is(snapshot[index+2],p.z)))same=false;
+        snapshot[index++]=p.x;snapshot[index++]=p.y;snapshot[index++]=p.z;
+      }
+    }
+    lastX=eye.x;lastY=eye.y;lastZ=eye.z;recordedFaces=pending.length;
+    return same;
+  }
   function reset(x,y,z,bodyCenter=eye){
+    stationary=Object.is(x,eye.x) && Object.is(y,eye.y) && Object.is(z,eye.z) && !pending.length;
+    matching=stationary && recordedFaces>0 && count>0;
+    indexedFaces=matching?count:0;
+    if(matching){
+      for(const item of materialized)item.planes=null;
+    }else{
+      data.length=0;snapshot=undefined;
+      for(const bin of bins)bin.length=0;
+    }
+    materialized.length=0;
     clearance=bodyCenter;
-    Object.assign(eye,{x,y,z});count=0;pending.length=0;data.length=0;
-    for(const bin of bins)bin.length=0;
+    Object.assign(eye,{x,y,z});count=0;pending.length=0;coefficientCount=0;
   }
   const relative=p=>[p.x-eye.x,p.y-eye.y,p.z-eye.z];
   const boxSides=['x','y','z'].flatMap(axis=>[
@@ -133,23 +171,35 @@ export function createCanvasEyeOcclusion(){
     if(Math.abs(dist)<1e-7 || (side!==2 && (side===0)!==(mirrored?dist<0:dist>0)))return;
     const ax=(a.x+b.x+c.x)/3-eye.x,ay=(a.y+b.y+c.y)/3-eye.y,az=(a.z+b.z+c.z)/3-eye.z;
     // Keep the original plane orientation and bias, including mirrored faces.
-    const start=data.length,behind={x:2*a.x-eye.x,y:2*a.y-eye.y,z:2*a.z-eye.z};
+    const start=coefficientCount,behind={x:2*a.x-eye.x,y:2*a.y-eye.y,z:2*a.z-eye.z};
     if(!appendPlane(n,a,behind,bias))return;
     const length=vertices.length;
     for(let i=0;i<length;i++){
       const edge=normal(eye,vertices[i],vertices[(i+1)%length]);
       if(!appendPlane(edge,eye,vertices[(i+2)%length])){
-        data.length=start;return;
+        coefficientCount=start;
+        if(!matching)data.length=start;
+        return;
       }
     }
-    pending.push({vertices,depth:ax*ax+ay*ay+az*az,start,end:data.length,seen:0,planes:null});
+    pending.push({vertices,depth:ax*ax+ay*ay+az*az,start,end:coefficientCount,seen:0,planes:null});
   }
   function appendPlane(n,p,toward,offset=0){
     const magnitude=Math.hypot(n.x,n.y,n.z);
     if(!magnitude)return false;
     const scale=(facing(n,p,toward)<0?-1:1)/magnitude;
     const x=n.x*scale,y=n.y*scale,z=n.z*scale;
-    data.push(x,y,z,-x*p.x-y*p.y-z*p.z-offset);
+    const d=-x*p.x-y*p.y-z*p.z-offset;
+    // The first changed plane ends the matching prefix. Keep the earlier
+    // coefficients verbatim and append the rest in submission order.
+    if(matching){
+      if(Object.is(data[coefficientCount],x) && Object.is(data[coefficientCount+1],y) &&
+        Object.is(data[coefficientCount+2],z) && Object.is(data[coefficientCount+3],d)){
+        coefficientCount+=4;return true;
+      }
+      data.length=coefficientCount;matching=false;
+    }
+    coefficientCount=data.push(x,y,z,d);
     return true;
   }
   // Registration asks only about complete coverage by a single blocker.
@@ -182,6 +232,13 @@ export function createCanvasEyeOcclusion(){
   }
   function finish(){
     if(!pending.length)return;
+    const reuse=sameBatch();
+    data.length=coefficientCount;
+    if(reuse){
+      count=indexedFaces;pending.length=0;matching=false;return;
+    }
+    matching=false;
+    if(!count && indexedFaces)for(const bin of bins)bin.length=0;
     pending.sort((a,b)=>a.depth-b.depth);
     for(const blocker of pending){
       const v=blocker.vertices;
@@ -201,6 +258,7 @@ export function createCanvasEyeOcclusion(){
         result.push({normal:{x:data[i],y:data[i+1],z:data[i+2]},constant:data[i+3]});
       }
       item.planes=result;
+      if(recordedFaces)materialized.push(item);
     }
     return item.planes;
   }
