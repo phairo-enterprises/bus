@@ -44,7 +44,7 @@ export function createStrawmanRoom(browser=globalThis,pinStore=createPinStore(br
   let identity=null,room=null,host=false,note='',version=0,output='',joined=false;
   let members=new Map(),poses=new Map(),transcript=[],pins=[],current=null,previous='',nextPose=0;
   let origin=null,sampledTick,settle=false,motion;
-  const sample={scope:null};
+  const sample={scope:null},standing={map:null,x:0,y:0,z:0};
   const links=new Map(),storage=()=>browser.localStorage;
   let visibleCache=null,historyReady=Promise.resolve();
   const blocked=id=>storage().getItem(prefix+'blocked.'+id)==='1';
@@ -80,7 +80,7 @@ export function createStrawmanRoom(browser=globalThis,pinStore=createPinStore(br
     browser.removeEventListener?.('storage',observeStorage);
     for(const link of [...links.values()])closeLink(link);
     identity=room=current=null;host=joined=false;output=note=previous='';nextPose=0;
-    origin=null;sampledTick=motion=undefined;settle=false;sample.scope=null;
+    origin=null;sampledTick=motion=undefined;settle=false;sample.scope=standing.map=null;
     members.clear();poses.clear();pins=[];transcript=[];visibleCache=null;version++;
   }
   function begin(device,id,isHost){
@@ -106,8 +106,8 @@ export function createStrawmanRoom(browser=globalThis,pinStore=createPinStore(br
     if(event.kind==='pin'){
       if(pins.some(p=>p.key===event.key && p.author.id===author.id))return false;
       if(pins.length>=128 || pins.filter(p=>p.author.id===author.id).length>=32)throw Error('Room pin capacity reached.');
-      const owner=identity,entry=await pinStore.add(room,{...event,author});
-      if(owner!==identity||blocked(author.id)||pins.some(p=>p.key===entry.key&&p.author.id===author.id))return false;
+      const activePins=pins,entry=await pinStore.add(room,{...event,author});
+      if(activePins!==pins||blocked(author.id)||pins.some(p=>p.key===entry.key&&p.author.id===author.id))return false;
       pins.push(entry);visibleCache=null;
     }else{
       if(transcript.some(p=>p.key===event.key && p.author.id===author.id))return false;
@@ -237,11 +237,13 @@ export function createStrawmanRoom(browser=globalThis,pinStore=createPinStore(br
   }
   async function publish(kind,text){
     if(!joined)throw Error('Connect to a room first.');
-    const event=readEvent({kind,key:browser.crypto.randomUUID(),text,pose:current});
+    const event=readEvent({kind,key:browser.crypto.randomUUID(),text,pose:standing});
     if(!event)throw Error(kind==='pin'?'Enter a short pin label while standing in the game.':'Enter a message of 1–400 characters.');
-    const signer=identity,author=own();
+    // A device may leave and rejoin with the very same signer. The pin
+    // collection belongs to one room session and is replaced on leave.
+    const signer=identity,author=own(),activePins=pins;
     event.publicKey=signer.publicKey;event.proof=await signer.sign(eventFields(room,author,event));
-    if(identity!==signer||!joined)throw Error('Room closed before the post was sent.');
+    if(activePins!==pins||!joined)throw Error('Room closed before the post was sent.');
     if(host){if(await addEvent(author,event))fan({type:'event',from:author.id,event});}
     else if(!send([...links.values()][0],{type:'event',event}))throw Error('Room connection is busy.');
   }
@@ -267,13 +269,18 @@ export function createStrawmanRoom(browser=globalThis,pinStore=createPinStore(br
     if(!room)return state;
     const time=browser.performance.now();
     const actor=state.mode==='play' && scope?state.actor:null;
+    // Pin placement follows the measured local frame, including transfers
+    // between interiors, independently of the sparse broadcast schedule.
+    standing.map=actor?scope:null;
+    if(actor){
+      standing.x=Math.round(actor.x);standing.y=Math.round(actor.y);standing.z=Math.round(actor.z);
+    }
     if(!actor || sample.scope!==scope)sample.scope=null;
     if(time>=nextPose){
       nextPose=time+intervalMs;
       origin??=time;
       const last=current;
-      const p=actor?{map:scope,x:Math.round(actor.x),y:Math.round(actor.y),z:Math.round(actor.z)}:null;
-      current=isPose(p)?p:null;
+      current=isPose(standing)?copyPose(standing):null;
       const key=JSON.stringify(current);
       // One final stationary observation closes a moving sequence. Remaining
       // still costs no periodic traffic. Older clients ignore motion.
@@ -285,7 +292,7 @@ export function createStrawmanRoom(browser=globalThis,pinStore=createPinStore(br
           motion=readMotion([Math.round((actor.x-sample.x)*intervalMs/elapsed),
             Math.round((actor.z-sample.z)*intervalMs/elapsed)]);
         }
-        settle=Boolean(current && last?.map===scope && (last.x!==p.x || last.y!==p.y || last.z!==p.z));
+        settle=Boolean(current && last?.map===scope && (last.x!==current.x || last.y!==current.y || last.z!==current.z));
         previous=key;
         sampledTick=ticks(time-origin);
         fan({type:'pose',from:identity.id,pose:current,sampledTick,motion});

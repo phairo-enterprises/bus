@@ -243,3 +243,87 @@ test('four invite seats relay presence, append pins and chat, and retain blocks 
   await restart.accept(joined);
   assert.equal(returning.state().pins[0].text,'Start point');
 });
+
+test('a pin uses the latest local position between room reports, with the current interior and no extra pose traffic',async t=>{
+  const devices=await Promise.all(['Owner','Runner'].map(device)),sent=[];
+  const net=directNetwork(data=>{const packet=JSON.parse(data);if(packet.type==='pose')sent.push(packet);return data;});
+  let now=0;
+  const [host,guest]=devices.map(()=>{
+    const b=browser(net);b.performance={now:()=>now};return createStrawmanRoom(b,b.pinStore);
+  });
+  t.after(()=>{guest.leave();host.leave();});
+  await host.accept(await guest.answer(devices[1],await host.invite(devices[0])));
+  const scene={mode:'play',mapId:'court',actor:{x:0,y:10,z:1}};
+  guest.view(scene);await new Promise(setImmediate);
+  now=120;scene.actor.x=94.8;scene.actor.z=-21.4;
+  guest.view(scene,'court/gate');
+  // A caller can reuse the same actor object between redraws.
+  scene.actor.x=999;
+  const posting=guest.publish('pin','Gate');
+  now=210;guest.view(scene,'court/next');
+  await posting;
+  for(let n=0;n<100 && !guest.state().pins.length;n++)await new Promise(resolve=>setTimeout(resolve,4));
+  assert.equal(sent.length,1);
+  assert.equal(host.prediction(devices[1].id).fields.x.value,0);
+  for(const r of [host,guest]){
+    const pin=r.state().pins[0];
+    assert.deepEqual(pin.pose,{map:'court/gate',x:95,y:10,z:-21});
+    assert.ok(await verifiedPost({crypto},devices[0].id,pin.author,pin));
+  }
+});
+
+test('an unmounted, demo or invalid pose cannot reuse a previous pin location',async t=>{
+  const d=await device('Owner'),b=browser(directNetwork());
+  let now=0;b.performance={now:()=>now};
+  const room=createStrawmanRoom(b,b.pinStore);
+  t.after(()=>room.leave());
+  await room.invite(d);
+  const scene={mode:'play',mapId:'court',actor:{x:20,y:10,z:40}};
+  room.view(scene);
+  for(const [s,scope] of [[scene,null],[{...scene,mode:'title'},'court'],[{...scene,actor:{...scene.actor,x:NaN}},'court']]){
+    now+=60;room.view(s,scope);
+    await assert.rejects(room.publish('pin','Stale'),/standing/);
+  }
+  now+=60;room.view(scene);await room.publish('pin','Valid');
+  assert.equal(room.state().pins.length,1);
+  room.leave();await room.invite(d);
+  await assert.rejects(room.publish('pin','Before first view'),/standing/);
+});
+
+test('a signed post still awaiting completion belongs only to the room session that requested it',async t=>{
+  const [one,two,guest]=await Promise.all(['First','Next','Guest'].map(device));
+  const events=[],net=directNetwork(data=>{if(JSON.parse(data).type==='event')events.push(data);return data;});
+  const rooms=[one,two,guest].map(()=>{const b=browser(net);return createStrawmanRoom(b,b.pinStore);});
+  t.after(()=>rooms.forEach(r=>r.leave()));
+  const [first,next,visitor]=rooms;
+  await first.accept(await visitor.answer(guest,await first.invite(one)));
+  const before=guest.sign,gate=Promise.withResolvers();
+  guest.sign=async fields=>{await gate.promise;return before(fields);};
+  const pending=visitor.publish('chat','First room only');
+  guest.sign=before;visitor.leave();
+  await next.accept(await visitor.answer(guest,await next.invite(two)));
+  gate.resolve();
+  await assert.rejects(pending,/closed/);
+  await new Promise(setImmediate);
+  assert.equal(events.length,0);
+  assert.equal(next.state().transcript.length,0);
+});
+test('closing the room while a pin is being saved cannot insert it into a later room',{timeout:3000},async t=>{
+  const [one,two,guest]=await Promise.all(['One','Two','Guest'].map(device));
+  const net=directNetwork(),writing=Promise.withResolvers(),finish=Promise.withResolvers();
+  const rooms=[one,two,guest].map((d,i)=>{
+    const b=browser(net);
+    if(i===2)b.pinStore.add=async (room,pin)=>{writing.resolve();await finish.promise;return {...pin,room};};
+    return createStrawmanRoom(b,b.pinStore);
+  });
+  t.after(()=>{finish.resolve();rooms.forEach(r=>r.leave());});
+  const [first,next,visitor]=rooms;
+  await first.accept(await visitor.answer(guest,await first.invite(one)));
+  first.view({mode:'play',mapId:'court',actor:{x:10,y:10,z:10}});
+  await first.publish('pin','First room only');
+  await writing.promise;
+  visitor.leave();await next.accept(await visitor.answer(guest,await next.invite(two)));
+  finish.resolve();await new Promise(setImmediate);
+  assert.equal(visitor.state().room,two.id);
+  assert.equal(visitor.state().pins.length,0);
+});
