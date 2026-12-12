@@ -1271,11 +1271,13 @@ export function createPlateGame(canvas, options={}) {
       if(usesPressureTurns(map))options.onTurnPlayback?.(playClock.state);
     }
     const initialArrival=arrival;
+    const initialRaceMap=controller==='play' && map.campaign==='Rat Race'?map:null;
     for(let i=0;i<count;i++){
       const priorTick=tick;
       oneTick(Boolean(playbackScript));
-      // A finish can reset the turn without changing the arrival counter.
-      if(playbackScript && playClock.state?.script!==playbackScript)break;
+      // A warm finish can change maps without changing arrival. Let the
+      // board release the old controls before any tick on the new course.
+      if(initialRaceMap && map!==initialRaceMap)break;
       if(playbackScript && priorTick===tick){playClock.defer(count-i);break;}
       if(playbackScript && initialArrival!==arrival){playClock.reset();break;}
     }

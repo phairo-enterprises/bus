@@ -12,6 +12,14 @@ const approach=[
   [2,24],[0,45],[2,40],[6,1],[2,18],[0,44],[2,40],[6,1],[2,19],
   [0,50],[2,39],[6,1],[2,24],[0,51],[2,40],[6,1],[2,18],[0,57]
 ];
+function approachTo(game,at){
+  for(const [mask,n] of [...approach,[2,26]]){
+    const remaining=at-game.getState().tick;if(!remaining)break;
+    game.press('right',!!(mask&2));game.press('jump',!!(mask&4));
+    game.step(Math.min(n,remaining));
+  }
+  game.press('right',false);game.press('jump',false);
+}
 function driver(t,at,{deferred=false,held=false}={}){
   let callback,link=null;
   const exits=[],admitted=[],plays=[],load=Promise.withResolvers();
@@ -21,12 +29,7 @@ function driver(t,at,{deferred=false,held=false}={}){
     onTurnPlayback:turn=>plays.push(turn.remaining),onExit:(id,result)=>exits.push({id,...result})});
   t.after(()=>game.destroy());
   game.start({mode:'play',mapId:race.id});
-  for(const [mask,n] of [...approach,[2,26]]){
-    const remaining=at-game.getState().tick;if(!remaining)break;
-    game.press('right',!!(mask&2));game.press('jump',!!(mask&4));
-    game.step(Math.min(n,remaining));
-  }
-  game.press('right',false);game.press('jump',false);
+  approachTo(game,at);
   game.setLocalStepAdmission((map,pose,tick)=>{admitted.push([map.id,tick]);return true;});
   callback(0);link={waiting:true,interval:500};callback(25);
   game.configureTurn({size:500,automatic:false});game.press('right');
@@ -144,4 +147,28 @@ test('restarting the current race releases the submitted script at the new start
   assert.equal(sim.game.playTurn,null);
   sim.frame(200);
   assert.equal(sim.game.getState().actor.x,race.spawn[0]);
+});
+test('a live frame stops at the Jungle finish before the board releases the old controls',t=>{
+  for(const hz of [60,40,10]){
+    const exits=[],arrivals=[];
+    let frame,pressure;
+    const game=createPlateGame(null,{maps:[race,next],requestFrame:f=>{frame=f;return 1;},
+      cancelFrame(){},onExit:(id,result)=>exits.push({id,...result}),readBudgetPressure:()=>pressure,
+      onChange(state){
+        if(state.mapId!==next.id || arrivals.length)return;
+        arrivals.push([state.tick,state.mapTick,state.actor.x]);
+        game.clearInput();
+      }});
+    t.after(()=>game.destroy());
+    game.start({mode:'play',mapId:race.id});
+    approachTo(game,974);
+    game.press('right');
+    for(let i=0;i<=hz && !exits.length;i++)frame(i*1000/hz);
+    assert.deepEqual(exits,[{id:race.id,ticks:1000,bestTicks:1000,ranked:true,gateCount:3}]);
+    assert.deepEqual(arrivals,[[1000,0,next.spawn[0]]],hz+' Hz');
+    pressure={interval:500};frame(1000);pressure=null;
+    const at=game.playTurn.nextAt;
+    frame(at);frame(at+100);
+    assert.equal(game.getState().actor.x,next.spawn[0]);
+  }
 });
