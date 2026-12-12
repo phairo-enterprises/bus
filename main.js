@@ -111,7 +111,8 @@ function setShellLaunched(launched) {
         }
         if (document.body.classList.contains('loading-game')) return;
         document.body.classList.add('loading-game');
-        setEntryStatus('Loading World’s Fastest…');
+        // Keep the entrance in place. A retry clears only the previous error.
+        if (status.textContent) setEntryStatus('');
         try {
             gameModule ??= mountGame();
             await gameModule;
@@ -134,11 +135,22 @@ function setShellLaunched(launched) {
         }
     }
 
-    if (player && window.maxAndroid?.directCar && location.origin === 'https://appassets.androidplatform.net') {
-        import('/plate/live-car.js').then(({mountCarEntry}) => mountCarEntry(window, () => {
-            pendingCarEntry = true;
-            enter();
-        })).catch(() => setEntryStatus('Live car connection unavailable.'));
+    // The Android host transfers a port to the loaded top-level title. The
+    // same website in a regular browser never receives a native capability.
+    if (player && window === window.top && location.origin === 'https://backupstrats.com' &&
+        (location.pathname === '/' || location.pathname === '/index.html')) {
+        window.addEventListener('message', function connectAndroid(event) {
+            if (!event.isTrusted || event.source !== null || event.data !== 'max.android.v1' ||
+                event.ports?.length !== 1) return;
+            window.removeEventListener('message', connectAndroid);
+            import('/plate/live-car.js').then(({acceptAndroidPort, mountCarEntry}) => {
+                if (!acceptAndroidPort(window, event)) return;
+                mountCarEntry(window, () => {
+                    pendingCarEntry = true;
+                    enter();
+                });
+            }).catch(error => console.error('Android connection unavailable.', error));
+        });
     }
     if (immersionPrompt) {
         if (window.rememberTitlePlay) immersionPrompt.removeEventListener('click', window.rememberTitlePlay);

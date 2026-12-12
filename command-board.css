@@ -26,7 +26,7 @@
   z-index: 20;
   box-sizing: border-box;
   color: #e3eeea;
-  font: 500 14px/1.25 system-ui, sans-serif;
+  font: 500 14px/1.25 monospace;
   text-align: left;
   user-select: none;
   -webkit-user-select: none;
@@ -145,7 +145,7 @@
   display: block;
   max-width: 100%;
   color: #f1f5f3;
-  font: 500 10.5px/1.1 system-ui, sans-serif;
+  font: 500 10.5px/1.1 monospace;
   white-space: normal;
   overflow-wrap: normal;
   word-break: normal;
@@ -194,7 +194,7 @@
   .cb-key[data-command="play.use"] .cb-key-name { --cb-caption-size: 0px; --cb-icon: "Use"; }
   .command-board .cb-key .cb-key-name::after {
     content: var(--cb-icon, none);
-    font: 600 11px/1 system-ui, sans-serif;
+    font: 600 11px/1 monospace;
   }
   .command-board .cb-key[data-command="board.search"] .cb-key-name::after {
     display: block;
@@ -247,7 +247,7 @@
 }
 .cb-layout-editor {
   position: absolute; inset: 0; z-index: 94; overflow: hidden; pointer-events: auto;
-  background: rgb(8 18 36 / 93%); font: 13px/1.3 system-ui,sans-serif; color:#e8fff6;
+  background: rgb(8 18 36 / 93%); font: 13px/1.3 monospace; color:#e8fff6;
 }
 .cb-layout-stage { position: absolute; inset: 0; overflow: hidden; }
 .cb-layout-readout {
@@ -257,7 +257,7 @@
 }
 .cb-layout-control {
   margin:0; box-sizing:border-box; border:1px solid #729f8b; border-radius:4px;
-  background:#182e26ed; color:#e2faed; cursor:grab; font:600 12px/1.15 system-ui,sans-serif;
+  background:#182e26ed; color:#e2faed; cursor:grab; font:600 12px/1.15 monospace;
   user-select:none; -webkit-user-select:none; overflow:hidden;
 }
 .cb-layout-control[data-off] { opacity:.6; border-style:dashed; }
@@ -309,7 +309,7 @@
 .cb-widgets .cb-widget-face{pointer-events:auto}
 .cb-layout-stage .cb-widget-face{pointer-events:none}
 .cb-widget-face kbd{font:600 clamp(9px,36cqmin,24px)/1 "Locus Bitmap",monospace;white-space:nowrap;color:#99fcfa}
-.cb-widget-face .cb-key-name{font:500 clamp(9px,16cqmin,16px)/1.1 system-ui;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.cb-widget-face .cb-key-name{font:500 clamp(9px,16cqmin,16px)/1.1 monospace;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
 @container widget-key (max-height:35px) or (max-width:42px){.cb-widget-face .cb-key-name{display:none}}
 @container widget-key (max-height:20px){.cb-widget-face kbd{font-size:10px}}
 :root .cb-widgets .cb-widget-face:is([data-physical],[data-held],:active,[aria-pressed=true]){

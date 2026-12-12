@@ -1,5 +1,5 @@
 .world-speech{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:2}
-.world-speech span{position:absolute;transform:translate(-50%,-100%);max-width:min(22rem,65vw);padding:.3rem .65rem;border-radius:.4rem;background:#151326ed;color:#fff;font:500 1rem/1.3 system-ui;white-space:pre-wrap;overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3}
+.world-speech span{position:absolute;transform:translate(-50%,-100%);max-width:min(22rem,65vw);padding:.3rem .65rem;border-radius:.4rem;background:#151326ed;color:#fff;font:500 1rem/1.3 monospace;white-space:pre-wrap;overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3}
 .world-chat-panel{display:grid;gap:.65rem}
 .world-chat-panel ol{max-height:min(37vh,16rem);overflow:auto;padding:.25rem .8rem;list-style:none}
 .world-chat-panel li{overflow-wrap:anywhere;padding:.25rem 0}
@@ -33,7 +33,7 @@ body #plate #panel.text-world-dialog {
   border:1px solid #41626e;
   background:#0a181f;
   color:#d5eaed;
-  font:1rem/1.5 system-ui,sans-serif;
+  font:1rem/1.5 monospace;
   overscroll-behavior:contain;
 }
 body #plate #panel.text-world-dialog::backdrop {background:#071219;}

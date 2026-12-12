@@ -1,0 +1,37 @@
+name: Windows WebView2 shell
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [gh-pages]
+    paths:
+      - 'local-world/desktop/**'
+      - 'local-world/package.ps1'
+      - '.github/workflows/windows-shell.yml'
+  pull_request:
+    branches: [gh-pages]
+    paths:
+      - 'local-world/desktop/**'
+      - 'local-world/package.ps1'
+      - '.github/workflows/windows-shell.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  windows-shell:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Compile and inspect the production shell
+        shell: pwsh
+        run: |
+          ./local-world/package.ps1 -Archive "$env:RUNNER_TEMP/MAX-Windows.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MAX-Windows
+          path: ${{ runner.temp }}/MAX-Windows.zip
+          if-no-files-found: error

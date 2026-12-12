@@ -153,3 +153,25 @@ test('an active compatibility worker reporting the current release needs no seco
   const service={controller:worker,getRegistration:async()=>({active:worker}),register(){assert.fail('redundant install');}};
   await boot(service).ready;
 });
+
+test('Android and Windows recheck the hosted release and reuse a matching worker',async()=>{
+  for(const api of [{maxAndroid:{directCar:true}},{chrome:{webview:{}}}]){
+    const sent=[],worker={scriptURL:'https://backupstrats.com/map-stream-worker.js?release='+marker,postMessage:value=>sent.push(value)};
+    const service={controller:worker,getRegistration:async()=>({active:worker}),register:assert.fail};
+    const run=boot(service,{pageOverrides:{location:new URL('https://backupstrats.com/'),...api}});
+    await run.ready;
+    assert.deepEqual(run.requests,['https://backupstrats.com/map-stream-version.js?release-check=marker-probe']);
+    assert.deepEqual(sent,['map-stream:prepare-offline']);
+  }
+});
+
+test('the worker leaves private Android previews to the device',async()=>{
+  const worker=await readFile(new URL('../map-stream-worker.js',import.meta.url),'utf8');
+  const listeners={};
+  const self={location:new URL('https://backupstrats.com/map-stream-worker.js'),
+    addEventListener:(name,callback)=>{listeners[name]=callback;}};
+  runInNewContext(worker.replace(/^import .*?;\r?\n/,''),{self,URL,btoa});
+  for(const path of ['/__android/atlas/12.jpg','/__android/preview/9.png']){
+    listeners.fetch({request:new Request(new URL(path,self.location)),respondWith:assert.fail});
+  }
+});

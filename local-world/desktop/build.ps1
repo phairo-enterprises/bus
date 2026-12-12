@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$Destination, [string]$SdkPackage)
+param([Parameter(Mandatory)][string]$Destination, [string]$SdkPackage, [switch]$Benchmark)
 $ErrorActionPreference = 'Stop'
 $target = [IO.Path]::GetFullPath($Destination)
 New-Item -ItemType Directory -Force $target | Out-Null
@@ -18,7 +18,7 @@ try {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $zip = [IO.Compression.ZipFile]::OpenRead([IO.Path]::GetFullPath($SdkPackage))
     try {
-        $licenses = New-Item -ItemType Directory -Force (Join-Path $target 'local-world/licenses')
+        $licenses = New-Item -ItemType Directory -Force (Join-Path $target 'licenses')
         foreach ($library in @('Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll')) {
             [IO.Compression.ZipFileExtensions]::ExtractToFile($zip.GetEntry("lib/net462/$library"),(Join-Path $target $library),$true)
         }
@@ -30,17 +30,14 @@ try {
     $compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
     $refs = @('Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll') | ForEach-Object { '/reference:'+(Join-Path $target $_) }
     $exe = Join-Path $target 'World Desktop.exe'
-    & $compiler /nologo /target:winexe /platform:x64 /optimize+ "/out:$exe" @refs /reference:System.Windows.Forms.dll /reference:System.Drawing.dll (Join-Path $PSScriptRoot 'Desktop.cs')
+    $flags = @()
+    if ($Benchmark) { $flags += '/define:MAX_BENCHMARK' }
+    & $compiler /nologo /target:winexe /platform:x64 /optimize+ "/out:$exe" @refs @flags /reference:System.Windows.Forms.dll /reference:System.Drawing.dll (Join-Path $PSScriptRoot 'Desktop.cs')
     if ($LASTEXITCODE -ne 0) { throw 'Compiling the Windows host failed.' }
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Benchmark Windows.cmd') -Destination $target -Force
-    foreach ($resolution in @('4K','8K')) {
-        $launcher = Join-Path $target ("Initiate Immersion " + $resolution + ".cmd")
-        $command = 'start "" "%~dp0World Desktop.exe" --' + $resolution.ToLowerInvariant()
-        [IO.File]::WriteAllLines($launcher, @('@echo off', $command), [Text.Encoding]::ASCII)
-    }
-    $scripts = New-Item -ItemType Directory -Force (Join-Path $target 'local-world/desktop')
-    foreach ($name in @('server-bridge.mjs','benchmark.js')) {
-        Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $scripts.FullName -Force
+    if ($Benchmark) {
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Benchmark Windows.cmd') -Destination $target -Force
+        $scripts = New-Item -ItemType Directory -Force (Join-Path $target 'local-world/desktop')
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'benchmark.js') -Destination $scripts.FullName -Force
     }
 } finally {
     # Only the uniquely created stage and its optional downloaded package are owned here.

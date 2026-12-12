@@ -2,12 +2,42 @@ import {deliverCommaInput,latestCommaInput,verifiedCommaInput} from './comma-inp
 
 // One input path for the title and mounted game. Only an advancing observation
 // can renew the live interval. Stored drives never enter this clock.
-const lifetime=1500,feeds=new WeakMap();
+const lifetime=1500,feeds=new WeakMap(),phones=new WeakMap();
+
+// WebView.postWebMessage transfers a port from native code to the top-level
+// document. No UA flag, URL parameter or public window property grants access.
+export function acceptAndroidPort(browser,event){
+  if(browser!==browser.top || browser.location.origin!=='https://backupstrats.com' ||
+     !['/','/index.html'].includes(browser.location.pathname) || browser.maxAndroid ||
+     !event.isTrusted || event.source!==null || event.data!=='max.android.v1' || event.ports?.length!==1)return false;
+  const [port]=event.ports;
+  let current={recorder:{},atlas:{}};
+  const bridge=Object.freeze({
+    directCar:true,
+    get state(){return current;},
+    send(action,args={}){port.postMessage(JSON.stringify({action,args}));}
+  });
+  port.onmessage=({data})=>{
+    const next=JSON.parse(data);
+    if(next.car){
+      browser.dispatchEvent(new CustomEvent('max-android-car',{detail:next.car}));
+      return;
+    }
+    current={...current,...next};
+    browser.dispatchEvent(new CustomEvent('max-android-state',{detail:current}));
+  };
+  Object.defineProperty(browser,'maxAndroid',{value:bridge});
+  phones.set(browser,bridge);
+  port.postMessage('ready');
+  // A fast Initiate press can mount the game before onPageFinished.
+  feeds.get(browser)?.connect();
+  return true;
+}
+
 export function watchLiveCar(browser,initial={}){
-  if(feeds.has(browser))return feeds.get(browser);
+  if(feeds.has(browser))return feeds.get(browser).feed;
   const doc=browser.document,now=()=>browser.Date?.now()??Date.now();
-  const native=browser===browser.top && browser.location.origin==='https://appassets.androidplatform.net'
-    && browser.maxAndroid?.directCar===true ? browser.maxAndroid : null;
+  let native=null;
   let enabled=initial.enabled!==false,details=initial.details===true;
   let input=null,last=null,state='idle',timer,expiry=0,cursor=null;
   const signal=()=>doc.dispatchEvent(new Event('max-car-state'));
@@ -51,7 +81,9 @@ export function watchLiveCar(browser,initial={}){
     enabled=next;details=more;configure();
   });
   doc.addEventListener('visibilitychange',configure);
-  if(native){
+  function connect(){
+    if(native || !phones.has(browser))return;
+    native=phones.get(browser);
     browser.addEventListener('max-android-car',({detail:data})=>{
       if(!enabled || doc.hidden)return;
       if(data?.state!=='frame'){
@@ -69,6 +101,7 @@ export function watchLiveCar(browser,initial={}){
         deliverCommaInput(doc,{...result.input,observedAtMs:data.observedAtMs});
       }catch{stale('stale');}
     });
+    configure();
   }
   const feed={
     get state(){return state;},
@@ -80,8 +113,9 @@ export function watchLiveCar(browser,initial={}){
     get active(){return enabled;},
     authorize(){native?.send('car.permission');}
   };
-  feeds.set(browser,feed);
-  configure();
+  feeds.set(browser,{feed,connect});
+  if(phones.has(browser))connect();
+  else configure();
   return feed;
 }
 
@@ -96,7 +130,7 @@ export function carSignalText(state){
   }
 }
 
-// The signed Android title can receive an observation before the engine loads.
+// The Android-hosted title can receive an observation before the engine loads.
 // Keep normal web visits free of local-network probes and startup work.
 export function mountCarEntry(browser,enter){
   const doc=browser.document;

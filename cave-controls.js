@@ -2,7 +2,11 @@
 (() => {
 const immersionEntry = document.body.classList.contains('immersive-entry');
 const caveCanvas = document.getElementById('nexus-canvas');
-const desktop = immersionEntry && [0,2160,4320].includes(window.maxDesktopIntroHeight);
+// A presentation hint only. The fragment never grants a native capability.
+const desktopHint = window === window.top && location.origin === 'https://backupstrats.com' &&
+    location.pathname === '/' && /^#max-desktop=(0|2160|4320)$/.exec(location.hash);
+const desktopHeight = desktopHint ? Number(desktopHint[1]) : window.maxDesktopIntroHeight;
+const desktop = immersionEntry && [0,2160,4320].includes(desktopHeight);
 let pageSuspended = false;
 let caveBoard;
 const isActive = () => (immersionEntry ? !document.body.classList.contains('paused') : document.body.classList.contains('launched')) &&
@@ -233,7 +237,7 @@ const scene = new THREE.Scene();
         if (desktop) {
             // Loading the optional desktop pass never holds up a Play press.
             import('./plate/desktop-immersion.js').then(({createDesktopImmersion}) => {
-                entrance = createDesktopImmersion(THREE, renderer, camera, artifacts, window.maxDesktopIntroHeight);
+                entrance = createDesktopImmersion(THREE, renderer, camera, artifacts, desktopHeight);
                 caveCanvas.addEventListener('webglcontextrestored', () => {
                     if (isActive()) onWindowResize();
                     else entrance.suspend();

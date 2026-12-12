@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {watchLiveCar,mountCarEntry,carSignalText} from '../plate/live-car.js';
+import {acceptAndroidPort,watchLiveCar,mountCarEntry,carSignalText} from '../plate/live-car.js';
 import {discoverPairedCar} from '../plate/pass-app-connection.js';
 
-const android='https://appassets.androidplatform.net',publicHost='https://backupstrats.com';
+const publicHost='https://backupstrats.com';
 const trip='a4'.repeat(16),pair='b5'.repeat(16),origin='http://192.168.1.10:12783';
 test('the title and game entrypoints parse as complete scripts',()=>{
   for(const file of ['../main.js','../plate/plate-ui.js']){
@@ -17,15 +17,23 @@ function packet(index,extra={}){
     chunk:{schema:'wf.comma.trail.v1',trip,segment:0,start:index,
       samples:[{tMs:index*100,xMm:index*30,yMm:index*8,zMm:0,yawMrad:index*27,...extra}]}};
 }
-function setup(site=android){
+function setup(site=publicHost,android=true){
   let time=100000,serial=0;
   const browser=new EventTarget(),doc=new EventTarget(),calls=[],pending=new Map();
   function el(){return {children:[],append(...children){this.children.push(...children);},setAttribute(){}};}
   Object.assign(doc,{hidden:false,body:el(),createElement:el});
   Object.assign(browser,{top:browser,parent:browser,location:new URL(site),document:doc,
-    Date:{now:()=>time},maxAndroid:{directCar:true,send:(...args)=>calls.push(args)},
+    Date:{now:()=>time},
     setTimeout:(cb,ms)=>{pending.set(++serial,{cb,deadline:time+ms});return serial;},
     clearTimeout:id=>pending.delete(id)});
+  if(android){
+    const port={postMessage(data){
+      if(data==='ready')return;
+      const {action,args}=JSON.parse(data);
+      calls.push([action,args]);
+    }};
+    assert.equal(acceptAndroidPort(browser,{source:null,isTrusted:true,data:'max.android.v1',ports:[port]}),true);
+  }else browser.maxAndroid={directCar:true,send:(...args)=>calls.push(args)};
   function advance(ms){
     time+=ms;
     for(const [id,{cb,deadline}] of pending)if(deadline<=time){pending.delete(id);cb();}
@@ -78,9 +86,9 @@ test('timestamps, missing measurements, disabled input, hidden pages and repeate
   assert.equal(carSignalText('idle'),'');
 });
 test('public pages and frames cannot activate the Android network reader',()=>{
-  for(const site of [android,publicHost,'http://192.168.66.1:12783']){
-    const {browser,doc,frame,calls}=setup(site);
-    if(site===android)browser.top={};
+  for(const site of [publicHost,publicHost+'/plate/','http://192.168.66.1:12783']){
+    const {browser,doc,frame,calls}=setup(site,false);
+    if(site.endsWith('/plate/'))browser.top={};
     const feed=watchLiveCar(browser);
     frame(packet(1));
     doc.dispatchEvent(new CustomEvent('wf-comma-input',{detail:{trip,segment:0,sample:packet(1).chunk.samples[0]}}));
@@ -88,7 +96,7 @@ test('public pages and frames cannot activate the Android network reader',()=>{
   }
 });
 test('the private paired opener can advertise a live hint without transferring data',()=>{
-  const {browser,receive}=setup(publicHost+'/?open=comma#source='+encodeURIComponent(origin)+'&pair='+pair);
+  const {browser,receive}=setup(publicHost+'/?open=comma#source='+encodeURIComponent(origin)+'&pair='+pair,false);
   const sent=[],opener=browser.opener={postMessage:(...args)=>sent.push(args)};
   let actions=0;
   discoverPairedCar(browser,()=>actions++);
