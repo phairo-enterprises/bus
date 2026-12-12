@@ -2,11 +2,13 @@ import {drawVertexGrid} from './editor-vertex-panel.js';
 
 const planes=[['0,2','X / Z · plan'],['0,1','X / height · front'],['2,1','Z / height · side']];
 const axes=['x','y','z'],labels=['Local X','Local height','Local Z'];
+const faceLabel=(d,n)=>'Face '+(n+1)+' · '+d.faces[n].map(i=>i+1).join(' → ');
 
 export function vertexDraftLabel(workshop){
-  const {draft,status,mismatch}=workshop.vertexDraft.read();
+  const {draft,status,mismatch,undoDepth,redoDepth}=workshop.vertexDraft.read();
   if(mismatch)return 'Review mesh draft';
   if(status==='memory')return 'Mesh draft · memory only';
+  if(status==='empty'&&(undoDepth||redoDepth))return 'Vertex construction · history';
   return status==='empty'?'Vertex construction':'Resume mesh · '+draft.vertices.length+' vertices';
 }
 
@@ -17,14 +19,14 @@ export function openVertexCommands(ctx,{workshop,changed,pose,back,done,ids=[],b
     if(!current())return back();
     run();
   }});
-  function refresh(run){
-    return ()=>{run();show();};
+  function refresh(run,after=show){
+    return ()=>{run();after();};
   }
-  function confirm(title,action,run){
-    ctx.show({id:'workshop-draft-confirm',title,back:show,description:store.read().message,
-      items:[key('cancel','Keep draft',show),key('confirm',action,refresh(run))]});
+  function confirm(title,action,run,after=show){
+    ctx.show({id:'workshop-draft-confirm',title,back:after,description:store.read().message,
+      items:[key('cancel','Keep draft',after),key('confirm',action,refresh(run,after))]});
   }
-  function edit(label,initial,patch,validate){
+  function edit(label,initial,patch,validate,after=show){
     let value=initial,visit;
     function write(text){
       if(!current()||!visit()||value===text)return;
@@ -37,19 +39,54 @@ export function openVertexCommands(ctx,{workshop,changed,pose,back,done,ids=[],b
       if(!current())return back();
       write(text);
       validate?.(text);
-      show();
-    },show,undefined,write);
+      after();
+    },after,undefined,write);
     visit=ctx.currentVisit();
   }
-  function vertices(offset=0){
+  function vertices(offset=0,after=show){
     const d=store.read().draft;
     const items=d.vertices.slice(offset,offset+10).map((v,i)=>{
       const n=offset+i;
-      return {...key('vertex-'+n,(n+1)+' · '+v.join(', '),refresh(()=>store.select(n))),pressed:n===d.selected};
+      return {...key('vertex-'+n,(n+1)+' · '+v.join(', '),refresh(()=>store.select(n),after)),pressed:n===d.selected};
     });
-    if(offset)items.push(key('previous','Previous',()=>vertices(offset-10)));
-    if(offset+10<d.vertices.length)items.push(key('next','Next',()=>vertices(offset+10)));
-    ctx.show({id:'workshop-draft-vertices',title:'Draft vertices · X height Z',items,back:show});
+    if(offset)items.push(key('previous','Previous',()=>vertices(offset-10,after)));
+    if(offset+10<d.vertices.length)items.push(key('next','Next',()=>vertices(offset+10,after)));
+    ctx.show({id:'workshop-draft-vertices',title:'Draft vertices · X height Z',items,back:after});
+  }
+  function faces(offset){
+    const d=store.read().draft;
+    const items=d.faces.slice(offset,offset+10).map((f,i)=>{
+      const n=offset+i;
+      return {...key('face-'+n,faceLabel(d,n),refresh(()=>store.selectFace(n),topology)),pressed:n===d.selectedFace};
+    });
+    if(offset)items.push(key('previous','Previous',()=>faces(offset-10)));
+    if(offset+10<d.faces.length)items.push(key('next','Next',()=>faces(offset+10)));
+    ctx.show({id:'workshop-draft-faces',title:'Draft faces · vertex order',items,back:topology});
+  }
+  function topology(){
+    if(!current())return back();
+    const {draft:d,message}=store.read(),n=d.selectedFace,v=d.selected;
+    const count=d.faces.filter(f=>f.includes(v)).length;
+    const lines=[message,d.vertices.length+' vertices · '+d.faces.length+' faces',
+      v===null?'No vertex selected':'Vertex '+(v+1)+' · '+d.vertices[v].join(' ')+' · '+count+' incident faces',
+      'New loose point · '+d.coordinates.join(' '),
+      'Face order sets winding. Creating a face ends the active strip.'];
+    if(n!==null){
+      lines.push(faceLabel(d,n),...d.faces[n].map(i=>(i+1)+' · '+d.vertices[i].join(' ')));
+    }
+    ctx.show({id:'workshop-draft-topology',title:'Faces and vertices',description:lines.join('\n'),back:show,items:[
+      key('select-face','Select face',()=>faces(10*Math.floor((n??0)/10)),!d.faces.length),
+      key('remove-face','Delete selected face',()=>confirm('Delete '+faceLabel(d,n)+' and keep vertices?',
+        'Delete face',()=>store.removeFace(),topology),n===null),
+      key('add-loose','Add loose vertex',refresh(()=>store.addLoose(),topology)),
+      key('select-vertex','Select vertex',()=>vertices(10*Math.floor((v??0)/10),topology),!d.vertices.length),
+      key('remove-vertex','Remove selected vertex',()=>confirm('Remove vertex '+(v+1)+' and '+count+' incident faces? Renumber remaining vertices.',
+        'Remove vertex',()=>store.removeVertex(),topology),v===null),
+      key('create-face','Create face · '+(d.faceInput||'vertex numbers'),()=>edit('Vertex numbers in winding order · e.g. 1 2 3',
+        d.faceInput,faceInput=>({faceInput}),()=>store.addFace(),topology),d.vertices.length<3),
+      key('clear-face-input','Clear pending face numbers',refresh(()=>store.set({faceInput:''}),topology),!d.faceInput),
+      key('done','Done',show)
+    ]});
   }
   function drawingPlane(){
     const {plane}=store.read().draft;
@@ -81,10 +118,10 @@ export function openVertexCommands(ctx,{workshop,changed,pose,back,done,ids=[],b
   }
   function show(){
     if(!current())return back();
-    const {draft:d,message,status,mismatch,hasSaved,competing}=store.read();
+    const {draft:d,message,status,mismatch,hasSaved,competing,undoDepth,redoDepth}=store.read();
     const canvas=browser.document?.createElement('canvas');
     if(canvas?.getContext){
-      canvas.setAttribute('aria-label','Draft mesh · highlighted vertex and active strip edge');
+      canvas.setAttribute('aria-label','Draft mesh · highlighted vertex, selected face and active strip edge');
       if(canvas.style)canvas.style.cssText='max-width:100%;height:auto;display:block';
       drawVertexGrid(canvas,d);
     }
@@ -94,6 +131,9 @@ export function openVertexCommands(ctx,{workshop,changed,pose,back,done,ids=[],b
       planes.find(([value])=>value===d.plane)[1]+' · Grid '+(d.grid||'…')];
     if(d.source)lines.push('Source '+(d.source.kind==='mesh'?'base':'detail')+' · '+d.source.placement);
     if(d.target)lines.push('Target · '+d.target.placement);
+    if(d.selectedFace!==null)lines.push(faceLabel(d,d.selectedFace));
+    if(d.faceInput)lines.push('Pending face · '+d.faceInput);
+    if(undoDepth||redoDepth)lines.push('Draft history · '+undoDepth+' undo · '+redoDepth+' redo · '+store.historyLimit+' steps maximum');
     const items=[];
     if(status==='memory'){
       if(!mismatch)items.push(key('retry','Retry draft save',refresh(()=>store.retry())));
@@ -108,6 +148,9 @@ export function openVertexCommands(ctx,{workshop,changed,pose,back,done,ids=[],b
         key('add','Add vertex',refresh(()=>store.add())),
         key('select-vertex','Select vertex',()=>vertices(10*Math.floor((d.selected??0)/10)),!d.vertices.length),
         key('move-vertex','Move draft vertex',refresh(()=>store.move()),d.selected===null),
+        key('topology','Faces and vertices',topology),
+        key('draft-undo','Undo construction',refresh(()=>store.undo()),!undoDepth),
+        key('draft-redo','Redo construction',refresh(()=>store.redo()),!redoDepth),
         key('strip','Start another strip',refresh(()=>store.startStrip()),!d.strip.length),
         key('name','Mesh name',()=>edit('Mesh name',d.name,name=>({name}))),
         key('plane','Drawing plane',drawingPlane),
@@ -125,7 +168,9 @@ export function openVertexCommands(ctx,{workshop,changed,pose,back,done,ids=[],b
         }
       }else lines.push('Load a base or detail from Edit placements → Vertex construction.');
     }
-    if(status!=='empty'&&!(competing&&hasSaved))items.push(key('clear','Clear draft',()=>confirm('Clear unfinished mesh?','Clear draft',()=>store.clear())));
+    if(status!=='empty'&&!mismatch)items.push(key('clear','Clear draft',()=>confirm('Clear unfinished mesh and retain construction history?','Clear draft',()=>store.clear())));
+    if(!(competing&&hasSaved)&&(mismatch||undoDepth||redoDepth))items.push(key('discard','Discard draft and history',()=>
+      confirm('Permanently delete the mesh draft and construction history?','Delete permanently',()=>store.discard())));
     items.push(key('done','Done',back));
     ctx.show({id:'workshop-vertices',title:'Vertex construction',description:lines.join('\n'),
       content:canvas?.getContext?canvas:undefined,back,items});

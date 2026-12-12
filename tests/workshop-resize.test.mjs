@@ -117,3 +117,22 @@ test('malformed dimensions, unsupported selections and failed storage preserve t
   assert.equal(editor.redoDepth,1);
   assert.equal(store.raw,raw);
 });
+
+test('conversion preserves a quarter-turned ramp surface and landable contact',()=>{
+  const editor=device().open(),id=editor.place(ramp,pose);
+  editor.resize([id],[320,24,160],[80,-20]);
+  const before=editor.document,original=layout(editor);
+  const prior=land(original.space,305);
+  editor.convertPrimitive([id]);
+  const converted=layout(editor);
+  assert.deepEqual(converted.space.plates,original.space.plates);
+  assert.equal(converted.workshopParts[0].mesh.faces.length,12);
+  const current=land(converted.space,305);
+  for(let i=0;i<8;i++){prior.tick({right:true});current.tick({right:true});}
+  assert.deepEqual([current.actor.x,current.actor.y],[prior.actor.x,prior.actor.y]);
+  const edited=structuredClone(converted.workshopParts[0].mesh);edited.vertices[0][1]++;
+  editor.replaceMesh([id],edited);
+  assert.equal(layout(editor).space.roundSolids.length,12);
+  editor.undo();
+  editor.undo();assert.deepEqual(editor.document,before);
+});

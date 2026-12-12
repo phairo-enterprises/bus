@@ -13,10 +13,16 @@ export function drawVertexGrid(canvas,draft){
     c.moveTo(180+tick*16,0);c.lineTo(180+tick*16,220);c.moveTo(0,110+tick*16);c.lineTo(360,110+tick*16);c.stroke();
   }
   const at=v=>[180+16*v[axes[0]]/step,110-16*v[axes[1]]/step];
-  c.strokeStyle='#78c5b8';c.fillStyle='rgba(92,192,177,.18)';
-  for(const face of draft.faces){
+  const selected=draft.faces[draft.selectedFace];
+  function triangle(face){
     c.beginPath();face.forEach((i,j)=>{const p=at(draft.vertices[i]);if(j)c.lineTo(...p);else c.moveTo(...p);});
     c.closePath();c.fill();c.stroke();
+  }
+  c.strokeStyle='#78c5b8';c.fillStyle='rgba(92,192,177,.18)';
+  for(const face of draft.faces)if(face!==selected)triangle(face);
+  if(selected){
+    c.strokeStyle='#ffb964';c.fillStyle='rgba(255,185,100,.4)';c.lineWidth=2;
+    triangle(selected);c.lineWidth=1;
   }
   if(draft.strip.length>1){
     c.strokeStyle='#ffd990';c.beginPath();

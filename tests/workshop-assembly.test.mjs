@@ -21,7 +21,7 @@ function controls(workshop){
   let page,field,changes=0;
   const ctx={show:p=>{page=p;field=null;},edit:(label,initial,submit)=>{field=submit;},
     currentVisit:()=>{const p=page,f=field;return ()=>page===p&&field===f;}};
-  openWorkshopCommands(ctx,{workshop,changed:()=>changes++,actor:()=>zero,browser:{}});
+  openWorkshopCommands(ctx,{workshop,changed:()=>changes++,actor:()=>zero,browser:{document:{createElement:()=>({})}}});
   return {press(id){const item=page.items.find(x=>x.id===id);assert.ok(item&&!item.disabled,id);return item.run();},
     submit:text=>field(text),get page(){return page;},get changes(){return changes;}};
 }
@@ -145,6 +145,40 @@ test('keyboard extracts reusable anchored geometry without touching source place
   const menu=controls(w);menu.press('library');menu.press('local-'+item.id);menu.press('remove');menu.press('confirm');
   assert.ok(!open().document.items.some(i=>i.id===item.id));
   w.undo();assert.deepEqual(w.inspectItem(item.id).source,info.source);
+});
+
+test('keyboard converts a shared box directly into the physical mesh editor and preserves the sibling',()=>{
+  const {workshop:w,a}=fixture();
+  w.duplicate([a],[100,0,0]);
+  const before=w.document,bounds=selectionBounds(before,[a]);
+  const ui=controls(w);
+  ui.press('select');ui.press('instance-'+a);ui.press('edit');ui.press('convert-mesh');
+  assert.equal(ui.page.id,'workshop-mesh');
+  assert.deepEqual(selectionBounds(w.document,[a]),bounds);
+  assert.equal(w.projected()[0].mesh.faces.length,12);
+  assert.equal(w.projected().at(-1).asset,'shape/box');
+  const original=before.placements[0],placed=w.document.placements[0];
+  assert.deepEqual({...placed,item:original.item},original);
+  assert.deepEqual(w.document.items[0],before.items[0]);
+  w.undo();assert.deepEqual(w.document,before);
+});
+
+test('paired transformations reverse winding on reflection, preserve sibling, reject fractional and out-of-range results',()=>{
+  const {workshop:w,c,open}=fixture();
+  w.attachDetail([c],triangle);
+  w.duplicate([c],[4,8,9]);
+  const before=w.document,depth=w.undoDepth;
+  assert.throws(()=>w.transformMesh([c],{scale:[1,2,2],divisor:2}),/coordinates/);
+  assert.throws(()=>w.transformMesh([c],{scale:[1,65536,1]}),/coordinates/);
+  assert.equal(w.document,before);
+  const {press,submit}=controls(w);press('select');press('instance-'+c);press('edit');press('mesh');
+  press('transform-pair');submit('-2 4 6 2 1 10 20 30');
+  const [pair,sibling]=open().projected().slice(-2);
+  assert.deepEqual(pair.mesh,{vertices:[[10,20,30],[10,20,31],[13,30,30]],faces:[[0,2,1]]});
+  assert.deepEqual(pair.mesh,pair.detail);
+  assert.deepEqual(sibling.mesh,triangle);assert.deepEqual(sibling.detail,triangle);
+  assert.equal(w.undoDepth,depth+1);
+  w.undo();assert.deepEqual(w.document,before);
 });
 
 test('keyboard copies to a local fork with colliding identities, stores needed definitions once and undoes only destination',()=>{

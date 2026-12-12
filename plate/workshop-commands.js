@@ -6,6 +6,7 @@ import {court} from './arcade-court.js';
 import {colorParts,primitiveDimensions} from './plate-workshop.js';
 import {phoneAtlasLimit} from './phone-atlas-import.js';
 import {meshPreview} from './workshop-mesh-preview.js';
+import {diagnosePlate,meshError,repairPlate} from './workshop-diagnostics.js';
 import {assemblyPivot} from './workshop-assembly.js';
 import {selectionBounds,regionSelection,selectionCost,displayCost} from './workshop-selection.js';
 
@@ -36,7 +37,7 @@ function readPose(text){
 export function openWorkshopCommands(feature,{workshop,changed,actor,advanced,lock=run=>run(),frameSelection,restoreSelectionView,browser=window}){
   // Check the same keyboard visit again after waiting for a writer. Pickers,
   // exports, the revision panel and the camera own their own transitions.
-  const separate=new Set(['import','atlas','export','original','tools','revisions','view','frame','restore-view']);
+  const separate=new Set(['import','atlas','export','original','save-copy','tools','revisions','view','frame','restore-view']);
   function commit(current,run){
     const doc=workshop.document;
     return lock(()=>{
@@ -123,6 +124,12 @@ export function openWorkshopCommands(feature,{workshop,changed,actor,advanced,lo
             finish('Atlas mesh saved · '+doc.name);
           });
         }
+        await importText(text,text,current);
+      }catch(error){if(current())ctx.toast(error.message);}
+    };
+    picker.click();
+    async function importText(text,original,current=ctx.currentVisit()){
+      try{
         // A preflight must keep all currently projected templates available.
         const {document}=readWorkshopPackage(text);
         const terrain=parts=>parts.filter(p=>p.asset.startsWith('terrain/')).map(p=>p.asset.slice(8));
@@ -134,11 +141,33 @@ export function openWorkshopCommands(feature,{workshop,changed,actor,advanced,lo
         await commit(current,()=>{
           const result=workshop.importPlate(text);
           if(result.status==='conflict')return resolveConflict(result,text);
-          finish(result.status==='unchanged'?'Already saved locally':'Plate imported');
+          finish(result.status==='unchanged'?'Already saved locally':text===original?'Plate imported':'Corrected copy imported');
         });
-      }catch(error){if(current())ctx.toast(error.message);}
-    };
-    picker.click();
+      }catch(error){
+        if(!current())return;
+        let packet;
+        try{packet=JSON.parse(text);}catch{throw error;}
+        if(packet?.format!=='max-workshop-plate'||packet.version!==1||!packet.document||typeof packet.document!=='object')throw error;
+        let issue=diagnosePlate(packet.document);
+        if(!issue&&error.message.startsWith('Missing workshop asset ')){
+          for(const [i,item] of packet.document.items.entries()){
+            const j=item.parts.findIndex(p=>'Missing workshop asset '+p.asset+'.'===error.message);
+            if(j<0)continue;
+            const path=['items',i,'parts',j,'asset'];
+            issue={path,message:path.join('.')+' · '+error.message};break;
+          }
+        }
+        if(!issue)throw error;
+        // Validation edits the private copy. Only the final import enters the
+        // writer lock, after preflight and a second visit check.
+        const repair={...ctx,edit(label,value,submit,back){
+          let visit;
+          feature.edit(label,value,input=>visit?.()&&submit(input),back);
+          visit=feature.currentVisit();
+        }};
+        repairPlate(repair,{text:original,packet,issue,download,retry:importText,back:home,key});
+      }
+    }
   }
   function resolveConflict({document,local,shared},text){
     const keep=()=>home('Existing work kept');
@@ -315,34 +344,56 @@ export function openWorkshopCommands(feature,{workshop,changed,actor,advanced,lo
     const source=detail?(part.detail??part.mesh):part.mesh;
     const reopen=()=>meshEditor(id,part,detail,plane,doc);
     const back=()=>detail?meshEditor(id,part,false,plane,doc):editSelection([id]);
+    const item=doc.placements.find(p=>p.id===id)?.item;
+    const path=['items',doc.items.findIndex(i=>i.id===item),'parts',0,detail?'detail':'mesh'];
+    function triples(text,field){
+      return text.split('/').map((row,i)=>{
+        try{return coordinates(row,3);}
+        catch(error){throw Error([...path,field,i].join('.')+' · '+error.message);}
+      });
+    }
     function saveMesh(mesh){
       if(!checkDocument(doc))return;
-      if(detail)workshop.attachDetail([id],mesh);
-      else workshop.replaceMesh([id],mesh);
+      try{
+        if(detail)workshop.attachDetail([id],mesh);
+        else workshop.replaceMesh([id],mesh);
+      }catch(error){
+        const issue=meshError(mesh,path);
+        if(issue)throw Error(issue.message);
+        throw error;
+      }
       changed();editSelection([id]);
     }
     function editMesh(field,values){
       ctx.edit(field==='vertices'?'Vertices · X height Z, separated by /':'Faces · three zero-based indices, separated by /',
         values.map(row=>row.join(' ')).join(' / '),text=>{
-          const mesh={...source,[field]:text.split('/').map(row=>coordinates(row,3))};
+          const mesh={...source,[field]:triples(text,field)};
           saveMesh(mesh);
         },reopen);
     }
     const {content,caption}=meshPreview(browser.document,source,plane);
     ctx.show({id:'workshop-mesh',title:detail?'Detail mesh':'Physical mesh',back,
       content,description:caption+' · '+source.vertices.length+' vertices · '+source.faces.length+
-        ' faces · '+(detail&&!part.detail?'Starting from the base. ':'')+'Match physical and detail bounds.',
+        ' faces · '+(detail&&!part.detail?'Starting from the base. ':'')+'Match physical and detail bounds.'+
+        (part.size?'\nStored dimensions · '+part.size.join(' × ')+(part.rise?' · Rise X Z '+part.rise.join(' '):''):''),
       items:[
         key('plane','Change drawing plane',()=>meshEditor(id,part,detail,(plane+1)%3,doc)),
+        key('transform-pair','Transform base and detail',()=>{
+          ctx.edit('Signed scale X H Z · divisor · turn 0–3 · offset X H Z','1 1 1 1 0 0 0 0',text=>{
+            if(!checkDocument(doc))return;
+            const [x,y,z,divisor,turn,...offset]=coordinates(text,8);
+            workshop.transformMesh([id],{scale:[x,y,z],divisor,turn,offset});
+            changed();editSelection([id]);
+          },reopen);
+        },detail),
         key('vertices','Edit vertices',()=>editMesh('vertices',source.vertices)),
         key('faces','Edit triangles',()=>editMesh('faces',source.faces)),
         key('topology','Edit vertices and faces',()=>{
           const list=rows=>rows.map(row=>row.join(' ')).join(' / ');
-          const triples=text=>text.split('/').map(row=>coordinates(row,3));
           ctx.edit('Vertices / … then | then triangles / …',list(source.vertices)+' | '+list(source.faces),text=>{
             const fields=text.split('|');
             if(fields.length!==2)throw Error('Separate vertices and triangles with a vertical bar.');
-            saveMesh({vertices:triples(fields[0]),faces:triples(fields[1])});
+            saveMesh({vertices:triples(fields[0],'vertices'),faces:triples(fields[1],'faces')});
           },reopen);
         }),
         key('detail','Edit detail mesh',()=>meshEditor(id,part,true,plane,doc),detail)
@@ -467,6 +518,12 @@ export function openWorkshopCommands(feature,{workshop,changed,actor,advanced,lo
           });
         },refresh)),
         key('mesh','Edit mesh',()=>meshEditor(base.id,part,false,0,doc),ids.length!==1||!part?.mesh),
+        key('convert-mesh','Convert to mesh',()=>{
+          if(!checkDocument(doc))return;
+          workshop.convertPrimitive(ids);changed();
+          const next=workshop.document,placed=next.placements.find(p=>p.id===base.id);
+          meshEditor(base.id,next.items.find(i=>i.id===placed.item).parts[0],false,0,next);
+        },ids.length!==1||!['shape/box','shape/ramp'].includes(part?.asset)),
         key('delete','Remove selection',()=>ctx.show({id:'workshop-remove',title:'Remove selection?',back:refresh,
           description:doc.name+' · '+ids.length+' selected · '+pivot,
           items:[key('cancel','Keep selection',refresh),key('remove','Remove',()=>{

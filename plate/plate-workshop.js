@@ -10,6 +10,8 @@ import {createVertexDraft} from './workshop-vertex-draft.js';
 import {assemblyOperations} from './workshop-assembly.js';
 import {arrange} from './workshop-selection.js';
 import {localLibrary} from './workshop-library.js';
+import {transformMeshes,primitiveMesh} from './workshop-mesh-transforms.js';
+import {diagnosePlate} from './workshop-diagnostics.js';
 import {comparePlates,parseWorkshop,saveWorkshop,withWorkshopLock,workshopStorageKey} from './workshop-revisions.js';
 import {localAtlasDocument,mergeLocalAtlasPage} from './phone-atlas-import.js';
 import {deliveryHouse,deliveryDrop,deliveryDropOffset} from './delivery-layout.js';
@@ -226,7 +228,7 @@ export function createWorkshop({storage,library,makeId=uuid}){
   function edit(fn,consume){
     const row=own(),before=row.document,copy=structuredClone(before);
     const result=fn(copy),validated=normalizeEditorDocument(copy);
-    if(!validated)throw Error('Plate limits exceeded or an item has invalid dimensions.');
+    if(!validated)throw Error(diagnosePlate(copy)?.message??'Plate limits exceeded or an item has invalid dimensions.');
     const next=workshopEdit(row,validated);
     // Consume only the exact row supplied by the draft owner, in the same
     // transaction as the validated edit. A no-op replacement still consumes.
@@ -401,6 +403,20 @@ export function createWorkshop({storage,library,makeId=uuid}){
     replaceInstances(ids,itemId){return mutatePlaced(ids,(doc,rows)=>{
       if(!doc.items.some(item=>item.id===itemId))throw Error('Select a definition from the active plate.');
       for(const p of rows)p.item=itemId;
+    });},
+    transformMesh(ids,parameters){return mutatePlaced(ids,(doc,rows)=>{
+      const p=rows[0],item=doc.items.find(i=>i.id===p.item);
+      if(rows.length!==1||item.parts.length!==1)throw Error('Select a single mesh.');
+      const transformed=transformMeshes(item.parts[0],parameters);
+      p.item=itemFor(doc,item.name,[transformed]).id;
+      return p.id;
+    });},
+    convertPrimitive(ids){return mutatePlaced(ids,(doc,rows)=>{
+      const p=rows[0],item=doc.items.find(i=>i.id===p.item);
+      if(rows.length!==1||item.parts.length!==1)throw Error('Select one box or ramp.');
+      const part=primitiveMesh(item.parts[0]);
+      p.item=itemFor(doc,item.name,[part]).id;
+      return p.id;
     });},
     resize(ids,size,rise){return mutatePlaced(ids,(doc,selected)=>{
       if(ids.length!==1||selected.length!==1)throw Error('Select one placement to resize.');

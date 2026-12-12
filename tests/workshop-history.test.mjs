@@ -65,7 +65,7 @@ test('branching clears only the active redo stack, no-op saves keep history, fai
   assert.equal(w.document,first);
   assert.deepEqual(depth(w),[2,1,true,true]);
   assert.equal(store.raw,raw);
-  assert.throws(()=>w.rename(''),/invalid/);
+  assert.throws(()=>w.rename(''),{message:'name · Use a plate name of 1–64 characters.'});
   assert.equal(w.document,first);
   assert.deepEqual(depth(w),[2,1,true,true]);
   assert.equal(store.raw,raw);
