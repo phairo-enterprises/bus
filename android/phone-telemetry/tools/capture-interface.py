@@ -147,7 +147,11 @@ class Page:
                 data.clear()
 
     def read(self, expr):
+        started = time.monotonic()
         reply = self.call("Runtime.evaluate", expression=expr, returnByValue=True)
+        elapsed = time.monotonic() - started
+        if elapsed >= 30:
+            print(f"Slow WebView evaluation #{self.counter}: {elapsed:.1f}s", flush=True)
         assert "exceptionDetails" not in reply, reply
         return reply["result"].get("value")
 
@@ -219,23 +223,20 @@ def capture(name, world, *commands):
 
 
 def settle():
-    # On a software GPU the first two courtyard frames can take over 30s.
-    # Keep the shorter deadline for commands and the connection handshake.
-    previous = page.sock.gettimeout()
-    try:
-        page.sock.settimeout(120)
-        page.call("Runtime.evaluate", expression="new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))))",
-                  awaitPromise=True, returnByValue=True)
-    finally:
-        page.sock.settimeout(previous)
+    page.call("Runtime.evaluate", expression="new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))))",
+              awaitPromise=True, returnByValue=True)
 
 
 def exercise():
     wait_for("native bridge", lambda s: s.get("title") and s.get("recording") is False)
     screenshot("01-title")
+    # Resume clicks and Export state reads can queue behind slow courtyard
+    # frames on a software GPU. Use the two-frame allowance for in-flight
+    # evaluations from launch onward. Never retry an unacknowledged click.
+    page.sock.settimeout(120)
     activate("#immersion-prompt")
-    wait_for("MAX keyboard", lambda s: s.get("playing") and s.get("build") and s.get("screen") in ("apps", "play"))
-    if state()["screen"] == "apps":
+    keyboard = wait_for("MAX keyboard", lambda s: s.get("playing") and s.get("build") and s.get("screen") in ("apps", "play"))
+    if keyboard["screen"] == "apps":
         key("app.resume")
     wait_for("game controls", lambda s: s.get("screen") == "play")
     settle()
