@@ -5,7 +5,6 @@ on:
   push:
     branches: [gh-pages]
     paths:
-      - "map-stream-manifest.json"
       - "android/phone-telemetry/**"
       - ".github/workflows/phone-telemetry-apk.yml"
   pull_request:
