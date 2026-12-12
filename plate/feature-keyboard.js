@@ -102,7 +102,7 @@ export function createFeatureKeyboard(root, keyboard, report) {
       return ()=>Boolean(visit && activeContent===visit && owner===generation &&
         (pageId ? deck.pageId===pageId : field && deck.editingField===field));
     }
-    present({id:'feature-opening',title,items:[],description:'Opening '+title+'…'});
+    present({id:'feature-opening',title,items:[]});
     return {show:present,back,currentVisit,edit(...args){if(owner===generation)edit(...args);},
       isPage:id=>owner===generation && keyboard().pageId===id};
   }

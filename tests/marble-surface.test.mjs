@@ -5,7 +5,7 @@ import {avatarArt,avatarMaterial,createAvatarEyeMesh,drawGravyAvatar,preloadResi
 import {ZERO_CAST} from '../plate/zero-cast.js';
 import {createHash} from 'node:crypto';
 import {marblePigment,paintMarbleShell} from '../plate/marble-surface.js';
-import {createMarbleMotion,finishForSlot,peerFinish} from '../plate/marble-motion.js';
+import {createMarbleMotion,finishForSlot,hasMarbleShell,peerFinish} from '../plate/marble-motion.js';
 import {pixelPose} from '../plate/plate-camera.js';
 import {createFallbackRenderer} from '../plate/render-fallback.js';
 
@@ -13,6 +13,22 @@ const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
 const eye=new T.Vector3(5,9,13);
 const actor={lookX:0,lookZ:-1,color:0x9bf5d8};
 const finishes=['spiral','glass','crystal',undefined];
+
+test('the local marble keeps one finish from the courtyard through the shared jungle and Peaks',()=>{
+  const maps=[{id:'backup-strats'},{id:'cabinet-exhibit',cabinetExhibit:{device:'subgame-2'}},
+    {id:'rat-001',campaign:'Rat Race'},{id:'rat-002',campaign:'Rat Race'},
+    {id:'safeside-jungle',campaign:'Subgame Zero'}];
+  for(const finish of ['spiral','glass','crystal']){
+    const move=createMarbleMotion(finish);
+    for(const map of maps){
+      assert.equal(hasMarbleShell(map),true);
+      assert.deepEqual(move(actor,actor),{...actor,marbleFinish:finish});
+      assert.equal('marbleFinish' in actor,false);
+    }
+  }
+  assert.equal(hasMarbleShell({id:'kilnreach',campaign:'Hollow Soul'}),false);
+  assert.equal(hasMarbleShell({id:'phone-runner-plane'}),false);
+});
 
 test('local and resident finish slots contain exactly one crystal per thousand',()=>{
   const slots=Array.from({length:1000},(_,i)=>i);

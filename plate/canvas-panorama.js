@@ -73,6 +73,57 @@ export function visibleWorldPrimitive(a,b,c,emit){
   clipWorldPrimitive(a,b,c,a.eyeOcclusion?.blockers(a,b,c),emit);
 }
 
+// Clip only the positive half for an inverse shadow mask. The original
+// textured triangle still reaches the painter unchanged. Each scratch vertex
+// holds [world x,y,z, homogeneous x,y,depth, screen x,y]. Keep the original
+// screen coordinates on unsplit edges and divide new positions after mixing.
+function emitMaskedTriangle(p,q,r,width,height,blockers,emit){
+  const stride=8,source=[0,stride,2*stride],left=[],right=[],dist=[],masks=[];
+  const points=[p.wx,p.wy,p.wz,p.hx,p.hy,p.d,p.x,p.y,
+    q.wx,q.wy,q.wz,q.hx,q.hy,q.d,q.x,q.y,
+    r.wx,r.wy,r.wz,r.hx,r.hy,r.d,r.x,r.y];
+  nextShadow: for(const shadow of blockers){
+    // Paths copy coordinates immediately. Reuse the same scratch space for
+    // every shadow, keeping just the current and next polygon indices.
+    let polygon=source,count=3,used=3*stride;
+    for(const plane of shadow){
+      const n=plane.normal;
+      let front=false,outside=false;
+      for(let i=0;i<count;i++){
+        const k=polygon[i],d=n.x*points[k]+n.y*points[k+1]+n.z*points[k+2]+plane.constant;
+        dist[i]=d;
+        if(!(d<=0))front=true;
+        if(d<0)outside=true;
+      }
+      // Preserve the distinction between a grazing edge and an interior cut.
+      if(!front)continue nextShadow;
+      if(!outside)continue;
+      const out=polygon===left?right:left;
+      let next=0;
+      for(let i=0;i<count;i++){
+        const a=polygon[i],da=dist[i],j=(i+1)%count,db=dist[j];
+        if(da>=0)out[next++]=a;
+        if((da>0 && db<0) || (da<0 && db>0)){
+          const b=polygon[j],t=da/(da-db);
+          for(let k=0;k<6;k++)points[used+k]=points[a+k]+(points[b+k]-points[a+k])*t;
+          points[used+6]=points[used+3]/points[used+5];
+          points[used+7]=points[used+4]/points[used+5];
+          out[next++]=used;used+=stride;
+        }
+      }
+      if(next<3)continue nextShadow;
+      polygon=out;count=next;
+    }
+    if(polygon===source)return;
+    // Intersecting inverse paths subtracts the union of overlapping shadows.
+    const mask=new Path2D();mask.rect(-1,-1,width+2,height+2);
+    mask.moveTo(points[polygon[0]+6],points[polygon[0]+7]);
+    for(let i=1;i<count;i++)mask.lineTo(points[polygon[i]+6],points[polygon[i]+7]);
+    mask.closePath();masks.push(mask);
+  }
+  emit(p,q,r,masks.length?masks:null);
+}
+
 export function visiblePrimitive(a,b,c,width,height,emit,allowMasks=false){
   const last=c??b;
   if((a.d<a.near && b.d<b.near && last.d<last.near) ||
@@ -85,29 +136,7 @@ export function visiblePrimitive(a,b,c,width,height,emit,allowMasks=false){
   const maskBlockers=allowMasks && c && blockers?.length;
   if(maskBlockers){
     const output=emit;
-    emit=(p,q,r)=>{
-      const masks=[];
-      nextShadow: for(const shadow of blockers){
-        let polygon=[p,q,r],partial=false;
-        for(const plane of shadow){
-          const dist=polygon.map(v=>wallDistance(v,plane));
-          if(dist.every(d=>d<=0))continue nextShadow;
-          if(dist.some(d=>d<0)){
-            partial=true;
-            polygon=splitAtPlane(polygon,dist,false).positive;
-            if(polygon.length<3)continue nextShadow;
-          }
-        }
-        if(!partial)return;
-        // Intersecting one inverse path per blocker subtracts their union,
-        // including overlapping shadows, without triangulating all the gaps.
-        const mask=new Path2D();mask.rect(-1,-1,width+2,height+2);
-        mask.moveTo(polygon[0].x,polygon[0].y);
-        for(let i=1;i<polygon.length;i++)mask.lineTo(polygon[i].x,polygon[i].y);
-        mask.closePath();masks.push(mask);
-      }
-      output(p,q,r,masks.length?masks:null);
-    };
+    emit=(p,q,r)=>emitMaskedTriangle(p,q,r,width,height,blockers,output);
   }
   clipWorldPrimitive(a,b,c,maskBlockers?undefined:blockers,(p,q,r)=>screenPrimitive(p,q,r,width,height,emit));
 }

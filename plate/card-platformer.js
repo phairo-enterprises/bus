@@ -153,7 +153,7 @@ export function createCardPlatformer({post,element,button,onReturn,historical}) 
   }
   async function start() {
     const when=++generation;running=true;busy=true;confirm=false;pending=null;playId=crypto.randomUUID();
-    resume.hidden=true;confirmation.hidden=true;status.textContent='Opening World 1-1…';
+    resume.hidden=true;confirmation.hidden=true;status.textContent='';
     try {
       const result=await post('smb-enter',{playId,...(historical?{checkpoint:'original-28'}:{})});
       if(when!==generation)return;

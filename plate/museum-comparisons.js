@@ -111,7 +111,7 @@ export function museumComparisonsPanel({term, category, call, getScope, back, te
     const current = ++revision;
     content.replaceChildren();
     if (origin !== getScope?.()) { status.textContent = changed; return; }
-    status.textContent = 'Reading cited review evidence…';
+    status.textContent = '';
     try {
       const result = await readMuseumComparison({term,category,call,getScope});
       if (current !== revision) return;

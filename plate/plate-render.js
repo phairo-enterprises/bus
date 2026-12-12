@@ -2,7 +2,7 @@ import {renderingResources} from './rendering-resources.js';
 import {createCourtBatches} from './court-batches.js';
 import {dockEye} from './dock-views.js';
 import {createAvatarHud} from './avatar-hud.js';
-import {createMarbleMotion,peerFinish} from './marble-motion.js';
+import {createMarbleMotion,hasMarbleShell,peerFinish} from './marble-motion.js';
 import {createCourtyardStage} from './courtyard-stage.js';
 import {createTerrainMarkBatch} from './terrain-mark-batch.js';
 import {createBounceLighting} from './bounce-lighting.js';
@@ -10,7 +10,7 @@ import {createGeometryOutline} from './geometry-outline.js';
 import {createDrawSubmissions} from './draw-submissions.js';
 import {createSphereComparison} from './sphere-comparison.js';
 import {createSphereSourceRevision} from './sphere-source-revision.js';
-import {locusText} from './locus-canvas.js';
+import {courseSignMaterial} from './course-sign.js';
 import {buildNewsroomTable} from './newsroom-table.js';
 import {forEachDrivingBody} from './driving-avatars.js';
 import {createPlateOccupants} from './plate-occupants.js';
@@ -582,7 +582,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     return mesh;
   }
   const floorEdges = new Map(), floorFaces = new Map(), platformProfiles = new Map();
-  function addFloor(x,y,width,height,depth,z) {
+  function addFloor(x,y,width,height,depth,z,windows) {
     // Split long platforms for sight tests while retaining only their original
     // perimeter edges. The same platform still supplies the collision surface.
     const cells=Math.ceil(width/(PLATE_UNITS_PER_METRE*2)), size=width/cells;
@@ -610,21 +610,13 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
         floorEdges.set(ends,own(geometry));
       }
       tile.geometry=floorFaces.get(ends);
-      finishCoursePlatform(T,tile,own,platformProfiles,ends);
+      const pane=finishCoursePlatform(T,tile,own,platformProfiles,ends,stagePaint.slope,i?0:cells);
+      if(pane && !pane.parent)windows.push(pane);
       tile.add(new T.LineSegments(floorEdges.get(ends),material(stagePaint.wire,'line')));
     }
   }
-  function sign(parent,text,x,y,z,w,h) {
-    const bitmap=canvas.ownerDocument.createElement('canvas');
-    bitmap.width=384; bitmap.height=64;
-    const ctx=bitmap.getContext('2d');
-    ctx.fillStyle=tesseractLook?'#f0efff':'#dfede9'; ctx.font='bold 36px monospace';
-    ctx.textAlign='center'; ctx.textBaseline='middle';
-    locusText.fill(ctx,text,192,33,360);
-    const texture=perMap(new T.CanvasTexture(bitmap));
-    texture.magFilter=T.NearestFilter;
-    const mat=perMap(new T.MeshBasicMaterial({map:texture,transparent:true,alphaTest:1/255,depthWrite:false}));
-    plane(parent,x,y,z,w,h,mat);
+  function sign(parent,text,x,y,z,w,h,checkpoint=false) {
+    plane(parent,x,y,z,w,h,courseSignMaterial(T,canvas.ownerDocument,perMap,text,checkpoint));
   }
   const avatar=createGravyAvatar(T,own);
   const subjectMaterials=new WeakSet();
@@ -802,7 +794,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     }
     screens.push(monitor);
   }
-  function gate(x,y,label) {
+  function gate(x,y,label,checkpoint=false) {
     const group=new T.Group();
     group.position.set(x,-y,-6);
     stage.add(group);
@@ -810,7 +802,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     block(group,-19,26,0,3,52,6,body);
     block(group,19,26,0,3,52,6,body);
     const lintel=block(group,0,55,0,42,8,6,body);
-    if(label) sign(group,label,0,55,3.1,40,7);
+    if(label) sign(group,label,0,55,3.1,40,7,checkpoint);
     return lintel;
   }
   function marker(shape,color,x,y,size,height=14) {
@@ -955,7 +947,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     if (!hub || stageId!==map.id) scopeBody=null;
     cinema.mount(map,cameraStations(state));
     shot=null;
-    const beforeTerrain=stage.children.length;
+    const beforeTerrain=stage.children.length,floorWindows=[];
     if (map.room) {
       const {floor,width,depth,landmarks,barriers}=map.room;
       if (!addHollowSoulFloor(T,stage,perMap,map.room,material)) {
@@ -970,7 +962,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
         if (x || z) block(stage,from.x+x/2,-floor+18,from.z+z/2,Math.hypot(x,z),6,6,courseColors.barrier,null)
           .rotation.y=Math.atan2(-z,x);
       }
-    } else if (!map.space) for(const [x,y,width] of map.platforms) addFloor(x,y,width,12,48,0);
+    } else if (!map.space) for(const [x,y,width] of map.platforms) addFloor(x,y,width,12,48,0,floorWindows);
     for(const slope of map.slopes??[])addCourseSlope(T,stage,perMap,slope,material(stagePaint.slope,'platform'));
     addDepthCourse(T,stage,perMap,map.depthCourse);
     addJungleTree(T,stage,perMap,map);
@@ -994,7 +986,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       screens=[];signage.clear();authoredTerrain.clear();
       for(const object of stage.children)authoredTerrain.add(object);
     }
-    for(const checkpoint of map.checkpoints||[]) gateObjects.push(gate(checkpoint.x,checkpoint.y,checkpoint.label));
+    for(const checkpoint of map.checkpoints||[]) gateObjects.push(gate(checkpoint.x,checkpoint.y,checkpoint.label,true));
     if(map.exit) gate(...map.exit,'Finish').material=material(activeColor);
     buildTeleportPads(T,stage,perMap,map,{batchPips:true});
     tag=map.tagPad?block(stage,0,0,0,30,3,19,actorInks.tag,tesseractLook?arcadeColors.wire:0xffefe3):null;
@@ -1021,6 +1013,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const equipment=equipmentSite(map);
     gearMarker=equipment?stagePickup(equipment.kind,equipment.x,equipment.y,14):null;
     sweeper=map.sweeper?block(stage,0,0,0,32,14,22,tesseractLook?actorInks.sweeper:0xb56049,tesseractLook?arcadeFinish(arcadeColors.red).shine:0xf4ad7e):null;
+    // Keep the established root order used by saved scenery LOD selections.
+    for(const pane of floorWindows){stage.add(pane);authoredTerrain.add(pane);}
     const layoutKey=JSON.stringify([map.id,map.room?.signature,map.worldLayout?.signature,builtEdition,
       skyLight.color.getHex(),sun.color.getHex(),...(map.cabinetExhibit?[map.cabinetExhibit.signature]:[])]);
     fields.indexStage(layoutKey,authoredTerrain,map.id);
@@ -1457,7 +1451,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     // Use the display projection once. Panorama sources do not own the
     // shell, and diagnostic cube faces share the same physical transform.
     // Follow the last travel axis even while first person hides the shell.
-    const shell=hub && !fields.outerComparison() && !inspecting?marbleMotion(source,actor,state.arrival):actor;
+    const shell=hasMarbleShell(map) && !fields.outerComparison() && !inspecting?marbleMotion(source,actor,state.arrival):actor;
     if(eyeBody.mesh.visible){
       eyeBody.update(shell,zoomAnchor,eyeOpacity,avatarDisplayScale(insetAnchor,ratio),camera);
     }
@@ -1508,6 +1502,10 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const detached=camera.position.distanceToSquared(volume.origin)>.01;
     // The ordinary detached draw changes only materials, layers and visibility
     // after depth capture. Keep the shared pose local to the synchronous draw.
+    const roots=stage.children;
+    const liveRoots=!options.compareFrame && occupants.drawRoots(stage);
+    if(liveRoots)stage.children=liveRoots;
+    try{
     const prepared=detached && eyeDepth.capture(volume.origin,visionWallRadius(map),volume.planes[0].normal,lens,
       volume.environment.near,options.compareFrame || fields.outerComparison()?undefined:scene);
     cut.visible=Boolean(volume.cutPolygons.length) && volume.planes[0].distanceToPoint(camera.position)<0;
@@ -1598,6 +1596,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
         cut.renderOrder=deck.renderOrder=0;
       }
     }
+    }finally{if(liveRoots)stage.children=roots;}
     signage.draw(camera,state,screens,w,h,hub && !options.program && !options.mapPrimary,visiblePoint,
       androidView?.opaqueBounds(w,h));
     }finally{

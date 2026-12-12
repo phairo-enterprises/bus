@@ -144,6 +144,10 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
   let frame=0,eyeMoved=false,validFaces=0;
   const viewBounds=new T.Frustum(),viewProjection=new T.Matrix4(),displayOrigin=new T.Vector3();
   const capturePlanes=[],rearPlane=new T.Plane();
+  // Six display planes plus the rear cut. Keep value copies because the
+  // lens and its clipping planes are updated in place between captures.
+  const priorPlanes=Array.from({length:7},()=>new T.Plane());
+  let sameCuts=false,priorCount=-1;
   const writerPlane=new T.Plane(),facePlane=new T.Plane(),writerNear={value:new T.Vector4(0,0,0,0)};
   const clearanceBox=new T.Box3(),overlap=new T.Box3();
   let writerClipped=false,writerChanged=false;
@@ -256,11 +260,21 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
     const shapeChanged=record.attribute!==attribute || record.revision!==revision || proxy.geometry!==geometry;
     const moved=!proxy.matrixWorld.equals(object.matrixWorld);
     changed||=shapeChanged || moved || proxy.material!==depth || proxy.frustumCulled!==object.frustumCulled;
-    proxy.material=depth;proxy.geometry=geometry;proxy.frustumCulled=object.frustumCulled;
-    proxy.matrixWorld.copy(object.matrixWorld);
     const indexRevision=geometry.index?.version;
     changed||=record.index!==geometry.index || record.indexRevision!==indexRevision ||
       record.start!==geometry.drawRange.start || record.count!==geometry.drawRange.count;
+    const uv=geometry.attributes.uv,uvRevision=uv?.version??uv?.data?.version;
+    changed||=record.uv!==uv || record.uvRevision!==uvRevision;
+    const uncertain=deformed || !attribute || attribute.itemSize<3 || attribute.normalized ||
+      attribute.isGLBufferAttribute || attribute.isFloat16BufferAttribute;
+    proxy.matrixWorld.copy(object.matrixWorld);
+    // Material and geometry revisions are still live. Reuse just the box's
+    // face membership, including zero, after proving all cuts identical.
+    if(!changed && sameCuts && !uncertain && record.box && !Array.isArray(source)){
+      proxy.layers.mask=record.faces;
+      return;
+    }
+    proxy.material=depth;proxy.geometry=geometry;proxy.frustumCulled=object.frustumCulled;
     record.attribute=attribute;record.revision=revision;record.index=geometry.index;record.indexRevision=indexRevision;
     record.start=geometry.drawRange.start;record.count=geometry.drawRange.count;
     if(Array.isArray(source)){
@@ -272,8 +286,6 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
         groups[j]=start;groups[j+1]=count;groups[j+2]=materialIndex;
       }
     }
-    const uv=geometry.attributes.uv,uvRevision=uv?.version??uv?.data?.version;
-    changed||=record.uv!==uv || record.uvRevision!==uvRevision;
     record.uv=uv;record.uvRevision=uvRevision;
     if(object.isInstancedMesh){
       if(proxy.instanceMatrix!==object.instanceMatrix || record.instances!==object.instanceMatrix.version || proxy.count!==object.count)changed=true;
@@ -285,7 +297,7 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
     if(object.morphTargetInfluences?.length){proxy.morphTargetInfluences=object.morphTargetInfluences;changed=true;}
 
     const previous=record.faces;
-    if(deformed || !attribute || attribute.itemSize<3 || attribute.normalized || attribute.isGLBufferAttribute || attribute.isFloat16BufferAttribute){
+    if(uncertain){
       record.allFaces=63;record.box=null;
     }else{
       if(shapeChanged || moved || !record.box){
@@ -353,6 +365,8 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
   function capture(eye,far,forward,displayCamera,near=null,scene){
     frame++;
     writerChanged=Boolean(near)!==writerClipped || Boolean(near && !writerPlane.equals(near));
+    const previousCount=priorCount;
+    priorCount=-1; // An interrupted writer walk cannot certify the next capture.
     writerClipped=Boolean(near);
     if(near){
       writerPlane.copy(near);
@@ -377,6 +391,12 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
       }
     }
     eyeMoved=!uniforms.avatarDepthEye.value.equals(eye);
+    const stationary=!eyeMoved && !writerChanged;
+    sameCuts=stationary && previousCount===capturePlanes.length;
+    if(stationary)for(let i=0;i<capturePlanes.length;i++){
+      const plane=capturePlanes[i],prior=priorPlanes[i];
+      if(!sameCuts || !plane.equals(prior)){sameCuts=false;prior.copy(plane);}
+    }
     if(eyeMoved || far!==uniforms.avatarDepthFar.value)invalidate();
     uniforms.avatarDepthEye.value.copy(eye);uniforms.avatarDepthFar.value=far;
     const prepared=scene && stage.parent===scene && !scene.parent && scene.matrixAutoUpdate &&
@@ -384,6 +404,7 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
     if(prepared)scene.updateMatrixWorld();
     else stage.updateWorldMatrix(true,true);
     stage.traverseVisible(sync);
+    if(stationary)priorCount=capturePlanes.length;
     for(const [object,record] of actors)if(record.frame!==frame){
       validFaces &= ~record.faces;captureScene.remove(record.proxy);actors.delete(object);batches?.remove(object);
     }

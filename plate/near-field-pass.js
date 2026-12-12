@@ -90,6 +90,8 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
     centerInverse:{value:new T.Matrix4()},centerEyes:{value:fieldEyes},
     centerPitch:{value:pitches},centerRadius:{value:1},centerSourceStep:{value:new T.Vector2(1,1)}};
   const rimUniforms={...partition,centerRimOnly:{value:false},centerSelectionDepth:{value:null}};
+  // The glass replay masks color writes. Only the depth texture is sampled.
+  const depthColor=renderer.capabilities?.isWebGL2?T.RedFormat:T.RGBAFormat;
   let target, alphaDepth, quad, overlay, lens;
 
   // Install before the regular eye-surface and floor hooks. The same program
@@ -122,7 +124,7 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
       depthBuffer:true, stencilBuffer:false, depthTexture:new T.DepthTexture(w, h, T.UnsignedIntType)
     });
     target.texture.generateMipmaps = false;
-    alphaDepth = new T.WebGLRenderTarget(w,h,{depthBuffer:true,stencilBuffer:false,
+    alphaDepth = new T.WebGLRenderTarget(w,h,{format:depthColor,depthBuffer:true,stencilBuffer:false,
       depthTexture:new T.DepthTexture(w,h,T.UnsignedIntType)});
     alphaDepth.texture.generateMipmaps=false;
     // Match the authored materials' output to the native pass. The quad
@@ -286,6 +288,44 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
     const error=1e-6*(1+Math.abs(m[14])+Math.abs(m[2])*Math.max(Math.abs(min.x),Math.abs(max.x))+
       Math.abs(m[6])*Math.max(Math.abs(min.y),Math.abs(max.y))+Math.abs(m[10])*Math.max(Math.abs(min.z),Math.abs(max.z)));
     return Number.isFinite(value)&&Number.isFinite(error)?value+sign*error:unknown;
+  }
+
+  // The native lens and the Center crop differ by a positive XY scale and
+  // offset. A complete clockwise glass quad contributes to neither pass.
+  // Use projected positions, never shading normals or the avatar viewpoint.
+  const panePoints=Array.from({length:4},()=>new T.Vector4());
+  function backFacingPane(item,camera,width,height){
+    const {object,material}=item;
+    if(!object.isMesh || material.constructor!==T.MeshBasicMaterial || material.wireframe ||
+       material.side!==T.FrontSide || material.depthWrite || material.map || material.alphaMap ||
+       material.skinning || material.morphTargets || (material.precision && material.precision!=='highp') ||
+       material.alphaTest || object.onBeforeRender!==T.Object3D.prototype.onBeforeRender ||
+       object.onAfterRender!==T.Object3D.prototype.onAfterRender)return false;
+    const {attributes,index,groups,drawRange}=object.geometry,pos=attributes.position;
+    if(pos?.count!==4 || pos.itemSize!==3 || index?.count!==6 || index.itemSize!==1 ||
+       index.normalized || index.usage!==T.StaticDrawUsage || groups.length ||
+       drawRange.start!==0 || drawRange.count<6 || !(object.matrixWorld.determinant()>0))return false;
+    // A finite optical limit verifies the stock vertex path and supplies
+    // the mesh's model-view matrix, in the same multiplication order as r128.
+    if(!Number.isFinite(opticalLimit(item,camera,true)))return false;
+    const step=partition.centerSourceStep.value;
+    for(let i=0;i<4;i++){
+      const p=panePoints[i].set(pos.getX(i),pos.getY(i),pos.getZ(i),1)
+        .applyMatrix4(modelView).applyMatrix4(camera.projectionMatrix);
+      if(!(Math.abs(p.x)<p.w && Math.abs(p.y)<p.w && Math.abs(p.z)<p.w))return false;
+      p.x=(p.x/p.w+1)*width*.5;
+      p.y=(p.y/p.w+1)*height*.5;
+      if(item.near && (p.x<=region.x || p.y<=region.y || p.x>=region.x+region.z || p.y>=region.y+region.w))return false;
+      p.x/=step.x;p.y/=step.y;
+    }
+    for(let i=0;i<6;i+=3){
+      const a=panePoints[index.getX(i)],b=panePoints[index.getX(i+1)],c=panePoints[index.getX(i+2)];
+      if(!a || !b || !c)return false;
+      const x=b.x-a.x,y=b.y-a.y,u=c.x-a.x,v=c.y-a.y;
+      // Keep nearly edge-on triangles on the ordinary rasterization path.
+      if(!(x*v-y*u<-.5*(1+Math.abs(x)+Math.abs(y)+Math.abs(u)+Math.abs(v))))return false;
+    }
+    return true;
   }
 
   function replayDepthLimit(camera,glass){
@@ -587,6 +627,8 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
       for(const item of opaque) item.object.layers.mask=0;
       const subset=stage?.parent===scene && !grouped && !renderer.shadowMap?.enabled &&
         !renderer.xr?.isPresenting && lastCoarseGlass>=0 ? glassRoots() : null;
+      const cullPanes=!grouped && !scene.overrideMaterial && !renderer.shadowMap?.enabled &&
+        !renderer.xr?.isPresenting && precision==='highp' && camera.isPerspectiveCamera && !camera.isArrayCamera;
       for(let first=0;first<transparent.length;) {
         const {near,material}=transparent[first];
         let end=first+1;
@@ -606,7 +648,9 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
           }
         }
         const batch=transparent.slice(first,end);
-        for(const item of batch) item.object.layers.mask=item.layers;
+        // Preserve the crop, ordering, sample bounds and run boundaries.
+        for(const item of batch)item.object.layers.mask=cullPanes && item.object.glassLod &&
+          backFacingPane(item,camera,width,height)?0:item.layers;
         if(near) {
           const roots=stage?.children;
           if(subset)stage.children=subset(batch);
@@ -663,7 +707,7 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
     quad.material.dispose();
   }
   return {draw,dispose,bindRimMaterial,allocations(visit){
-    visit.target('targets',target,4);visit.target('targets',alphaDepth,4);
+    visit.target('targets',target,4);visit.target('targets',alphaDepth,4,depthColor===T.RedFormat?1:4);
     visit.geometry(quad?.geometry);
   }};
 }

@@ -32,6 +32,7 @@ export function createPlateOccupants(T){
   material.customProgramCacheKey=()=>'occupied-plate-points';
   const dots=new T.Points(new T.BufferGeometry(),material);
   dots.frustumCulled=false;dots.visible=false;
+  const represented=[];
   let capacity=0,positions,colors,diameters;
   function reserve(count){
     if(count<=capacity)return;
@@ -40,12 +41,33 @@ export function createPlateOccupants(T){
     const geometry=dots.geometry=new T.BufferGeometry();
     function attribute(name,size){
       const data=new T.BufferAttribute(new Float32Array(capacity*size),size).setUsage(T.DynamicDrawUsage);
+      // r128 clears a partial range after bufferSubData, but the initial
+      // full bufferData upload leaves the range untouched.
+      data.onUpload(()=>{data.updateRange.count=-1;});
       geometry.setAttribute(name,data);return data;
     }
     positions=attribute('position',3);colors=attribute('color',3);diameters=attribute('actorDiameter',1);
   }
+  function write3(attr,index,x,y,z){
+    const a=attr.array,i=index*3;
+    if(Object.is(a[i],Math.fround(x)) && Object.is(a[i+1],Math.fround(y)) && Object.is(a[i+2],Math.fround(z)))return false;
+    attr.setXYZ(index,x,y,z);return true;
+  }
+  function upload(attr,first,end){
+    if(!end)return;
+    const range=attr.updateRange;
+    first*=attr.itemSize;end*=attr.itemSize;
+    // A source comparison or a skipped paint may leave a previous range
+    // pending. Preserve the union until the renderer consumes the upload.
+    if(range.count>0){
+      first=Math.min(first,range.offset);
+      end=Math.max(end,range.offset+range.count);
+    }
+    range.offset=first;range.count=end-first;attr.needsUpdate=true;
+  }
   function update(peers,snapshots,camera,focalPixels,source=false){
-    let count=0;
+    let count=0,moved=0,recolored=0,resized=0;
+    let firstMove=peers.size,firstColor=peers.size,firstSize=peers.size;
     for(const body of peers.values()){
       const occupant=body.userData.plateOccupant,sprite=body.children[0];
       sprite.visible=true;
@@ -69,19 +91,63 @@ export function createPlateOccupants(T){
       // rounding in capture space would move the dot when its plate view
       // changes and start the scope from a visibly different position.
       tint.setHex(occupant.tint);
-      positions.setXYZ(count,center.x,center.y,center.z);
-      colors.setXYZ(count,tint.r,tint.g,tint.b);
-      diameters.setX(count,Math.max(2,diameter));
-      sprite.visible=false;count++;
+      if(write3(positions,count,center.x,center.y,center.z)){
+        firstMove=Math.min(firstMove,count);moved=count+1;
+      }
+      if(write3(colors,count,tint.r,tint.g,tint.b)){
+        firstColor=Math.min(firstColor,count);recolored=count+1;
+      }
+      const size=Math.fround(Math.max(2,diameter));
+      if(size!==diameters.array[count]){
+        diameters.setX(count,size);firstSize=Math.min(firstSize,count);resized=count+1;
+      }
+      sprite.visible=false;represented[count++]=body;
     }
+    represented.length=count;
     dots.visible=count>0;
     dots.geometry.setDrawRange(0,count);
-    if(count)for(const attr of [positions,colors,diameters]){
-      attr.updateRange.offset=0;attr.updateRange.count=count*attr.itemSize;attr.needsUpdate=true;
+    upload(positions,firstMove,moved);
+    upload(colors,firstColor,recolored);
+    upload(diameters,firstSize,resized);
+  }
+  // The eye and color passes cannot draw a group consisting entirely of
+  // hidden sprites. Keep the actual stage for surveys, map work and source
+  // comparisons. Unknown transforms, riders and extra children stay live.
+  const base=T.Object3D.prototype;
+  function ordinary(o){
+    return o.updateWorldMatrix===base.updateWorldMatrix && o.updateMatrixWorld===base.updateMatrixWorld &&
+      o.updateMatrix===base.updateMatrix && o.traverse===base.traverse && o.traverseVisible===base.traverseVisible &&
+      o.onBeforeRender===base.onBeforeRender && o.onAfterRender===base.onAfterRender;
+  }
+  function hiddenSprite(o){
+    return o.isSprite && !o.visible && !o.children.length && ordinary(o);
+  }
+  function drawRoots(stage){
+    if(represented.length<2 || !ordinary(stage) || stage.parent && !ordinary(stage.parent))return null;
+    const roots=stage.children,start=roots.indexOf(represented[0]);
+    if(start<0)return null;
+    // Roster insertion order normally follows the stage. If another root
+    // moved, retain unmatched entries rather than dropping the wrong group.
+    let live=null,next=0;
+    for(let i=start;i<roots.length;i++){
+      const body=roots[i];
+      if(body===represented[next]){
+        next++;
+        const parts=body.children;
+        if(body.isGroup && ordinary(body) &&
+            (parts.length===1 || parts.length===2 && parts[1].userData.peerLabel && hiddenSprite(parts[1])) &&
+            hiddenSprite(parts[0])){
+          live??=roots.slice(0,i);
+          continue;
+        }
+      }
+      if(live)live.push(body);
     }
+    return live;
   }
   function dispose(){
+    represented.length=0;
     dots.parent?.remove(dots);dots.geometry.dispose();material.dispose();
   }
-  return {dots,update,dispose};
+  return {dots,update,drawRoots,dispose};
 }

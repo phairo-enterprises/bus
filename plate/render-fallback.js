@@ -8,7 +8,7 @@ import {buildNewsroomTable} from './newsroom-table.js';
 import {forEachDrivingBody} from './driving-avatars.js';
 import {forEachCommaRoadSegment} from './comma-road-lines.js';
 import {createDrivingTrailPass} from './driving-trail-pass.js';
-import {createMarbleMotion,peerFinish} from './marble-motion.js';
+import {createMarbleMotion,hasMarbleShell,peerFinish} from './marble-motion.js';
 import {createCourtyardStage} from './courtyard-stage.js';
 import {createRenderBorders,billboardBorder} from './render-borders.js';
 import {inspectGeometry} from './geometry-inspection.js';
@@ -18,6 +18,7 @@ import {ZERO_CAST} from './zero-cast.js';
 import {buildTeleportPads} from './zero-pad-mesh.js';
 import {pixelPose,applyCameraFraction,defaultFollowLift,cameraModes,createCameraViewState,createFollowCameraHeight,applyNearEndpoint,shoulderZoomPivot,stabilizeFollowFrame,setSecondViewEye,secondViewZoom,hasFollowHeight,atAvatarEye,avatarCrownHeight,projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,avatarScreenFootprint,cameraBasis as opticalBasis} from './plate-camera.js';
 import {buildCourseTerrain} from './course-terrain.js';
+import {checkpointFaces} from './course-sign.js';
 import {paintMarbleShell} from './marble-surface.js';
 import {avatarArt,avatarFrameRatio,drawGravyAvatar,drawGravyPickup,avatarEyeOpacity,avatarDisplayScale,avatarShellTint,peerTint,pickupLook} from './gravy-avatar.js';
 import {createHollowSoulTraveler} from './hollow-soul-traveler.js';
@@ -425,7 +426,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
           .rotation.y=Math.atan2(-z,x);
       }
     } else if (!state.map.space) {
-      buildCourseTerrain(T,stage,own,state.map,block,material);
+      buildCourseTerrain(T,stage,own,state.map,block,material,checkpointFaces(T,canvas.ownerDocument,own));
     }
     const activityStart=stage.children.length;
     movingMeshes.clear();
@@ -469,7 +470,8 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       if(object.userData.spinningRide)item.lastYaw=object.rotation.y;
       if(object.isSprite) {
         item.scales=object.getWorldScale(new T.Vector3());
-        if(stable)item.staticKey=landmarkLabelKey(object,landmark);
+        // Defer reading baked label pixels until an archive face can use them.
+        if(stable && landmark)item.archiveLabel=landmark;
       }
       else {
         const geo=object.geometry, positions=geo.getAttribute('position');
@@ -489,7 +491,8 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         }
         geo.computeBoundingSphere();
         center.copy(geo.boundingSphere.center).applyMatrix4(object.matrixWorld);
-        if(stable && !object.material.map) {
+        // Mesh faces always take the direct draw branch in classify().
+        if(stable && !object.isMesh && !object.material.map) {
           if(!shapes.has(geo))shapes.set(geo,geometryKey(geo));
           const transform=fingerprint([new Float64Array(object.matrixWorld.elements)]);
           item.staticKey=[shapes.get(geo),transform,Number(!!object.isLineSegments),object.material.side].join(',');
@@ -562,6 +565,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   function enqueue(item,project,focal,w,h,queue,panoramaFace=false) {
     const {object}=item,{points,indices}=item.useWorkshopDetail?item.renderDetail:item;
     if(item.screenRight || object?.userData.frozenCabinetScreen || object?.userData.newsroomChart || object?.userData.androidBillboard ||
+       object?.userData.checkpointLabel ||
        (object?.userData.cityDisplayParcel && object.material.map?.image && !object.material.map.image.data && object.geometry.attributes.uv)) {
       const source=item.screenRight && item.screenOptions?.screenFeed?.(item.id);
       const feed=item.screenRight && (source?.image || item.screenOptions?.screenSource);
@@ -897,7 +901,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     const dock=optic?.dock===true;
     const source=optic && !optic.fromLens?optic:state.actor;
     const a=optic || inspecting || comparison.active()?source:pixelPose(source);
-    const shell=state.mapId==='backup-strats' && !optic && !comparison.active() && !inspecting?
+    const shell=hasMarbleShell(state.map) && !optic && !comparison.active() && !inspecting?
       marbleMotion(source,a,state.arrival):a;
     const smooth=cameraSmoothing();
     if(a!==source)state={...state,actor:a};
@@ -1109,6 +1113,9 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
             enqueue(item,project,focal,w,h,queue);
           }
         }else{
+          if(item.archiveLabel && item.staticKey===undefined && typeof createImageBitmap==='function'){
+            item.staticKey=landmarkLabelKey(item.object,item.archiveLabel);
+          }
           panorama.include(owner,item);
           if(visible)handoffs.push(item);
         }

@@ -167,7 +167,7 @@ export function traversalApp(ctx) {
     // Retire playback before the read. Search or Remap can cover the page
     // during storage access, so leave a usable retry after a discarded reply.
     const retry=item('retry','Reload routes',home);
-    ctx.show({id:'traversal-opening',title,description:'Opening saved routes…',items:[retry],back:ctx.back});
+    ctx.show({id:'traversal-opening',title,items:[retry],back:ctx.back});
     const active=beginRequest();
     let rows;
     try{rows=await read('routes');}

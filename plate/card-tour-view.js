@@ -77,7 +77,7 @@ export function courtyardTourView({devices,park,unpark,exit,panel}){
   const start=button('Watch tour',async()=>{
     if(engaged || closed)return;
     const token=++request;start.disabled=true;engaged=true;park();
-    message.textContent='Opening the local tour…';
+    message.textContent='';
     try {
       const initial=await playback.start(source.value);if(closed || token!==request)return;
       choose.hidden=true;watch.hidden=false;panel.dataset.courtyardTour='';

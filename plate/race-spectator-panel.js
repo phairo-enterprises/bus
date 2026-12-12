@@ -103,7 +103,7 @@ export function raceSpectatorPanel({read,local,leave,browser=globalThis}) {
     startButton.setAttribute('aria-pressed',String(!isFinish));finishButton.setAttribute('aria-pressed',String(isFinish));
     canvas.setAttribute('aria-label',isFinish?'Rat Race finish line, elevated camera':'Rat Race start line, grid-side camera');
     const racers=view.frame?.racers??[];
-    status.textContent=view.status==='loading'?'Connecting to the race.':view.status==='unavailable'?'Live race feed unavailable. Reconnecting.':
+    status.textContent=view.status==='loading'?'':view.status==='unavailable'?'Live race feed unavailable. Reconnecting.':
       local?(racers.length?'Local race on this device.':'No racers on this device. Choose a shared host to watch its race.'):
       racers.length?(racers.length===1?'1 racer on the track.':racers.length+' racers on the track.'):'No racers are on the track.';
     standings.hidden=!racers.length;

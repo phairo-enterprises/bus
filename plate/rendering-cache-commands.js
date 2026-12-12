@@ -70,7 +70,7 @@ export async function openRenderingCaches(ctx,back,note=''){
       count(archive.entries,'temporary record')+' · '+bytes(archive.blobBytes)+' in known blobs'+
         (archive.unknown?' · '+archive.unknown+' sizes pending or unknown':''),
       s?count(s.views,'plate snapshot')+' · '+s.pixels+' pixels':'Plate snapshots unavailable for this renderer',
-      reading?'Reading stored panorama usage…':stored?
+      reading?'':stored?
         count(stored.faces,'stored face')+' · '+bytes(stored.bytes)+' charged to this layout · '+count(stored.pending,'pending write')+'\n'+
         bytes(stored.total)+' charged across layouts of '+bytes(stored.limit)+' allowed':
         'Stored panorama usage unknown. Removal unavailable.',

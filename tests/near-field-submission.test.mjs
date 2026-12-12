@@ -9,7 +9,7 @@ const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
 
 // Record submissions at the pass boundary, including geometry groups. All
 // source meshes fit inside both projections so this fixture isolates ordering.
-function trace(surfaces,configure=()=>{},projection=false){
+function trace(surfaces,configure=()=>{},projection=false,webgl2=false){
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(46,16/9,.1,5000);
   const background=new T.Color(0x223366);scene.background=background;
   const region={primary:new T.Vector3(),radius:400},records=[],clears=[];
@@ -27,7 +27,7 @@ function trace(surfaces,configure=()=>{},projection=false){
     scene.add(mesh);
   }
   let target=null;
-  const renderer={domElement:{clientWidth:1280,clientHeight:720},autoClear:true,
+  const renderer={domElement:{clientWidth:1280,clientHeight:720},autoClear:true,capabilities:{isWebGL2:webgl2},
     getRenderTarget:()=>target,getActiveCubeFace:()=>0,getActiveMipmapLevel:()=>0,
     getClearAlpha:()=>1,getClearColor:c=>c.set(0),setClearColor(){},
     clear(color,depth){clears.push([ids.get(target),color,depth]);},
@@ -53,7 +53,11 @@ function trace(surfaces,configure=()=>{},projection=false){
       assert.equal(mesh.layers.mask,surfaces[i][2]?1<<NEAR_FIELD_LAYER:1);
       for(const mat of [mesh.material].flat())assert.equal(mat.colorWrite,true);
     }
-    return {records,clears};
+    const attachments=[];
+    pass.allocations({target(key,t,depth,color=4){
+      if(t)attachments.push([ids.get(t),t.texture.format,t.depthTexture.format,depth,color]);
+    },geometry(){}});
+    return {records,clears,attachments};
   }finally{
     pass.dispose();setCenterRaster(mode,false);
     for(const mesh of scene.children){mesh.geometry.dispose();for(const mat of [mesh.material].flat())mat.dispose();}
@@ -61,6 +65,20 @@ function trace(surfaces,configure=()=>{},projection=false){
 }
 
 const solid=[[1,true]],glass=[[.5,false]],cutout=[[.7,true]];
+test('only the color-masked WebGL2 glass depth replay uses a single-channel attachment',()=>{
+  const scene=[['deck',80,true,solid],['pane',40,true,glass]];
+  const direct=trace(scene),modern=trace(scene,undefined,false,true);
+  assert.deepEqual(modern.records,direct.records);
+  assert.deepEqual(modern.clears,direct.clears);
+  assert.ok(modern.records.includes('alpha pane depth'));
+  assert.deepEqual(modern.attachments,[
+    ['center',T.RGBAFormat,T.DepthFormat,4,4],['alpha',T.RedFormat,T.DepthFormat,4,1]
+  ]);
+  assert.deepEqual(direct.attachments,[
+    ['center',T.RGBAFormat,T.DepthFormat,4,4],['alpha',T.RGBAFormat,T.DepthFormat,4,4]
+  ]);
+});
+
 test('projected opaque apertures replace the destination, while glass keeps blending in the original passes',()=>{
   const objects=[['slab',80,true,solid],['pane',40,true,glass]],composites=[];
   const baseline=trace(objects);
@@ -127,6 +145,60 @@ test('only native writers ahead of later Center glass reach its depth buffer; th
     'center center-glass color','alpha center-glass depth','display center-glass color rim','display composite','display front-cutout color'
   ]);
   assert.deepEqual(clears,[['center',true,true],['center',true,false],['alpha',false,true]]);
+});
+
+test('back-facing glass skips only its color, depth and rim draws while preserving the capture schedule',()=>{
+  for(const [z,near,count] of [[50,true,2],[250,true,3],[250,false,1]]){
+    const items=[['floor',200,true,solid],['pane',z,near,glass],['window',40,true,glass]];
+    const draw=enabled=>trace(items,world=>{
+      const [,pane,window]=world.children;
+      pane.rotation.y=Math.PI;
+      pane.material=window.material;
+      if(enabled)pane.glassLod=[pane.material];
+    });
+    const baseline=draw(false),actual=draw(true);
+    const kept=baseline.records.filter(record=>!record.includes(' pane '));
+    assert.equal(baseline.records.length-kept.length,count);
+    assert.deepEqual(actual,{...baseline,records:kept});
+  }
+});
+
+test('pane culling preserves front faces, uncertain projections, material hooks and animated geometry',()=>{
+  const items=[['floor',200,true,solid],['pane',100,true,glass]];
+  const cases=[
+    pane=>{pane.rotation.y=0;},
+    pane=>{pane.rotation.y=Math.PI/2+1e-7;},
+    pane=>{pane.geometry.setIndex([0,2,1,2,1,3]);},
+    pane=>{pane.position.x=75;},
+    pane=>{pane.scale.x=-1;},
+    pane=>{pane.material.side=T.DoubleSide;},
+    pane=>{pane.material.side=T.BackSide;},
+    pane=>{pane.material.wireframe=true;},
+    pane=>{pane.material.precision='mediump';},
+    pane=>{pane.geometry.index.setUsage(T.DynamicDrawUsage);},
+    pane=>{pane.material.alphaTest=.25;},
+    pane=>{pane.material.depthWrite=true;},
+    pane=>{pane.material.onBeforeCompile=()=>{};},
+    pane=>{pane.onBeforeRender=()=>{};},
+    pane=>{pane.onAfterRender=()=>{};},
+    pane=>{pane.morphTargetInfluences=[.4];},
+    pane=>{pane.geometry.attributes.position.setUsage(T.DynamicDrawUsage);},
+    pane=>{pane.geometry.setDrawRange(1,3);},
+    (_,world)=>{world.overrideMaterial=world.children[0].material;},
+    (_,world,camera,renderer)=>{renderer.shadowMap={enabled:true};},
+    (_,world,camera,renderer)=>{renderer.xr={isPresenting:true};}
+  ];
+  for(const configure of cases){
+    const draw=enabled=>trace(items,(world,camera,renderer)=>{
+      const pane=world.children[1];
+      pane.rotation.y=Math.PI;
+      if(enabled)pane.glassLod=[pane.material];
+      configure(pane,world,camera,renderer);
+    });
+    const baseline=draw(false);
+    assert.ok(baseline.records.includes('center pane color'));
+    assert.deepEqual(draw(true),baseline,String(configure));
+  }
 });
 
 test('only the duplicate opaque depth draw behind all Center glass is removed',()=>{

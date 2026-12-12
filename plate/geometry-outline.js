@@ -77,7 +77,10 @@ export function createGeometryOutline(T,renderer,submit){
       depthTexture.format=T.DepthStencilFormat;
       depthTexture.type=T.UnsignedInt248Type;
     }
+    // r128 always attaches color. The multisample blit copies only depth,
+    // so a single unused R8 channel suffices. The direct pass samples RGBA.
     target=new T.WebGLRenderTarget(width,height,{depthBuffer:true,stencilBuffer:copy,
+      format:copy?T.RedFormat:T.RGBAFormat,
       minFilter:T.NearestFilter,magFilter:T.NearestFilter,generateMipmaps:false,depthTexture});
     target.texture.encoding=renderer.outputEncoding;
     if(!copy)uniforms.colors.value=target.texture;
@@ -133,5 +136,5 @@ export function createGeometryOutline(T,renderer,submit){
   function dispose(){
     target?.dispose();triangle?.geometry.dispose();triangle?.material.dispose();
   }
-  return {draw,dispose,allocations(visit){visit.target('targets',target,4);visit.tree(view);}};
+  return {draw,dispose,allocations(visit){visit.target('targets',target,4,copy?1:4);visit.tree(view);}};
 }

@@ -167,6 +167,19 @@ test('the actual pin selector reports retained parts and fragments without chang
   mesh.material.dispose();mesh.geometry.dispose();
 });
 
+test('depth-only targets count one R8 color byte and the full packed depth attachment',()=>{
+  const depthTexture=new T.DepthTexture(127,63,T.UnsignedInt248Type);
+  depthTexture.format=T.DepthStencilFormat;
+  const target=new T.WebGLRenderTarget(127,63,{format:T.RedFormat,depthTexture});
+  const report=createRenderingResources().inspect(v=>{
+    v.target('targets',target,4,1);v.owned([target,target.texture,target.depthTexture]);
+  });
+  assert.equal(report.groups.targets.estimated,127*63*5);
+  assert.equal(report.groups.textures.estimated,0);
+  assert.equal(report.unknownDepth,0);
+  target.depthTexture.dispose();target.dispose();
+});
+
 test('two targets sharing the same attachments report one color plane and one depth plane',()=>{
   const a=new T.WebGLRenderTarget(8,8),b=new T.WebGLRenderTarget(8,8);
   a.depthTexture=new T.DepthTexture(8,8,T.UnsignedShortType);
