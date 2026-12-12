@@ -6,7 +6,7 @@ const span=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
 const point=(p,x,z)=>({x,y:Math.round(plateFloorAt(p,x,z)),z});
 
 // Clip the complete center line against the solid expanded by the sphere radius.
-export function crosses(a,b,left,right,near,far) {
+export function crosses(a,b,left,right,near,far,leaveContact=false) {
   if((a.x<left && b.x<left) || (a.x>right && b.x>right) ||
      (a.z<near && b.z<near) || (a.z>far && b.z>far))return false;
   let start=0,end=1;
@@ -19,11 +19,13 @@ export function crosses(a,b,left,right,near,far) {
     const u=(near-a.z)/dz,v=(far-a.z)/dz;
     start=Math.max(start,Math.min(u,v));end=Math.min(end,Math.max(u,v));
   }
-  return start<=end;
+  // A body clipped against a face can depart outward. Only an intersection
+  // confined to the original point is safe, never an inward or tangent leg.
+  return start<=end && (!leaveContact || end>0);
 }
-export function residentPathBlocked(a,b,solids) {
+export function residentPathBlocked(a,b,solids,leaveContact=false) {
   return solids.some(s=>s.top<=Math.max(a.y,b.y) &&
-    crosses(a,b,s.x-s.halfWidth-radius,s.x+s.halfWidth+radius,s.z-s.halfDepth-radius,s.z+s.halfDepth+radius));
+    crosses(a,b,s.x-s.halfWidth-radius,s.x+s.halfWidth+radius,s.z-s.halfDepth-radius,s.z+s.halfDepth+radius,leaveContact));
 }
 
 // A sparse Strawman report supplies motion, not permission to cross a gap.
@@ -51,9 +53,9 @@ export function supportedForecast(map,peer,goal){
 // Build a shared visibility graph once per layout. An edge belongs to a
 // single convex deck. Two decks share a node only at a common floor height.
 // No straight-line shortcut between stacked decks or across a missing lip.
-export function createResidentNavigation(grounds,solids){
+export function createResidentNavigation(grounds,solids,{cornerMargin=0,leaveContact=false}={}){
   const decks=new Map(),goals=new Map();
-  const open=(a,b,d)=>!residentPathBlocked(a,b,d.walls);
+  const open=(a,b,d,depart=false)=>!residentPathBlocked(a,b,d.walls,depart);
   function attach(d,n){
     for(const other of d.nodes)if(open(n.p,other.p,d)){
       const cost=span(n.p,other.p);
@@ -90,7 +92,7 @@ export function createResidentNavigation(grounds,solids){
     for(const s of walls){
       for(const x of [Math.floor(s.x-s.halfWidth)-radius-2,Math.ceil(s.x+s.halfWidth)+radius+2])
         for(const z of [Math.floor(s.z-s.halfDepth)-radius-2,Math.ceil(s.z+s.halfDepth)+radius+2]){
-          if(!inside(surface,x,z))continue;
+          if(!inside(surface,x-cornerMargin,z-cornerMargin) || !inside(surface,x+cornerMargin,z+cornerMargin))continue;
           const corner=point(surface,x,z);
           if(open(corner,corner,d) && !d.nodes.some(n=>n.p.x===x && n.p.z===z))attach(d,{p:corner,links:[]});
         }
@@ -123,7 +125,7 @@ export function createResidentNavigation(grounds,solids){
     const from=decks.get(home.id),to=decks.get(placeId);
     if(!from || !to || !inside(from.surface,start.x,start.z) || !inside(to.surface,target.x,target.z) ||
       Math.abs(plateFloorAt(to.surface,target.x,target.z)-target.y)>1e-6)return null;
-    if(from===to && open(start,target,from))return [{point:target,surface:from.surface}];
+    if(from===to && open(start,target,from,leaveContact))return [{point:target,surface:from.surface}];
     const key=[placeId,target.x,target.z].join('/');
     if(!goals.has(key))goals.set(key,paths(to,target));
     const routes=goals.get(key);
@@ -132,7 +134,7 @@ export function createResidentNavigation(grounds,solids){
       const path=routes.get(n);
       if(!path)continue;
       const length=span(start,n.p)+path.cost;
-      if(length<cost && open(start,n.p,from)){node=n;cost=length;}
+      if(length<cost && open(start,n.p,from,leaveContact)){node=n;cost=length;}
     }
     if(!node)return null;
     const result=[{point:node.p,surface:from.surface}];
