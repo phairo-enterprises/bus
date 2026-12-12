@@ -2264,3 +2264,60 @@ test('the registered Dev Spiral board keeps the selected definition and original
   const after=grid.querySelectorAll('.cb-key');assert.equal(after.length,87);
   keys.forEach((cap,i)=>assert.equal(cap,after[i]));assert.deepEqual(f.keys,[]);
 });
+
+function mountedSearch(t){
+  const f=fixture(),{doc,board}=f,observers=[];
+  const original=globalThis.MutationObserver;
+  globalThis.MutationObserver=class {
+    constructor(callback){this.callback=callback;observers.push(this);}
+    observe(node){this.node=node;}
+    disconnect(){this.node=null;}
+  };
+  t.after(()=>{if(original)globalThis.MutationObserver=original;else delete globalThis.MutationObserver;});
+  const dialog=doc.createElement('dialog'),body=doc.createElement('section'),title=doc.createElement('h2');
+  title.textContent='Messages';dialog.append(title,body);f.root.append(dialog);
+  body.contains=node=>node.closest('section')===body;
+  doc.getElementById=()=>title;
+  const search=createDialogCommandSearch(dialog,body,board,()=>[],assert.fail);
+  const field=label=>{
+    const el=doc.createElement('textarea');el.value=label;el.setAttribute('aria-label',label);
+    Object.defineProperty(el,'isConnected',{get:()=>body.contains(el)});
+    return el;
+  };
+  const draft=field('Draft message');body.append(draft);dialog.open=true;draft.focus();
+  dialog.emit('keydown',{code:'F4',target:draft,stopPropagation(){}});
+  const query=doc.activeElement;query.value='Draft';query.emit('input');
+  f.win.emit('keydown',{code:'Enter',target:query});
+  const key=f.command('dialog.field-0');
+  assert.ok(key&&key===f.cap('KeyQ'));assert.equal(search.active,true);
+  f.panel.emit('pointerdown',{target:key,pointerId:7});
+  const update=()=>observers.find(o=>o.node===body).callback();
+  const release=()=>{doc.hit=key;f.win.emit('pointerup',{target:f.panel,pointerId:7});};
+  return {...f,field,body,draft,search,key,update,release};
+}
+
+test('mounted Search drops a held result when a new field inherits its ID and label',t=>{
+  const f=mountedSearch(t),next=f.field('Draft message');
+  f.body.replaceChildren(next);f.update();f.release();
+  assert.equal(f.search.active,true,'The replacement must wait for a fresh press');
+  assert.ok(f.doc.activeElement!==next);
+  tapKey(f,f.key);
+  assert.equal(f.search.active,false);assert.ok(f.doc.activeElement===next);
+  assert.deepEqual(f.keys,[]);
+});
+
+test('mounted Search drops a contact if a new first field moves the original down',t=>{
+  const f=mountedSearch(t),next=f.field('Draft heading');
+  f.body.replaceChildren(next,f.draft);f.update();f.release();
+  assert.equal(f.search.active,true,'An inserted row cannot take the pending selection');
+  assert.equal(caption(f.key),'Draft heading');
+  tapKey(f,f.command('dialog.field-1'));
+  assert.ok(f.doc.activeElement===f.draft);assert.equal(f.search.active,false);
+});
+
+test('mounted Search still focuses the same held field across an unrelated update',t=>{
+  const f=mountedSearch(t);
+  f.body.append(f.doc.createElement('p'));f.update();f.board.refresh();f.release();
+  assert.equal(f.search.active,false);assert.ok(f.doc.activeElement===f.draft);
+  assert.equal(f.draft.value,'Draft message');assert.deepEqual(f.keys,[]);
+});

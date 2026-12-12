@@ -945,7 +945,7 @@
       }
       searchField.dispatchEvent(new Event('input',{bubbles:true}));
     }
-    function activate(code,kind) {
+    function activate(code,kind,dialogResult) {
       if(kind==='type'){typeKey(code);return;}
       if(kind==='tool'){toolTable.get(code)?.run();return;}
       const item=activeTable.get(code);
@@ -954,7 +954,11 @@
         else if(item&&!item.disabled)assignCommand(item,remap.destination);
         return;
       }
-      if(item&&!item.disabled)item.run?.();
+      if(!item||item.disabled)return;
+      // A live dialog can reuse a field's index. Its original action checks that
+      // the pressed control is still in the dialog before moving focus.
+      if(dialogResult && dialogResult.label!==item.label)return;
+      (dialogResult??item).run?.();
     }
     function press(code,kind,token) {
       if(held.has(token)||pending.has(token))return;
@@ -964,12 +968,16 @@
         const opening=win.ObservationMap?.automatic || win.ObservationMap?.mode==='cinematic';
         if(opening&&['up','down','left','right','jump','dive'].includes(item.id.slice(5)))enteringSource=token;
         try{item.down(token);}finally{enteringSource=null;}
-      } else pending.set(token,{code,kind,command:(kind==='tool'?toolTable:activeTable).get(code)?.id});
+      } else {
+        const dialogResult=kind==='key'&&view==='search'&&scopedSearch?item:null;
+        pending.set(token,{code,kind,command:(kind==='tool'?toolTable.get(code):item)?.id,dialogResult});
+      }
     }
     function finish(token,commit) {
       const press=pending.get(token);
       pending.delete(token);release(token);
-      if(press&&commit&&press.command===(press.kind==='tool'?toolTable:activeTable).get(press.code)?.id)activate(press.code,press.kind);
+      if(press&&commit&&press.command===(press.kind==='tool'?toolTable:activeTable).get(press.code)?.id)
+        activate(press.code,press.kind,press.dialogResult);
     }
     for(const host of [panel,widgets])host.addEventListener('pointerdown',e=>{
       const b=e.target.closest('button[data-code]');
