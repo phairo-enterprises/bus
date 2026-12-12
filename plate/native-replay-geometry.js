@@ -18,32 +18,72 @@ function box({x,z,halfWidth,halfDepth,top,drifting}){
 function shape(s){
   return {...box(s),bottom:s.bottom,shape:s.shape,...(s.shape==='triangle'?{vertices:s.vertices}:{})};
 }
-export function captureNativeWindow(map,maxX,body){
+// The retained copy comes from JSON.parse, never from the live object graph.
+// Movement can change a slab in place without changing the courtyard revision.
+// Check every projected field, membership and order before reusing the text.
+const sameMaterial=(a,b)=>a && b?a.traction===b.traction && a.turnTicks===b.turnTicks:a===b;
+function sameList(live,saved,test){
+  if(live===saved)return true;
+  if(!Array.isArray(live) || !Array.isArray(saved) || live.length!==saved.length)return false;
+  for(let i=0;i<live.length;i++)if(test?!test(live[i],saved[i]):live[i]!==saved[i])return false;
+  return true;
+}
+function sameTrack(a,b){
+  return a===b || Boolean(a && b && a.entry===b.entry && sameList(a.from,b.from) &&
+    sameList(a.to,b.to) && sameList(a.next,b.next));
+}
+function sameSlab(p,r){
+  return p.id===r.id && p.thickness===r.thickness && p.gradeX===r.gradeX && p.gradeZ===r.gradeZ &&
+    Boolean(p.drifting)===Boolean(r.drifting) && sameMaterial(p.contact,r.contact) &&
+    sameList(p.corners,r.corners,sameList) && sameTrack(p.nookTrack,r.nookTrack);
+}
+function sameTerrain(p,r){
+  return p.minX===r.minX && p.maxX===r.maxX && p.minZ===r.minZ && p.maxZ===r.maxZ &&
+    p.floor===r.floor && sameSlab(p,r);
+}
+function sameBox(p,r){
+  return p.x===r.x && p.z===r.z && p.halfWidth===r.halfWidth && p.halfDepth===r.halfDepth &&
+    p.top===r.top && Boolean(p.drifting)===Boolean(r.drifting);
+}
+function sameShape(p,r){
+  return sameBox(p,r) && p.bottom===r.bottom && p.shape===r.shape &&
+    (p.shape!=='triangle' || sameList(p.vertices,r.vertices,sameList));
+}
+function baseSlab(p){
+  const copy=slab(p);
+  copy.minX=copy.maxX=copy.minZ=copy.maxZ=copy.floor=0;
+  return copy;
+}
+export function captureNativeWindow(map,maxX,body,prior){
   const {space}=map,x=center(body.x),z=center(body.z);
   if(space.walls?.length)throw Error('Unsupported chamber walls.');
   const bounds=[x-512,x+512,z-512,z+512];
   const plates=[],housingPlates=[],movingPlates=[];
   for(const p of platesInBounds(map,...bounds)){
-    if(space.housingPlates?.includes(p))housingPlates.push(slab(p));
-    else if(space.movingPlates?.includes(p))movingPlates.push(slab(p));
-    else plates.push(slab(p));
+    if(space.housingPlates?.includes(p))housingPlates.push(p);
+    else if(space.movingPlates?.includes(p))movingPlates.push(p);
+    else plates.push(p);
   }
-  const solids=Array.from(solidsInBounds(map,...bounds),box);
-  const roundSolids=space.roundSolids?Array.from(solidsInBounds(map,...bounds,space.roundSolids),shape):[];
+  const solids=Array.from(solidsInBounds(map,...bounds));
+  const roundSolids=space.roundSolids?Array.from(solidsInBounds(map,...bounds,space.roundSolids)):[];
   if([plates,housingPlates,movingPlates,solids,roundSolids].some(list=>list.length>256))
     throw Error('Native collision window exceeds the recording limit.');
   const fluid=space.gravityFluid;
   const positions=[];
-  // Stationary geometry is usually the bulk of a window. Keep a content-
-  // addressed layout and the exact five moving coordinates of each slab.
-  // Never quantize, extrapolate, or consult a later resident map.
-  for(const list of [housingPlates,movingPlates])for(const p of list){
+  for(const list of [housingPlates,movingPlates])for(const p of list)
     positions.push(p.minX,p.maxX,p.minZ,p.maxZ,p.floor);
-    p.minX=p.maxX=p.minZ=p.maxZ=p.floor=0;
-  }
+  const old=prior?.data,s=old?.space;
+  if(s && old.maxX===maxX && old.bounds[0]===bounds[0] && old.bounds[2]===bounds[2] &&
+    space.floor===s.floor && space.radius===s.radius && sameMaterial(space.contact,s.contact) &&
+    sameMaterial(fluid,s.gravityFluid) && fluid?.bottom===s.gravityFluid?.bottom &&
+    fluid?.acceleration===s.gravityFluid?.acceleration &&
+    sameList(plates,s.plates,sameTerrain) && sameList(housingPlates,s.housingPlates,sameSlab) &&
+    sameList(movingPlates,s.movingPlates,sameSlab) && sameList(solids,s.solids,sameBox) &&
+    sameList(roundSolids,s.roundSolids,sameShape))return {layout:prior.raw,positions};
   const layout=JSON.stringify({maxX,bounds,space:{floor:space.floor,radius:space.radius,contact:material(space.contact),
     gravityFluid:fluid && {...material(fluid),bottom:fluid.bottom,acceleration:fluid.acceleration},
-    plates,housingPlates,movingPlates,solids,roundSolids}});
+    plates:plates.map(slab),housingPlates:housingPlates.map(baseSlab),movingPlates:movingPlates.map(baseSlab),
+    solids:solids.map(box),roundSolids:roundSolids.map(shape)}});
   return {layout,positions};
 }
 

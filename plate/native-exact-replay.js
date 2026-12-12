@@ -5,9 +5,10 @@ import {captureNativeWindow,nativeLayouts,readNativeGeometry,requireNativeWindow
 
 const plan=compileMovement(MOVEMENT_COMPONENTS.gravy);
 const abilities={groundJump:true,airJump:true,groundDash:true,airDash:true};
+const planText=JSON.stringify(plan),abilityText=JSON.stringify(abilities);
 const identity={
   environment:sceneEnvironment('backup-strats'),
-  component:{id:plan.id,revision:GRAVY_PHYSICS_REVISION,definition:replayDigest(JSON.stringify(plan)),abilities},
+  component:{id:plan.id,revision:GRAVY_PHYSICS_REVISION,definition:replayDigest(planText),abilities},
   numeric:{hz:PLATE_HZ,positionScale:PLATE_SCALE,basisScale:BASIS_SCALE}
 };
 export function nativeReplayIdentity(){return structuredClone(identity);}
@@ -108,7 +109,7 @@ export function stepNativeReplay(step,row,body,geometry,inputFromRow,component=p
 export function nativeExactReplay(saved,details,inputFromRow) {
   const steps=new Map(),collisions=new Map(),verified=new Map();
   const layouts=new Map(), encoder=new TextEncoder();
-  let previous=null, lastSweep=null, lastGeometry=null, lastLayout=null;
+  let previous=null, lastGeometry=null, lastLayout=null;
   let geometryBytes=0,foreign=null;
   const budget=16*1024*1024;
   function prepare(actor,component,map,maxX,skills,basis,frame,worldTick){
@@ -118,17 +119,16 @@ export function nativeExactReplay(saved,details,inputFromRow) {
         rightX:basis.rightX,rightZ:basis.rightZ,invertedPitch:Boolean(basis.invertedPitch)}};
       if(foreign)return {...clocks,boundary:foreign.reason};
       if(map.id!==identity.environment.mapId)return {...clocks,boundary:'Unsupported native environment '+map.id+'.'};
-      if(!same(component,plan) || !same(skills,abilities))
+      if(JSON.stringify(component)!==planText || JSON.stringify(skills)!==abilityText)
         return {...clocks,boundary:'Unsupported movement component '+component.id+' or abilities.',
           component:{id:component.id,definition:replayDigest(JSON.stringify(component)),abilities:structuredClone(skills)}};
       if(!supportedBody(actor) || !map.space?.plates || map.depthCourse || map.slopes?.length)
         return {...clocks,boundary:'Unsupported native interaction, rail, lip transfer or void history.'};
-      const {layout,positions}=captureNativeWindow(map,maxX,actor);
-      if(layout!==lastSweep){
+      const {layout,positions}=captureNativeWindow(map,maxX,actor,lastLayout);
+      if(layout!==lastLayout?.raw){
         const size=encoder.encode(layout).length;
         if(size>65536)return {...clocks,boundary:'Native collision window exceeds the recording limit.'};
-        lastLayout={digest:replayDigest(layout),data:JSON.parse(layout),size};
-        lastSweep=layout;
+        lastLayout={digest:replayDigest(layout),data:JSON.parse(layout),size,raw:layout};
       }
       let bytes=lastLayout.size;
       if(positions.length){
@@ -152,7 +152,8 @@ export function nativeExactReplay(saved,details,inputFromRow) {
           let retained=layouts.get(base.digest);
           if(!retained){
             const bytes=base.size??encoder.encode(JSON.stringify(base.data)).length;
-            layouts.set(base.digest,retained={...base,size:bytes,count:0});
+            const {digest,data,conflicts}=base;
+            layouts.set(base.digest,retained={digest,data,conflicts,size:bytes,count:0});
             geometryBytes+=bytes;
           }
           retained.count++;
@@ -246,7 +247,7 @@ export function nativeExactReplay(saved,details,inputFromRow) {
       }
       steps.delete(tick);verified.delete(tick);
     }
-    if(!steps.size){previous=lastSweep=lastGeometry=lastLayout=null;}
+    if(!steps.size){previous=lastGeometry=lastLayout=null;}
   }
   if(saved?.format==='wf-courtyard-movement-2'){
     const exact=saved.exact,problem=incompatible(exact?.identity);
