@@ -54,7 +54,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     return Object.fromEntries(['x','y','z'].map(k=>[k,blend.from[k]+(blend.to[k]-blend.from[k])*f]));
   }
   let frame=null, peers=[], peerSpace=null, peerExits=[], localRoom=null, pausedAt=null, pauseTicks=0;
-  let forecastWindow=-1,lastHint=-Infinity;
+  let forecastWindow=-1,lastHint=-Infinity,lastRosterPoll;
   let courseDirection='wait',courseTurn=null;
   const forecastSeats=new Map(),approaches=new Map();
   function observeApproaches(roster){
@@ -97,9 +97,22 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     }
   }
   function forecastHint(){
-    const now=clock();
+    const now=clock(),elapsed=now-(lastRosterPoll??populationReceived);
+    lastRosterPoll=now;
     if(!forecastSeats.size || now-lastHint<1000 || forecastWindow<Math.floor(now/1000)-1 ||
       frame?.app.room!=='world' || !peers.length)return {};
+    // Regular 200 ms polls can precede the host's 250 ms orb refresh. The
+    // v2 cursor carries the last orb stamp in host milliseconds. Advance its
+    // age at the last frame by the send-to-send interval so a slow receipt
+    // does not repeatedly postpone a hint. Keep the budget until due.
+    const view=frame.peerView;
+    if(view?.version===2 && typeof view.cursor==='string' && Number.isSafeInteger(frame.population?.tick)){
+      const stamp=view.cursor.split('.',2)[1];
+      if(stamp && /^[0-9a-z]{1,11}$/.test(stamp)){
+        const age=frame.population.tick-Math.floor(parseInt(stamp,36)*PLATE_HZ/1000);
+        if(age>=0 && age*1000/PLATE_HZ+elapsed<250)return {};
+      }
+    }
     // Piggyback a bounded pair of IDs on a regular roster request. Leave the
     // bulk of the measured remaining allowance for live movement and retries.
     const spare=budgetLimits().bytesPerSecond-playBudget(now).bytes;
@@ -306,7 +319,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
         coursePresses.clear();frame=null;
       }
       peers=[];peerSpace=null;peerExits=[];blend=null;previousWarp=undefined;
-      forecastSeats.clear();approaches.clear();
+      forecastSeats.clear();approaches.clear();lastRosterPoll=undefined;
     }
   }});
   const live=()=>seat.state().mode==='live';
