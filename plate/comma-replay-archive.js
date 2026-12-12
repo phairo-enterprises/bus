@@ -1,3 +1,5 @@
+import {maxRecordChars} from './comma-archive-reader.js';
+import {exportPredictions,validatePredictions} from './pass-app-predictions.js';
 import {replayChainNext, replayChainStart} from './replay-archive.js';
 import {replayDigest} from './replay-digest.js';
 import {replayPage, verifyReplayContinuation} from './character-path-replay.js';
@@ -9,7 +11,10 @@ const pageSchema = 'wf.max.replay.page.v1';
 // Consume a drive in source order. Bound memory independently of drive length.
 export function driveVerifier() {
   let trip, segment = -1, count = 0, pages = 0, segmentHash, driveHash, previous = null, sealed = false;
+  let correction,segmentPages=0;
   function completeSegment() {
+    if (correction && (previous?.hash!==correction.basis || segmentPages<correction.prefix))
+      throw Error('Missing original revision for the corrected drive.');
     return replayDigest(JSON.stringify([driveHash, segment, count, segmentHash]));
   }
   function seal() {
@@ -39,15 +44,27 @@ export function driveVerifier() {
         if (pages) driveHash = completeSegment();
         segment = record.segment;
         count = 0;
+        segmentPages = 0;
+        correction = record.predictions?.correction;
         previous = null;
         segmentHash = replayChainStart(trip, segment);
       }
       if (record.start !== count) throw Error('Drive replay has a missing or repeated page.');
       verifyReplayContinuation(record.artifact, previous);
+      validatePredictions(record);
+      function checkPrefix(at,prior) {
+        const first=correction?.suffix?.[0];
+        if (!first || segmentPages!==correction.prefix) return;
+        if (first.start!==at) throw Error('Missing original prefix for the corrected drive.');
+        verifyReplayContinuation(first.artifact,first.artifact.parentHash===null ? null : prior);
+      }
+      if (!segmentPages) checkPrefix(0,null);
       const length = replayPage(record.artifact).length;
       if (!length || length > 16) throw Error('Invalid movement replay page length.');
       segmentHash = replayChainNext(segmentHash, count, record.artifact.hash);
       count += length;
+      segmentPages++;
+      checkPrefix(count,record.artifact);
       previous = record.artifact;
       pages++;
       return true;
@@ -70,9 +87,19 @@ export async function exportDriveReplay(rows, readPages, refreshRows) {
   for (const row of [...rows].sort((a,b) => a.segment - b.segment)) {
     for (let start = 0; start < row.next; start += 512) {
       const records = await readPages(row.trip, row.segment, start, Math.min(512, row.next-start));
-      for (const record of records) {
+      for (const page of records) {
+        const record = {...page};
+        if (record.start===0 && globalThis.indexedDB) {
+          const predictions=await exportPredictions(record,async()=>{
+            const end=row.next<=512 ? records : await readPages(row.trip,row.segment,row.next-1,1);
+            return end.at(-1)?.artifact.hash;
+          });
+          if (predictions) record.predictions=predictions;
+        }
         verifier.add(record);
-        parts.push(new Blob([JSON.stringify(record), ',']));
+        const json = JSON.stringify(record);
+        if (json.length>maxRecordChars) throw Error('Prediction journal exceeds the portable replay record limit.');
+        parts.push(new Blob([json, ',']));
       }
     }
     const migrated = row.replayNext !== row.next && refreshRows

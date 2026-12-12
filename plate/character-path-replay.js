@@ -157,10 +157,17 @@ function driveControl(speed) {
   return [Math.sign(speed)*(i+1),Math.max(1,round(Math.abs(speed)*1024,gears[i]))];
 }
 function residual(s,p) {
-  const q=pose(s), dx=q.xMm-p.xMm, dy=q.yMm-p.yMm;
+  return replayResidual(pose(s),p);
+}
+// Inspection uses the same integer error convention as the fitter. A missing
+// measurement makes only the corresponding diagnostic unavailable.
+export function replayResidual(q,p) {
+  if (!q || !p || p.tMs!==q.tMs) return null;
+  const dx=q.xMm-p.xMm, dy=q.yMm-p.yMm;
   const horizontal=Math.ceil(Math.sqrt(dx*dx+dy*dy));
-  return {horizontalMm:horizontal,verticalMm:Math.abs(q.zMm-p.zMm),
-    headingMrad:round(Math.abs(wrap((q.yawMrad-p.yawMrad)*1000)),1000)};
+  return {horizontalMm:Number.isFinite(p.xMm) && Number.isFinite(p.yMm)?horizontal:null,
+    verticalMm:Number.isFinite(p.zMm)?Math.abs(q.zMm-p.zMm):null,
+    headingMrad:Number.isFinite(p.yawMrad)?round(Math.abs(wrap((q.yawMrad-p.yawMrad)*1000)),1000):null};
 }
 function admit(s,p) {
   const e=residual(s,p);
@@ -286,13 +293,24 @@ export function forecastReplayPage(page,driver,horizonMs){
 export function createForecastSampler(page,driver,horizonMs){
   integer(horizonMs,1,maxGapMs,'forecast horizon');
   const {end}=verify(page);
-  const proposed=driver.propose(page.inputs,horizonMs);
+  const proposed=driver.propose(page.inputs.map(row=>row.slice()),horizonMs);
   if(!proposed)return null;
+  return sampleProposal(page,end,driver.id,horizonMs,proposed);
+}
+
+// Historical playback uses the admitted command directly. No provider code runs.
+export function replayForecast(page,provider,horizonMs,proposed) {
+  integer(horizonMs,1,maxGapMs,'forecast horizon');
+  return sampleProposal(page,verify(page).end,provider,horizonMs,proposed);
+}
+
+function sampleProposal(page,end,provider,horizonMs,proposed) {
   validateInput(proposed);
+  if(proposed[0]!==horizonMs)throw Error('Driver control duration must match the forecast horizon.');
   const input=proposed.slice(), component={...page.component,gearLimitsMmps:page.component.gearLimitsMmps.slice()};
-  const forecast={provider:driver.id,component:component.kind,sourcePage:page.hash,fromMs:end.time,
+  const forecast={provider,component:component.kind,sourcePage:page.hash,fromMs:end.time,
     input:input.slice(),predicted:pose(simulate(end,input,component))};
-  return {forecast,at(tMs){
+  return {forecast,seed:{...end},returned:proposed.slice(),at(tMs){
     if(!Number.isFinite(tMs) || tMs<end.time || tMs>forecast.predicted.tMs)return null;
     const elapsed=Math.floor(tMs)-end.time;
     if(!elapsed)return pose(end);

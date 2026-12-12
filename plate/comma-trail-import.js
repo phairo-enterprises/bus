@@ -1,3 +1,4 @@
+import {importPredictions} from './pass-app-predictions.js';
 import {appendTrailChunk, appendReplayPage, importTrailArchive, trailObservationContext} from './comma-trail-store.js';
 import {driveVerifier, replayArchiveSchema} from './comma-replay-archive.js';
 import {maxRecordChars, readFileBlocks, readRecords} from './comma-archive-reader.js';
@@ -27,6 +28,7 @@ export async function importTrailFile(file) {
     let result, added = 0;
     for (const page of raw.chunks.slice(0,-1)) {
       result = await appendReplayPage(page);
+      await importPredictions(page);
       added += result.added;
     }
     return {...result, added, chunks:seal.pages, driveHash:seal.hash};
@@ -46,6 +48,7 @@ export async function importTrailFile(file) {
     const saved = await readRecords(readFileBlocks(file), replayArchiveSchema, async record => {
       if (record.schema === 'wf.max.replay.seal.v1') return {...last, added:0};
       last = await appendReplayPage(record);
+      await importPredictions(record);
       return last;
     }, true);
     return {...saved, chunks:seal.pages, driveHash:seal.hash};

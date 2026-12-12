@@ -2,6 +2,9 @@ import {importDrivingFile,listDrivingSegments,exportDrivingReplay,exportDrivingO
 import {openPassConnection} from './pass-app-connection.js';
 import {listDriveObservations} from './pass-app-observations.js';
 import {openSavedDrivePage} from './pass-app-trail-page.js';
+import {reclaimDriveFit} from './comma-trail-store.js';
+
+import {coverage,labelDrive,library,matchDrive} from './pass-app-library.js';
 
 const key=(id,label,run,disabled=false)=>({id,label,run,disabled});
 
@@ -82,25 +85,53 @@ function planDirectory(ctx,back){
 
 export function openPassAppCommands(ctx){
   const home=()=>openPassAppCommands(ctx);
+  let query='';
   async function drives(){
     const stillHere=ctx.currentVisit();
-    const [raw,fit]=await Promise.allSettled([listDriveObservations(),listDrivingSegments()]);
+    const [raw,fit,labels]=await Promise.allSettled([listDriveObservations(),listDrivingSegments(),library('labels',null)]);
     if(!stillHere())return;
     const observed=raw.value??[],replayed=fit.value??[];
     const unavailable=[raw.status==='rejected' && 'Observation store · '+raw.reason.message,
+      labels.status==='rejected' && 'Local notes · '+labels.reason.message,
       fit.status==='rejected' && 'Fitted replay store · '+fit.reason.message].filter(Boolean).join('\n');
     const groups=new Map(observed.map(row=>[row.trip+'/'+row.segment,{observed:row}]));
     for(const row of replayed){
       const id=row.trip+'/'+row.segment;
       groups.set(id,{...groups.get(id),replay:row});
     }
-    const items=[...groups].map(([id,group])=>key(id,id,()=>inspect(group)));
-    ctx.show({id:'passapp-drives',title:'Saved drives',description:unavailable || (items.length?'':'No driving captures or fitted replays on this device.'),
+    for(const label of labels.value??[]){
+      const group=groups.get(label.trip+'/'+label.segment);
+      if(group)group.label=label;
+    }
+    const matches=matchDrive(query);
+    const items=[];
+    for(const [id,group] of groups){
+      if(!matches(group))continue;
+      const name=group.label?.name;
+      items.push(key(id,(name?name+' · ':'')+id+' · '+coverage(group).join('–')+' ms'+
+        (group.replay?.reclaimed?' · fit rebuilds on use':''),()=>inspect(group)));
+    }
+    const result=items.length+' / '+groups.size+' segments · local clock ranges can contain gaps';
+    items.unshift(key('search','Search drives',()=>ctx.edit('Name, notes, metadata, source:fitted, segment:1 or at:100..250 ms',query,value=>{
+      matchDrive(value);
+      query=value.trim();
+      return drives();
+    },drives)));
+    if(query)items.unshift(key('clear-search','Clear search',()=>{query='';return drives();}));
+    ctx.show({id:'passapp-drives',title:'Saved drives',description:[unavailable,query && 'Search · '+query,
+      groups.size?result:'No driving captures or fitted replays on this device.'].filter(Boolean).join('\n'),
       items,back:home});
   }
   function inspect(group){
     const {trip}=group.observed??group.replay;
-    const items=[];
+    const source=group.observed??group.replay;
+    const annotate=(field,label)=>ctx.edit(label,group.label?.[field]??'',async value=>{
+      const current=ctx.currentVisit();
+      const saved=await labelDrive(source,field,value,current);
+      if(current() && saved){group.label=saved;return inspect(group);}
+    },()=>inspect(group));
+    const items=[key('rename','Name drive segment',()=>annotate('name','Device name · up to 80 characters')),
+      key('notes','Edit local notes',()=>annotate('notes','Private notes · up to 1200 characters'))];
     if(group.observed)items.push(key('export-observations','Export original observations',async()=>{
       const {blob}=await exportDrivingObservations(trip),url=URL.createObjectURL(blob);
       const link=document.createElement('a');link.href=url;link.download='max-observations-'+trip+'.json';link.click();
@@ -113,6 +144,22 @@ export function openPassAppCommands(ctx){
       const link=document.createElement('a');link.href=url;link.download='max-replay-'+hash.slice(0,12)+'.json';link.click();
       setTimeout(()=>URL.revokeObjectURL(url),60000);
       ctx.toast('Exported fitted drive · SHA-256 '+hash);
+    }));
+    if(group.replay)items.push(key('fit-storage','Fit storage',()=>{
+      const removable=group.observed && group.replay.replayNext===group.replay.next;
+      const actions=removable?[key('reclaim-fit','Remove verified fit pages',async()=>{
+        const current=ctx.currentVisit();
+        const count=await reclaimDriveFit(group.replay,current);
+        if(!current())return;
+        ctx.toast(count+' local fit pages removed.');
+        await drives();
+      })]:[];
+      ctx.show({id:'passapp-fit-storage',title:'Fit storage · '+trip+' / '+source.segment,
+        description:[removable?'Only local fit pages with matching original receipts can be removed.':
+          'Fit protected. Complete original observations and a completed local fit are required.',
+          'Imported fits without receipts are protected. Original observations, marks, consumed predictions and comparisons stay on this device.',
+          'Display resources are released when the viewer closes. The next fitted read rebuilds from the exact source and component revision.'].join('\n'),
+        items:actions,back:()=>inspect(group)});
     }));
     items.push(key('plans','Drive plans',()=>planDirectory(ctx,()=>inspect(group))));
     return openSavedDrivePage(ctx,group,drives,items);
