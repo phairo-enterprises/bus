@@ -1,7 +1,7 @@
 import {assetCache,cacheAddress,readMapResource,removeObsolete} from './plate/map-storage.js?asset=0h2gukL_h3taO0VbqwNlYT9EUinWLctx2NlDPKnBURM';
 
 // The build stamps this worker and its storage dependency after hashing the shell.
-const version="fa7ba062249f2f59f8eb71698bb14e4a5266fe1a28b8a24287b173e24eaa1e72";
+const version="82dee2893ecd15ede1a67d1b0eef039799ad1d713d5ab435787b958ddbb296b5";
 const requested=new URL(self.location.href).searchParams.get('release');
 if(requested && requested!==version)throw Error('The release worker has changed.');
 const digestOf=release=>'sha256-'+btoa(String.fromCharCode(...release.match(/../g).map(pair=>parseInt(pair,16))));
@@ -92,18 +92,27 @@ async function recoverLegacyRelease(event){
   await self.skipWaiting();
   return true;
 }
-function prepareOffline() {
+function prepareOffline(replacement=false) {
   if(!preparation) preparation=(async()=>{
-    const cache=await caches.open(assetCache), marker=cacheAddress(integrity)+'?offline';
-    if(await cache.match(marker))return;
-    const {startup,files}=await currentManifest(), queue=[...startup];
+    const cache=await caches.open(assetCache), manifest=cacheAddress(integrity), marker=manifest+'?offline';
+    const complete=await cache.match(marker);
+    if(complete && !replacement)return;
+    const {startup,files}=await currentManifest();
+    // Existing assets are content-addressed. One inventory avoids opening
+    // a response for every unchanged file just to discard the body.
+    const inventory=async()=>new Set((await cache.keys()).map(key=>key.url));
+    const available=await inventory().catch(()=>new Set());
+    const required=startup.map(url=>cacheAddress(files[url].integrity));
+    const queue=startup.filter((_,i)=>!available.has(required[i]));
+    // A previously completed replacement may have lost a file to eviction.
+    if(complete && !queue.length && available.has(manifest))return;
     await Promise.all(Array.from({length:4},async()=>{
       while(queue.length){const url=queue.shift();await readMapResource(url,files[url]);}
     }));
     // A verified read can succeed in memory when storage is full. Only a
     // complete durable release may be marked ready or replace an older one.
-    const stored=new Set((await cache.keys()).map(key=>key.url));
-    if(!stored.has(cacheAddress(integrity)) || startup.some(url=>!stored.has(cacheAddress(files[url].integrity))))
+    const stored=await inventory();
+    if(!stored.has(manifest) || required.some(address=>!stored.has(address)))
       throw new Error('The offline release could not be saved.');
     await cache.put(marker,new Response('complete'));
   })().catch(error=>{preparation=null;throw error;});
@@ -114,7 +123,7 @@ self.addEventListener('install',event=>{
   // must have the complete release on disk before it can become active.
   event.waitUntil((async()=>{
     if(!self.registration.active){await currentManifest();return;}
-    await prepareOffline();
+    await prepareOffline(true);
     const previous=await activeRelease(self.registration.active);
     if(previous){
       await pinDocuments(previous);
