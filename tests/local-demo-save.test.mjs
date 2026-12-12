@@ -141,3 +141,30 @@ test('fresh public menus stay local until the player explicitly connects a datab
   await createLocalDemoSave(launcher,db.call).initialize();
   assert.equal(db.reads,1);
 });
+
+test('an existing hosted native checkpoint resumes without opting into the local server',async()=>{
+  const key='max.local-demo.player-scene.v1';
+  for(const target of ['desktop','phone','fresh','site','frame']){
+    const browser=device('https://backupstrats.com'),db=service();
+    browser.top=target==='frame'?{}:browser;
+    browser.location.pathname='/';
+    if(target==='phone')browser.maxAndroid={};
+    else if(target!=='site')browser.location.hash='#max-desktop=0';
+    if(target!=='fresh')browser.localStorage.setItem(key,JSON.stringify({tick:5}));
+    let checkpoint;
+    Object.assign(browser,{setInterval(){return 1;},addEventListener(){},document:{addEventListener(){}}});
+    const save=createLocalDemoSave(browser,db.call);
+    await save.initialize();
+    save.start({onSavePlayer(fn){checkpoint=fn;}},()=>save.retainPlayer({tick:6}));
+    const continuing=['desktop','phone'].includes(target);
+    assert.equal(save.enabled,false);
+    assert.equal(save.canCheckpoint,continuing);
+    assert.equal(Boolean(checkpoint),continuing);
+    assert.equal(browser.localStorage.getItem(key),target==='fresh'?null:'{"tick":5}');
+    checkpoint?.();
+    await save.flush();
+    assert.equal(db.reads,0);
+    assert.equal(browser.localStorage.getItem('max.local-demo.enabled.v1'),null);
+    if(continuing)assert.equal(browser.localStorage.getItem(key),'{"tick":6}');
+  }
+});

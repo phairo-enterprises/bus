@@ -1758,7 +1758,7 @@ function runWorldAction(cmd){
 const localCourseId='rat-028';
 function localPlayMetadata(){
   return {courseName:knownMaps.get(localCourseId).name,stages:PLATE_MAPS.filter(map=>map.campaign==='Subgame Zero').length,
-    lessons:EngineLessons.lessons.length,demoSave,bonus:true,resume:Boolean(demoSave?.enabled && savedLocalPlayer())};
+    lessons:EngineLessons.lessons.length,demoSave,bonus:true,resume:Boolean(demoSave?.canCheckpoint && savedLocalPlayer())};
 }
 function discoverLocalPlayCommands(){
   if(!localCourtyard(world.view(game.getState()),world.status()))return [];
