@@ -4153,7 +4153,8 @@ function frame(time) {
   if(!hollow.visible)updateHud(local);
   // A cinematic uses the vision layer's exact lens for the gaps. The
   // movable dock, its saved pins and per-pane zoom belong to ordinary play.
-  const film=!program && !hollow.visible && !obscured && !scoped && !newsroom.expanded &&
+  // The transparent keyboard owns input. Only a separate screen or lesson hides the director layer.
+  const film=!program && !hollow.visible && !panel.open && !lessonOpen && !scoped && !newsroom.expanded &&
     (mapAvailable || state.mode==='demo') && renderer.viewState().view==='director';
   if(root.dataset.cinematicProjection!==String(film)){
     root.dataset.cinematicProjection=String(film);
