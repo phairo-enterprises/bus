@@ -98,3 +98,22 @@ test('preference strings and literal punctuation survive transport without execu
   assert.equal(to.restore(profile(rows).collect()).copied,rows.length);
   assert.deepEqual([...to.data],rows);
 });
+
+test('saved menu and keyboard copy bindings preserve exact geometry without transferring evidence',()=>{
+  const key='max.command-board.v1';
+  const profileData={movementMode:'both',hud:{left:-112,top:700},layouts:{apps:{'app.copy-evidence':'KeyG'}},
+    keyPages:{'play.arcade':{copies:[{name:'Left',bindings:{'app.copy-evidence':'KeyF'}}]}}};
+  const rows=[[key,encode(profileData)]],to=profile();
+  assert.equal(to.restore(profile(rows).collect()).copied,1);
+  assert.deepEqual([...to.data],rows);
+  for(const invalid of ['fixture-token','Escape','KeyG ',['KeyG'],{token:'KeyG'}]){
+    const changed=structuredClone(profileData);
+    changed.layouts.apps['app.copy-evidence']=invalid;
+    assert.deepEqual(profile([[key,encode(changed)]]).collect(),[]);
+  }
+  profileData.hud['app.copy-evidence']='KeyE';
+  assert.deepEqual(profile([[key,encode(profileData)]]).collect(),[]);
+  delete profileData.hud['app.copy-evidence'];
+  profileData.keyPages['play.arcade'].copies[0].bindings.privateToken='KeyQ';
+  assert.deepEqual(profile([[key,encode(profileData)]]).collect(),[]);
+});

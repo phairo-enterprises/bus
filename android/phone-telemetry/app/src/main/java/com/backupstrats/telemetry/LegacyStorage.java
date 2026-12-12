@@ -39,14 +39,14 @@ final class LegacyStorage {
         // An unavailable WebView store must never strand the title. Interrupted
         // work retries next launch, with no overwrites or source deletions.
         main.postDelayed(() -> finish(false), 6000);
-        read(PREVIOUS, BuildConfig.ORIGIN_TRANSFER + ".collect()", rows -> {
+        read(PREVIOUS, ".collect()", rows -> {
             if (rows == null || !rows.startsWith("[") || !rows.endsWith("]")) {
                 finish(false);
             } else if ("[]".equals(rows)) {
                 finish(true);
             } else {
                 // No imported string is ever treated as code or HTML.
-                String command = BuildConfig.ORIGIN_TRANSFER + ".restore(JSON.parse(" + JSONObject.quote(rows) + "))";
+                String command = ".restore(JSON.parse(" + JSONObject.quote(rows) + "))";
                 read(destination, command, result -> {
                     try {
                         finish(result != null && new JSONObject(result).getInt("failed") == 0);
@@ -92,7 +92,8 @@ final class LegacyStorage {
                 once = true;
                 String guard = "self===top && self.origin===" + JSONObject.quote(origin)
                     + " && document.baseURI===" + JSONObject.quote(origin + "/");
-                v.evaluateJavascript("(" + guard + ")?(" + expression + "):null", value -> {
+                String transfer = BuildConfig.ORIGIN_TRANSFER.concat(expression);
+                v.evaluateJavascript("(" + guard + ")?(" + transfer + "):null", value -> {
                     if (closed || v != active) return;
                     active = null;
                     v.destroy();

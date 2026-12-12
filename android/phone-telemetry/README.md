@@ -70,7 +70,9 @@ Private recordings, learned places and maps use storage excluded from Android ba
 
 The Android 0.5 shell opens [the hosted MAX title](https://backupstrats.com/). The website owns the game, the hardware adapter and the verified cache. Website changes require a single web deployment. The APK contains no website or separate game updater. Only a change to the native shell requires an APK upgrade.
 
-The native port targets only the top-level HTTPS title. Navigation closes the port. Opening the recorder or Atlas allows the corresponding view to read local display data. Leaving the view stops updates. Local Atlas previews use a private, non-cacheable WebView response. Previously saved recordings and media retain the Android package storage path. Web storage belongs to a specific origin, so old appassets browser saves remain separate from hosted game saves.
+The native port targets only the top-level HTTPS title. Navigation closes the port. Opening the recorder or Atlas allows the corresponding view to read local display data. Leaving the view stops updates. Local Atlas previews use a private, non-cacheable WebView response. Previously saved recordings and media retain the Android package storage path. The upgrade copies supported browser saves into empty hosted slots and preserves the originals.
+
+A failed initial title request can retry once after Android restores a validated, unblocked default connection. Recovery requires the foreground app and an initial host lookup, connection or timeout error. Successful entry, redirects, HTTP failures and TLS rejections end recovery.
 
 ## Build and signing
 

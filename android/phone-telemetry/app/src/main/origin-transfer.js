@@ -40,6 +40,19 @@
     if (!value || typeof value !== 'object') return true;
     return Object.keys(value).every(k => !sensitive.test(k.replace(/[-_ ]/g,'')) && safe(value[k]));
   }
+  function keyboard(data) {
+    // A command identifier in a sorted menu or saved page is not evidence.
+    // Only the documented command and an assignable keyboard slot qualify.
+    function bindings(map) {
+      const code = map?.['app.copy-evidence'];
+      if (typeof code === 'string' &&
+          /^(?:Key[A-Z]|Digit[0-9]|F(?:1|[5-9]|1[0-2])|Backquote|Minus|Equal|Backspace|Insert|Home|PageUp|BracketLeft|BracketRight|Backslash|Delete|End|PageDown|CapsLock|Semicolon|Quote|Enter|ShiftLeft|ShiftRight|Comma|Period|Slash|Space|Arrow(?:Up|Right|Down|Left))$/.test(code))
+        delete map['app.copy-evidence'];
+    }
+    for (const map of Object.values(data.layouts || {})) bindings(map);
+    for (const book of Object.values(data.keyPages || {}))
+      if (Array.isArray(book?.copies)) for (const copy of book.copies) bindings(copy?.bindings);
+  }
   function movement(record,tick) {
     if (record?.format !== 'wf-courtyard-movement-1' || ![0,5,30].includes(record.retention) ||
         Object.keys(record).some(k => !['format','retention','checkpoints','details'].includes(k))) return false;
@@ -91,6 +104,7 @@
     try {
       const value = JSON.parse(text);
       if (!value || typeof value !== 'object') return;
+      if (key === 'max.command-board.v1') keyboard(value);
       if (key === 'max.sandbox.housing.v1' && !housing(value)) return;
       if (key === 'max.tectonic-workshop.v1' && !drafts(value)) return;
       if (key === 'max-level-madness.plate.v1') {

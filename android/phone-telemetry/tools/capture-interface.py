@@ -459,7 +459,7 @@ except Exception:
     raise
 finally:
     close_page()
-    log = shell("logcat", "-d", "-v", "threadtime", "-T", started, "AndroidRuntime:E", "chromium:E", "*:S")
+    log = shell("logcat", "-d", "-v", "threadtime", "-T", started, "AndroidRuntime:E", "chromium:E", "MAX-WebView:W", "*:S")
     (args.output / "android-runtime.log").write_text(log, encoding="utf-8")
     (args.output / "capture-index.json").write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
 assert not any(re.search(r"Process:\s+" + re.escape(PACKAGE) + r"(?:,|\s)", block)

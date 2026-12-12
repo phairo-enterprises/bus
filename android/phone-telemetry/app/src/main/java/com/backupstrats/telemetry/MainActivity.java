@@ -17,11 +17,14 @@ import java.util.*;
 /** MAX owns the only application screen. Android supplies sensors, files and media. */
 public final class MainActivity extends Activity {
     private static final String ORIGIN = "https://backupstrats.com";
+    private static final String ENTRY = ORIGIN + "/";
     private static final Uri TARGET = Uri.parse(ORIGIN);
     private static final int IMPORT = 71;
     private final Handler main = new Handler(Looper.getMainLooper());
     private WebView game;
     private LegacyStorage storage;
+    private EntryReconnect reconnect;
+    private boolean failedPage;
     private WebMessagePort channel;
     private ValueCallback<Uri[]> picker;
     private RecorderController recorder;
@@ -82,12 +85,24 @@ public final class MainActivity extends Activity {
             try{channel.postMessage(new WebMessage(new JSONObject().put("car",payload).toString()));}
             catch(JSONException|IllegalStateException ignored){}
         });
+        storage = new LegacyStorage(this, ORIGIN, () -> {
+            reconnect = new EntryReconnect(getSystemService(ConnectivityManager.class), main,
+                () -> foreground && !isFinishing() && !isDestroyed(), this::loadEntry);
+            loadEntry();
+        });
+        storage.start();
+    }
+
+    private void loadEntry() {
         // Only the entry requires revalidation. The same site worker as a
         // browser handles verified game asset reuse and replacement.
         Map<String,String> headers=new HashMap<>();
         headers.put("Cache-Control","no-cache");
-        storage = new LegacyStorage(this, ORIGIN, () -> game.loadUrl(ORIGIN+"/",headers));
-        storage.start();
+        game.loadUrl(ENTRY,headers);
+    }
+
+    private void finishEntry() {
+        if(reconnect!=null){reconnect.close();reconnect=null;}
     }
 
     private static boolean hosted(Uri u) {
@@ -109,6 +124,7 @@ public final class MainActivity extends Activity {
     private final class HostedGame extends WebViewClient {
         @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
             Uri u=request.getUrl();
+            if(request.isForMainFrame() && request.isRedirect())finishEntry();
             if(hosted(u)) return false;
             if (request.isForMainFrame() && request.hasGesture()) {
                 Intent i=new Intent(Intent.ACTION_VIEW,u);
@@ -134,12 +150,35 @@ public final class MainActivity extends Activity {
             byte[] bytes=atlas.preview(path.substring(path.lastIndexOf('/')+1,path.length()-4));
             return preview(connected && foreground && current==panel ? bytes : null);
         }
-        @Override public void onPageStarted(WebView view,String url,android.graphics.Bitmap icon){disconnect();}
+        @Override public void onPageStarted(WebView view,String url,android.graphics.Bitmap icon){
+            if(failedPage && url!=null && url.startsWith("chrome-error:"))return;
+            if(!ENTRY.equals(url) || failedPage)finishEntry();
+            failedPage=false;
+            disconnect();
+        }
+        @Override public void onReceivedError(WebView view,WebResourceRequest request,WebResourceError error){
+            if(!request.isForMainFrame())return;
+            failedPage=true;
+            int code=error.getErrorCode();
+            if(BuildConfig.DEBUG)android.util.Log.w("MAX-WebView","main load error="+code);
+            if(reconnect!=null && !request.isRedirect() && "GET".equals(request.getMethod()) &&
+                ENTRY.equals(request.getUrl().toString()) &&
+                (code==ERROR_HOST_LOOKUP || code==ERROR_CONNECT || code==ERROR_TIMEOUT)){
+                reconnect.awaitRoute();
+            }else finishEntry();
+        }
+        @Override public void onReceivedHttpError(WebView view,WebResourceRequest request,WebResourceResponse response){
+            if(!request.isForMainFrame())return;
+            failedPage=true;
+            if(BuildConfig.DEBUG)android.util.Log.w("MAX-WebView","main HTTP status="+response.getStatusCode());
+            finishEntry();
+        }
         @Override public void doUpdateVisitedHistory(WebView view,String url,boolean reload){
             if(!title(url))disconnect();
         }
         @Override public void onPageFinished(WebView view,String url){
-            if(!title(url) || !url.equals(view.getUrl()) || channel!=null)return;
+            if(failedPage || !title(url) || !url.equals(view.getUrl()) || channel!=null)return;
+            finishEntry();
             WebMessagePort[] pair=view.createWebMessageChannel();
             channel=pair[0];
             channel.setWebMessageCallback(new WebMessagePort.WebMessageCallback() {
@@ -217,6 +256,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onResume(){
         super.onResume();foreground=true;game.onResume();refreshEngine();
+        if(reconnect!=null)reconnect.resume();
         car.resume();
     }
     @Override protected void onPause(){
@@ -254,6 +294,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onDestroy(){
         storage.cancel();
+        finishEntry();
         disconnect();
         car.destroy();
         recorder.destroy();atlas.destroy();
