@@ -110,6 +110,57 @@ test('the leading edge fills missing owners alongside an idle read without early
   assert.equal(stream.loading,false);
 });
 
+test('crossing a half-cell after a completed approach keeps the east runway ready',async()=>{
+  const requests=[],installs=[];
+  const stream=createCourtyardStream(()=>installs.push(stream.layout(base).space),id=>{
+    requests.push(id);return tiles.get(id);
+  });
+  stream.around(1070,190,960);await flush();
+  assert.ok(stream.around(1070,190,960));
+  const initial=installs[0];
+  assert.ok(stream.around(3109,190,960));
+  stream.approach(3109,190,39,0);
+  await flush();
+  assert.deepEqual(requests.slice(6),['1,0','1,1']);
+  // The half-cell prefetch allowance resets just before x = 3136.
+  assert.ok(stream.around(3120,190,960));
+  assert.equal(installs.length,1);
+  assert.equal(initial.installedTerrainOwners.size,6);
+  assert.equal(stream.around(3137,190,960),true);
+  assert.equal(stream.loading,false);
+  assert.equal(installs[1].installedTerrainOwners.size,8);
+  assert.ok(stream.around(3109,190,960));
+  assert.deepEqual(installs[2].terrainPreview,initial.terrainPreview);
+  await flush();
+  assert.equal(requests.length,8);
+});
+
+test('successful forecasts survive allowance resets without increasing the four-tile limit',async()=>{
+  const requests=[],installs=[];
+  const stream=createCourtyardStream(()=>installs.push(stream.layout(base).space),id=>{
+    requests.push(id);return tiles.get(id);
+  });
+  stream.around(3109,190,960);await flush();
+  assert.ok(stream.around(3109,190,960));
+  const initial=requests.length;
+  const forecast=async()=>{
+    for(const [x,z] of [[3140,190],[3140,190],[-5055,6730],[-5055,6730],[-5055,6730],[10000,-8100]]){
+      stream.warm({x,z});await flush();
+    }
+  };
+  await forecast();
+  assert.equal(requests.length-initial,4);
+  assert.equal(installs.length,1);
+  assert.ok(stream.around(1010,190,960));
+  assert.equal(installs.length,1);
+  await forecast();
+  assert.ok(requests.length>initial+4 && requests.length<=initial+8);
+  assert.equal(new Set(requests).size,requests.length);
+  assert.equal(stream.around(3140,190,960),true);
+  assert.equal(stream.loading,false);
+  assert.equal(installs[1].installedTerrainOwners.size,8);
+});
+
 test('a reversal retains installed support until the latest wanted set can commit',async()=>{
   const deferred=new Map(),installs=[];
   const stream=createCourtyardStream(()=>installs.push(stream.layout(base)),id=>new Promise(resolve=>deferred.set(id,resolve)));
