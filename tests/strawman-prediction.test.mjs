@@ -62,6 +62,25 @@ test('unequal pose spans accumulate complete cycles before rounding the final pa
   assert.deepEqual([20,21,22,23,24,25,34,38,39].map(t=>stream.at(t).x),[16,18,21,23,21,20,29,34,16]);
 });
 
+test('pose selection scores every turn crossed before an unevenly timed report',()=>{
+  const stream=createStrawmanUpdater({actor:'peer',kind:'pose',horizon:90,limit:100});
+  let tick=0,x=0;
+  stream.observe('peer',tick,{x});
+  // Speeds alternate every two reports, but the durations repeat every four.
+  // Holding the first speed for an entire gap gives the wrong pattern zero loss.
+  for(let i=0;i<4;i++){
+    for(const delta of [10,-1,1,-10]){
+      tick+=Math.abs(delta);
+      x+=delta;
+      stream.observe('peer',tick,{x});
+    }
+  }
+  const field=stream.decision().fields.x;
+  assert.deepEqual(field.cycle,[[10,10],[-1,1],[1,1],[-10,10]]);
+  assert.equal(field.loss,0);
+  assert.deepEqual([10,11,12,22].map(age=>stream.at(tick+age).x),[10,9,10,0]);
+});
+
 test('replaceable behavior produces bounded proposals, never counters observations, and replays from recorded outputs',async()=>{
   const stream=createStrawmanUpdater({actor:'p',kind:'pose',limit:10000,horizon:90,rate:8});
   stream.observe('p',10,{x:0,z:2});

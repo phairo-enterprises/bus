@@ -25,7 +25,11 @@ function selectControl(samples,measured) {
     for(let i=first;i<end;i++){
       const [value,span]=samples[i];
       const [delta,dt]=period ? samples[i>=period?i-period:i-1] : [0,1];
-      score+=Math.abs(value-round(delta*span,dt));
+      // A sparse report may arrive after several turns of the proposed
+      // cycle. Replay only earlier intervals, exactly as repeat/2 projects.
+      const expected=!measured && period>1 && i>=period && span>dt
+        ? poseDisplacement(samples.slice(i-period,i),span) : round(delta*span,dt);
+      score+=Math.abs(value-expected);
     }
     if(score<loss || score===loss && period===1){
       loss=score;
