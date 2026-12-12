@@ -211,3 +211,35 @@ test('shared layouts reject missing, changed or ambiguous terrain and preserve a
   assert.equal(replay.inspect(at-1).mode,'exact');
   assert.match(replay.inspect(at).dependency,/Changed collision dependency/);
 });
+
+for (const split of [false,true]) test('foreign recording expires at the original retention edge despite '+
+    (split?'repeated short saves and reopens':'an uninterrupted new session'),t=>{
+  const {game,world,save,outputs}=run(t);
+  world.recorder.history.retention(5);
+  game.step(25);
+  const original=save(),before=original.sharedPlate.nativeRecording;
+  const actual=structuredClone(before.exact.identity);
+  before.exact.identity.environment.revision='archived-release';
+  const bytes=JSON.stringify(before);
+  assert.ok(world.restore(original));
+  for(let i=0;i<4;i++){
+    if(i && split)assert.ok(world.restore(save()));
+    game.step(i===3?149:150);
+    const record=save().sharedPlate.nativeRecording;
+    assert.equal(record.exact.identity.environment.revision,'archived-release');
+    assert.match(nativeMovementHistory(record).replay(25).dependency,/archived-release/);
+  }
+  const last=save();
+  assert.equal(last.session.tick,624);
+  assert.equal(last.sharedPlate.nativeRecording.details[0][0],25);
+  if(split)assert.ok(world.restore(last));
+  game.step(4);
+  const next=save().sharedPlate.nativeRecording;
+  assert.equal(next.details[0][0],29);
+  assert.deepEqual(next.exact.identity,actual);
+  const history=nativeMovementHistory(next);
+  assert.match(history.replay(625).dependency,/archived-release/);
+  assert.deepEqual(history.starts(),[626]);
+  assert.deepEqual(JSON.parse(JSON.stringify(history.replay(628).body)),outputs.get(628));
+  assert.equal(JSON.stringify(before),bytes);
+});

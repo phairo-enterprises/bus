@@ -261,7 +261,6 @@ export function nativeExactReplay(saved,details,inputFromRow) {
   }
   if(saved?.format==='wf-courtyard-movement-2'){
     const exact=saved.exact,problem=incompatible(exact?.identity);
-    if(problem && details.size)foreign={identity:structuredClone(exact?.identity),reason:problem,through:[...details.keys()].at(-1)};
     const available=new Map(),sources=nativeLayouts(structuredClone({layouts:exact?.layouts}));
     if(Array.isArray(exact?.collisions) && exact.collisions.length<=PLATE_HZ*30){
       for(const item of exact.collisions)if(typeof item?.digest==='string'){
@@ -278,6 +277,17 @@ export function nativeExactReplay(saved,details,inputFromRow) {
         retain(step,available.get(step.collision));
       }
     }else for(const tick of details.keys())retain({tick,boundary:problem??'Missing native replay steps.'});
+    if(problem && details.size){
+      // Reopening must not extend the lifetime of an unavailable revision.
+      // New inputs recorded during the wait have only an explicit boundary.
+      // Retain that boundary on replay, but never give it a new proof.
+      let through=-Infinity;
+      for(const tick of details.keys()){
+        const step=steps.get(tick);
+        if(step?.boundary!==problem || step.collision || step.proof || step.seed)through=tick;
+      }
+      foreign={identity:structuredClone(exact?.identity),reason:problem,through};
+    }
   }
   function snapshot(){
     if(!steps.size)return {format:'wf-courtyard-movement-1'};
