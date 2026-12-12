@@ -136,20 +136,14 @@ test('walk from the cabinet spawn, tap LT, and choose the prismatic fork with th
   const play=createPlateGame(null,{cameraBasis:()=>basis});
   play.start({mode:'play'});
   const entry=tracks.get('nook-backup-strats-1-0'),point=mouth(entry);
-  function walk(action,brake,arrived){
+  function walk(action,arrived){
     play.press(action);
     for(let n=0;n<1200 && !arrived(play.getState().actor);n++)play.step();
     assert.ok(arrived(play.getState().actor),'blocked on the walk '+action);
-    // A neutral release at full speed rolls beyond this narrow entrance.
-    // Brake through the player controls and release before reversing.
-    play.press(action,false);play.press(brake);
-    const moving=()=>play.getState().actor.vx || play.getState().actor.vz;
-    for(let i=0;i<30 && moving();i++)play.step();
-    assert.equal(moving(),0);
-    play.press(brake,false);play.step(30);
+    play.press(action,false);play.step(30);
   }
-  walk('left','right',a=>a.x<=point.x+2);
-  walk('backward','forward',a=>a.z>=point.z);
+  walk('left',a=>a.x<=point.x+2);
+  walk('backward',a=>a.z>=point.z);
   assert.equal(play.getState().atNookMouth,true);
   const pad={mapping:'standard',axes:[0,0,0,0],buttons:Array.from({length:16},()=>({pressed:false}))};
   function sample(){

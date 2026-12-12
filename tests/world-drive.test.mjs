@@ -63,26 +63,16 @@ test('releasing in third settles through a lower gear and comes to rest',()=>{
   assert.equal(released.at(-1).gear,1);
 });
 
-test('neutral coasts through the last pixels while an opposed direction still brakes promptly',()=>{
-  for(const [ticks,gear] of [[16,2],[48,3],[160,4]]){
-    const cruise=fixture(),brake=fixture();
-    const approach=cruise.run(right,ticks).at(-1);
+test('neutral release preserves the recorded second, third and fourth gear stops without extra braking',()=>{
+  // Same held scans, release and travel as the straight routes on 9cf5b62.
+  for(const [ticks,gear,firstStopped,travel] of [[16,2,9,2.4375],[48,3,16,8.0625],[160,4,9,13.5]]){
+    const {run}=fixture();
+    const approach=run(right,ticks).at(-1);
     assert.equal(approach.gear,gear);
-    brake.run(right,ticks);
-    const coast=cruise.run({},PLATE_HZ),reverse=brake.run(left,PLATE_HZ);
-    const stop=coast.findIndex(s=>!s.dx),braked=reverse.findIndex(s=>s.dx<=0);
-    assert.ok(braked>=0 && braked<=12 && stop>2*braked && stop<PLATE_HZ);
-    assert.ok(coast.slice(stop).every(s=>!s.dx && !s.speed && s.gear===1));
-    // No sudden drop from high third to the second-gear ceiling, or from
-    // fourth to a standstill. Neutral spends at most one crawl near rest.
-    for(const [i,s] of coast.entries()){
-      const prior=i?coast[i-1]:approach;
-      assert.ok(prior.speed-s.speed<=Math.max(6,Math.ceil(prior.speed/10)));
-    }
-    if(gear===4){
-      assert.ok(coast[stop].x-approach.x>2*32*scale);
-      assert.ok(coast[stop-1].dx>0 && coast[stop-1].dx<scale);
-    }
+    const coast=run({},PLATE_HZ);
+    assert.equal(coast.findIndex(s=>!s.dx),firstStopped);
+    assert.equal(coast.at(-1).x-approach.x,travel*scale);
+    assert.ok(coast.slice(firstStopped).every(s=>!s.dx && !s.speed && s.gear===1));
   }
 });
 

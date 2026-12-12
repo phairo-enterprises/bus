@@ -302,13 +302,6 @@ const straightRun=32*scale;
 const straightCosine=946; // cos(22.5 degrees) in the fixed heading basis
 const aligned=(x,z,u,v)=>x*u+z*v>=BASIS_SCALE*straightCosine;
 
-// Per admitted blend, never wall time. A released crawl stays precise. Above
-// crawl, let drag fall with speed instead of spending the full top-speed loss
-// on every blend. At low speeds unwind one acceleration increment at a time.
-const worldGain=gear=>gear===2?2:gear===3?3:5;
-const worldCoast=(speed,gear)=>gear===1?crawlSpeed:
-  Math.max(worldGain(gear),Math.ceil(speed*36/WORLD_TOP_SPEED));
-
 // Steering advances along a chord. Use the length of that chord's current
 // heading both to classify reversals and to resolve physical travel. Keep an
 // extra basis of precision for short headings. Unit vectors need no search.
@@ -335,10 +328,11 @@ function worldShift(m,code,basis,crawl,burst,coasting){
       m.speed=0;
       m.reversing=gear===2;
     }else{
-      const cost=reverse?(gear===4?48:18):worldCoast(speed,gear);
+      const coast=gear===4?36:gear===3?15:gear===2?9:6;
+      const cost=reverse?(gear===4?48:18):coast;
       const next=Math.max(0,speed-cost);
       m.speed=speed>WORLD_DASH_SPEED?Math.max(WORLD_DASH_SPEED,next):next;
-      if(reverse && gear===3)m.speed=Math.min(m.speed,thirdSpeed-1);
+      if(gear===3)m.speed=Math.min(m.speed,thirdSpeed-1);
       if(!code)m.reversing=false;
     }
     if(!m.speed)m.gear=1;
@@ -358,12 +352,12 @@ function worldShift(m,code,basis,crawl,burst,coasting){
   }else if(gear===1 || (gear===3 && turn)){
     m.gear=2;m.speed=Math.min(limit,gear===1?secondSpeed:thirdSpeed-1);
   }else{
-    const gain=worldGain(gear);
+    const gain=gear===2?2:gear===3?3:5;
     const ceiling=speed>=WORLD_DASH_SPEED?limit:gear===2?thirdSpeed:gear===3?fourthSpeed:limit;
     // Crossing below the dash threshold removes boost. A fresh direction
     // can arrive inside an already-paid coast blend. Do not charge drag twice.
     if(speed>limit){
-      if(!coasting)m.speed=Math.max(limit,speed-Math.min(15,worldCoast(speed,gear)));
+      if(!coasting)m.speed=Math.max(limit,speed-15);
     }
     else m.speed=Math.min(limit,ceiling,speed+gain);
     if(gear===2 && m.speed>=thirdSpeed)m.gear=3;

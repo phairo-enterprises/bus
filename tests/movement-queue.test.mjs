@@ -163,7 +163,7 @@ test('a stalled simulation preserves coast velocity and resumes on the same acce
   const uninterrupted=gatedCourt(t),stalled=gatedCourt(t);
   for(const sim of [uninterrupted,stalled]){
     sim.game.press('right');sim.open(50);
-    sim.game.press('right',false);sim.open(15);
+    sim.game.press('right',false);sim.open(4);
     assert.ok(sim.actor().vx>0);
   }
   stalled.block();

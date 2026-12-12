@@ -48,8 +48,7 @@ test('walking from the court reaches each source dungeon without a campaign sess
       assert.fail('The runner did not reach the next part of the cut.');
     }
     game.press('forward');walkUntil(a=>a.z<=-520);game.press('forward',false);
-    // Actively brake at the turn instead of coasting beyond the dock.
-    game.press('backward');walkUntil(a=>a.vz===0);game.press('backward',false);
+    walkUntil(a=>a.vz===0);
     game.press(strafe);
     const end=walkUntil(a=>strafe==='left'?a.x<=targetX:a.x>=targetX);
     assert(plateContains(hollowSoulSupercuts.find(p=>p.sourceRoom===roomId),end.x,end.z));

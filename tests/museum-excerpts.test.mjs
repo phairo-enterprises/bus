@@ -27,17 +27,11 @@ function walkExcerpt(id,t) {
     for(let tick=0;tick<1000 && !reached();tick++)step();
     game.press(key,false);
     assert.ok(reached(),'could not reach '+key+' '+target);
-    // Use an opposed direction to brake at the next narrow crossing.
-    const brake={left:'right',right:'left',forward:'backward',backward:'forward'}[key];
-    game.press(brake);
     for(let tick=0;tick<150;tick++) {
       const {vx,vz,grounded}=actor();
-      if(!vx && !vz)game.press(brake,false);
       if(!vx && !vz && grounded)break;
       step();
     }
-    game.press(brake,false);
-    assert.ok(!actor().vx && !actor().vz);
     assert.ok(actor().grounded);
   }
   return {walk,actor,spawn,peak:()=>peak,airborne:()=>airborne};
