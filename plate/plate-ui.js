@@ -2225,22 +2225,17 @@ const chamberActions=tex('nav','','cabinet-transfer-actions');
 chamberActions.hidden=true;
 chamberActions.setAttribute('aria-label','Cabinet loading zone');
 const retryChamberGame=button('Retry destination',()=>prepareCabinetTransfer(transfer));
-const restoreStatus=tex('span');
-restoreStatus.hidden=true;
-chamberActions.append(restoreStatus,retryChamberGame,button('Return to cabinet',()=>finishCabinetTransfer(false)));
+chamberActions.append(retryChamberGame,button('Return to cabinet',()=>finishCabinetTransfer(false)));
 root.append(chamberActions);
 
 async function prepareCabinetTransfer(current){
   if(!current || current.loading)return;
   current.loading=true;
   retryChamberGame.hidden=true;
-  restoreStatus.hidden=true;
   try{
     let ready;
-    if(current.target==='hollow-soul')ready=await hollowScene.prepareEntrance(current.destination??'campaign',(accepted,total)=>{
+    if(current.target==='hollow-soul')ready=await hollowScene.prepareEntrance(current.destination??'campaign',()=>{
       if(transfer!==current)throw Error('Left the cabinet');
-      restoreStatus.textContent='Restoring the Quiet Station journal · '+accepted+' / '+total;
-      restoreStatus.hidden=false;
     });
     else if(current.target==='subgame-3'){
       if(current.destination && current.destination!=='equipment'){
@@ -2263,7 +2258,7 @@ async function prepareCabinetTransfer(current){
     else if(isLocalEdition(current.destination) && [401,403].includes(error.status))
       toast('This seat could not open the local journal. Use the original browser profile and save folder.');
     else toast(current.target==='subgame-3' && current.destination?error.message:'Destination unavailable. Retry here or return to the cabinet.');
-  }finally{current.loading=false;if(transfer===current)restoreStatus.hidden=true;}
+  }finally{current.loading=false;}
 }
 function loadCabinetScene(device,launch,destination=null) {
   if(!device || transfer || program)return;
@@ -3156,20 +3151,18 @@ function drawTurnControls(turn,state) {
   if(!statusVisible)return;
   const cabinet=Boolean(cabinetMode);
   const controlsForTurn=cabinet?cabinetControls:game;
-  const loading=!cabinet && state.mode==='play' && (state.terrainLoading?'Loading courtyard terrain':state.courseLoading?'Loading course':'');
-  turnNotice.hidden=!turn && !loading;
   if(!turn){
-    if(loading && turnPanelKey!==loading)turnNotice.replaceChildren(tex('span',loading+' · Movement resumes when ready.'));
-    turnPanelKey=loading || '';return;
+    if(!turnNotice.hidden)turnNotice.hidden=true;
+    turnPanelKey='';return;
   }
+  if(turnNotice.hidden)turnNotice.hidden=false;
   const draft=controlsForTurn.turnDraft;
   const recovery=turn.recovery;
-  if(recovery){
+  if(recovery && !recovery.local){
     const seconds=Math.max(0,Math.ceil((turn.nextAt-performance.now())/1000));
     const planning=turn.phase==='planning' || turn.phase==='waiting' && !turn.serial;
-    const timer=planning && seconds?' · '+(recovery.planningMs===30000?'Preparing views · ':'')+seconds+' s':'';
-    const label=recovery.local?(planning?' · Preparing the path'+(seconds?' · up to '+seconds+' s':''):''):
-      'Turn '+recovery.index+' of '+recovery.total+' · '+turn.turnSizeMs/1000+' s per turn'+timer;
+    const timer=planning && seconds?' · '+seconds+' s':'';
+    const label='Turn '+recovery.index+' of '+recovery.total+' · '+turn.turnSizeMs/1000+' s per turn'+timer;
     if(turnTiming.textContent!==label)turnTiming.textContent=label;
   }
   const key=JSON.stringify([cabinet,cabinetAction,turn.round,turn.source,turn.phase,turn.peer,turn.anchored,turn.turnSizeMs,recovery?.total,draft,state.hasJump,state.hasDash]);
@@ -3179,7 +3172,7 @@ function drawTurnControls(turn,state) {
   const status=planning?(recovery?.local?'Movement paused':'Plan a turn'):turn.phase==='playback'?'Playing submitted turn':
     turn.peer && !turn.anchored?'Finding shared turn boundary':turn.peer?'Waiting for the other racer':'Turn submitted';
   turnNotice.replaceChildren(tex('span',(turn.source==='network'?'Network pressure':'Rendering pressure')+' · '+status));
-  if(recovery)turnNotice.append(turnTiming);
+  if(recovery && !recovery.local)turnNotice.append(turnTiming);
   if(!planning)return;
   if(document.pointerLockElement)document.exitPointerLock();
   turnForecast.textContent='';turnNotice.append(turnForecast);

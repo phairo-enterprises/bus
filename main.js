@@ -111,7 +111,8 @@ function setShellLaunched(launched) {
         }
         if (document.body.classList.contains('loading-game')) return;
         document.body.classList.add('loading-game');
-        setEntryStatus('Loading World’s Fastest…');
+        // Keep the entrance in place. A retry clears only the previous error.
+        if (status.textContent) setEntryStatus('');
         try {
             gameModule ??= mountGame();
             await gameModule;

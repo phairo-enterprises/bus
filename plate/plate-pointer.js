@@ -12,7 +12,7 @@
   style.textContent = `
     #max-mouse{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;box-sizing:border-box;
       border:0;padding:0;margin:0;z-index:2147483646;background:transparent;color:#edf5f3;
-      pointer-events:none;font:14px/1.25 system-ui;overflow:visible;touch-action:auto}
+      pointer-events:none;font:14px/1.25 monospace;overflow:visible;touch-action:auto}
     #max-mouse[hidden]{display:none!important}
     #max-mouse button{color:inherit;max-width:none;min-width:0;min-height:44px;margin:0;text-transform:none;
       letter-spacing:normal;font:inherit;cursor:pointer;touch-action:none}

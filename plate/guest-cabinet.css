@@ -13,7 +13,7 @@
   border:1px solid #79968a;
   background:#12201be8;
   color:#e5f2e8;
-  font: .9rem/1.4 system-ui, sans-serif;
+  font: .9rem/1.4 monospace;
 }
 .single-shell .hollow-soul-hud { inset-block-start:max(.5rem, env(safe-area-inset-top)); }
 .hollow-soul-hud :is(h2,p) { margin:.25rem 0; }
@@ -51,7 +51,7 @@
 #plate .cabinet-transfer-actions[hidden] {display:none;}
 #plate .cabinet-transfer-actions button {
   appearance:none;min-height:38px;padding:.38rem .7rem;margin:0;border:1px solid #526a6b;
-  background:#233337;color:#eff7f3;font:600 .8rem/1.15 system-ui,sans-serif;cursor:pointer;
+  background:#233337;color:#eff7f3;font:600 .8rem/1.15 monospace;cursor:pointer;
 }
 #plate .cabinet-transfer-actions button:first-child {border-color:#85c2ab;}
 @media(max-width:650px){#plate .cabinet-transfer-actions{top:max(.5rem,env(safe-area-inset-top));right:.6rem;max-width:65%;gap:.2rem;}
