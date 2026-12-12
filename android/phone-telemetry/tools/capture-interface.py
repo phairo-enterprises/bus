@@ -46,9 +46,14 @@ def screenshot(name):
     print("Captured", name, flush=True)
 
 
-def launch():
-    launch_result = shell("am", "start", "-W", "-S", "-n", PACKAGE + "/.MainActivity")
+def launch(existing_pid=None):
+    # Clearing an unrelated Pixel Launcher ANR must not create a second
+    # MAX process. Only the explicit cold/warm transitions force-stop MAX.
+    stop = ("-S",) if existing_pid is None else ()
+    launch_result = shell("am", "start", "-W", *stop, "-n", PACKAGE + "/.MainActivity")
     assert "Status: ok" in launch_result, launch_result
+    pid = shell("pidof", PACKAGE).split()[0]
+    assert existing_pid is None or pid == existing_pid, "MAX restarted during launcher recovery"
     # Preserve the observed Pixel Launcher interruption before retrying. Never
     # close an app exception or a permission prompt as a launcher interruption.
     if "Application Not Responding" not in shell("dumpsys", "window", "windows"):
@@ -74,7 +79,7 @@ def launch():
     evidence["recoveries"].append(name)
     l, t, r, b = map(int, re.findall(r"-?\d+", close.get("bounds")))
     shell("input", "tap", (l + r) // 2, (t + b) // 2)
-    launch()
+    launch(pid)
 
 
 def eventually(probe, message, timeout=45):
