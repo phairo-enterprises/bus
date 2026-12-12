@@ -117,3 +117,61 @@ test('a longer bot tour stops at several real stations without snapping back to 
     assert.equal(stations.size,5);
   }finally{game.destroy();}
 });
+
+test('a recent Subgame 7 approach clears the Drive Revive counter and rejoins the courtyard tour',()=>{
+  const browser=device(),game=createPlateGame(null),demo=createWorldDemo(browser);
+  try{
+    const state=game.start({mode:'play'});
+    const cabinet=state.map.devices.find(d=>d.id==='subgame-7');
+    const x=cabinet.x,z=cabinet.z+90;
+    // End a short recording in the west gallery. Follow the temporary tour
+    // through the motor hall without replacing the saved local bot.
+    demo.record({...state,tick:0,actor:{...state.actor,x:x-1,z}});
+    demo.record({...state,tick:4,actor:{...state.actor,x,z}});
+    demo.start({...state,tick:8});
+    let prior=demo.view({...state,tick:16}).actor,entered=false,reversals=0;
+    assert.deepEqual([prior.x,prior.z],[x,z]);
+    for(let tick=20;tick<=1456;tick+=4){
+      const {actor}=demo.view({...state,tick});
+      assert.ok(actor.grounded && actor.y===430);
+      assert.ok(Math.hypot(actor.x-prior.x,actor.z-prior.z)<12,'continuous travel at '+tick);
+      if(actor.x<0 && actor.lookX*prior.lookX<0)reversals++;
+      if(actor.x>559 && actor.z>=553){entered=true;break;}
+      prior=actor;
+    }
+    assert.ok(entered,'tour must reach Rat Race from the west gallery');
+    assert.ok(reversals<10,'rapid reversals beside the counter: '+reversals);
+    demo.stop();
+    assert.equal(browser.values.has(key),false);
+    assert.deepEqual(game.getState().actor,state.actor);
+  }finally{game.destroy();}
+});
+
+test('the tour leaves tight gallery and house corners and completes the house bridge crossing on foot',()=>{
+  const game=createPlateGame(null);
+  try{
+    const state=game.start({mode:'play'});
+    for(const [label,x,z] of [
+      ['gallery back edge',-1670,-41],
+      ['shallow motor hall approach',-1668,0],
+      ['south house corner',404,661],
+      ['diagonal house corner',415,695],
+      ['house bridge',531,589],
+      ['motor hall wall contact',-356,56]
+    ]){
+      const demo=createWorldDemo({}),start={...state,actor:{...state.actor,x,z}};
+      demo.start(start);
+      let prior=demo.view(start).actor,spiral=false,arrived=false;
+      for(let tick=4;tick<=1800;tick+=4){
+        const {actor}=demo.view({...start,tick});
+        assert.ok(actor.grounded && actor.y===430,label+' left the deck at '+tick);
+        assert.ok(Math.hypot(actor.x-prior.x,actor.z-prior.z)<12,label+' skipped a segment at '+tick);
+        if(Math.hypot(actor.x-600,actor.z-320)<18)spiral=true;
+        if(spiral && Math.hypot(actor.x-600,actor.z-610)<18){arrived=true;break;}
+        prior=actor;
+      }
+      assert.ok(arrived,label+' did not cross the spiral and reach Rat Race');
+      demo.stop();
+    }
+  }finally{game.destroy();}
+});

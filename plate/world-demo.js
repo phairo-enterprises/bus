@@ -55,6 +55,21 @@ function makeBot(state,browser,local,canWrite) {
       for(const {point} of path){distance+=Math.hypot(prev.x-point.x,prev.z-point.z);prev=point;}
       if(distance<best){
         best=distance;next=path.find(s=>Math.hypot(s.point.x-x,s.point.z-z)>4)?.point??target;
+        // A close corner can still shield the next segment. Finish the bend
+        // before taking a shortcut through the expanded face of a cabinet.
+        const first=path[0].point,into=path[1]?.surface;
+        if(next!==first && residentPathBlocked(start,next,map.space.solids??[])){
+          next={...first,corner:true};
+        }else if(next!==first && into && into!==p){
+          // A join can be close without being crossed. Keep the missing
+          // axis until the next slab can support the sphere.
+          next={...next,enterX:x<into.minX || x>into.maxX,enterZ:z<into.minZ || z>into.maxZ};
+        }
+        // Use the existing crawl input for tight turns at an exposed edge.
+        if(into===p && Math.hypot(first.x-x,first.z-z)<map.space.radius &&
+            Math.min(first.x-p.minX,p.maxX-first.x,first.z-p.minZ,p.maxZ-first.z)<4){
+          next={...next,crawl:true};
+        }
       }
     }
     return next;
@@ -103,8 +118,20 @@ function makeBot(state,browser,local,canWrite) {
         // The old single 38% threshold alternated adjacent digital headings
         // on consecutive ticks. Keep a held axis through small changes of angle.
         const dx=p.x-x,dz=p.z-z,span=Math.max(Math.abs(dx),Math.abs(dz));
-        const sx=Math.max(3,(body.lookX ? .30 : .46)*span),sz=Math.max(3,(body.lookZ ? .30 : .46)*span);
-        input={left:dx< -sx,right:dx>sx,forward:dz< -sz,backward:dz>sz};
+        // A diagonal just outside the four-unit waypoint radius can have
+        // both axes inside the ordinary three-unit steering dead zone.
+        const slack=p.corner || span<=3?0:3;
+        let sx=p.enterX?0:Math.max(slack,(body.lookX ? .30 : .46)*span);
+        let sz=p.enterZ?0:Math.max(slack,(body.lookZ ? .30 : .46)*span);
+        // Dropping the smaller component can turn a clear diagonal into a
+        // direct collision when skimming a counter. Check the digital line.
+        if(dx && dz && (Math.abs(dx)<=sx || Math.abs(dz)<=sz)){
+          const start={x,y:body.y/scale,z},step=Math.min(span,map.space.radius);
+          const end={x:x+(Math.abs(dx)>sx?Math.sign(dx)*step:0),y:start.y,
+            z:z+(Math.abs(dz)>sz?Math.sign(dz)*step:0)};
+          if(residentPathBlocked(start,end,map.space.solids??[]))sx=sz=0;
+        }
+        input={left:dx< -sx,right:dx>sx,forward:dz< -sz,backward:dz>sz,crawl:p.crawl};
       }
     }else if(map.space) {
       const [destX,destZ]=targets[index], dx=destX-x,dz=destZ-z;
