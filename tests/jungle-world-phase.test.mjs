@@ -7,9 +7,10 @@ import {RAT_MAPS} from '../plate/rat-maps.js';
 import {cabinetExhibit,exhibitGate,setExhibitDestination} from '../plate/cabinet-exhibit.js';
 import {createWorldPlay} from '../plate/world-play.js';
 
-const record='rat-001/super-s9-r6-1';
+const previous='rat-001/super-s9-r6-1';
+const record='rat-001/super-s9-r7-1';
 function start(t){
-  const raceRecords=new Map([['rat-001',45],[jungleRace.raceRecordId,65]]),finishes=[];
+  const raceRecords=new Map([['rat-001',45],[jungleRace.raceRecordId,65],[previous,2746]]),finishes=[];
   const game=createPlateGame(null,{maps:[jungleRace,RAT_MAPS[1]],raceRecords,
     sharedJungleGround:sharedJungleWorld,onExit:(id,result)=>finishes.push({id,...result}),
     onDevice(device){
@@ -91,6 +92,7 @@ for(const [name,commands] of Object.entries(inputs)){
     assert.equal(game.getState().ratRaceActive,false);
     assert.deepEqual(finishes,[{id:'rat-001',ticks,bestTicks:ticks,gateCount:3,ranked:true}]);
     assert.equal(raceRecords.get(record),ticks);
+    assert.equal(raceRecords.get(previous),2746);
     assert.equal(raceRecords.get('rat-001'),45);
     assert.equal(raceRecords.get(jungleRace.raceRecordId),65);
   });
