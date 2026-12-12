@@ -36,7 +36,8 @@ jobs:
           def status(code):
               s=shell('dumpsys','package',app)
               assert f'versionCode={code} ' in s
-              assert 'DEBUGGABLE' not in s
+              assert ('DEBUGGABLE' in s) == (code == 2)
+              print('Version',code,'debuggable', 'DEBUGGABLE' in s,flush=True)
               assert re.search(perm+r': granted=true',s)
               uid=shell('pm','list','packages','-U',app)
               first=re.search(r'firstInstallTime=([^\n]+)',s).group(1)
