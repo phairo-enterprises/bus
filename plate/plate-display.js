@@ -7,6 +7,20 @@ export const FIELD_RADII_KEY='max.world.field-radii.v1';
 export const FAR_RESOLUTION_KEY='max.world.far-snapshot-pixels.v1';
 export const FAR_RESOLUTIONS=Object.freeze([0,512,1024,2048]);
 export const FAR_FACE_CAPACITY=72;
+// One atomic write for a tier or retry. Missing entries continue to use the
+// legacy preferences, including the responsive phone default when no mode was set.
+export const RENDERING_KEY='max.world.rendering.v2';
+
+function storedRendering(storage){
+  const raw=storage.getItem(RENDERING_KEY);
+  if(raw==null)return null;
+  const settings=JSON.parse(raw);
+  if(!validRenderingPatch(settings))throw Error('Invalid saved rendering settings.');
+  return settings;
+}
+function retained(storage){
+  try{return storedRendering(storage??globalThis.localStorage);}catch{return null;}
+}
 
 // Keep the entire observed horizon inside the face budget. Adjacent depth
 // slices share a capture only when the current view would overflow the cache.
@@ -36,9 +50,11 @@ export function fitFarBands(groups) {
   return result;
 }
 
-export function readFarResolution() {
+export function readFarResolution(storage) {
   try {
-    const stored=localStorage.getItem(FAR_RESOLUTION_KEY);
+    const prefs=storage??globalThis.localStorage,settings=retained(prefs);
+    if(settings?.resolution!=null)return settings.resolution;
+    const stored=prefs.getItem(FAR_RESOLUTION_KEY);
     const value=Number(stored);
     if(stored!==null && FAR_RESOLUTIONS.includes(value))return value;
   } catch {}
@@ -80,11 +96,7 @@ export function farBoundsInsideField(box,volume){
   return volume.planes.every(plane=>distance(plane,true)>0) &&
     volume.floorShadows.every(shadow=>shadow.some(plane=>distance(plane,false)<0));
 }
-export function saveFarResolution(value) {
-  if(!FAR_RESOLUTIONS.includes(value))return false;
-  try{localStorage.setItem(FAR_RESOLUTION_KEY,String(value));}catch{}
-  return true;
-}
+export const saveFarResolution=(resolution,storage)=>saveRenderingPatch({resolution},storage);
 
 // A 90-degree face needs two focal lengths of samples. Pay for complete
 // depth bands only: a partial set of faces cannot replace their live meshes.
@@ -123,7 +135,8 @@ export function validFieldRadii(center,outer) {
 export function readFieldRadii(storage) {
   try {
     const prefs=storage || globalThis.localStorage;
-    const pair=JSON.parse(prefs.getItem(FIELD_RADII_KEY));
+    const settings=retained(prefs);
+    const pair=settings?.center!=null?settings:JSON.parse(prefs.getItem(FIELD_RADII_KEY));
     if(pair && validFieldRadii(pair.center,pair.outer))return {center:pair.center,outer:pair.outer};
   } catch {}
   try {
@@ -134,10 +147,7 @@ export function readFieldRadii(storage) {
   return {center:NEAR_METRES,outer:DEFAULT_MIDDLE_METRES};
 }
 export function saveFieldRadii(center,outer,storage) {
-  if(!validFieldRadii(center,outer))return false;
-  try{(storage || globalThis.localStorage).setItem(FIELD_RADII_KEY,JSON.stringify({center,outer}));}
-  catch {} // This session can still use the selected range if storage is unavailable.
-  return true;
+  return saveRenderingPatch({center,outer},storage);
 }
 export const readMiddleDistance=storage=>readFieldRadii(storage).outer;
 export const saveMiddleDistance=(outer,storage)=>saveFieldRadii(readFieldRadii(storage).center,outer,storage);
@@ -189,20 +199,12 @@ export const WORLD_RASTER_MODES=Object.freeze([['low','360p reference'],['standa
 const validRaster=id=>WORLD_RASTER_MODES.some(([key])=>key===id);
 const phoneViewport=globalThis.matchMedia?.('(pointer:coarse) and (max-width:600px), (pointer:coarse) and (max-height:600px)');
 let worldRaster;
-export function reloadWorldRaster(){
-  let stored;
-  try{stored=globalThis.localStorage?.getItem(WORLD_RASTER_KEY);}catch{}
-  if(stored==='native')stored='display'; // Older Full PC profiles saved this name.
-  worldRaster=validRaster(stored)?stored:null;
-}
-reloadWorldRaster();
 export const worldRasterMode=()=>worldRaster??(phoneViewport?.matches?'standard':'display');
 export function setWorldRaster(id,persist=true){
   if(id==='native')id='display'; // Older Full PC profiles saved this name.
   if(!validRaster(id))return false;
   worldRaster=id;
-  if(persist)try{globalThis.localStorage?.setItem(WORLD_RASTER_KEY,id);}catch{}
-  return true;
+  return !persist || saveRenderingPatch({worldRaster:id});
 }
 // Both rims share one reference raster. Projection shrinks authored texels
 // with optical depth. Increasing the viewport density for the most distant
@@ -223,15 +225,55 @@ export const CENTER_RESOLUTIONS=Object.freeze([
 ]);
 const centerPreset=id=>CENTER_RESOLUTIONS.find(([key])=>key===id);
 let centerResolution=centerPreset('standard');
-try{centerResolution=centerPreset(globalThis.localStorage?.getItem(CENTER_RESOLUTION_KEY))??centerResolution;}catch{}
+export function validRenderingPatch(value){
+  if(!value || typeof value!=='object' || Array.isArray(value))return false;
+  const keys=Object.keys(value);
+  if(!keys.length || keys.some(k=>!['center','outer','resolution','centerRaster','worldRaster'].includes(k)))return false;
+  return (!(keys.includes('center')||keys.includes('outer')) || validFieldRadii(value.center,value.outer)) &&
+    (!keys.includes('resolution') || FAR_RESOLUTIONS.includes(value.resolution)) &&
+    (!keys.includes('worldRaster') || validRaster(value.worldRaster)) &&
+    (!keys.includes('centerRaster') || Boolean(centerPreset(value.centerRaster)));
+}
+export function saveRenderingPatch(patch,storage){
+  if(!validRenderingPatch(patch))return false;
+  try{
+    const prefs=storage??globalThis.localStorage,previous=storedRendering(prefs);
+    let key=RENDERING_KEY,value=JSON.stringify({...previous,...patch});
+    // Keep legacy single-setting clients in sync until the first group save.
+    if(previous===null){
+      const {center,outer,resolution,worldRaster,centerRaster}=patch;
+      if(Object.keys(patch).length===1){
+        if(resolution!=null){key=FAR_RESOLUTION_KEY;value=String(resolution);}
+        else if(worldRaster){key=WORLD_RASTER_KEY;value=worldRaster;}
+        else {key=CENTER_RESOLUTION_KEY;value=centerRaster;}
+      }else if(center!=null && Object.keys(patch).length===2){
+        key=FIELD_RADII_KEY;value=JSON.stringify({center,outer});
+      }
+    }
+    prefs.setItem(key,value);
+    return prefs.getItem(key)===value;
+  }catch{return false;}
+}
+export function reloadWorldRaster(storage){
+  let stored;
+  try{stored=retained(storage)?.worldRaster??(storage??globalThis.localStorage)?.getItem(WORLD_RASTER_KEY);}catch{}
+  if(stored==='native')stored='display'; // Older Full PC profiles saved this name.
+  worldRaster=validRaster(stored)?stored:null;
+}
+export function reloadCenterRaster(storage){
+  let stored;
+  try{stored=retained(storage)?.centerRaster??(storage??globalThis.localStorage)?.getItem(CENTER_RESOLUTION_KEY);}catch{}
+  centerResolution=centerPreset(stored)??centerPreset('standard');
+}
+reloadWorldRaster();
+reloadCenterRaster();
 export const centerRasterMode=()=>centerResolution[0];
 export const centerSoftEdges=()=>centerResolution[0]==='blob' || centerResolution[0]==='coarser';
 export function setCenterRaster(id,persist=true){
   const preset=centerPreset(id);
   if(!preset)return false;
   centerResolution=preset;
-  if(persist)try{globalThis.localStorage?.setItem(CENTER_RESOLUTION_KEY,id);}catch{}
-  return true;
+  return !persist || saveRenderingPatch({centerRaster:id});
 }
 export function centerBufferSize(width,height){
   const cap=centerResolution[2];

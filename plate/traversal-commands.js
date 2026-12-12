@@ -1,115 +1,178 @@
+import {replayMenu} from './traversal-scene.js';
+import {itineraryMenu} from './traversal-itinerary.js';
+import {inspectGpx} from './gpx-view.js';
 import {parseGpx} from './route-import-panel.js';
+import {hashReplay} from '../axiom-gauge/custody.mjs';
 import {sha256} from './source-receipt.js';
+import {maxPhoneFileBytes} from './phone-traversal.js';
+import {decodePhoneSource,openPhoneTraversal} from './phone-traversal-commands.js';
 
-let opening;
-function database() {
-  if (!opening) opening=new Promise((resolve,reject)=>{
-    const request=indexedDB.open('max-vector-traversal',1);
-    request.onupgradeneeded=()=>{
-      for(const store of ['sources','routes'])request.result.createObjectStore(store,{keyPath:'id'});
-    };
-    request.onerror=()=>reject(request.error);
-    request.onblocked=()=>reject(Error('Close the other traversal tab to open saved routes.'));
-    request.onsuccess=()=>{
-      const db=request.result;db.onversionchange=()=>{db.close();opening=null;};resolve(db);
-    };
-  }).catch(error=>{opening=null;throw error;});
-  return opening;
+import {draftKey,readRouteEntry as read,retainCapture,storeTraversal} from './traversal-catalog.js';
+export {storeTraversal};
+
+// XML decimals cannot use JavaScript's exponential notation. Expand the
+// shortest round-tripping representation without rounding a measured fix.
+function gpxDecimal(value){
+  const [mantissa,power]=String(Math.abs(value)).split('e');
+  if(power===undefined)return String(value);
+  const digits=mantissa.replace('.',''),cut=1+Number(power),sign=value<0?'-':'';
+  if(cut<=0)return sign+'0.'+'0'.repeat(-cut)+digits;
+  if(cut>=digits.length)return sign+digits+'0'.repeat(cut-digits.length);
+  return sign+digits.slice(0,cut)+'.'+digits.slice(cut);
 }
-export async function storeTraversal(record) {
-  const db=await database();
-  const {source,...summary}=record;
-  return new Promise((resolve,reject)=>{
-    const tx=db.transaction(['routes','sources'],'readwrite');
-    tx.objectStore('routes').put(summary);
-    tx.objectStore('sources').put({id:record.id,source});
-    tx.oncomplete=resolve;
-    tx.onabort=()=>reject(tx.error || Error('Route storage failed.'));
-  });
-}
-async function read(store,id) {
-  const db=await database();
-  return new Promise((resolve,reject)=>{
-    const table=db.transaction(store).objectStore(store);
-    const request=id ? table.get(id) : table.getAll();
-    request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);
-  });
-}
+
 export function traversalApp(ctx) {
   const id='vector-traversal',title='Vector Traversal';
   const item=(id,label,run)=>({id,label,run});
-  let pending=null;
-  async function save(file,mover,mode) {
-    if(!mover.trim() || !mode.trim()) throw Error('Identify the mover and travel mode.');
-    if(file.size>16*1024*1024)throw Error('The GPX file exceeds 16 MiB.');
-    const source=await file.text(), parsed=parseGpx(source,{mover,mode});
-    const key=await sha256(JSON.stringify([source,mover,mode]));
-    const row={id:key,source,mover,mode,filename:file.name,savedAt:Date.now(),points:parsed.pointCount,metres:parsed.metres};
-    await storeTraversal(row);
-    pending=null;
-    return detail(row,parsed);
+  let pending=null,request=0,confirmed=0,revision,failure,busy=false;
+  function beginRequest(){
+    const current=ctx.currentVisit?.(),serial=++request;
+    return ()=>request===serial && (!current || current());
   }
-  function identify(file,previous='') {
-    ctx.edit('Mover label',previous,mover=>ctx.edit('Observed or planned travel mode','',mode=>save(file,mover,mode),
-      ()=>identify(file,mover)),home);
-  }
-  function importTrack() {
-    const picker=document.createElement('input');picker.type='file';picker.accept='.gpx,application/gpx+xml,application/xml';
-    picker.onchange=()=>{const file=picker.files[0];if(file && ctx.isPage(id))identify(file);};
+  function importPhone(){
+    const active=beginRequest();
+    const picker=document.createElement('input');
+    picker.type='file';picker.accept='.json,application/json';
+    picker.onchange=async()=>{
+      const file=picker.files?.[0];
+      if(!file || !active())return;
+      try{
+        if(file.size>maxPhoneFileBytes)throw Error('Choose an Android traversal up to 32 MiB.');
+        const source=await file.arrayBuffer();
+        if(!active())return;
+        let row;
+        const recording=await decodePhoneSource(source,undefined,{current:active,
+          async retain(id,points){
+            row=await storeTraversal({kind:'phone',id,source,filename:file.name,savedAt:Date.now(),points});
+          }});
+        if(active())openPhoneTraversal(ctx,row,recording,home);
+      }catch(error){if(active())ctx.toast(error.message);}
+    };
     picker.click();
   }
-  async function fix() {
-    if (!navigator.geolocation) throw Error('Location capture is unavailable on this device.');
-    const position=await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,reject,{enableHighAccuracy:true,maximumAge:0,timeout:15000}));
-    if(!ctx.isPage('traversal-capture'))return;
-    if(!pending)pending=[];
-    const {latitude,longitude,altitude,accuracy}=position.coords;
-    const last=pending.at(-1);
-    if (!last || position.timestamp>last.time)pending.push({latitude,longitude,altitude,accuracy,time:position.timestamp});
+  async function save(file,mover,mode,captured) {
+    const active=beginRequest();
+    if(!mover.trim() || !mode.trim()) throw Error('Identify the mover and travel mode.');
+    if(file.size>16*1024*1024)throw Error('The GPX file exceeds 16 MiB.');
+    const bytes=await file.arrayBuffer();
+    if(!active())return;
+    const source=new TextDecoder('utf-8',{fatal:true}).decode(bytes);
+    const parsed=parseGpx(source,{mover,mode});
+    const digest=await hashReplay(bytes);
+    const key='gpx:'+await sha256(JSON.stringify([digest,mover,mode]));
+    const row={id:key,digest,mover,mode,filename:file.name,savedAt:Date.now(),points:parsed.pointCount,metres:parsed.metres};
+    if(!active())return;
+    await storeTraversal({...row,source,bytes},captured?revision:undefined);
+    if(captured){pending=null;confirmed=0;revision=undefined;failure='';}
+    if(active())return detail({...row,bytes},parsed);
+  }
+  function identify(file,previous='',captured=false) {
+    ctx.edit('Mover label',previous,mover=>ctx.edit('Observed or planned travel mode','',mode=>save(file,mover,mode,captured),
+      ()=>identify(file,mover,captured)),captured?capture:home);
+  }
+  function importTrack() {
+    const active=beginRequest();
+    const picker=document.createElement('input');picker.type='file';picker.accept='.gpx,application/gpx+xml,application/xml';
+    picker.onchange=()=>{const file=picker.files[0];if(file && active())identify(file);};
+    picker.click();
+  }
+  async function resume(){
+    if(!pending){
+      const active=beginRequest();
+      const draft=await read('sources',draftKey);
+      if(!active())return;
+      pending=draft?.points??[];
+      confirmed=pending.length;
+      revision=draft?.revision;
+    }
     capture();
   }
+  async function retain(){
+    if(busy)return;
+    const active=beginRequest();
+    busy=true;
+    try{
+      revision=await retainCapture(pending,revision);
+      confirmed=pending.length;failure='';
+    }catch(error){failure=error.message;}
+    finally{busy=false;if(active())capture();}
+  }
+  async function fix() {
+    if(busy)return;
+    const active=beginRequest();
+    if (!navigator.geolocation) throw Error('Location capture is unavailable on this device.');
+    const position=await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,reject,{enableHighAccuracy:true,maximumAge:0,timeout:15000}));
+    if(!active() || busy)return;
+    const {latitude,longitude,altitude,accuracy}=position.coords;
+    const last=pending.at(-1);
+    if(last && position.timestamp<=last.time)throw Error('No newer position returned.');
+    if(!Number.isFinite(latitude)||!Number.isFinite(longitude)||!Number.isFinite(position.timestamp))
+      throw Error('Position or clock unavailable.');
+    pending.push({latitude,longitude,altitude,accuracy,time:position.timestamp});
+    return retain();
+  }
   function saveFixes() {
-    const points=pending.map(p=>'<trkpt lat="'+p.latitude+'" lon="'+p.longitude+'">'+(Number.isFinite(p.altitude)?'<ele>'+p.altitude+'</ele>':'')+
-      '<time>'+new Date(p.time).toISOString()+'</time><extensions><max:accuracyMetres>'+p.accuracy+'</max:accuracyMetres></extensions></trkpt>').join('');
+    if(busy)return;
+    const points=pending.map(p=>'<trkpt lat="'+gpxDecimal(p.latitude)+'" lon="'+gpxDecimal(p.longitude)+'">'+
+      (Number.isFinite(p.altitude)?'<ele>'+gpxDecimal(p.altitude)+'</ele>':'')+
+      '<time>'+new Date(p.time).toISOString()+'</time>'+accuracyExtension(p)+'</trkpt>').join('');
     const xml='<gpx version="1.1" creator="MAX Vector Traversal" xmlns="http://www.topografix.com/GPX/1/1" xmlns:max="https://backupstrats.com/">'+
       '<trk><name>Captured route</name><trkseg>'+points+'</trkseg></trk></gpx>';
-    identify(new File([xml],'captured-'+new Date(pending[0].time).toISOString().replaceAll(':','-')+'.gpx',{type:'application/gpx+xml'}));
+    function accuracyExtension(p){return Number.isFinite(p.accuracy)&&p.accuracy>=0?'<extensions><max:accuracyMetres>'+gpxDecimal(p.accuracy)+'</max:accuracyMetres></extensions>':'';}
+    identify(new File([xml],'captured-'+new Date(pending[0].time).toISOString().replaceAll(':','-')+'.gpx',{type:'application/gpx+xml'}),'',true);
   }
   function capture(){
     pending??=[];
     const recent=pending.at(-1);
-    const desc=recent ? pending.length+' observed points · '+recent.latitude+', '+recent.longitude+' · ±'+recent.accuracy+' m · '+new Date(recent.time).toLocaleString() : 'Record a location at each observed point.';
-    ctx.show({id:'traversal-capture',title:'Record route',description:desc,back:home,items:[
+    const desc=recent ? pending.length+' observed points · '+recent.latitude+', '+recent.longitude+' · '+(Number.isFinite(recent.accuracy)?'±'+recent.accuracy+' m':'Accuracy unknown')+' · '+new Date(recent.time).toLocaleString() : 'Record a location at each observed point.';
+    ctx.show({id:'traversal-capture',title:'Record route',description:[desc,
+      confirmed+' saved · '+(pending.length-confirmed)+' unsaved',failure].filter(Boolean).join('\n'),back:home,items:[
+      ...(pending.length>confirmed?[item('retry-capture','Retry saving points',retain)]:[]),
       item('sample','Record position',fix),...(pending.length?[item('save','Save recorded route',saveFixes)]:[])]});
   }
-  function detail(row,parsed,index=0,pointIndex=0) {
-    const segment=parsed.segments[index], point=segment.route.points[pointIndex];
-    const description=[row.filename,row.mover+' · '+row.mode,segment.kind+' · '+segment.label,
-      'Point '+(pointIndex+1)+' of '+segment.route.points.length,point.lat+'°, '+point.lon+'°',point.sourceTime||'Time unavailable',
-      'Segment distance · '+Math.round(segment.length)+' m'].join('\n');
-    const items=[];
-    if(index>0)items.push(item('prev-segment','Previous segment',()=>detail(row,parsed,index-1)));
-    if(index+1<parsed.segments.length)items.push(item('next-segment','Next segment',()=>detail(row,parsed,index+1)));
-    if(pointIndex>0)items.push(item('prev','Previous point',()=>detail(row,parsed,index,pointIndex-1)));
-    if(pointIndex+1<segment.route.points.length)items.push(item('next','Next point',()=>detail(row,parsed,index,pointIndex+1)));
-    items.push(item('source','View GPX evidence',()=>{
-      const content=document.createElement('pre');content.textContent=parsed.source;
-      ctx.show({id:'traversal-source',title:'Source GPX',content,items:[],back:()=>detail(row,parsed,index,pointIndex)});
-    }));
-    ctx.show({id:'traversal-record',title:'Saved traversal',description,items,back:home});
-  }
+  function detail(row,parsed){inspectGpx(ctx,row,parsed,home);}
   async function reopen(row) {
-    const entry=await read('sources',row.id);
-    if(!entry)throw Error('The GPX evidence could not be retrieved.');
-    detail(row,parseGpx(entry.source,row));
+    const active=beginRequest();
+    try{
+      const entry=await read('sources',row.id);
+      if(!active())return;
+      if(!entry)throw Error('The saved route source could not be retrieved.');
+      if(row.kind==='phone'){
+        const recording=await decodePhoneSource(entry.source,row.id,{current:active});
+        if(active())openPhoneTraversal(ctx,row,recording,home);
+      }else{
+        if(row.digest && (!entry.bytes || await hashReplay(entry.bytes)!==row.digest ||
+          new TextDecoder('utf-8',{fatal:true}).decode(entry.bytes)!==entry.source))
+          throw Error('GPX source differs from retained file.');
+        if(active())detail({...row,bytes:entry.bytes},parseGpx(entry.source,row));
+      }
+    }catch(error){if(active())ctx.toast(error.message);}
   }
   async function home() {
-    const rows=await read('routes');
-    const items=[item('capture','Record route',capture),item('import','Import GPX',importTrack)];
-    if(ctx.openAndroidRecorder)items.push(item('android','Android walking and running',()=>ctx.openAndroidRecorder(home)));
+    // Retire playback before the read. Search or Remap can cover the page
+    // during storage access, so leave a usable retry after a discarded reply.
+    const retry=item('retry','Reload routes',home);
+    ctx.show({id:'traversal-opening',title,description:'Opening saved routes…',items:[retry],back:ctx.back});
+    const active=beginRequest();
+    let rows;
+    try{rows=await read('routes');}
+    catch(error){
+      if(active())ctx.show({id,title,description:error.message,items:[retry],back:ctx.back});
+      return;
+    }
+    if(!active())return;
+    const items=[item('capture','Record or resume route',resume),item('import','Import GPX',importTrack),
+      ...(ctx.openAndroidRecorder?[item('android','Android walking and running',()=>ctx.openAndroidRecorder(home))]:[]),
+      item('import-phone','Import Android walk/run',importPhone),
+      item('itineraries','Drive and walk itineraries',()=>itineraryMenu(ctx,home))];
+    if(ctx.traversalScene?.inspect())items.push(item('replay','Local traversal replay',()=>replayMenu(ctx,home)));
     rows.sort((a,b)=>b.savedAt-a.savedAt);
-    for(const row of rows)items.push(item(row.id,row.filename+' · '+row.points+' points',()=>reopen(row)));
+    for(const row of rows){
+      const label=row.filename+' · '+row.points+' points';
+      const identity=row.kind==='phone'?' · Android · '+row.id.slice(6,14):'';
+      items.push(item(row.id,label+identity,()=>reopen(row)));
+    }
     ctx.show({id,title,items,back:ctx.back,description:rows.length ? '' : 'No saved routes on this device.'});
   }
-  return {...item(id,title,home),keywords:'route GPX location points traversal'};
+  return {...item(id,title,home),keywords:'route GPX location points traversal Android phone walk run'};
 }

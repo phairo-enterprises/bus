@@ -1,4 +1,5 @@
-import {centerRasterMode,worldRasterMode,setCenterRaster,setWorldRaster,saveFarResolution} from './plate-display.js';
+import {centerRasterMode,worldRasterMode} from './plate-display.js';
+import {changeRendering} from './rendering-preferences.js';
 
 export const graphicsTiers=[
   {id:'phone',label:'Phone',center:'standard',world:'standard',far:1024},
@@ -9,18 +10,15 @@ export const graphicsTiers=[
 ];
 
 export function currentGraphicsTier(fields) {
+  const resolution=fields.inspect?.().configured?.resolution??fields.farResolution();
   return graphicsTiers.find(tier=>tier.center===centerRasterMode() &&
-    tier.world===worldRasterMode() && tier.far===fields.farResolution())?.id ?? 'custom';
+    tier.world===worldRasterMode() && tier.far===resolution)?.id ?? 'custom';
 }
 
-export function applyGraphicsTier(id,fields) {
+export function applyGraphicsTier(id,fields,report) {
   const tier=graphicsTiers.find(profile=>profile.id===id);
   if(!tier)return false;
-  setCenterRaster(tier.center);
-  setWorldRaster(tier.world);
-  saveFarResolution(tier.far);
-  fields.setFarResolution(tier.far);
-  return true;
+  return changeRendering({fields},{centerRaster:tier.center,worldRaster:tier.world,resolution:tier.far},report).applied;
 }
 
 const preferenceKey='max.world.gpu-preference.v1';
@@ -33,7 +31,7 @@ export function gpuPreference() {
 }
 export function saveGpuPreference(value) {
   if(!gpuChoices.some(([key])=>key===value))return false;
-  try {localStorage.setItem(preferenceKey,value);return true;} catch {return false;}
+  try {localStorage.setItem(preferenceKey,value);return localStorage.getItem(preferenceKey)===value;} catch {return false;}
 }
 
 export function webglDevice(gl,isWebGL2) {

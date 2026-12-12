@@ -10,6 +10,7 @@ import {createDrivingTrailPass} from './driving-trail-pass.js';
 import {createMarbleMotion,peerFinish} from './marble-motion.js';
 import {createCourtyardStage} from './courtyard-stage.js';
 import {createRenderBorders,billboardBorder} from './render-borders.js';
+import {inspectGeometry} from './geometry-inspection.js';
 import {lodDistance,objectLodChoices,WORKSHOP_DETAIL_METRES} from './object-lod.js';
 import {cabinetHologram} from './cabinet-hologram.js';
 import {ZERO_CAST} from './zero-cast.js';
@@ -1049,6 +1050,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     }
     function classify(item) {
       if(optic){
+        item.band=undefined;
         if(!opticSlice.intersectsBox(item.bounds) || (item.object && !borders.admits(item.object)))return;
         // The optical image reads the current source triangles and body poses.
         // Never substitute a cached face or composite the low-resolution core.
@@ -1063,9 +1065,9 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         if(range<distance){distance=range;owner=index;}
       }
       if(!(capturePair && usingSource))record(item);
-      if(!Number.isFinite(distance)){counts.hidden++;return;}
+      if(!Number.isFinite(distance)){item.band='hidden';counts.hidden++;return;}
       if(distance>=middle){
-        counts.far++;
+        item.band='far';counts.far++;
         const visible=!item.object || borders.admits(item.object);
         const canProjectImage=!usingSource && !item.sphere && !eyeOcclusion.active && !item.object?.isMesh &&
           farImageFits(focalPixels,distance*unit,panorama.baseline(owner),panorama.farResolution()||192) &&
@@ -1081,8 +1083,8 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         }
         return;
       }
-      if(distance<centerDistance)counts.near++;
-      else counts.middle++;
+      if(distance<centerDistance){item.band='near';counts.near++;}
+      else{item.band='middle';counts.middle++;}
       if(item.object && !borders.admits(item.object))return;
       item.centerField=!usingSource && distance<centerDistance;
       if(item.centerField){
@@ -1573,6 +1575,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   }
   const fields={
     objectLods:()=>objectLodChoices(worldStage),farStartMetres:()=>middle,
+    inspectGeometry:selection=>inspectGeometry(all,selection,null,borders.admits),
     displayState:()=>({outer:comparison.configured.outer,observer:mapScope}),
     inspect:()=>({...counts,environment:environmentProxies.inspect(),culledBorders:borders.rejectedCount(),centerDistance,middleDistance:middle,outerComparison:comparison.active(),configured:{...comparison.configured},observer:mapScope,panorama:panorama.inspect()}),
     ...comparison.controls,

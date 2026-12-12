@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {runInNewContext} from 'node:vm';
 import {courtyardCadence} from '../plate/courtyard-cadence.js';
+import {createTraversalScene} from '../plate/traversal-scene.js';
+import {effectiveRenderingLabel} from '../plate/rendering-profiles.js';
 import '../plate/observation-map.js';
 
 const ui=await readFile(new URL('../plate/plate-ui.js',import.meta.url),'utf8');
@@ -72,6 +74,7 @@ function displayFixture(){
     }
   };
   const runtime={
+    traversalScene:createTraversalScene(()=>scene),effectiveRenderingLabel,
     graphicsEdition:()=>'5.0',root:{dataset:{}},renderer,panel,performance,advanceCabinetTurn:idle,showTurnForecast:idle,isOpeningWalk:off,
     createTurnRendering:()=>({prepare:()=>({hold,paint:false}),painted:idle,reset:idle}),
     extraViewVisible:true,statusVisible:true,commandBoard:{loadoutVisible:id=>allowed[id]},

@@ -39,12 +39,15 @@ function fitInput(dx, dz, ticks) {
   return {stick, vx: body.x, vz: body.z};
 }
 
-function fitSegment(samples) {
-  let origin = samples[0], localX = 0, localZ = 0, maxError = 0;
+// A checkpoint carries native integer displacements and the last break's
+// original index. Reconstructing this state from displayed millimetres would
+// change subsequent rounding, especially across a sub-tick gap.
+export function fitPhoneLegs(samples,first,end,prior) {
+  let {originIndex=0,localX=0,localZ=0,maxError=0}=prior??{};
+  let origin=samples[originIndex];
   const legs = [];
-  for (let i = 1; i < samples.length; i++) {
+  for (let i = first; i < end; i++) {
     const before = samples[i - 1], after = samples[i];
-    if (after.t <= before.t) throw Error('Phone sample times must increase within each segment.');
     const ticks = Math.round((after.t - origin.t) * PLATE_HZ / 1000) -
       Math.round((before.t - origin.t) * PLATE_HZ / 1000);
     const lengthMm = Math.hypot(after.x - before.x, after.z - before.z);
@@ -73,9 +76,13 @@ function fitSegment(samples) {
         leg.breakAfter = true;
     }
     legs.push(leg);
-    if (leg.skip || leg.breakAfter) { origin = after; localX = 0; localZ = 0; }
+    if (leg.skip || leg.breakAfter) { originIndex=i; origin = after; localX = 0; localZ = 0; }
   }
-  return {legs, firstT:samples[0].t, lastT:samples.at(-1).t, count: samples.length, maxError};
+  return {legs,cursor:{originIndex,localX,localZ,maxError}};
+}
+
+export function phoneFitParameters(){
+  return {component:mover,plane:structuredClone(plane),fixedPerMm,unitsPerMetre,PLATE_SCALE,BASIS_SCALE,PLATE_HZ};
 }
 
 // Archived MAX driving inputs reconstruct positions in the vehicle frame.
@@ -101,7 +108,7 @@ export async function lookupDriveAnchor(handoff, listSegments, readSamples) {
   return {state:'missing'};
 }
 
-export function readPhoneTraversal(value) {
+export function preparePhoneTraversal(value) {
   if (!fields(value, ['schema', 'segments', 'handoff']) || value.schema !== 'wf.phone.traversal.v1' ||
       !Array.isArray(value.segments) || !value.segments.length || value.segments.length > maxSamples)
     throw Error('Choose a derived Android traversal export.');
@@ -116,6 +123,10 @@ export function readPhoneTraversal(value) {
     if (!fields(segment, ['samples']) || !Array.isArray(segment.samples) || !segment.samples.length ||
         (count += segment.samples.length) > maxSamples || !segment.samples.every(validPoint))
       throw Error('Invalid or oversized derived Android traversal.');
+    const {samples}=segment;
+    for(let i=1;i<samples.length;i++){
+      if(samples[i].t<=samples[i-1].t)throw Error('Phone sample times must increase within each segment.');
+    }
     if (handoff) {
       const i=segment.samples.findIndex(p=>p.t===handoff.phoneT);
       if (i>=0) {
@@ -124,7 +135,17 @@ export function readPhoneTraversal(value) {
         matches++;
       }
     }
-    return fitSegment(segment.samples);
+    return {legs:[],firstT:samples[0].t,lastT:samples.at(-1).t,count:samples.length,maxError:0};
   });
   return {segments, count, ...(handoff === undefined ? {} : {handoff: {...handoff},phoneAnchor:matches===1?phoneAnchor:null})};
+}
+
+export function readPhoneTraversal(value) {
+  const fit=preparePhoneTraversal(value);
+  for(const [index,{samples}] of value.segments.entries()){
+    const {legs,cursor}=fitPhoneLegs(samples,1,samples.length);
+    fit.segments[index].legs=legs;
+    fit.segments[index].maxError=cursor.maxError;
+  }
+  return fit;
 }
