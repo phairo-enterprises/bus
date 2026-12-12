@@ -782,8 +782,48 @@ export function buildHollowCutDetails(T,stage,own,cuts) {
   }
 }
 
-export function buildWorldLandmarks(T,stage,own,layout,retainedPatches) {
-  const map={space:layout?.space ?? worldSpace};
+function addCourtDashes(T,stage,own,map,markerPaint){
+  const route=raisedMarkers(T);
+  route.bar(courtyardFinish(arcadeColors.orange).accent,0,0,.09*unit,.35*unit,.045*unit);
+  const dash=own(route.build());
+  for(let i=0;i<9;i++) {
+    const p=worldToPlate(-.045,.045,.62+i*1.06);
+    // Route markings end at the edge of the supporting slab.
+    if (!plateAt(map,p.x,p.z-.18*unit) || !plateAt(map,p.x,p.z+.18*unit)) continue;
+    const mesh=new T.Mesh(dash,markerPaint);
+    mesh.position.set(p.x,-p.y-.045*unit,p.z);
+    mesh.rotation.y=.26;
+    mesh.userData.staticGround=true;
+    stage.add(mesh);
+  }
+}
+
+// Private rooms can inherit the registered map through a shallow copy.
+// Only the free World and its in-place trial use the replacement exterior.
+export function isWorldFoundation(map){
+  return map.worldFoundation===true && !!map.sharedJungle && !map.waitRoom && !map.cabinetExhibit;
+}
+
+// A device edit can replace the records or update their coordinates in
+// place without replacing the course. Keep value copies for both renderers.
+export function foundationCabinets(devices){
+  const slots=devices.map(({id,x,y,z,yaw,normalX,normalZ,kind,form,color,title,name,slot,lodMetres})=>
+    ({id,x,y,z,yaw,normalX,normalZ,kind,form,color,title,name,slot,lodMetres}));
+  function changed(current){
+    if(slots.length!==current.length)return true;
+    for(let i=0;i<slots.length;i++){
+      const a=slots[i],b=current[i];
+      if(a.id!==b.id || a.x!==b.x || a.y!==b.y || a.z!==b.z || a.yaw!==b.yaw ||
+         a.normalX!==b.normalX || a.normalZ!==b.normalZ || a.slot!==b.slot || a.lodMetres!==b.lodMetres ||
+         a.kind!==b.kind || a.form!==b.form || a.color!==b.color || a.title!==b.title || a.name!==b.name)return true;
+    }
+    return false;
+  }
+  return {slots,changed};
+}
+
+export function buildWorldLandmarks(T,stage,own,layout,retainedPatches,foundationSpace) {
+  const map={space:foundationSpace ?? layout?.space ?? worldSpace};
   const firstSurface=stage.children.length;
   buildPaving(T,stage,own,retainedPatches?{...map.space,terrainPreview:null}:map.space,retainedPatches);
   buildHollowCutDetails(T,stage,own,map.space.plates.filter(p=>p.supercutId && !p.workshop));
@@ -792,15 +832,15 @@ export function buildWorldLandmarks(T,stage,own,layout,retainedPatches) {
     const city=cityBySlab.get(surface.userData.plateId);
     if(city)surface.userData.citySource=city;
   }
-  const places=layout?.places ?? WORLD_PLACES;
+  const places=layout?.places ?? (foundationSpace?[]:WORLD_PLACES);
   for(const place of places){
     if(place.id==='creator-start' || place.museumCut || place.districtFloor || place.id===NEWSROOM_TABLE.id)continue;
     stage.add(buildLandmark(T,place,own));
   }
   // Keep the actual route legible from the starting floor and each branch.
-  const markerPaint=own(new T.MeshBasicMaterial({vertexColors:true,transparent:tesseractLook,
+  const markerPaint=foundationSpace?null:own(new T.MeshBasicMaterial({vertexColors:true,transparent:tesseractLook,
     opacity:tesseractLook?enclosureOpacity:1,depthWrite:!tesseractLook}));
-  if(map.space.plates.some(p=>p.id==='newsroom-floor')){
+  if(!foundationSpace && map.space.plates.some(p=>p.id==='newsroom-floor')){
     // The floor arrow holds a world heading even when its label turns to
     // face a player approaching from another aisle.
     const signs=raisedMarkers(T);
@@ -821,20 +861,10 @@ export function buildWorldLandmarks(T,stage,own,layout,retainedPatches) {
       }
     }
   }
-  buildRestaurantSections(T,stage,own,restaurantSections(places));
-  const route=raisedMarkers(T);
-  route.bar(courtyardFinish(arcadeColors.orange).accent,0,0,.09*unit,.35*unit,.045*unit);
-  const dash=own(route.build());
-  for(let i=0;i<9;i++) {
-    const p=worldToPlate(-.045,.045,.62+i*1.06);
-    // Route markings end at the edge of the supporting slab.
-    if (!plateAt(map,p.x,p.z-.18*unit) || !plateAt(map,p.x,p.z+.18*unit)) continue;
-    const mesh=new T.Mesh(dash,markerPaint);
-    mesh.position.set(p.x,-p.y-.045*unit,p.z);
-    mesh.rotation.y=.26;
-    mesh.userData.staticGround=true;
-    stage.add(mesh);
-  }
+  // The ordinary restaurant list always prepends the fixed court counter.
+  const sections=restaurantSections(places);
+  buildRestaurantSections(T,stage,own,foundationSpace?sections.filter(p=>p.placeId!=='backup-strats'):sections);
+  if(!foundationSpace)addCourtDashes(T,stage,own,map,markerPaint);
   // A reader arriving at a city changes its support footprint. Register the
   // movable roots before the first visit, while every other root stays cached.
   const growable=tesseractLook && retainedPatches && map.space.courtyardResidency?.citySeries;

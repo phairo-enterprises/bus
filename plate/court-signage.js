@@ -138,8 +138,9 @@ export function courtLabels(T,canvas) {
       const start=camera.near/cosine;
       ray.origin.addScaledVector(ray.direction,start);
       if (state.map.space.solids.some(s=>{
-        if (s.x===device.x && s.z===device.z) return false;
-        box.min.set(s.x-s.halfWidth,-device.y,s.z-s.halfDepth);
+        // A registered cabinet may stand above another cabinet or have several bodies.
+        if (s.deviceId!=null ? s.deviceId===device.id : s.x===device.x && s.z===device.z) return false;
+        box.min.set(s.x-s.halfWidth,-(s.bottom??device.y),s.z-s.halfDepth);
         box.max.set(s.x+s.halfWidth,-s.top,s.z+s.halfDepth);
         return ray.intersectBox(box,hit) && hit.distanceTo(ray.origin)<distance-start;
       })) continue;

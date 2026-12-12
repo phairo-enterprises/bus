@@ -42,7 +42,89 @@ function graphics(t){
   return canvas;
 }
 
+test('registered land uses the supplied exterior without the old counter, route markings or fallback layout',async t=>{
+  const {buildWorldLandmarks,isWorldFoundation,foundationCabinets}=await import('../plate/world-landmarks.js');
+  graphics(t);
+  const scene=new T.Group(),resources=new Set(),own=object=>{resources.add(object);return object;};
+  t.after(()=>{for(const object of resources)object.dispose();});
+  const space={plates:[{id:'sample',minX:560,maxX:625,minZ:300,maxZ:650,floor:720,thickness:12}]};
+  buildWorldLandmarks(T,scene,own,{places:[],space});
+  assert.ok(scene.children.some(p=>p.userData.staticGround && !p.userData.plateId));
+  scene.clear();
+  buildWorldLandmarks(T,scene,own,undefined,undefined,space);
+  assert.ok(scene.children.length);
+  assert.ok(scene.children.every(p=>p.userData.plateId==='sample'));
+  scene.clear();
+  buildWorldLandmarks(T,scene,own,{places:[],space},undefined,{plates:[]});
+  assert.equal(scene.children.length,0);
+  const device={id:'sample',normalX:0,normalZ:1,slot:2,lodMetres:16};
+  const mount=foundationCabinets([device]);
+  assert.ok(!mount.changed([{...device}]));
+  for(const key of ['normalX','normalZ','slot','lodMetres'])assert.ok(mount.changed([{...device,[key]:5}]));
+  const hub={sharedJungle:{},worldFoundation:true};
+  assert.equal(isWorldFoundation(hub),true);
+  for(const patch of [{worldFoundation:false},{waitRoom:true},{cabinetExhibit:{}},{sharedJungle:null}]){
+    assert.equal(isWorldFoundation({...hub,...patch}),false);
+  }
+});
+
 for(const [name,create] of [['WebGL',createPlateRenderer],['Canvas',createFallbackRenderer]]){
+  test(name+' draws the registered foundation without legacy court art and can reopen the previous layout',async t=>{
+    const {sharedJungleWorld}=await import('../plate/shared-jungle-world.js');
+    const game=createPlateGame(null,{sharedJungleGround:sharedJungleWorld});
+    game.start({mode:'play'});
+    let renderer;
+    t.after(()=>{renderer?.destroy();game.destroy();});
+    const state=game.getState(),hub=state.map,course=hub.sharedJungle;
+    const board=hub.jungleGround.exterior.plates.find(p=>p.region==='spiral-boards');
+    assert.ok(board);
+    const exterior={...hub.jungleGround.exterior,plates:[board],solids:[],roundSolids:[],
+      terrainPreview:null,courtyardResidency:null};
+    const map={...hub,worldFoundation:true,worldLayout:{places:[],space:exterior},
+      jungleGround:{...hub.jungleGround,exterior}};
+    const devices=state.devices.slice(0,1);
+    renderer=create(graphics(t));
+    function draw(current,trial=false,visible=true){
+      let parts;
+      renderer.draw({...state,map:current,devices,ratRaceActive:trial,raceExteriorVisible:visible},
+        {wakeMap:true,reducedMotion:true,drawMap(){
+          parts=renderer.fields.mapSolids();
+          return {visionOpacity:0};
+        }});
+      return parts;
+    }
+    const inside=draw(map);
+    const ground=parts=>parts.filter(p=>p.model?.name.startsWith('Super S9 / ')).map(p=>p.model);
+    const device=parts=>parts.find(p=>p.cabinetRoot?.userData.cabinetId===devices[0].id);
+    const isBoard=p=>p.model?.userData.plateId===board.id;
+    const landmarks=parts=>parts.map(p=>p.model?.userData.landmarkId).filter(Boolean);
+    assert.ok(ground(inside).length>0);
+    for(const piece of ground(inside)){
+      assert.ok(piece.geometry.getAttribute('color'),'the surveyed face inks are native vertex colors');
+      assert.ok(!piece.geometry.getAttribute('uv') && !piece.material.map,'ground has no surface images');
+    }
+    assert.ok(device(inside));
+    assert.ok(inside.some(isBoard));
+    assert.deepEqual(landmarks(inside),[]);
+    const hidden=draw(map,true,false);
+    assert.equal(ground(hidden).length,ground(inside).length);
+    assert.ok(ground(hidden).every((p,i)=>p===ground(inside)[i]));
+    assert.ok(!device(hidden) && !hidden.some(isBoard));
+    const restored=draw(map,true,true);
+    assert.equal(device(restored).cabinetRoot,device(inside).cabinetRoot);
+    assert.ok(restored.some(isBoard));
+    devices[0]={...devices[0],x:905,y:199,z:163,yaw:.3};
+    const moved=device(draw(map)).cabinetRoot;
+    assert.deepEqual(moved.position.toArray(),[905,-199,163]);
+    assert.equal(moved.rotation.y,.3);
+    devices[0].x+=12;
+    assert.equal(device(draw(map)).cabinetRoot.position.x,917);
+    const archive=draw({...map,worldFoundation:false});
+    assert.ok(landmarks(archive).length>0);
+    assert.ok(archive.length>inside.length);
+    assert.equal(draw(map).length,inside.length);
+  });
+
   test(name+' keeps private room architecture independent of the shared Jungle trial',async t=>{
     const {sharedJungleWorld}=await import('../plate/shared-jungle-world.js');
     const {createWorldPlay}=await import('../plate/world-play.js');
