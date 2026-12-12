@@ -31,7 +31,7 @@
     }catch{}
   }
   let scope='',expanded=false,placement,drag=null,suppressedClick=false;
-  let profile=null,bumperEntry={};
+  let profile=null,bumperEntry={},entryOrientation;
   let fieldAtPress;
   const defaults=()=>({handle:'board.apps',slots:[{id:'back',command:'board.back',edge:'left',label:'Back'}],
     keyboardEdge:'right'});
@@ -52,7 +52,11 @@
   function restore(){
     if(bar.hidden)return;
     const [x,y]=placement || savedPosition() || [.035,.84];
-    move(x*Math.max(1,innerWidth-barWidth()),y*Math.max(1,innerHeight-barHeight()),true);
+    // A loadout owns its saved center. The shared edge position supplies only missing axes.
+    const entry=entryOrientation===orientation()?bumperEntry:{};
+    const width=barWidth(),height=barHeight();
+    move(Number.isFinite(entry.x)?entry.x*innerWidth-width/2:x*Math.max(1,innerWidth-width),
+      Number.isFinite(entry.y)?entry.y*innerHeight-height/2:y*Math.max(1,innerHeight-height),true);
   }
   function show(x,y){
     if(bar.inert)return;
@@ -380,7 +384,11 @@
     }
   },true);
   window.addEventListener('max:toggle-bumper-lock',()=>{if(bar.hidden)show();setPinned();});
-  window.addEventListener('resize',()=>{placement=savedPosition()||placement;restore();updateButtons();});
+  window.addEventListener('resize',()=>{
+    placement=savedPosition()||placement;
+    if(entryOrientation===orientation())sizeBumper(bumperEntry);
+    restore();updateButtons();
+  });
   window.addEventListener('blur',()=>{endSlots();drag=null;wakePointer=null;});
   doc.addEventListener('visibilitychange',()=>{if(doc.hidden){endSlots();drag=null;wakePointer=null;}});
   doc.addEventListener('shellstatechange',()=>{endSlots();drag=null;updateButtons();});
@@ -392,22 +400,18 @@
     return {x:(width/2+x*Math.max(1,innerWidth-width))/innerWidth,y:(height/2+y*Math.max(1,innerHeight-height))/innerHeight,
       w:width/innerWidth,h:height/innerHeight};
   }
-  function applyLoadout(next,entry){
-    const switched=profile!==next;
-    if(!switched && ['x','y','w','h','removed','visible'].every(key=>bumperEntry[key]===entry[key]))return;
-    profile=next;bumperEntry={...entry};
-    if(switched)drag=null;
-    if(bar.inert){endSlots();if(!drag?.detached)drag=null;}
+  function sizeBumper(entry){
     bar.style.width=Number.isFinite(entry.w)?entry.w*innerWidth+'px':'';
     bar.style.height=Number.isFinite(entry.h)?entry.h*innerHeight+'px':'';
-    if(Number.isFinite(entry.x)||Number.isFinite(entry.y)){
-      const [x,y]=(!switched && placement) || savedPosition() || [.035,.84];
-      const width=barWidth(),height=barHeight();
-      move(Number.isFinite(entry.x)?entry.x*innerWidth-width/2:x*Math.max(1,innerWidth-width),
-        Number.isFinite(entry.y)?entry.y*innerHeight-height/2:y*Math.max(1,innerHeight-height),true);
-    }else if(switched){
-      placement=savedPosition();restore();
-    }
+  }
+  function applyLoadout(next,entry){
+    const switched=profile!==next,rotated=entryOrientation!==orientation();
+    if(!switched && !rotated && ['x','y','w','h','removed','visible'].every(key=>bumperEntry[key]===entry[key]))return;
+    profile=next;bumperEntry={...entry};entryOrientation=orientation();
+    if(switched){drag=null;placement=savedPosition();}
+    if(bar.inert){endSlots();if(!drag?.detached)drag=null;}
+    sizeBumper(entry);
+    if(switched || rotated || Number.isFinite(entry.x) || Number.isFinite(entry.y))restore();
   }
   window.MAXBumper={dock,sync,configure,applyLoadout,box,get keyboardBelow(){return prefs.side==='below';}};
   render();

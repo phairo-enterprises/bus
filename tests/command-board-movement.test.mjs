@@ -132,7 +132,8 @@ function bumperFixture(memory=new Map()){
   doc.getElementById=()=>null;doc.querySelector=selector=>root.querySelector(selector);
   win.dispatchEvent=event=>win.emit(event.type);
   runInNewContext(readFileSync(new URL('../plate/desktop-bumper.js',import.meta.url),'utf8'),{
-    window:win,document:doc,localStorage:win.localStorage,innerWidth:390,innerHeight:844,
+    window:win,document:doc,localStorage:win.localStorage,
+    get innerWidth(){return win.innerWidth;},get innerHeight(){return win.innerHeight;},
     URLSearchParams,location:{search:''},Event,
     setTimeout:fn=>{const id=Symbol();timers.set(id,fn);return id;},clearTimeout:id=>timers.delete(id)
   });
@@ -210,6 +211,72 @@ test('dragging the bumper carries the whole keyboard past the screen edge on the
   assert.ok(parseFloat(f.panel.style.left)+width>390);
   assert.equal(down.dataset.current,'true');
   assert.deepEqual(size(),[width,height]);
+});
+
+function resizeBumper(f,width,height){
+  f.root.clientWidth=f.win.innerWidth=width;
+  f.root.clientHeight=f.win.innerHeight=height;
+  f.win.emit('resize');
+}
+
+test('window resize keeps the active view dock after moving a different view to the other side',()=>{
+  const f=bumperFixture();
+  f.doc.querySelectorAll=selector=>f.root.querySelectorAll(selector);
+  resizeBumper(f,1280,720);
+  f.wake(26,460,'mouse');
+  const handle=f.find('handle'),view=mode=>{f.win.ObservationMap={mode};f.board.refresh(true);};
+  const move=dx=>{
+    handle.emit('pointerdown',{pointerId:7,clientX:0,clientY:0});
+    handle.emit('pointermove',{pointerId:7,clientX:dx,clientY:0});
+    handle.emit('pointerup',{pointerId:7});
+  };
+  view('second');move(900);
+  const center=()=>parseFloat(f.bar.style.left)+f.bar.offsetWidth/2;
+  const right=center();assert.ok(right>960);
+  view('cinematic');move(-800);assert.ok(center()<320);
+  view('second');assert.equal(center(),right);
+  const before=[...f.memory];
+  for(const width of [990,1280]){
+    resizeBumper(f,width,610);
+    assert.ok(Math.abs(center()-right*width/1280)<.001,'Active dock switched to the other view');
+    assert.equal(parseFloat(f.panel.style.left)+parseFloat(f.panel.style.width)/2,center());
+  }
+  assert.deepEqual([...f.memory],before);
+});
+
+test('window resize preserves offscreen dock centers and scales custom dimensions without writing preferences',()=>{
+  const prefs={hud:{landscape:{'arcade.second':{bumper:{x:-.44,y:1.28,w:.22,h:.16}}}}};
+  const fallback={positions:{landscape:[.91,.65],portrait:[.21,.33]}};
+  const f=bumperFixture(new Map([['max.command-board.v1',JSON.stringify(prefs)],
+    ['backup-strats.desktop-bumper.v1',JSON.stringify(fallback)]]));
+  f.doc.querySelectorAll=selector=>f.root.querySelectorAll(selector);
+  f.wake(30,300,'touch');
+  const before=[...f.memory];
+  for(const [w,h] of [[1280,720],[990,640],[1280,720]]){
+    resizeBumper(f,w,h);
+    assert.equal(f.bar.style.width,w*.22+'px');
+    assert.equal(f.bar.style.height,h*.16+'px');
+    assert.ok(Math.abs(parseFloat(f.bar.style.left)+f.bar.offsetWidth/2+w*.44)<.001);
+    assert.ok(Math.abs(parseFloat(f.bar.style.top)+f.bar.offsetHeight/2-h*1.28)<.001);
+  }
+  resizeBumper(f,390,844);
+  assert.equal(f.bar.style.width,'');
+  assert.equal(f.bar.style.height,'');
+  assert.equal(parseFloat(f.bar.style.left),.21*(390-f.bar.offsetWidth));
+  assert.equal(parseFloat(f.bar.style.top),.33*(844-f.bar.offsetHeight));
+  assert.deepEqual([...f.memory],before);
+});
+
+test('window resize retains a single saved dock axis and the other axis keeps its orientation fallback',()=>{
+  const prefs={hud:{landscape:{'arcade.second':{bumper:{x:.14}}}}};
+  const f=bumperFixture(new Map([['max.command-board.v1',JSON.stringify(prefs)],
+    ['backup-strats.desktop-bumper.v1',JSON.stringify({positions:{landscape:[.88,.38]}})]]));
+  f.doc.querySelectorAll=selector=>f.root.querySelectorAll(selector);
+  f.wake(30,300,'mouse');
+  resizeBumper(f,1280,720);
+  resizeBumper(f,940,560);
+  assert.ok(Math.abs(parseFloat(f.bar.style.left)+f.bar.offsetWidth/2-.14*940)<.001);
+  assert.equal(parseFloat(f.bar.style.top),.38*(560-f.bar.offsetHeight));
 });
 
 test('bumper configuration uses key pages to choose, save and remove a shortcut',()=>{
