@@ -1,5 +1,5 @@
-// Executed only by the Windows benchmark in the top-level local application.
-if (window === window.top && location.origin === 'http://127.0.0.1:3181') {
+// The development build alone can inject this script.
+if (window === window.top && location.origin === 'https://backupstrats.com' && location.pathname === '/') {
   window.addEventListener('DOMContentLoaded', async () => {
     const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
     const frames = [];
