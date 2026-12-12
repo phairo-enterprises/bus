@@ -86,3 +86,33 @@ test('a silently dropped result also keeps the previous best on Peaks and the ad
     assert.equal(storage.length,1);
   }
 });
+
+test('one ranked Jungle run can collect all 27 pickups and climb back from six lower shelves',t=>{
+  const tape=[
+    [2,31],[64,32],[2,37],[128,32],[2,14],[4,1],[0,62],[1,19],[2,33],[6,1],
+    [2,24],[0,38],[2,9],[128,11],[64,11],[0,12],[2,15],[4,1],[0,58],[2,15],
+    [6,1],[2,19],[0,50],[2,39],[6,1],[2,19],[0,43],[2,12],[128,11],[64,11],
+    [0,12],[2,14],[4,1],[0,58],[2,14],[6,1],[2,24],[0,45],[2,12],[128,11],
+    [64,11],[0,12],[2,12],[4,1],[0,58],[2,16],[6,1],[2,18],[0,44],[2,40],
+    [6,1],[2,19],[0,50],[2,12],[128,11],[64,11],[0,12],[2,13],[4,1],[0,58],
+    [2,14],[6,1],[2,24],[0,51],[2,12],[128,11],[64,11],[0,7],[2,12],[4,1],
+    [0,62],[2,16],[6,1],[2,18],[0,57],[2,26]
+  ];
+  const keys=[['left',1],['right',2],['jump',4],['forward',64],['backward',128]];
+  const exits=[],splits=[];
+  const game=createPlateGame(null,{maps:PLATE_MAPS,onExit:(id,result)=>exits.push({id,...result})});
+  t.after(()=>game.destroy());
+  game.start({mode:'play',mapId:race.id});
+  assert.equal(game.getState().race.pickups.length,27);
+  for(const [mask,count] of tape){
+    for(const [action,bit] of keys)game.press(action,Boolean(mask&bit));
+    game.step(count);
+    const state=game.getState();
+    if(state.mapId!==race.id)continue;
+    if(state.race.gateIndex>splits.length)splits.push(state.race.coins);
+    if(state.race.gateIndex===3)assert.equal(state.race.pickups.length,0);
+  }
+  assert.deepEqual(splits,[250,600,1000]);
+  assert.deepEqual(exits,[{id:race.id,ticks:1579,bestTicks:1579,gateCount:3,ranked:true}]);
+  assert.equal(game.mapId,race.next);
+});
