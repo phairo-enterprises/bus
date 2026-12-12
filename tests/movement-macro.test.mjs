@@ -395,3 +395,27 @@ test('a missed or stale confirmation restores only this write, including a faile
     assert.equal(value,previous);
   }
 });
+
+test('a macro changed after the initial read requires a fresh decision and keeps the draft usable',async()=>{
+  const f=fixture(),row=program('Original'),competitor={...row,name:'Concurrent'};
+  await f.upload(JSON.stringify(row));
+  f.press('name');f.enter('Working draft');
+  const {getItem}=f.storage;
+  f.storage.getItem=key=>{
+    const prior=getItem(key);
+    f.storage.getItem=getItem;
+    f.records.set(key,JSON.stringify(competitor));
+    return prior;
+  };
+  f.press('save');
+  const book=movementMacros(f.storage);
+  assert.deepEqual(book.open(row.id),competitor);
+  assert.equal(f.page.id,'macro-conflict');
+  assert.match(f.page.description,/Saved · Concurrent[\s\S]*Incoming · Working draft/);
+  f.press('fork');
+  assert.equal(book.list().length,2);
+  assert.deepEqual(book.open(row.id),competitor);
+  assert.deepEqual(book.list().find(r=>r.name==='Working draft').sequence,row.sequence);
+  assert.deepEqual(f.errors,[]);
+  assert.equal(f.jobs.size,0);
+});

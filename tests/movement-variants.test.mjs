@@ -9,6 +9,23 @@ function device(){
   return {rows,storage,open:()=>createMovementLibrary(storage)};
 }
 const base={name:'New jump',source:MOVEMENT_COMPONENTS.janky,origin:'janky'};
+test('a different package revision requires a decision even with matching compiled movement',()=>{
+  const {open,rows}=device(),lib=open(),local=lib.saveVariant(base);
+  const incoming={...local,revision:7},before=[...rows];
+  assert.throws(()=>lib.importVariant(JSON.stringify(incoming)),error=>
+    error.code==='conflict' && error.existing.revision===local.revision);
+  assert.deepEqual([...rows],before);
+  const fork=lib.importVariant(incoming,'fork');
+  assert.notEqual(fork.id,local.id);
+  assert.deepEqual(fork.source,incoming.source);
+  assert.deepEqual(lib.exportVariant(local.id),local);
+  const replaced=lib.importVariant(incoming,'replace',local.revision);
+  assert.equal(replaced.revision,local.revision+1);
+  assert.deepEqual(open().importVariant(replaced),replaced);
+  const raw=lib.importVariant(MOVEMENT_COMPONENTS.dicey);
+  const revised=lib.importVariant({...raw.source,name:'Renamed'},'replace',raw.revision);
+  assert.deepEqual(open().importVariant(revised.source),revised);
+});
 test('a named variant preserves native fields, source reference, independent identity and replay history',()=>{
   const {open}=device(),lib=open();
   assert.equal(lib.install('janky'),true);
