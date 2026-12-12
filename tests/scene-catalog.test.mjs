@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {IDBFactory} from 'fake-indexeddb';
 import {sceneCatalog} from '../world/scene-catalog.js';
-import {parseSceneSnapshot,selectedScene,selectSceneFile} from '../world/scene-snapshots.js';
+import {parseSceneSnapshot,selectedScene,selectSceneFile,selectCatalogScene} from '../world/scene-snapshots.js';
 import {openDevelopmentCommands} from '../plate/development-commands.js';
 
 const snapshot=tick=>({format:'wf-plate-scene-1',app:{room:'world'},
@@ -124,5 +124,66 @@ test('a working dependency fork preserves the prior scene and rejects a competin
     assert.equal((await open().open(revision.id)).branch.session.tick,31);
     assert.equal((await open().open(next.id)).text,bytes(21));
     assert.equal((await open().open()).branch.session.tick,33);
+  }
+});
+
+for(const durable of [false,true])test('reopened edits retain the selected original across a catalog change · '+(durable?'IndexedDB':'local'),async t=>{
+  const original={text:'\uFEFF'+bytes(10)+'\r\n',filename:'Départ.json'};
+  const prior=setup(durable?new IDBFactory():null);
+  const entry=await prior.open().save({name:'Morning',text:bytes(12),original});
+  const file=await prior.open().open(entry.id);
+  const old=selectedScene();
+  t.after(()=>selectCatalogScene(old??file));
+  for(const [label,other] of [
+    ['missing',null],['different bytes',{...original,text:bytes(10)}],
+    ['different name',{...original,filename:'Afternoon.json'}],
+    ['other source key',original],['same',original]
+  ])await t.test(label,async t=>{
+    const factory=durable?new IDBFactory():null;
+    const {storage,open}=setup(factory);
+    for(const [key,value] of [['localStorage',storage],['indexedDB',factory]]){
+      const descriptor=Object.getOwnPropertyDescriptor(globalThis,key);
+      Object.defineProperty(globalThis,key,{configurable:true,value});
+      t.after(()=>descriptor?Object.defineProperty(globalThis,key,descriptor):delete globalThis[key]);
+    }
+    if(other)await open().insert({id:file.id,version:file.version,name:file.name,work:bytes(12),tick:12,
+      sourceId:label==='other source key'?'unrelated':file.sourceId,original:other});
+    const before=await open().list();
+    let page,submit,visit=0;
+    const ctx={show:next=>{page=next;visit++;},edit:(name,value,accept)=>{submit=accept;visit++;},
+      currentVisit(){const id=visit;return ()=>id===visit;},world:{capture:()=>snapshot(27),canCapture:()=>true},pinsAvailable:()=>false};
+    const run=id=>page.items.find(item=>item.id===id).run();
+    selectCatalogScene(file);openDevelopmentCommands(ctx);
+    if(label==='other source key')await assert.rejects(async()=>run('save'),/original|source/i);
+    if(other && label!=='same' && label!=='other source key'){
+      await assert.rejects(async()=>run('save'),/original|source/i);
+      await assert.rejects(async()=>open().save({name:'Revision',text:bytes(29),sourceId:file.sourceId,original,
+        revisionOf:{id:file.id,version:file.version}}),/original|source/i);
+    }
+    run('save-as');
+    if(label==='same'){
+      await submit('Next');
+      const saved=await open().open();
+      assert.equal(saved.text,original.text);assert.equal(saved.filename,original.filename);
+      assert.equal(saved.branch.session.tick,27);
+      assert.equal(saved.sourceId,file.sourceId);assert.notEqual(saved.id,file.id);
+      return;
+    }
+    await assert.rejects(async()=>submit('Next'),/original|source/i);
+    assert.equal(selectedScene(),file);
+    assert.deepEqual(await open().list(),before);
+    if(other)assert.equal((await open().open(file.id)).branch.session.tick,12);
+  });
+});
+
+test('the highest supported imported scene revision cannot silently lose optimistic concurrency',async()=>{
+  for(const factory of [null,new IDBFactory()]){
+    const {open}=setup(factory);
+    const id='ceiling',version=Number.MAX_SAFE_INTEGER;
+    await open().insert({id,version,name:'End',tick:12,work:bytes(12)});
+    const before=await open().stage(id);
+    await assert.rejects(async()=>open().save({id,version,text:bytes(19)}),/revision|version/i);
+    await assert.rejects(async()=>open().rename(id,'Changed',version),/revision|version/i);
+    assert.deepEqual(await open().stage(id),before);
   }
 });
