@@ -158,7 +158,7 @@ function primitiveGuard(g){
 
 export function createEnvironmentProxies(T,budget={spent:0,unclaimed:0}){
   const terrain=new Map();
-  let warmTurn=0;
+  let warmTurn=0,scan=null;
   let cache=new WeakMap(),objects=new Set(),bakes=new Set(),materials=new Set(),cities=null;
   const scale=new T.Vector3(),worldBounds=new T.Box3(),snapshots=new Map();
   const ahead=new T.PerspectiveCamera(),eye=new T.Vector3(),up=new T.Vector3(0,1,0);
@@ -166,6 +166,7 @@ export function createEnvironmentProxies(T,budget={spent:0,unclaimed:0}){
   const unclaimed=new Set(),candidates=new Set();
   let surfaces=null,warming=null;
   function clearStage(){
+    scan=null;
     for(const lod of terrain.values())lod.dispose();terrain.clear();
     surfaces=null;warming=null;candidates.clear();budget.unclaimed-=unclaimed.size;unclaimed.clear();
     for(const o of objects){
@@ -235,6 +236,7 @@ export function createEnvironmentProxies(T,budget={spent:0,unclaimed:0}){
     indexRoots(stage.children,mapId,root=>authored?.has(root)||root.userData.cityParcel||root.userData.driftingCity);
   }
   function indexRoots(roots,mapId,include){
+    scan=null;
     const ordinals=new Map();
     for(const [i,root] of roots.entries()){
       if(include && !include(root))continue;
@@ -314,18 +316,37 @@ export function createEnvironmentProxies(T,budget={spent:0,unclaimed:0}){
   }
   function prepare(eyes,camera,focal,resolve){budget.spent=0;cities?.prepare(eyes,camera,focal,resolve);}
   function addTerrain(key,roots,mapId){
+    scan=null;
     const lod=createEnvironmentProxies(T,budget);
     lod.indexRoots(roots,mapId);terrain.set(key,lod);return lod;
   }
-  function removeTerrain(key){terrain.get(key)?.dispose();terrain.delete(key);}
-  function warmView(...args){
-    if(!terrain.size)return warm(...args);
-    // Share the speculative work deadline across the persistent scenery and tiles.
-    const candidates=[warm,...Array.from(terrain.values(),lod=>lod.warm)];
-    const start=warmTurn++%candidates.length;
-    for(let i=0;i<candidates.length;i++){
-      if(performance.now()>=args[4] || !candidates[(start+i)%candidates.length](...args))return false;
+  function removeTerrain(key){scan=null;terrain.get(key)?.dispose();terrain.delete(key);}
+  function warmView(point,actor,camera,focal,deadline){
+    if(!terrain.size)return warm(point,actor,camera,focal,deadline);
+    if(!camera || !(focal>0) || budget.unclaimed>=4){scan=null;return true;}
+    if(performance.now()>=deadline)return false;
+    // Each tile can need several idle slices. Remember completed scans of
+    // this predicted view instead of requiring every iterator to end on
+    // the same callback. A new lens or a terrain edit starts a new sweep.
+    const x=camera.position.x+point.x-actor.x,y=camera.position.y+actor.y-point.y,
+      z=camera.position.z+point.z-(actor.z??0),yaw=point.yawDelta??0,pitch=point.pitchDelta??0;
+    if(!scan)scan={workers:[warm,...Array.from(terrain.values(),lod=>lod.warm)],done:new Set(),
+      rotation:new T.Quaternion(),projection:new T.Matrix4()};
+    if(scan.x!==x || scan.y!==y || scan.z!==z || scan.yaw!==yaw || scan.pitch!==pitch ||
+        !scan.rotation.equals(camera.quaternion) || !scan.projection.equals(camera.projectionMatrix)){
+      scan.done.clear();
+      Object.assign(scan,{x,y,z,yaw,pitch});
+      scan.rotation.copy(camera.quaternion);scan.projection.copy(camera.projectionMatrix);
     }
+    const {workers,done}=scan,start=warmTurn++%workers.length;
+    for(let i=0;i<workers.length;i++){
+      const step=workers[(start+i)%workers.length];
+      if(done.has(step))continue;
+      if(performance.now()>=deadline || !step(point,actor,camera,focal,deadline))return false;
+      if(budget.unclaimed>=4)break;
+      done.add(step);
+    }
+    done.clear();
     return true;
   }
   return {index,indexRoots,addTerrain,removeTerrain,select,dispose,clearStage,prepare,warm:warmView,inspect(){

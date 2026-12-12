@@ -111,6 +111,58 @@ test('a short slice can defer construction without reusing a changed sphere',t=>
   material.dispose();
 });
 
+test('a held view finishes uneven offscreen tile scans across idle slices',()=>{
+  // Each scan inspects at most 24 candidates. Starting a finished tile over
+  // on the next call can leave a stationary recovery waiting for its timeout.
+  const lens=new T.PerspectiveCamera(60,1,1,10000),budget={spent:0,unclaimed:0};
+  const geometry=new T.SphereGeometry(5,12,8),material=new T.MeshBasicMaterial();
+  const proxies=createEnvironmentProxies(T,budget);
+  lens.updateMatrixWorld();
+  try{
+    for(const [i,count] of [49,169,145,97].entries()){
+      const objects=Array.from({length:count},()=>{
+        const mesh=new T.Mesh(geometry,material);
+        mesh.position.z=400;mesh.updateMatrixWorld();return mesh;
+      });
+      if(!i)proxies.indexRoots(objects,'world');
+      else proxies.addTerrain(i,objects,'tile');
+    }
+    let ready=false;
+    for(let call=0;call<24 && !ready;call++)ready=proxies.warm(origin,origin,lens,512,Infinity);
+    assert.equal(ready,true,'every offscreen candidate has been scanned');
+    assert.equal(budget.unclaimed,0);
+    lens.lookAt(0,0,400);lens.updateMatrixWorld();
+    for(let call=0;call<24 && !budget.unclaimed;call++)proxies.warm(origin,origin,lens,512,Infinity);
+    assert.ok(budget.unclaimed,'a changed view can prepare previously offscreen geometry');
+  }finally{proxies.dispose();geometry.dispose();material.dispose();}
+});
+
+test('a new aim or terrain set invalidates completed parts of a pending warm scan',()=>{
+  const lens=new T.PerspectiveCamera(60,1,1,10000),budget={spent:0,unclaimed:0};
+  const geometry=new T.SphereGeometry(5,12,8),material=new T.MeshBasicMaterial();
+  const proxies=createEnvironmentProxies(T,budget);
+  lens.updateMatrixWorld();
+  function mesh(x,z){
+    const m=new T.Mesh(geometry,material);
+    m.position.set(x,0,z);m.updateMatrixWorld();return m;
+  }
+  try{
+    proxies.indexRoots([mesh(0,400)],'world');
+    proxies.addTerrain('east',Array.from({length:73},()=>mesh(2000,0)),'tile');
+    assert.equal(proxies.warm(origin,origin,lens,512,Infinity),false);
+    assert.equal(budget.unclaimed,0);
+    // An expired slice must not hide the newly visible root.
+    const behind={...origin,yawDelta:Math.PI};
+    assert.equal(proxies.warm(behind,origin,lens,512,0),false);
+    for(let i=0;i<8 && !budget.unclaimed;i++)proxies.warm(behind,origin,lens,512,Infinity);
+    assert.equal(budget.unclaimed,1);
+    proxies.removeTerrain('east');
+    proxies.addTerrain('east',[mesh(0,500)],'tile');
+    assert.equal(proxies.warm(behind,origin,lens,512,Infinity),true);
+    assert.equal(budget.unclaimed,2);
+  }finally{proxies.dispose();geometry.dispose();material.dispose();}
+});
+
 test('bounded warm scans skip oversized meshes, share four slots across tiles and resume after eviction',()=>{
   const budget={spent:2,unclaimed:0},proxies=createEnvironmentProxies(T,budget);
   const lens=new T.PerspectiveCamera(60,1,1,10000),material=new T.MeshBasicMaterial();
