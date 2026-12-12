@@ -2,8 +2,9 @@ const PACK_PUBLICATION_SLOTS = 6;
 const PACK_TICKS_PER_SLOT = 4;
 
 function packPrediction(sample, slot) {
-  const age = Math.max(0, Math.min(slot - sample.slot, PACK_PUBLICATION_SLOTS));
-  const moving = Math.max(0, Math.min(age, sample.until - sample.slot));
+  const sampled = sample.sampledTick / PACK_TICKS_PER_SLOT, until = sample.untilTick / PACK_TICKS_PER_SLOT;
+  const age = Math.max(0, Math.min(slot - sampled, PACK_PUBLICATION_SLOTS));
+  const moving = Math.max(0, Math.min(age, until - sampled));
   return {
     x: sample.x + moving * sample.dx,
     y: Math.max(0, sample.y + age * sample.dy),
@@ -20,12 +21,14 @@ function packValidRanks(view, strawmen) {
   const size=view.population;
   if (!Number.isSafeInteger(size) || size<1 || size>100 ||
       !Array.isArray(view.racers) || 1+view.racers.length+strawmen.length!==size) return false;
-  const ids=new Set(), physical=new Set(), projected=new Set();
+  // Each validated rank is an integer from 1 through population. Physical
+  // and projected order have independent occupancy, even for the same racer.
+  const ids=new Set(), physical=new Uint8Array(size+1), projected=new Uint8Array(size+1);
   const rankOk=n=>Number.isSafeInteger(n) && n>=1 && n<=size;
   for (const participant of [view,...view.racers,...strawmen]) {
     if (!participant || !rankOk(participant.rank) || !rankOk(participant.projectedRank) ||
-        physical.has(participant.rank) || projected.has(participant.projectedRank)) return false;
-    physical.add(participant.rank); projected.add(participant.projectedRank);
+        physical[participant.rank] || projected[participant.projectedRank]) return false;
+    physical[participant.rank]=1; projected[participant.projectedRank]=1;
     if (participant===view) continue;
     if (typeof participant.id!=='string' || !participant.id || typeof participant.name!=='string' ||
         !['front','middle','back'].includes(participant.band) || ids.has(participant.id)) return false;
@@ -77,8 +80,6 @@ export function applyPackDelta(previous, wire) {
 
 export function displayPack(pack) {
   const slot = Math.floor(pack.tick / PACK_TICKS_PER_SLOT);
-  const strawmen = pack.strawmen.map(proxy => ({...proxy,pose:packPrediction({
-    ...proxy,slot:proxy.sampledTick / PACK_TICKS_PER_SLOT,until:proxy.untilTick / PACK_TICKS_PER_SLOT
-  },slot)}));
+  const strawmen = pack.strawmen.map(proxy => ({...proxy,pose:packPrediction(proxy,slot)}));
   return {...pack,strawmen};
 }
