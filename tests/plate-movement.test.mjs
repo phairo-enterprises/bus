@@ -126,6 +126,36 @@ test('restored millimetre poses stay in their signed wire cell on a grade, with 
   assert.ok(exactMisses>0);
 });
 
+// Grounded lattice positions from the courtyard, before conversion to the
+// signed millimetre coordinates used by a local scene or a room handoff.
+for(const [id,x,z] of [
+  ['nook-peer-1-0',3584000,2444024],
+  ['nook-backup-strats-1-1',57651,2966984],
+  ['basin-panel-1-1',-41561669,-58343347],
+  ['course-safeside-jungle-fern-incline',6487853,8351744],
+  ['nook-rim-north-peak-3-6',31229556,-39894210],
+  ['nook-house-1-fork-1',6136728,6145963],
+  ['nook-ai-district-1-2',24393294,12389684]
+]){
+  test('a rounded contact stays supported and re-encodes exactly on '+id,()=>{
+    const game=createPlateGame(null),{map}=game.start({mode:'play'});
+    try{
+      const board=map.space.plates.find(p=>p.id===id);
+      const y=plateFloorAtFixed(board,x,z,scale);
+      assert.ok(restsOnSurface(map,{x,y,z}));
+      const encode=(x,y,z)=>Object.values(plateToWorld(x,y,z)).map(n=>Math.round(n*1000)||0);
+      const mm=encode(x/scale,y/scale,z/scale);
+      const pose=worldToPlate(...mm.map(n=>n/1000));
+      assert.ok(game.placeActor(pose,{arrival:true,wireMillimetres:true}));
+      const {actor}=game.getState();
+      assert.equal(actor.grounded,true);
+      assert.deepEqual(encode(actor.x,actor.y,actor.z),mm);
+      assert.ok(game.placeActor({...pose,grounded:false},{arrival:true,wireMillimetres:true}));
+      assert.equal(game.getState().actor.grounded,false);
+    }finally{game.destroy();}
+  });
+}
+
 test('Safeside uphill lip restores one ground jump on the next admitted crossing',()=>{
   const map=ZERO_MAPS.find(course=>course.id==='safeside-jungle');
   const [left,,width]=map.slopes[0], edge=(left+width)*scale;
