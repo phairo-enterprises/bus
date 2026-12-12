@@ -630,8 +630,16 @@
         (direction && !stick.hidden && analogAvailable && movementMode()==='stick')));
       cap.toggleAttribute('data-bound',!!item);
       cap.toggleAttribute('data-held',!!item && [...held.values()].some(other=>other.id===item.id));
-      const pressed=view==='remap' && remap.selected?.code===code?true:item?.pressed;
-      if(typeof pressed==='boolean')cap.setAttribute('aria-pressed',String(pressed));else cap.removeAttribute('aria-pressed');
+      // The mounted field editor owns its modifiers until it closes. Search
+      // paints its own persistent state again when input refreshes the grid.
+      if(!(kind==='type' && fieldEditor)){
+        let pressed=view==='remap' && remap.selected?.code===code?true:item?.pressed;
+        if(kind==='type' && view==='search'){
+          if(code==='CapsLock')pressed=capsLock;
+          else if(code==='ShiftLeft'||code==='ShiftRight')pressed=shifted;
+        }
+        if(typeof pressed==='boolean')cap.setAttribute('aria-pressed',String(pressed));else cap.removeAttribute('aria-pressed');
+      }
       cap.title=item?.title || text || (destination?'Assign a command to '+glyph(code):'');
       cap.setAttribute('aria-label',(kind==='type'?'Type ':'')+glyph(code)+(item?' · '+(item.title||text):destination?' · Assign a command':''));
     }

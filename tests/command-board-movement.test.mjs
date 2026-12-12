@@ -77,7 +77,7 @@ function fixture(memory=new Map(),onControl,apps=[],discover,extraActions=[]) {
     down:token=>control(id,true,token),up:token=>control(id,false,token)}]));
   runInNewContext(readFileSync(new URL('../qwerty-presentation.js',import.meta.url),'utf8'),{window:win});
   runInNewContext(readFileSync(new URL('../command-layout.js',import.meta.url),'utf8'),{window:win});
-  runInNewContext(readFileSync(new URL('../command-board.js',import.meta.url),'utf8'),{window:win});
+  runInNewContext(readFileSync(new URL('../command-board.js',import.meta.url),'utf8'),{window:win,Event});
   const board=win.MAXCommandBoard.create({root,canvas,actions,apps,discover,readContext:()=>context,isActive:()=>active,
     onStick:(x,y)=>moves.push([x,y])});
   const panel=root.querySelector('.command-board'),stick=root.querySelector('.cb-stick');
@@ -2426,4 +2426,47 @@ test('resized clone keeps a nested command on its saved key page through loadout
   widgets.emit('pointerdown',{target,pointerId:9});f.doc.hit=target;f.win.emit('pointerup',{pointerId:9});
   assert.deepEqual(opened,['order']);assert.equal(f.board.pageId,'order');
   assert.equal(f.root.querySelectorAll('.cb-grid').length,1);
+});
+
+test('Search modifiers keep their pressed state through query edits and the results face',()=>{
+  const f=fixture(),tap=code=>tapKey(f,f.cap(code)),pressed=code=>f.cap(code).getAttribute('aria-pressed');
+  f.board.openSearch();
+  const field=f.root.querySelector('.cb-search');
+  Object.assign(field,{
+    dispatchEvent(e){this.emit(e.type);return true;},
+    setRangeText(text,a,b){this.value=this.value.slice(0,a)+text+this.value.slice(b);this.selectionStart=this.selectionEnd=a+text.length;}
+  });
+  tap('CapsLock');tap('KeyA');
+  const afterEdit=pressed('CapsLock');
+  tap('KeyB');tap('ShiftLeft');tap('F3');
+  assert.equal(pressed('CapsLock'),null);
+  tap('F3');
+  const returned=['CapsLock','ShiftLeft','ShiftRight'].map(pressed);
+  tap('KeyC');
+  assert.equal(field.value,'ABc');
+  assert.equal(afterEdit,'true');
+  assert.deepEqual(returned,['true','true','true']);
+  assert.equal(pressed('CapsLock'),'true');
+  assert.equal(pressed('ShiftLeft'),'false');
+  tap('CapsLock');tap('KeyD');
+  assert.equal(field.value,'ABcd');
+  assert.equal(pressed('CapsLock'),'false');
+});
+
+test('A mounted field retains its own toggled and held modifiers on resize, then releases them on return',()=>{
+  const f=fieldFixture(),field=f.field(''),pressed=code=>f.cap(code).getAttribute('aria-pressed');
+  f.board.openField(field);
+  f.tap('CapsLock');f.win.emit('resize');
+  const locked=pressed('CapsLock');
+  f.tap('KeyA');
+  f.press('ShiftRight',4);f.win.emit('resize');
+  const held=['ShiftLeft','ShiftRight'].map(pressed);
+  f.tap('KeyB');f.release(4);
+  assert.equal(field.value,'Ab');
+  assert.equal(locked,'true');
+  assert.deepEqual(held,['true','true']);
+  assert.equal(pressed('ShiftRight'),'false');
+  f.board.back();
+  assert.equal(f.board.pageId,'nested');
+  for(const code of ['ShiftLeft','ShiftRight','CapsLock'])assert.equal(pressed(code),null);
 });
