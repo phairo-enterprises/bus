@@ -760,6 +760,66 @@ test('Insert follows the highlighted widget after switching back to a loadout wi
   assert.deepEqual(f.keys,[]);
 });
 
+test('the nested Control layout page stays open until Done returns to Key bindings',()=>{
+  const f=fixture();
+  const hit=code=>{
+    for(const type of ['keydown','keyup'])f.win.emit(type,{code,target:f.canvas});
+  };
+  const id='plate-instruments';
+  let paints=0;
+  const render=()=>{
+    paints++;
+    f.board.openPage({id,title:'Key bindings',items:[{id:'layout',label:'Control layout',run(){
+      f.board.openLayout(render);
+      // A dialog control refreshes its commands only while its page is still showing.
+      if(f.board.pageId===id)render();
+    }}]});
+  };
+  render();
+  hit(f.command('layout').dataset.code);
+  assert.equal(f.board.pageId,null);
+  assert.equal(f.board.locateCommand(id,'layout'),false);
+  assert.equal(paints,1);
+  assert.equal(f.panel.dataset.view,'edit');
+  assert.equal(f.root.querySelectorAll('.command-board').length,1);
+  assert.equal(f.board.blocking,true);
+  hit('F12');
+  hit('Escape');
+  assert.equal(f.board.pageId,id);
+  assert.equal(paints,2);
+  assert.equal(f.root.querySelector('.cb-layout-editor'),null);
+  f.board.close();
+  assert.deepEqual(f.root.querySelectorAll('.cb-widget-face').map(k=>k.dataset.code),['KeyW']);
+  assert.deepEqual(f.keys,[]);
+});
+
+test('releasing W and Alt in the layout editor clears depressed keys on the board and widget',()=>{
+  const f=fixture();
+  f.win.MAXCommandBoard.changeLoadout('widget-1',{keys:['play.up']});
+  const key=(type,code,altKey=false)=>f.win.emit(type,{code,altKey,target:f.canvas});
+  const widget=()=>f.root.querySelector('.cb-widget-face');
+  key('keydown','KeyW');
+  assert.ok(widget().hasAttribute('data-physical'));
+  assert.ok(widget().hasAttribute('data-held'));
+  key('keydown','AltLeft',true);
+  key('keydown','F2',true);
+  key('keyup','F2',true);
+  key('keyup','AltLeft');
+  key('keyup','KeyW');
+  assert.equal(f.panel.dataset.view,'edit');
+  assert.deepEqual(f.panel.querySelectorAll('[data-physical]').map(el=>el.dataset.code),[]);
+  key('keydown','Escape');
+  key('keyup','Escape');
+  assert.equal(widget().hasAttribute('data-physical'),false);
+  assert.equal(widget().hasAttribute('data-held'),false);
+  assert.deepEqual(f.keys,[['up',true,'key:KeyW'],['up',false,'key:KeyW']]);
+  key('keydown','KeyW');
+  assert.ok(widget().hasAttribute('data-physical'));
+  key('keyup','KeyW');
+  assert.equal(widget().hasAttribute('data-physical'),false);
+  assert.equal(f.keys.length,4);
+});
+
 test('rotation during editing ends the old drag and resolves widget membership in the new orientation',()=>{
   const f=fixture();
   f.board.openLayout(undefined,'play.up');
