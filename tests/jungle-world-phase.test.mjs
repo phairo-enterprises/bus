@@ -151,7 +151,7 @@ test('Session receipts change the roster without a map transfer or pose replacem
   const timers=new Map(),requests=[];
   const reply=packet=>Response.json(JSON.stringify(packet));
   function frame(){
-    const peer={id:'runner',name:'Runner',room,x:0,y:0,z:0};
+    const peer={id:'runner',name:'Runner',room,x:1000,y:500,z:-2000};
     return {app:{room},actor:room==='world'?pose:{x:0,y:0,z:0},tick:time,
       peers:[room==='rat'?peer:{...peer,parkedIn:'rat'}]};
   }
@@ -204,6 +204,9 @@ test('Session receipts change the roster without a map transfer or pose replacem
     assert.deepEqual(scene.actor,before.actor);
     assert.equal(scene.arrival,before.arrival);
     assert.equal(runners(),1);
+    const runner=scene.peers.find(p=>p.id==='runner');
+    assert.deepEqual([runner.x,runner.y,runner.z],
+      [before.actor.x+29,before.actor.y-14.5,before.actor.z-58]);
     assert.equal(requests.length,count);
   }
   assert.ok(world.action('leaveRoom'));

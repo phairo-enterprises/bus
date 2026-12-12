@@ -186,7 +186,10 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     owner.waitView=view;
   }
   function accept(frame, acceptedCommand=null) {
-    if((seat.portals?.realm??'world')!==(frame.portals?.realm??'world')){
+    // The host retires speaking positions and audiences at a room change,
+    // even when the returning World position is numerically identical.
+    const raceChange=room!==frame.app.room && (room==='rat' || frame.app.room==='rat');
+    if(raceChange || (seat.portals?.realm??'world')!==(frame.portals?.realm??'world')){
       peers.clear();nearby.reset();cursor=null;
     }
     seat.portals=frame.portals;
