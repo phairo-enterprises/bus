@@ -7,6 +7,9 @@ import {RAT_MAPS} from '../plate/rat-maps.js';
 import {cabinetExhibit,exhibitGate,setExhibitDestination} from '../plate/cabinet-exhibit.js';
 import {createWorldPlay} from '../plate/world-play.js';
 import {parseSceneSnapshot} from '../world/scene-snapshots.js';
+import {crossSection} from '../plate/survey-support.js';
+import {captureNativeWindow,nativeGeometry} from '../plate/native-replay-geometry.js';
+import {compileMovement,MOVEMENT_COMPONENTS,PLATE_SCALE,spawnPlateBody,stepPlateBody} from '../plate/plate-movement.js';
 
 const previous='rat-001/super-s9-r6-1';
 const interim='rat-001/super-s9-r7-1';
@@ -104,6 +107,42 @@ for(const [name,commands] of Object.entries(inputs)){
   });
 }
 
+test('a descending foot meets the higher measured strip with no snap across open gaps',t=>{
+  const map=start(t).game.courtyardMap,scale=PLATE_SCALE;
+  const b=spawnPlateBody(...map.spawn,map),limit=map.space.width*scale;
+  const plan=compileMovement(MOVEMENT_COMPONENTS.runner);
+  let frame=0;
+  for(const [chord,count] of approach){
+    for(let i=0;i<count;i++){
+      const input={left:chord.includes('a'),right:chord.includes('d'),backward:chord.includes('s'),
+        jump:i===0 && chord.includes('j')};
+      const before=frame===411?structuredClone(b):null;
+      stepPlateBody(b,input,plan,map,limit,false,null,frame++);
+      const surfaces=crossSection(map.space,b.x/scale,b.z/scale);
+      assert.equal(surfaces.some(h=>h.top*scale<b.y && h.bottom*scale>b.y-32*scale),false,'tick '+frame);
+      if(frame===42 || frame===80)assert.equal(b.grounded,false);
+      if(before){
+        assert.equal(surfaces.find(h=>h.top*scale===b.y).id,'s9-basin-04-001');
+        const layout=JSON.parse(captureNativeWindow(map,limit,before).layout);
+        assert.equal(layout.surveyRevision,8);
+        const replay=(data,reverse=false)=>{
+          const scene=nativeGeometry(data,map.id).map,actor=structuredClone(before);
+          if(reverse)scene.space.roundSolids.reverse();
+          stepPlateBody(actor,input,plan,scene,limit,false,null,frame-1);
+          return actor;
+        };
+        assert.deepEqual(replay(layout),b);
+        assert.deepEqual(replay(layout,true),b);
+        const legacy={...layout};
+        delete legacy.surveyRevision;
+        assert.ok(replay(legacy).y>b.y);
+        assert.throws(()=>nativeGeometry({...layout,surveyRevision:'8'},map.id),/geometry/);
+      }
+    }
+  }
+  assert.equal(frame,887);
+  assert.deepEqual([b.x,b.y,b.z].map(n=>n/scale),[321.01171875,275.384765625,-4741.82421875]);
+});
 function drive(game,sequence){
   for(const [chord,count] of sequence){
     const keys=[...chord].map(c=>({w:'forward',a:'left',s:'backward',d:'right',j:'jump'})[c]);

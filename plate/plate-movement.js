@@ -1128,6 +1128,20 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
     const underside=next.bottom+bodyHeight*scale;
     if(previousY>=prior.bottom+bodyHeight*scale && feet<=underside)ceiling=Math.max(ceiling,underside);
   }
+  // On a measured descent a grounded foot can travel farther down the
+  // supporting face than gravity alone would take it. Sweep the rest of
+  // that actual distance for an intervening face. A gap supplies no reach.
+  if(map.surveyRevision>=8 && roundContacts && body.grounded && !launched &&
+      Number.isFinite(landing) && landing>y){
+    const reach=map.space.radius*scale;
+    for(const solid of roundContacts){
+      if(solid.shape!=='triangle' || solid.top*scale>=landing || solid.bottom*scale<y)continue;
+      const next=workshopVerticalSpan(solid,x,body.z,reach,scale);
+      if(!next || next.top>=landing || next.top<=y)continue;
+      const prior=workshopVerticalSpan(solid,body.x,previousZ,reach,scale)??next;
+      if(previousY<=prior.top)landing=next.top;
+    }
+  }
   if(Number.isFinite(ceiling)){
     if(ceiling>landing && support){
       // The traversed gap narrows below the body height. Retain the valid

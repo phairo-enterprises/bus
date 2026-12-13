@@ -177,14 +177,15 @@ export function captureNativeWindow(map,maxX,body,prior){
   for(const list of [housingPlates,movingPlates])for(const p of list)
     positions.push(p.minX,p.maxX,p.minZ,p.maxZ,p.floor);
   const old=prior?.data,s=old?.space;
-  if(s && old.maxX===maxX && old.bounds[0]===bounds[0] && old.bounds[2]===bounds[2] &&
+  const surveyRevision=map.surveyRevision>=8?map.surveyRevision:undefined;
+  if(s && old.surveyRevision===surveyRevision && old.maxX===maxX && old.bounds[0]===bounds[0] && old.bounds[2]===bounds[2] &&
     space.floor===s.floor && space.radius===s.radius && sameMaterial(space.contact,s.contact) &&
     sameMaterial(fluid,s.gravityFluid) && fluid?.bottom===s.gravityFluid?.bottom &&
     fluid?.acceleration===s.gravityFluid?.acceleration &&
     sameSlabs(plates,s.plates,true) && sameSlabs(housingPlates,s.housingPlates,false) &&
     sameSlabs(movingPlates,s.movingPlates,false) && sameSolids(solids,s.solids,false) &&
     sameSolids(roundSolids,priorFaces(s.roundSolids),true))return {layout:prior.raw,positions};
-  const layout=JSON.stringify({maxX,bounds,space:{floor:space.floor,radius:space.radius,contact:material(space.contact),
+  const layout=JSON.stringify({maxX,bounds,surveyRevision,space:{floor:space.floor,radius:space.radius,contact:material(space.contact),
     gravityFluid:fluid && {...material(fluid),bottom:fluid.bottom,acceleration:fluid.acceleration},
     plates:plates.map(slab),housingPlates:housingPlates.map(baseSlab),movingPlates:movingPlates.map(baseSlab),
     solids:solids.map(box),roundSolids:roundSolids.length>256?measuredBoxes(roundSolids):roundSolids.map(shape)}});
@@ -214,9 +215,10 @@ function validShape(s){
 // Reconstruct physical fields only. Never consult today's world or install
 // a recorded layout, workshop source, or component on the controlled body.
 export function nativeGeometry(data,mapId){
-  const {space,maxX,bounds}=data??{},fluid=space?.gravityFluid;
+  const {space,maxX,bounds,surveyRevision}=data??{},fluid=space?.gravityFluid;
   const solids=space?.roundSolids??[],packed=!Array.isArray(solids);
   if(!Number.isSafeInteger(maxX) || !finite(space?.floor) || !finite(space?.radius) || space.radius<0 ||
+     (surveyRevision!==undefined && (!Number.isSafeInteger(surveyRevision) || surveyRevision<8)) ||
      !validMaterial(space.contact) || (fluid!=null && (!validMaterial(fluid) || !finite(fluid.bottom) ||
        (fluid.acceleration!==undefined && !finite(fluid.acceleration)))) ||
      (bounds!==undefined && (!vector(bounds,4) || bounds[1]-bounds[0]!==1024 || bounds[3]-bounds[2]!==1024)) ||
@@ -230,7 +232,7 @@ export function nativeGeometry(data,mapId){
   for(const p of [...terrain,...housingPlates,...movingPlates]){
     if(p.nookTrack?.entry){entrances.push(p);delete p.nookTrack.entry;}
   }
-  return {maxX,bounds,entrances,map:{id:mapId,space:{
+  return {maxX,bounds,entrances,map:{id:mapId,...(surveyRevision===undefined?{}:{surveyRevision}),space:{
     floor:space.floor,radius:space.radius,contact:material(space.contact),
     gravityFluid:fluid && {...material(fluid),bottom:fluid.bottom,acceleration:fluid.acceleration},
     plates:terrain,housingPlates,movingPlates,solids:space.solids.map(box),roundSolids:packed?openBoxes(solids):solids.map(shape)
