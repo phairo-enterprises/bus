@@ -612,3 +612,33 @@ for(const denied of ['timing evidence','personal time'])test('recovery after a n
   assert.equal(reopened.records.get('rat-002'),452);
   assert.equal(d.writes.filter(key=>key===peaksKey(452)).length,1);
 });
+
+for(const receipt of [false,true])test('a second personal-time attempt retires the '+(receipt?'receipt':'main')+' retry before a new booking',async t=>{
+  const d=timingDevice(),a=await paidVisit(t,d);
+  d.interrupt(receipt);
+  drive(a.game,quick);
+  d.recover();
+  d.refuseBest();
+  assert.ok(a.j.persist());
+  const key='max.local-demo.peaks-time-retry.v1';
+  assert.ok(d.files.has(key));
+  assert.equal(a.records.retained('rat-002'),false);
+  assert.ok(a.game.enterMap(a.game.courtyardMap.id));
+  d.recover();
+  const write=d.storage.setItem;
+  let attempts=0;
+  d.storage.setItem=(k,v)=>{
+    if(k===peaksKey(452) && ++attempts===1)throw Error('Transient refusal');
+    write(k,v);
+  };
+  const booked=a.j.request('spectator');
+  assert.equal(booked.phase,'reserved');
+  assert.equal(attempts,2);
+  assert.equal(d.files.get(peaksKey(452)),'1');
+  assert.equal(d.files.has(key),false);
+  assert.equal(a.exits.length,0);
+  const reopened=playTimed(t,d);
+  assert.equal(reopened.j.pendingResume,true);
+  assert.equal(reopened.records.get('rat-002'),452);
+  assert.equal(d.writes.filter(k=>k===peaksKey(452)).length,1);
+});

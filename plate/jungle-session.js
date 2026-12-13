@@ -16,7 +16,7 @@ export function localJungleSession(game,available,notify,onResult,house,sceneTic
   let peaks,visit,preparing,unavailable,settlement,refreshPlayer;
   const underway=()=>ticket?.kind==='race' && ['reserved','racing'].includes(ticket.phase);
   let device,checkpoint,resumeScene,held=null,excursion=null,blocked=false,detached=false,lastWriteError='';
-  let records,observedPeaks=false;
+  let records;
   function openDevice(storage,capture,restore,restoreHouse,bests){
     if(device || ticket || blocked)return;
     try{
@@ -61,7 +61,6 @@ export function localJungleSession(game,available,notify,onResult,house,sceneTic
         // World record only after confirming the result on this device.
         const file=settlement.next.snapshot();
         device.settlePeaks(file,records,!visit || visit.finishing);
-        observedPeaks=true;
         const stamp=settlement.stamp;
         schedule=settlement.next;ticket=schedule.ticket;
         settlement=null;
@@ -93,9 +92,6 @@ export function localJungleSession(game,available,notify,onResult,house,sceneTic
       // frame. A house or a Demo already has a different body and clock.
       if(!held)excursion=(leaving || parked)?scene:null;
       device.write(file,scene);
-      // Retry only after the device has confirmed the complete pair.
-      // A stale Play window must leave the newer personal times intact.
-      if(observedPeaks)records?.retry?.(course.next);
       if(held)held=scene;
       if(refreshPlayer && ticket?.kind==='race' && ['finished','forfeit'].includes(ticket.phase)){
         const closed=ticket,refresh=refreshPlayer;

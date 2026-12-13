@@ -45,7 +45,9 @@ export function createRaceRecords(storage) {
     catch{return false;}
   }
   function retry(course){
-    if(pending.has(course))set(course,pending.get(course));
+    if(!pending.has(course))return false;
+    set(course,pending.get(course));
+    return true;
   }
   return {get,set,receive,retained,retry};
 }

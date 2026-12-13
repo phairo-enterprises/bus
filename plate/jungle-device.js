@@ -46,7 +46,7 @@ export function jungleDevice(storage){
       throw Error('The saved race result does not match the device ticket.');
     saved=JSON.parse(receipt.after);
   }
-  let unconfirmed,retryTime;
+  let unconfirmed,retryTime,observedBest;
   function matches(main,raw){
     return storage.getItem(jungleKey)===main && storage.getItem(peaksReceiptKey)===raw;
   }
@@ -82,14 +82,13 @@ export function jungleDevice(storage){
     const text=JSON.stringify(next);
     const confirmingReceipt=unconfirmed?.raw && unconfirmed.raw!==pending;
     current();
-    // Recheck an unavailable local time before a new booking replaces
-    // the verified result. A promoted receipt keeps the same final file.
-    if(retryTime){
-      const retry=retryTime;
-      retryTime=null;
-      retry();
-      current();
-    }
+    // Check ownership before retrying a live personal time. Recheck the
+    // evidence last so a newly durable time also retires the marker.
+    const attempted=observedBest?.records.retry?.(observedBest.course);
+    const retry=retryTime;
+    retryTime=null;
+    retry?.();
+    if(attempted || retry)current();
     // A verified receipt completes the interrupted result write even while
     // the main file is full. Further changes still require promotion.
     if(confirmingReceipt && receipt.after===text)return;
@@ -125,6 +124,7 @@ export function jungleDevice(storage){
     }
     // Page hide or departure can confirm the live crossing without
     // another frame to call the normal finish writer.
+    if(records)observedBest={records,course:file.ticket.destination};
     if(delayed)recoverTime(records,file.ticket,true);
   }
   function matchesTime(raw,after,marker){
