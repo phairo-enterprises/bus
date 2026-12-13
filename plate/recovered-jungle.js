@@ -40,7 +40,7 @@ function landscape(){
   const plates=space.plates;
   const platforms=plates.map(p=>[p.minX,p.floor,p.maxX-p.minX]);
   const depthCourse={style:'canopy',plates:branches,minZ:space.minZ,maxZ:space.maxZ};
-  registerSurvey(plates,mountSurvey);
+  registerSurvey(plates,mountSurvey,{survey,terrain});
   shared={platforms,space:{...space,plates},depthCourse,slopes:[],jungleTree:tree,
     surveyRevision:terrain.revision,geometrySource:'Super S9 / R8'};
   return shared;

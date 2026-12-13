@@ -92,6 +92,12 @@ async function receive(url,integrity,cache,address,chunk,verified,fresh=false) {
 }
 
 export function readMapResource(url,asset,verifyCached=false,{earlyChunk=false}={}) {
+  // Opening courses share the title's durable asset inventory. Retain
+  // chunk identity for release checks but never trim the title cache.
+  if(asset.chunk && asset.startup){
+    asset={...asset,chunk:false};
+    verifyCached=true;
+  }
   return readResource(url,asset,verifyCached,earlyChunk,(bytes,headers)=>new Response(bytes,{headers}));
 }
 
@@ -99,6 +105,7 @@ export function readMapResource(url,asset,verifyCached=false,{earlyChunk=false}=
 // the next simulation tick without teeing and reading a second body stream.
 // Keep JSON errors outside the cache recovery path, like Response.json().
 export function readTerrainChunk(ref) {
+  if(ref.startup)return readMapResource(ref.url,{...ref,chunk:true},true).then(response=>response.json());
   return readResource(ref.url,{...ref,chunk:true},true,true,
     async bytes=>JSON.parse(new TextDecoder().decode(bytes)));
 }

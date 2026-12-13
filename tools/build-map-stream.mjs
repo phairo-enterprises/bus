@@ -36,6 +36,9 @@ for(const campaign of new Set(PLATE_MAPS.map(map=>map.campaign))){
     const batch=maps.slice(i,i+16), payload=JSON.stringify(batch)+'\n';
     const url=data+campaign.toLowerCase().replace(/[^a-z0-9]+/g,'-')+'-'+Math.floor(i/16)+'.json';
     const ref={url,integrity:'sha256-'+digest(payload),bytes:Buffer.byteLength(payload)};
+    // The registered Jungle no longer loads the legacy opening chunk.
+    // Keep the authored Peaks course available for the first offline visit.
+    if(batch.some(map=>map.id==='rat-002'))ref.startup=true;
     const chunk=chunks.push(ref)-1;
     await output(url,payload);
     for(const {id,name,description,campaign,sourceScenario} of batch)catalog.push({id,name,description,campaign,chunk,sourceScenario});
@@ -254,7 +257,13 @@ function stampTitles(build){
   }
   return documents;
 }
-for(const chunk of chunks)files[chunk.url]={integrity:chunk.integrity,bytes:chunk.bytes,chunk:true};
+for(const chunk of chunks){
+  const file=files[chunk.url]={integrity:chunk.integrity,bytes:chunk.bytes,chunk:true};
+  if(chunk.startup){
+    file.startup=true;
+    startup.add(chunk.url);
+  }
+}
 // Ignore only the generated stamps when identifying the worker implementation.
 // A worker-only edit must produce a new release URL without a self-hash cycle.
 const workerFile='/map-stream-worker.js';
