@@ -7,17 +7,17 @@ import {buildCourt,court,sharedGameStart} from '../plate/arcade-court.js';
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
 const allFaces=[0,1,2,3,4,5];
 
-function captureFixture(stage,onFace=()=>{},engine=T){
+function captureFixture(stage,onFace=()=>{},engine=T,capabilities={}){
   const eye=new T.Vector3(),events=new EventTarget(),faces=[];
   let face=0,target=null;
-  const renderer={domElement:events,capabilities:{maxCubemapSize:512},xr:{enabled:false},autoClear:true,
+  const renderer={domElement:events,capabilities:{maxCubemapSize:512,...capabilities},xr:{enabled:false},autoClear:true,
     getClearColor(){},getClearAlpha:()=>1,setClearColor(){},clear(){},getRenderTarget:()=>target,
     getActiveCubeFace:()=>face,getActiveMipmapLevel:()=>0,setRenderTarget(t,i=0){target=t;face=i;},
     render(scene,lens){faces.push(face);onFace(scene,lens,face);}};
   const depth=createAvatarDepth(engine,renderer,stage);
   return {eye,events,capture(forward=null,far=5000,display=null,near=null){
     faces.length=0;depth.capture(eye,far,forward,display,near);return [...faces];
-  },dispose:depth.dispose};
+  },dispose:depth.dispose,patchShader:depth.patchShader};
 }
 
 test('a moving world cut refreshes crossing depth writers and restores the uncut inspection capture',()=>{
@@ -162,6 +162,98 @@ test('the packed eye distance samples each normalized byte at the available frag
       depth.patchShader(shader,'point');
       assert.ok(shader.fragmentShader.includes('uniform '+precision+' samplerCube avatarDepthMap;'));
     }finally{depth.dispose();}
+  }
+});
+
+test('the highp cube writer measures the sampled plane at the texel center before any discard',t=>{
+  // Registered tee triangle 73, relative to the eye at block 60. At 411×849
+  // the display pixel (205,365) reads negative-Z texel (295,193).
+  const triangle=[[3096,-466,255],[-468,411,-1483],[48,-271,955]];
+  const geometry=new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(triangle.flat(),3));
+  const material=new T.MeshBasicMaterial(),mesh=new T.Mesh(geometry,material),stage=new T.Group();
+  mesh.position.set(64,5,-5670);stage.add(mesh);
+  let lens,writer;
+  const fixture=captureFixture(stage,(scene,camera,side)=>{
+    if(side===5){lens=camera;writer=scene.children[0].material;}
+  },T,{isWebGL2:true,precision:'highp'});
+  t.after(()=>{fixture.dispose();geometry.dispose();material.dispose();});
+  fixture.eye.copy(mesh.position);
+  fixture.capture(null,393394);
+  const shader={...T.ShaderLib.distanceRGBA,uniforms:{}};
+  writer.onBeforeCompile(shader);
+  assert.match(shader.vertexShader,/vWorldPosition\s*=\s*mvPosition\.xyz/);
+  const code=shader.fragmentShader;
+  assert.ok(code.indexOf('dFdy(')<code.indexOf('discard'));
+  // Match the generated expressions even when local names change.
+  const locals=new Map([...code.matchAll(/\b(?:vec3|float)\s+(\w+)\s*=\s*([^;]+);/g)]
+    .map(([,name,expr])=>[expr.replace(/\s/g,''),name]));
+  const name=expr=>{assert.ok(locals.has(expr),expr);return locals.get(expr);};
+  const normal=name('cross(dFdx(vWorldPosition),dFdy(vWorldPosition))');
+  const ray=name('vec3(gl_FragCoord.xy*(2.0/avatarDepthSize)-1.0,-1.0)');
+  const n=name('dot('+normal+',vWorldPosition)'),d=name('dot('+normal+','+ray+')');
+  const range=name(n+'*'+d+'>0.0?length('+ray+')*('+n+'/'+d+'):length(vWorldPosition)');
+  assert.equal(name(range),'dist');
+  assert.match(code,/gl_FragDepthEXT\s*=\s*dist\s*;\s*gl_FragColor\s*=\s*packDepthToRGBA\(\s*dist\s*\)/);
+
+  const size=shader.uniforms.avatarDepthSize.value;
+  const center=new T.Vector3(2*295.5/size-1,2*193.5/size-1,-1);
+  const vertices=triangle.map(pt=>new T.Vector3(...pt).add(mesh.position).applyMatrix4(lens.matrixWorldInverse));
+  const hit=new T.Ray(new T.Vector3(),center.clone().normalize()).intersectTriangle(...vertices,true,new T.Vector3());
+  assert.ok(hit);
+  // The original interpolated range and both readings came from the same
+  // camera and geometry. Construct a point on the plane at the old range.
+  const old=826.3742065429688,read=826.48291015625,corrected=826.48486328125;
+  const plane=new T.Plane().setFromCoplanarPoints(...vertices);
+  const foot=plane.coplanarPoint(new T.Vector3());
+  const point=hit.clone().sub(foot).setLength(Math.sqrt(old*old-foot.lengthSq())).add(foot);
+  function derivative(x,y){
+    const direction=point.clone().divideScalar(-point.z).add(new T.Vector3(x*2/size,y*2/size,0));
+    return new T.Ray(new T.Vector3(),direction.normalize()).intersectPlane(plane,new T.Vector3()).sub(point);
+  }
+  const axis=derivative(1,0).cross(derivative(0,1));
+  const projected=center.length()*axis.dot(point)/axis.dot(center);
+  assert.ok(Math.abs(projected-hit.length())<1e-7);
+  assert.ok(Math.abs(corrected-hit.length())<.002 && Math.abs(read-hit.length())<.002);
+  const reader={uniforms:{},fragmentShader:'void main(){}'};
+  fixture.patchShader(reader,'point');
+  const gate=reader.fragmentShader.replace(/\s/g,'').match(/\w+>\w+\+max\(([\d.]+),\w+\*([\d.]+)\)/);
+  assert.ok(gate);assert.deepEqual(gate.slice(1).map(Number),[.035,.00008]);
+  const rejected=stored=>read>stored+Math.max(+gate[1],stored*gate[2]);
+  assert.ok(rejected(old));
+  assert.ok(!rejected(projected) && !rejected(corrected));
+});
+
+test('centered distance preserves the eye gate, cutouts, custom discards and precision fallbacks',t=>{
+  const map=new T.Texture(),cutout=new T.MeshBasicMaterial({alphaMap:map,alphaTest:.25,transparent:true});
+  const custom=new T.ShaderMaterial({fragmentShader:'void main(){if(gl_FragCoord.x<2.)discard;gl_FragColor=vec4(1.);}'});
+  const stage=new T.Group(),geometry=new T.BoxGeometry(2,2,2),mesh=new T.Mesh(geometry,[cutout,custom]);
+  mesh.position.z=-10;stage.add(mesh);
+  t.after(()=>{for(const resource of [map,cutout,custom,geometry])resource.dispose();});
+  for(const [isWebGL2,precision,centered] of [[true,'highp',true],[true,'mediump',false],[false,'highp',false]]){
+    let pair;
+    const fixture=captureFixture(stage,(scene,lens,face)=>{
+      if(face===5)pair=scene.children[0].material;
+    },T,{isWebGL2,precision});
+    t.after(fixture.dispose);
+    fixture.capture(null,5000,null,new T.Plane(new T.Vector3(0,0,-1),-10));
+    const [writer,original]=pair,shader={...T.ShaderLib.distanceRGBA,uniforms:{}};
+    writer.onBeforeCompile(shader);
+    assert.equal(writer.alphaMap,map);assert.equal(writer.alphaTest,.25);
+    const fragment=shader.fragmentShader;
+    assert.match(fragment,/<alphamap_fragment>[\s\S]*<alphatest_fragment>[\s\S]*gl_FragDepthEXT/);
+    assert.equal(fragment.includes('dFdx('),centered);
+    if(!centered){
+      assert.match(shader.vertexShader,/vWorldPosition\s*=\s*worldPosition\.xyz/);
+      assert.match(fragment,/length\(\s*vWorldPosition\s*-\s*referencePosition\s*\)/);
+    }
+    assert.equal(original.vertexShader,custom.vertexShader);
+    assert.doesNotMatch(original.fragmentShader,/dFdx|dFdy/);
+    assert.match(original.fragmentShader,/void\s+(\w+)\(\)\s*\{if\(gl_FragCoord\.x<2\.\)discard;[\s\S]*\1\(\);[\s\S]*gl_FragDepthEXT/);
+    assert.equal(original.uniforms.avatarWriterNear,shader.uniforms.avatarWriterNear);
+    assert.equal(shader.uniforms.avatarWriterNear.value.w,-10);
+    for(const source of [fragment,original.fragmentShader]){
+      assert.match(source,/gl_FragCoord\.w\*16\.0>=1\.0\s*&&\s*dot\(avatarWriterNear,[^;]+<0\.0\)discard;/);
+    }
   }
 });
 

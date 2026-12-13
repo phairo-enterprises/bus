@@ -63,11 +63,12 @@ function along(p,a,b){
   const u=y*dz-z*dy,v=z*dx-x*dz,w=x*dy-y*dx;
   return u*u+v*v+w*w<=(x*x+y*y+z*z)*1e-12;
 }
-export function outlineEdges(next,indices,verts,i,p,q,r){
+export function outlineEdges(next,indices,verts,i,p,q,r,boundaryOnly=false){
   const a=verts[indices[i]],b=verts[indices[i+1]],c=verts[indices[i+2]];
   let mask=Number(next[i]<0 || silhouette(a,b,c,verts[next[i]])) |
     (next[i+1]<0 || silhouette(b,c,a,verts[next[i+1]])?2:0) |
     (next[i+2]<0 || silhouette(c,a,b,verts[next[i+2]])?4:0);
+  if(boundaryOnly)mask&=Number(next[i]<0)|(next[i+1]<0?2:0)|(next[i+2]<0?4:0);
   // Any opposite face across the projected edge makes the surface continuous.
   if(mask && next.shared){
     if((mask&1) && spansEdge(next.shared,i,verts,a,b,c))mask&=~1;
@@ -99,9 +100,15 @@ export function paintOutline(ctx,f,pitch,focal,ratio,masked=false){
     ctx.lineWidth=weight;
     ctx.beginPath();ctx.arc(f.point.x,f.point.y,Math.max(0,r-weight*.5),0,Math.PI*2);ctx.stroke();
   }else{
-    ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(q.x,q.y);ctx.lineTo(r.x,r.y);ctx.closePath();ctx.clip();
+    // Immediate mark strokes follow the same closed triangle's fill.
+    // Canvas retains that path across fill and save. Deferred ink rebuilds it.
+    if(!masked || !f.markContour){
+      ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(q.x,q.y);ctx.lineTo(r.x,r.y);ctx.closePath();
+    }
+    ctx.clip();
     if(!masked && f.masks)for(const path of f.masks)ctx.clip(path,'evenodd');
     ctx.lineWidth=2*weight;
+    if(f.markContour){ctx.stroke(f.markContour.path);ctx.restore();return;}
     ctx.beginPath();
     if(edges&1){ctx.moveTo(p.x,p.y);ctx.lineTo(q.x,q.y);}
     if(edges&2){ctx.moveTo(q.x,q.y);ctx.lineTo(r.x,r.y);}
@@ -109,4 +116,24 @@ export function paintOutline(ctx,f,pitch,focal,ratio,masked=false){
     ctx.stroke();
   }
   ctx.restore();
+}
+
+// Build visible boundary paths for the separate rim and numeral of each seat.
+// Reuse the path inside each face's own clipped paint, including triangles
+// within stroke distance of an adjacent physical edge.
+export function startingContours(ends){
+  let seat=0,key=-1,part;
+  return (index,face)=>{
+    const pos=index/3;
+    while(pos>=ends[seat])seat++;
+    const id=seat*2+Number(pos-(ends[seat-1]??0)>=16);
+    if(id!==key){key=id;part={};}
+    face.markContour=part;
+    const {p,q,r,edges}=face;
+    if(!edges)return;
+    const path=part.path??=new Path2D();
+    if(edges&1){path.moveTo(p.x,p.y);path.lineTo(q.x,q.y);}
+    if(edges&2){path.moveTo(q.x,q.y);path.lineTo(r.x,r.y);}
+    if(edges&4){path.moveTo(r.x,r.y);path.lineTo(p.x,p.y);}
+  };
 }

@@ -60,6 +60,18 @@ ${shared?`\n  if(avatarGround){${deckJoint}\n  }`:ground?deckJoint:''}
   return stored<avatarDepthFar*.999999 && expected>stored+max(.035,stored*.00008);
 }`;
 
+// Rasterization snaps projected edges to a subpixel grid. At a grazing
+// angle the interpolated point can land ahead of the same face sampled
+// by the display shader. Intersect the plane with the exact cube-texel
+// center. The six cube lenses have a 90 degree square projection.
+const writerCenter=`
+  vec3 planeNormal=cross(dFdx(vWorldPosition),dFdy(vWorldPosition));
+  vec3 cubeRay=vec3(gl_FragCoord.xy*(2.0/avatarDepthSize)-1.0,-1.0);
+  float numerator=dot(planeNormal,vWorldPosition);
+  float divisor=dot(planeNormal,cubeRay);
+  float avatarRange=numerator*divisor>0.0?length(cubeRay)*(numerator/divisor):length(vWorldPosition);
+`;
+
 const depthProperties=['map','alphaMap','displacementMap','displacementScale','displacementBias','alphaTest','skinning','morphTargets'];
 
 // Each 90-degree face supplies its world clipping plane in face coordinates.
@@ -172,8 +184,13 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
         depth.extensions={fragDepth:true};
         depth.onBeforeCompile=shader=>{
           shader.uniforms.avatarWriterNear=writerNear;shader.uniforms.avatarDepthSize=uniforms.avatarDepthSize;
+          const center=precision==='highp' && renderer.capabilities.isWebGL2;
+          if(center){
+            shader.vertexShader=shader.vertexShader.replace('vWorldPosition = worldPosition.xyz;','vWorldPosition = mvPosition.xyz;');
+            shader.fragmentShader=shader.fragmentShader.replace('length( vWorldPosition - referencePosition )','avatarRange');
+          }
           shader.fragmentShader=shader.fragmentShader.replace('void main () {',
-            'uniform vec4 avatarWriterNear;\nuniform float avatarDepthSize;\nvoid main () {\n'+writerNearGuard)
+            'uniform vec4 avatarWriterNear;\nuniform float avatarDepthSize;\nvoid main () {\n'+(center?writerCenter:'')+writerNearGuard)
             .replace('gl_FragColor = packDepthToRGBA( dist );',
             'gl_FragDepthEXT=dist; gl_FragColor = packDepthToRGBA( dist );');
         };

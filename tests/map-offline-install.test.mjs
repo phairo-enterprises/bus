@@ -11,7 +11,7 @@ const version=/const version="([0-9a-f]{64})"/.exec(worker)[1];
 const manifestKey='sha256-'+Buffer.from(version,'hex').toString('base64');
 
 function release({marker=false,missing=true,quota=false,transient=false,
-  path='/new.js',asset={integrity:'changed'},fetch}={}){
+  path='/new.js',asset={integrity:'changed'},fetch,lookup}={}){
   const cached=new Map();
   const events={},reads=[],verified=[],stored=new Set([manifestKey,'same']);
   let scans=0,activations=0;
@@ -35,7 +35,7 @@ function release({marker=false,missing=true,quota=false,transient=false,
     async skipWaiting(){activations++;}};
   const files={'/kept.js':{integrity:'same'},[path]:asset};
   runInNewContext(worker,{self,URL,Request,Response,Headers,fetch,crypto,atob,btoa,assetCache:'assets',cacheAddress:key=>key,
-    caches:{open:async name=>name==='assets'?cache:state},
+    caches:{open:async name=>name==='assets'?cache:state,match:lookup},
     async readMapResource(path,file,verifyCached=false){
       if(path==='/map-stream-manifest.json?v='+version){
         assert.equal(file.integrity,manifestKey);
@@ -303,5 +303,38 @@ test('a missed first manifest write recovers only exact release bytes and preser
       assert.equal(await stored.get(address).text(),text);
       assert.equal(await stored.get(address+'?offline').text(),'complete');
     }
+  }
+});
+
+test('prepared scripts and styles use one named lookup with ordinary recovery on a miss or denial',async()=>{
+  for(const path of ['/other.js','/other.mjs','/theme.css']){
+    const calls=[];
+    const tab=release({path,asset:{integrity:'same'},marker:true,async lookup(key,options){
+      calls.push([key,options.cacheName]);
+      if(calls.length===1)return new Response('cached');
+      if(calls.length===3)throw new Error('Denied');
+    }});
+    await tab.request(path);
+    await tab.prepare();
+    assert.equal(await (await tab.request(path)).text(),'cached');
+    await tab.request(path);
+    await tab.request(path);
+    await tab.request(path,{integrity:manifestKey});
+    assert.deepEqual(calls,Array(3).fill(['same','assets']));
+    assert.deepEqual(tab.reads,Array(4).fill(path));
+    assert.equal(tab.scans,0);
+  }
+  let attempts=0;
+  const full=release({quota:true,async lookup(){attempts++;}});
+  await full.prepare();
+  await full.request('/kept.js');
+  assert.equal(attempts,0);
+  for(const path of ['/main.js','/local-world/cards/rules/tour-opening.json','/index.html','/archive.png']){
+    let probes=0;
+    const tab=release({path,marker:true,async lookup(){probes++;}});
+    await tab.prepare();
+    await tab.request(path);
+    assert.equal(probes,0);
+    assert.deepEqual(tab.reads,[path]);
   }
 });

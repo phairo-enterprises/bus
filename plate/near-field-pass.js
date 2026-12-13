@@ -1,3 +1,4 @@
+import {startingStyles,addStartingOutline} from './starting-outline.js';
 import {createPeerSpriteBatch} from './peer-sprite-batch.js';
 import {centerBufferSize,centerPitchAt,centerPixelPitch,centerSoftEdges,worldPixelRatio} from './plate-display.js';
 import {usesTerrainDrawRange} from './terrain-preview.js';
@@ -107,8 +108,9 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
   function bindRimMaterial(material){
     if(!material || patched.has(material))return;
     patched.add(material);
+    const marks=startingStyles.get(material);
     const compile=material.onBeforeCompile,key=material.customProgramCacheKey();
-    material.customProgramCacheKey=()=>key+'/center-rim'+(material.isSpriteMaterial && peerBatch?'/peer-origin':'');
+    material.customProgramCacheKey=()=>key+'/center-rim'+(material.isSpriteMaterial && peerBatch?'/peer-origin':'')+(marks?'/mark':'');
     material.onBeforeCompile=surfacePassHook(function(shader,gl){
       compile.call(this,shader,gl);
       peerBatch?.compile(shader,material);
@@ -119,6 +121,7 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
           vec2 pixel=gl_FragCoord.xy*centerScreenScale;
           if(centerUsesCapture(centerPixelSpan(centerSelectionDepth,pixel),pixel))discard;
         }`);
+      if(marks)addStartingOutline(shader,marks,{get value(){return !!target && renderer.getRenderTarget()===target;}});
     },compile,key);
     updateDisplayProgram(material);
   }

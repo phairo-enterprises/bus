@@ -1628,6 +1628,7 @@ function buildLocalConnectionPage(present){
 }
 function openWorld() {
   if (isHollowSoul() || reviveActive()) return;
+  renderer.prelinkDemo?.();
   scheduleCityExamples();
   renderWorldMenu();
 }
@@ -3811,6 +3812,7 @@ try {
 // selector preference, not an instruction to leave the starting surface.
 const stageEntry=integrated && game.courtyardMap.worldFoundation===true &&
   !['open','play','preview','view','store'].some(key=>params.has(key)) && !invitedWorldHost() && !isCommaLocalOrigin(location);
+if(stageEntry)renderer.prelinkOpening?.();
 const startup = {mapId:hubId,mode:stageEntry?'play':'demo',actorName:'Gravy Guy',
   deviceId:stageEntry?undefined:devices.has(preferences.device)?preferences.device:integrated?undefined:'subgame-0',
   unlocked:preferences.unlocked === true, records:preferences.records, storyFile:preferences.files[preferences.file]};
@@ -4528,6 +4530,7 @@ function frame(time) {
         newsroom:forecast,newsroomExpanded:newsroom.expanded,newsroomSelected:newsroom.selected,
         newsroomPoint:newsroom.point,newsroomScale:cameraState.newsroomScale,
         reducedMotion:reducedMotion.matches,program,displayGap:interval?displayGap:undefined,cabinetStills:transfer?.stills,
+        demoMenu:(currentDialog==='world' && panel.open) || touchDeck?.pageId==='plate-world',
         openingCamera,scoped,wakeMap:loadoutRepaint || showMap && paintedPinRevision!==minimapPins.revision,
         drawMap:showMap?drawMap:null,projection:showMap && viewMode==='projection'};
     if(compare)drawFrameComparison(compare,cameraState,drawOptions);

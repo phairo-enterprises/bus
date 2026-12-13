@@ -1,3 +1,4 @@
+import {startingDistances,startingStyles} from './starting-outline.js';
 import {centerPixelPitch,outlineMode} from './plate-display.js';
 
 // A pencil stroke belongs to the output raster. One projected Center sample
@@ -65,7 +66,7 @@ export function createGeometryOutline(T,renderer,submit){
   const view=new T.Scene(),camera=new T.Camera(),size=new T.Vector2();
   const eyes=[new T.Vector3(),new T.Vector3()],core=new T.Vector2();
   const uniforms={
-    eyes:{value:eyes},core:{value:core},texel:{value:new T.Vector2()},
+    markActive:{value:false},eyes:{value:eyes},core:{value:core},texel:{value:new T.Vector2()},
     colors:{value:null},depths:{value:null},inverseLens:{value:null},
     radius:{value:1},nearOverFar:{value:1},focal:{value:1},stroke:{value:new T.Vector2()}
   };
@@ -104,19 +105,6 @@ export function createGeometryOutline(T,renderer,submit){
     renderer.getDrawingBufferSize(size);
     const {x:w,y:h}=size;
     if(!w || !h || renderer.getRenderTarget())return paint();
-    prepare(w,h);
-    if(copy)paint();
-    try{
-      renderer.setRenderTarget(target);
-      if(copy){
-        gl.bindFramebuffer(gl.READ_FRAMEBUFFER,null);
-        gl.blitFramebuffer(0,0,w,h,0,0,w,h,gl.DEPTH_BUFFER_BIT,gl.NEAREST);
-      }else{
-        // WebGL 1 has depth textures but no framebuffer blit. Draw straight
-        // into the sampled attachments, then restore depth with the color.
-        paint();
-      }
-    }finally{renderer.setRenderTarget(null);}
     const projectionY=optical.projectionMatrix.elements[5];
     for(let i=0;i<2;i++){
       const eye=eyes[i].copy(i && field.secondary || field.primary).applyMatrix4(optical.matrixWorldInverse);
@@ -129,6 +117,20 @@ export function createGeometryOutline(T,renderer,submit){
     uniforms.nearOverFar.value=optical.near/optical.far;
     uniforms.focal.value=h*.5*Math.abs(projectionY);
     uniforms.stroke.value.set(style.amount,Math.min(style.limit,Math.max(core.x,core.y)));
+    prepare(w,h);
+    uniforms.markActive.value=true;
+    try{
+      if(copy)paint();
+      renderer.setRenderTarget(target);
+      if(copy){
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER,null);
+        gl.blitFramebuffer(0,0,w,h,0,0,w,h,gl.DEPTH_BUFFER_BIT,gl.NEAREST);
+      }else{
+        // WebGL 1 has depth textures but no framebuffer blit. Draw straight
+        // into the sampled attachments, then restore depth with the color.
+        paint();
+      }
+    }finally{uniforms.markActive.value=false;renderer.setRenderTarget(null);}
     const clear=renderer.autoClear;
     renderer.autoClear=false;
     try{submit(view,camera);}finally{renderer.autoClear=clear;}
@@ -136,5 +138,16 @@ export function createGeometryOutline(T,renderer,submit){
   function dispose(){
     target?.dispose();triangle?.geometry.dispose();triangle?.material.dispose();
   }
-  return {draw,dispose,allocations(visit){visit.target('targets',target,4,copy?1:4);visit.tree(view);}};
+  function bindMarks(material){startingStyles.set(material,uniforms);}
+  function startingMarks(mesh,seats){
+    if(!mesh.userData?.startingEnds || !mesh.material?.transparent || mesh.material.depthWrite)return;
+    if(!renderer.capabilities.isWebGL2 && !renderer.extensions?.has('OES_standard_derivatives'))return;
+    const data=startingDistances(T,mesh.geometry,mesh.userData.startingEnds,seats);
+    if(!data)return;
+    mesh.geometry.setAttribute('markLocal',new T.BufferAttribute(data.points,4));
+    mesh.geometry.setAttribute('markX',new T.BufferAttribute(data.x,4));
+    mesh.geometry.setAttribute('markY',new T.BufferAttribute(data.y,4));
+    bindMarks(mesh.material);
+  }
+  return {draw,dispose,startingMarks,bindMarks,allocations(visit){visit.target('targets',target,4,copy?1:4);visit.tree(view);}};
 }
