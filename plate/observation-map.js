@@ -639,9 +639,10 @@ globalThis.ObservationMap=(()=>{
     if(record)record.cost=performance.now()-started;
     return {visionOpacity:normal,skippedModels,skippedFaces,drawn:queue.length};
   }
-  function hide(canvas){
+  function hide(canvas,discardSelection=false){
     if(!canvas)return;
-    if(previousFrames.get(canvas)?.cinematic)previousFrames.delete(canvas);
+    if(discardSelection || previousFrames.get(canvas)?.cinematic)previousFrames.delete(canvas);
+    if(discardSelection)copiedFrames.delete(canvas);
     canvas.hidden=true;
   }
   function paintFeed(canvas,source,width,height){

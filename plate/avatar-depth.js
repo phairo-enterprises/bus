@@ -166,6 +166,28 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
   const invalidate=()=>{validFaces=0;};
   renderer.domElement?.addEventListener('webglcontextrestored',invalidate);
 
+  function plainWriter(side=T.FrontSide){
+    const depth=new T.MeshDistanceMaterial();
+    depth.side=side;depth.blending=T.NoBlending;depth.toneMapped=false;
+    // A tiny eye near plane and city-scale far plane quantize ordinary
+    // perspective depth aggressively at a distance. Select the nearest
+    // writer using the same linear distance stored in the color target.
+    depth.extensions={fragDepth:true};
+    depth.onBeforeCompile=shader=>{
+      shader.uniforms.avatarWriterNear=writerNear;shader.uniforms.avatarDepthSize=uniforms.avatarDepthSize;
+      const center=precision==='highp' && renderer.capabilities.isWebGL2;
+      if(center){
+        shader.vertexShader=shader.vertexShader.replace('vWorldPosition = worldPosition.xyz;','vWorldPosition = mvPosition.xyz;');
+        shader.fragmentShader=shader.fragmentShader.replace('length( vWorldPosition - referencePosition )','avatarRange');
+      }
+      shader.fragmentShader=shader.fragmentShader.replace('void main () {',
+        'uniform vec4 avatarWriterNear;\nuniform float avatarDepthSize;\nvoid main () {\n'+(center?writerCenter:'')+writerNearGuard)
+        .replace('gl_FragColor = packDepthToRGBA( dist );',
+        'gl_FragDepthEXT=dist; gl_FragColor = packDepthToRGBA( dist );');
+    };
+    return depth;
+  }
+
   function depthFor(source){
     if(!source?.visible || !source.depthTest || !source.depthWrite || source.wireframe)return unused;
     const cutout=source.alphaTest>0 || source.uniforms?.alphaCutoff?.value>0;
@@ -176,26 +198,8 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
       const depth=custom?new T.ShaderMaterial({vertexShader:source.vertexShader,
         fragmentShader:packedFragment(source.fragmentShader),defines:{...source.defines},extensions:{...source.extensions,fragDepth:true},
         uniforms:{...source.uniforms,avatarDepthFar:uniforms.avatarDepthFar,avatarDepthSize:uniforms.avatarDepthSize,
-          avatarWriterNear:writerNear}}):new T.MeshDistanceMaterial();
-      if(!custom){
-        // A tiny eye near plane and city-scale far plane quantize ordinary
-        // perspective depth aggressively at a distance. Select the nearest
-        // writer using the same linear distance stored in the color target.
-        depth.extensions={fragDepth:true};
-        depth.onBeforeCompile=shader=>{
-          shader.uniforms.avatarWriterNear=writerNear;shader.uniforms.avatarDepthSize=uniforms.avatarDepthSize;
-          const center=precision==='highp' && renderer.capabilities.isWebGL2;
-          if(center){
-            shader.vertexShader=shader.vertexShader.replace('vWorldPosition = worldPosition.xyz;','vWorldPosition = mvPosition.xyz;');
-            shader.fragmentShader=shader.fragmentShader.replace('length( vWorldPosition - referencePosition )','avatarRange');
-          }
-          shader.fragmentShader=shader.fragmentShader.replace('void main () {',
-            'uniform vec4 avatarWriterNear;\nuniform float avatarDepthSize;\nvoid main () {\n'+(center?writerCenter:'')+writerNearGuard)
-            .replace('gl_FragColor = packDepthToRGBA( dist );',
-            'gl_FragDepthEXT=dist; gl_FragColor = packDepthToRGBA( dist );');
-        };
-      }
-      depth.blending=T.NoBlending;depth.toneMapped=false;
+          avatarWriterNear:writerNear}}):plainWriter();
+      if(custom){depth.blending=T.NoBlending;depth.toneMapped=false;}
       record={depth,version:-1,frame:0};materials.set(source,record);
     }
     if(record.frame===frame)return record.depth;
@@ -516,5 +520,5 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
     for(const record of materials.values())record.depth.dispose();
     actors.clear();materials.clear();captureScene.clear();unused.dispose();target.dispose();
   }
-  return {allocations:visit=>visit.target('targets',target),capture,patchShader,retire,setEnabled(value){uniforms.avatarDepthEnabled.value=value && actors.size>0;},dispose};
+  return {allocations:visit=>visit.target('targets',target),capture,patchShader,plainWriter,retire,setEnabled(value){uniforms.avatarDepthEnabled.value=value && actors.size>0;},dispose};
 }
