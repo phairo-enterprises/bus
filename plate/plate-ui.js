@@ -1707,6 +1707,8 @@ function buildJungleTickets(present){
     // Use fully visible keys on both default boards. keyLayout gives a
     // saved binding precedence, even for a deliberately offscreen key.
     control.dataset.ticketKey=({race:'KeyU',advance:'KeyI',spectator:'KeyO'})[kind];
+    control.dataset.bindingLabel=label;
+    if(!resuming)control.textContent=({race:'Race',advance:'Pass',spectator:'Watch'})[kind]+' · '+label;
     choices.push(control);
   }
   if(jungle.blocked)notes.push('Saved race unavailable. The original file is unchanged.');
@@ -3377,8 +3379,7 @@ function drawTurnControls(turn,state) {
   turnNotice.append(controls);
 }
 let announcedStart='';
-function updateRaceLine(state,hub) {
-  let line='';
+function ticketStatus(state){
   const ticket=state.map.worldFoundation && world.jungle?.active()?world.jungle.ticket:null;
   // The command board hides the location panel. Use the existing status
   // output for the real simulation countdown, once per displayed second.
@@ -3389,14 +3390,17 @@ function updateRaceLine(state,hub) {
     else if($('toast').textContent===announcedStart)$('toast').classList.remove('visible');
     announcedStart=shown;
   }
-  if(countdown)line=countdown;
-  else if(world.jungle?.watching)line='Level Two · Spectator';
-  else if(state.ratRaceActive && !state.race && ticket)line=ticketLine(ticket);
-  else if(hub && spiralPortals.active){
+  if(countdown)return countdown;
+  if(world.jungle?.watching)return 'Level Two · Spectator';
+  return state.ratRaceActive && !state.race && ticket?ticketLine(ticket):'';
+}
+function updateRaceLine(state,hub,status='') {
+  let line=status;
+  if(!line && hub && spiralPortals.active){
     const run=spiralPortals.active;
     line='Dev Spiral · '+run.from.level+' → '+run.to.level+
       (run.started===null?' · Reach start':' · '+raceTime(Math.max(0,state.tick-run.started)));
-  } else if (state.race && !hub) {
+  } else if (!line && state.race && !hub) {
     const race = state.race;
     const lines = [raceTime(race.elapsedTicks)];
     if (race.bestTicks) lines.push('Best ' + raceTime(race.bestTicks));
@@ -3404,7 +3408,7 @@ function updateRaceLine(state,hub) {
     if (race.coins) lines.push('Coins ' + race.coins);
     if(state.monkey?.equipped)lines.push(state.monkey.boosted?'Monkey Ball boost':'Monkey Ball');
     line = lines.join('   ·   ');
-  } else if (state.globRun) {
+  } else if (!line && state.globRun) {
     const gear=state.equipment;
     line=(globPracticeFile?'Practice · ':'')+'Gravy Globs '+state.globRun.found+'/'+state.globRun.total+
       ' · '+raceTime(state.globRun.elapsedTicks)+
@@ -3424,7 +3428,7 @@ function updateHud(state) {
   drawTurnControls(turn,state);
   if (currentDialog==='link-plates') refreshLinkOptions?.();
   const hub = state.mapId === hubId, demo = state.mode === 'demo', title = demo && hub && !world.watching;
-  updateRaceLine(state,hub && !state.ratRaceActive);
+  updateRaceLine(state,hub && !state.ratRaceActive,ticketStatus(state));
   // Rebuild controls on a visible state transition. Physics can tick 120 times a second.
   if (state.warpSequence !== lastWarpSequence) {
     lastWarpSequence = state.warpSequence;
