@@ -35,7 +35,8 @@ export function recordedRun(run,vectors,map){
     const first=ends[lo-1]??0,duration=ends[lo]-first;
     return sampleTraversal(path,lo*duration+(step-first),ends.length*duration);
   }
-  return {number:run.number,finish:until,at:tick=>framePoint(locate(tick))};
+  const {x:firstX,y:firstY,z:firstZ}=framePoint(path.points[0]);
+  return {number:run.number,finish:until,at:tick=>tick===0?{x:firstX,y:firstY,z:firstZ}:framePoint(locate(tick))};
 }
 
 export function jungleRun(run,vectors,map){
