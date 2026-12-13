@@ -822,7 +822,14 @@ export function foundationCabinets(devices){
   return {slots,changed};
 }
 
+// Only local receipt updates retain this identity. A copied or restored
+// exterior, including a broadcast into a second view, needs a fresh stage.
+const foundationSeries=new WeakMap();
+export function setFoundationCitySeries(space,series){foundationSeries.set(space,series);}
+
 export function buildWorldLandmarks(T,stage,own,layout,retainedPatches,foundationSpace) {
+  const series=tesseractLook && foundationSeries.get(foundationSpace);
+  if(series)retainedPatches=[...platePatches(pavingPlates(foundationSpace))];
   const map={space:foundationSpace ?? layout?.space ?? worldSpace};
   const firstSurface=stage.children.length;
   buildPaving(T,stage,own,retainedPatches?{...map.space,terrainPreview:null}:map.space,retainedPatches);
@@ -867,7 +874,7 @@ export function buildWorldLandmarks(T,stage,own,layout,retainedPatches,foundatio
   if(!foundationSpace)addCourtDashes(T,stage,own,map,markerPaint);
   // A reader arriving at a city changes its support footprint. Register the
   // movable roots before the first visit, while every other root stays cached.
-  const growable=tesseractLook && retainedPatches && map.space.courtyardResidency?.citySeries;
+  const growable=series || (tesseractLook && retainedPatches && map.space.courtyardResidency?.citySeries);
   const cities=new Set(growable?places.filter(p=>p.exampleId).map(p=>p.id):[]);
   const moving=[];
   if(layout?.drifts?.size || cities.size){
@@ -880,7 +887,7 @@ export function buildWorldLandmarks(T,stage,own,layout,retainedPatches,foundatio
       const id=object.userData.plateId??object.userData.landmarkId?.replace(/^restaurant-/,'');
       const place=owners.get(id);
       if(place){
-        object.userData.driftingCity=true;
+        if(!series || layout?.drifts?.has(place.id))object.userData.driftingCity=true;
         moving.push({object,place,dx:object.position.x-place.x,dz:object.position.z-place.z});
       }
     }
@@ -926,6 +933,21 @@ export function buildWorldLandmarks(T,stage,own,layout,retainedPatches,foundatio
       fixed=patches;update();
       return true;
     };
+    if(series){
+      // Match the center-field stepping origin of a newly indexed stage.
+      for(const {object} of moving)object.userData.cityOrigin=new T.Vector3();
+      let mounted=foundationSpace.plates;
+      update.rebindFoundation=(next,space)=>{
+        if(next?.space!==space || foundationSeries.get(space)!==series || mounted===space.plates ||
+           !update.rebind(next,[...platePatches(pavingPlates(space))]))return false;
+        mounted=space.plates;
+        for(const {object} of moving){
+          object.userData.driftingCity=true;
+          object.getWorldPosition(object.userData.cityOrigin);
+        }
+        return true;
+      };
+    }
   }
   return update;
 }

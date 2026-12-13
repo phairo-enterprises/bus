@@ -19,7 +19,7 @@ import {mountRestoreDeck,restoreDeck} from './city-example-restore.js';
 import {platesAtFixed,plateFloorAtFixed,solidsInBounds} from './tectonic-plates.js?v=void-20261202-1';
 import {workshopVerticalSpan} from './workshop-contacts.js';
 import {nookMouthAt} from './nook-ride.js';
-import {worldSpace,WORLD_PLACES} from './world-landmarks.js?v=void-20261202-1';
+import {worldSpace,WORLD_PLACES,setFoundationCitySeries} from './world-landmarks.js?v=void-20261202-1';
 import {globTimeClass,startGravyRun} from './gravy-run.js';
 import {validExtraJumps,airJumpBudget,ownsMovePickup,collectMovePickup} from './zero-jumps.js';
 import {ZERO_CAST,readZeroCast,padDestination,tangyFlight,createStoryMovement} from './zero-cast.js';
@@ -120,7 +120,14 @@ export function createPlateGame(canvas, options={}) {
     archiveSource=world.worldFoundation===true ? prepared??{places:WORLD_PLACES,space:worldSpace} : null;
     if(!archiveSource)return world;
     registeredWidth=world.space.width;
-    if(!archiveDeck)return world;
+    if(!archiveDeck){
+      const exterior=world.jungleGround?.exterior;
+      if(exterior && !stream && !chatSlab && !sceneComposer && !loaded?.workshopParts?.length &&
+         !loaded?.space?.paving && !loaded?.places?.some(p=>p.cityAttachments || p.workshopGeometry)){
+        setFoundationCitySeries(exterior,citySeries);
+      }
+      return world;
+    }
     // Mount only the requested visit after registration, in both the
     // resident collision space and its displayed exterior.
     const worldLayout=mountRestoreDeck({...world.worldLayout,space:world.jungleGround.exterior},archiveDeck);

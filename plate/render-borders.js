@@ -111,7 +111,7 @@ export function createRenderBorders(T) {
     pickOrder=new Array(stage.children.length);
     pickMatches=new Uint8Array(stage.children.length);
     for(const [i,object] of stage.children.entries()){
-      let fixedRoot=stable.has(object);
+      let fixedRoot=stable.has(object) && !object.userData.cityOrigin;
       if(fixedRoot)object.traverse(part=>{
         const positions=part.geometry?.attributes.position;
         if(positions && (positions.data?.usage??positions.usage)!==T.StaticDrawUsage)fixedRoot=false;
@@ -122,7 +122,7 @@ export function createRenderBorders(T) {
       // Live actors, activities and newly tracked markers start on the world grid.
       const data=object.userData;
       if(!fixedRoot && !data.plateOccupant && !data.translatedActivity && !data.bonusMotion){
-        records.get(object).anchor=new T.Vector3().setFromMatrixPosition(object.matrixWorld);
+        records.get(object).anchor=(data.cityOrigin??new T.Vector3()).setFromMatrixPosition(object.matrixWorld);
       }
       if(fixedRoot){
         const n=records.get(object);

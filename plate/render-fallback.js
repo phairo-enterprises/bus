@@ -288,7 +288,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   const traveler=createHollowSoulTraveler(T,indexTraveler);
   const bonusTraveler=createBonusTraveler(T,indexTraveler);
   let all=[], mapId, roomSignature, plateLayout, updateActivity, scope=null, surveySelection, targets=[];
-  const surveyEntries=new WeakMap();
+  const surveyEntries=new WeakMap(),pendingCities=[];
   let surveyPass=0, surveyBodies=[], surveyByX=null, surveyMaxRadius=0;
   let updateArcade=null,updateCities=null,updateTutorial=null,updateAxiom=null,updateNewsroom=null;
   let updateBonus=null;
@@ -364,6 +364,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     for (const item of resources) item.dispose?.();
     if(worldStage){worldScene.remove(worldStage);worldStage=null;}
     resources.clear();cabinets.clear();panorama.clear();all=[];surveyBodies=[];surveyByX=null;surveyMaxRadius=0;targets=[];
+    pendingCities.length=0;
     sphereComparison.clear();comparisonSurface=null;
   }
   let builtFoundation=null,builtEdition,mountedJungle,trialVisible,exteriorVisible;
@@ -516,7 +517,12 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       const item={key:object.userData.housingKey??nextKey++,object,terrainLod,center,id,action,points:[],indices:[],scales:null};
       if(mountedJungle)item.jungleLayer=jungleRoots.get(root);
       item.mirrored=object.matrixWorld.determinant()<0;
-      if(!stable)item.worldPose=object.matrixWorld.clone();
+      // Stationary city labels keep their normal archive keys until a receipt.
+      if(stable && root?.userData.cityOrigin){
+        item.cityRoot=root;
+        pendingCities.push(item);
+      }
+      if(!stable || item.cityRoot)item.worldPose=object.matrixWorld.clone();
       if(cityRoot)item.cityRoot=cityRoot;
       if(cityRoot||object.userData.translatedActivity)item.lastPosition=(cityRoot??object).position.clone();
       if(object.userData.spinningRide)item.lastYaw=object.rotation.y;
@@ -959,7 +965,13 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     if(!!builtFoundation!==isWorldFoundation(state.map) || builtFoundation?.changed(state.devices) ||
        mountedJungle!==shared || (!shared && mapId!==state.mapId) || builtEdition!==graphicsEdition())build(state,options.cabinetStills);
     else if(roomSignature!==layout || plateLayout!==space?.plates){
-      if(!state.map.waitRoom && courtyardStage?.refresh(priorResidency,state.map.worldLayout,space,updateCities)){
+      if(!state.map.waitRoom && (courtyardStage?.refresh(priorResidency,state.map.worldLayout,space,updateCities) ||
+          (!state.map.room && updateCities?.rebindFoundation?.(state.map.worldLayout,space)))){
+        for(const item of pendingCities){
+          item.staticKey=item.archiveLabel=undefined;
+          item.lastPosition=item.cityRoot.position.clone();
+        }
+        pendingCities.length=0;
         priorResidency=residency;roomSignature=layout;plateLayout=space.plates;dirty=true;
       }else build(state,options.cabinetStills);
     }
