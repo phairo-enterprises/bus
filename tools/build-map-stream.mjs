@@ -264,14 +264,56 @@ for(const chunk of chunks){
     startup.add(chunk.url);
   }
 }
+// Service workers lack page import maps. Derive worker-only copies for
+// modules with dependencies. Keep leaf, page and Node sources unchanged.
+const workerRoot='/plate/worker/', workerPaths=new Map(), workerOutputs=new Map();
+const namedImport=/^import[ \t]+\{[\w, \t]+\}[ \t]+from[ \t]+(['"])\.\/([\w-]+\.js)\1;[ \t]*(?=\r?$)/gm;
+function checkWorkerImports(file,source,pattern){
+  // Reject unsupported links, including re-exports. Moving a module
+  // would also change the base URL seen by import.meta.
+  const rest=source.replace(pattern,'').replace(/^[ \t]*\/\/.*$/gm,'');
+  if(/\bimport\b|\bexport\b(?!\s+(?:async\s+)?(?:function|const|let|var|class)\b)/.test(rest))
+    throw Error('Unsupported worker module dependency in '+file);
+}
+async function workerModule(name){
+  if(workerPaths.has(name)){
+    if(!workerPaths.get(name))throw Error('Cyclic worker dependency at '+name);
+    return workerPaths.get(name);
+  }
+  workerPaths.set(name,null);
+  const file='/plate/'+name,source=await readFile(filename(file),'utf8');
+  if(files[file]?.integrity!=='sha256-'+digest(source))throw Error('Unverified worker source '+file);
+  checkWorkerImports(file,source,namedImport);
+  const links=new Map();
+  for(const [,,child] of source.matchAll(namedImport)){
+    const target=await workerModule(child);
+    links.set(child,(target.startsWith(workerRoot)?'./':'../')+child+assetURL(target).slice(target.length));
+  }
+  const target=links.size?workerRoot+name:file;
+  if(links.size){
+    if(files[target])throw Error('Worker module already in the page graph: '+target);
+    const result=source.replace(namedImport,(line,quote,child)=>line.replace('./'+child,links.get(child)));
+    files[target]={integrity:'sha256-'+digest(result),bytes:Buffer.byteLength(result)};
+    workerOutputs.set(target,result);
+  }
+  workerPaths.set(name,target);
+  return target;
+}
+const workerStorage=await workerModule('map-storage.js');
+const storageHash=Buffer.from(files[workerStorage].integrity.slice(7),'base64').toString('base64url');
 // Ignore only the generated stamps when identifying the worker implementation.
 // A worker-only edit must produce a new release URL without a self-hash cycle.
 const workerFile='/map-stream-worker.js';
-const workerTemplate=(await readFile(filename(workerFile),'utf8'))
+const workerSource=await readFile(filename(workerFile),'utf8');
+const entryImport=/^(import \{[\w, ]+\} from ')\.\/plate\/(?:worker\/)?map-storage\.js\?asset=[\w-]{43}';/;
+checkWorkerImports(workerFile,workerSource,entryImport);
+const workerTemplate=workerSource
   .replace(/const version="[0-9a-f]{64}";/,'const version="__RELEASE__";')
-  .replace(/map-storage\.js\?asset=[a-zA-Z0-9_-]+/,'map-storage.js?asset=__STORAGE__');
-if(!workerTemplate.includes('__RELEASE__') || !workerTemplate.includes('__STORAGE__'))
+  .replace(entryImport,"$1."+workerStorage+"?asset=__STORAGE__';");
+if(!entryImport.test(workerSource) || !workerTemplate.includes('__RELEASE__'))
   throw Error('The release worker is missing its generated stamp.');
+if(!check)await mkdir(filename(workerRoot),{recursive:true});
+for(const [url,content] of workerOutputs)await output(url,content);
 function serializeManifest(){
   return JSON.stringify({worker:'sha256-'+digest(workerTemplate),files:Object.fromEntries(Object.entries(files).sort(([a],[b])=>a<b?-1:a>b?1:0)),
     startup:[...startup].sort()})+'\n';
@@ -285,5 +327,4 @@ await output('/map-stream-manifest.json',manifest);
 await output('/map-stream-version.js','// Generated from the verified static map and shell assets.\n'+
   'export const version='+JSON.stringify(hex(manifest))+';\nexport const integrity='+JSON.stringify('sha256-'+digest(manifest))+';\n'+
   'export const titleBuild='+JSON.stringify(titleBuild)+';\n');
-const storageHash=await readFile(filename('/plate/map-storage.js')).then(bytes=>createHash('sha256').update(bytes).digest('base64url'));
 await output(workerFile,workerTemplate.replace('__RELEASE__',hex(manifest)).replace('__STORAGE__',storageHash));
