@@ -13,7 +13,8 @@ import {createSphereComparison} from './sphere-comparison.js';
 import {createSphereSourceRevision} from './sphere-source-revision.js';
 import {courseSignMaterial} from './course-sign.js';
 import {buildNewsroomTable} from './newsroom-table.js';
-import {forEachDrivingBody} from './driving-avatars.js';
+import {drivingLens,followDrivingTarget,createCarDirector} from './driving-avatars.js';
+import {createMeasuredCar,placeMeasuredCar} from './measured-car.js';
 import {createPlateOccupants} from './plate-occupants.js';
 import {createDistantActorView} from './distant-actor-view.js';
 import {eyeHeading,bankFromDrag} from './avatar-eye.js';
@@ -499,7 +500,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   scene.background = new T.Color(sceneColors.void);
   const camera = new T.PerspectiveCamera(46,1,1,18000);
   const screenView=createCabinetScreenView(T);
-  const cinema=createCinematicCamera();
+  const cinema=createCinematicCamera(),carShot=createCarDirector();
   const aimCamera = createCameraAim(T,camera);
   const aimNewsroom = createCameraAim(T,camera);
   const drawingCamera=createDrawingCamera(T),zoomAnchor=new T.Vector3();
@@ -762,7 +763,19 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     localRegion:[actorInks.localRegion,9,24]};
   const badges=createSessionBadges(T,canvas.ownerDocument);
   const transports=residentVehicles(T,own),rides=new WeakMap();
-  function placePeers(poses,state,firstPerson) {
+  let measuredCar;
+  function displayCar(car){
+    if(car){
+      measuredCar??=createMeasuredCar(T,own);
+      placeMeasuredCar(measuredCar,car);
+      if(measuredCar.parent!==stage){
+        stage.add(measuredCar);fields.trackObject(measuredCar);
+      }
+    }else if(measuredCar?.parent===stage){
+      fields.untrackObject(measuredCar);stage.remove(measuredCar);
+    }
+  }
+  function placePeers(poses,state) {
     const present=new Set();
     function place(peer) {
       if (peer.id==null || ![peer.x,peer.y,peer.z].every(Number.isFinite)) return;
@@ -794,7 +807,6 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       badges.update(body,peer);
     }
     for(const peer of poses)place(peer);
-    forEachDrivingBody(state,firstPerson,place);
     for (const [id,body] of peers) {
       if (present.has(id)) continue;
       badges.remove(body);
@@ -943,7 +955,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const hiddenExterior=[];
   function maskExterior(){
     for(const root of stage.children){
-      if(!root.visible || jungle.inside.has(root) || root.userData.plateOccupant || root===occupants.dots)continue;
+      if(!root.visible || jungle.inside.has(root) || root.userData.plateOccupant || root===measuredCar || root===occupants.dots)continue;
       root.visible=false;
       hiddenExterior.push(root);
     }
@@ -1346,7 +1358,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     courseCamera.selectMap(map);
     const inspecting=Boolean(options.newsroomExpanded);
     if(!inspecting)lensState.setCinematic(!options.scoped && (actor.eyeManeuver || options.openingCamera),options.openingCamera);
-    const {view,zoom}=options.newsroomExpanded?{view:'first',zoom:1}:state.demoCamera??lensState;
+    const carLens=drivingLens(state,options);
+    const {view,zoom}=options.newsroomExpanded?{view:'first',zoom:1}:carLens??state.demoCamera??lensState;
     const sightline=state.demoCamera?.sightline??followHeight.sightline;
     webLine.visible=state.web?.mode==='swing' || state.web?.mode==='zip';
     if(webLine.visible){
@@ -1391,11 +1404,11 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     if(hub)updateCities?.();
     drawHousing?.(state.housing);
     const peerPoses=options.peers??state.peers;
-    if (peerPoses?.length || peers.size || state.drivingBodies) {
-      const first=atAvatarEye(view,zoom);
+    if(measuredCar || state.drivingBodies)displayCar(state.drivingBodies?.car);
+    if (peerPoses?.length || peers.size) {
       const presented=distantActors.update(peerPoses??[],state.peerSpace??map.id,state.tick,actor,
         fields.farStartMetres()*PLATE_UNITS_PER_METRE,null,options.program?state.observationAvatar:scopeBody,state.peerExits,showExterior);
-      placePeers(presented,state,first);
+      placePeers(presented,state);
     }
     const shots=state.equipment?.shots;
     if(state.mobilePlates)mobileScene(state.mobilePlates);
@@ -1434,7 +1447,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const targetY=hasFollowHeight(view)?avatarCenter+followLift:-actor.y+(spatialStage?28:32);
     if(!inspecting){
       framed=true;
-      if(view!=='director'){cinema.observe(actor);shot=null;}
+      if(view!=='director'){if(!carLens)cinema.observe(actor);shot=null;}
     }
     // Preserve a usable horizontal span on tall screens; a fixed vertical
     // field of view otherwise reduces the entire court to a single cabinet.
@@ -1448,7 +1461,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     center.set(targetX,targetY,targetZ);
     let viewYaw=yaw;
     if (view==='director') {
-      shot=cinema.frame(camera,center,state,pins[stageId],Boolean(options.openingCamera),w/h);
+      shot=carLens ? carShot(carLens,camera,center,map,w/h)
+        : cinema.frame(camera,center,state,pins[stageId],Boolean(options.openingCamera),w/h);
       viewYaw=Math.atan2(camera.position.x-center.x,camera.position.z-center.z);
     } else if (view==='first') {
       const look=inspecting?eyeHeading(actor):yaw+Math.PI;
@@ -1484,6 +1498,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     if(!inspecting && !options.program && (view==='first' || hasFollowHeight(view)))
       applyNearEndpoint(camera,zoom,followHeight.nearEndpoint,state.equipment?.barrel);
     if(smooth && !courseCamera.framing)applyCameraFraction(camera,source,actor,view,shot);
+    followDrivingTarget(carLens,camera,center,actor);
     let closeRail=null;
     if(options.drawMap && zoom>secondViewZoom && (view==='first' || hasFollowHeight(view))){
       const follow=spatialStage,arm=view==='first' && follow?Math.max(376,255/Math.max(.34,w/h)):distance;
@@ -1494,7 +1509,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
         sightline};
     }
     setSecondViewEye(camera,zoomAnchor,closeRail,followHeight.nearEndpoint,state.equipment?.barrel);
-    const opticalEye=!inspecting && atAvatarEye(view,zoom)?camera.position:null;
+    const opticalEye=!carLens && !inspecting && atAvatarEye(view,zoom)?camera.position:null;
     volume.update(actor,map,support,actor.lookPitch??0,actor.lookRoll??0,undefined,16,opticalEye);
     volume.setWorldNear(-actor.y,bodyLook && !inspecting && !options.program);
     if(starSky.points.visible)starSky.update(actor,options.reducedMotion?null:Date.now()/1000);

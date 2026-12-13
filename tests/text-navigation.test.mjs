@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createTextNavigation} from '../plate/text-navigation.js';
+import {createCarVisit} from '../plate/driving-avatars.js';
 import {createPlateGame,PLATE_DEVICES} from '../plate/plate-runtime.js';
 import {PLATE_MAPS} from '../plate/plate-maps.js';
 import {createWorldPlay} from '../plate/world-play.js';
@@ -16,15 +17,16 @@ function play(t,basis=()=>null) {
   game.start({mode:'play'});
   t.after(()=>game.destroy());
   const world=createWorldPlay(game,basis,()=>{});
+  const carVisit=createCarVisit(game,()=>!world.live());
   const state={open:true,guest:null,prepared:0},timers=new Map();
   let timer=0;
   const navigation=createTextNavigation({game,world,maps:PLATE_MAPS,districtCourses:[],devices:PLATE_DEVICES,
-    setManualDriving:manual=>game.driving.configure({manual}),
+    setManualDriving:manual=>game.driving.configure({manual}),dismountCar:()=>carVisit.visit('dismount'),
     guestScene:()=>state.guest,isOpen:()=>state.open,prepareMovement:()=>{state.prepared++;},
     hold(key,_source,down){world.input(key,down);game.press(key,down);},
     enterMap:game.enterMap,selectDevice:game.selectDevice,use:game.interact,
     setTimer(fn){timers.set(++timer,fn);return timer;},clearTimer:id=>timers.delete(id)});
-  return {world,game,state,navigation,timers};
+  return {world,game,state,navigation,timers,carVisit};
 }
 
 test('text movement steps the real avatar and course travel restores the same exterior pose',async t=>{
@@ -169,25 +171,37 @@ test('proof-course directions follow the projected grid even when the camera is 
   assert.ok(guidance.forward>0 && Math.abs(guidance.right)<0.001);
 });
 
-test('text and courtyard follow the same car and manual bodies across a control handoff',async t=>{
-  const {game,navigation}=play(t);
+test('World and text navigation preserve the same player throughout car camera changes and boarding',async t=>{
+  const {game,navigation,carVisit,state}=play(t);
   const sample=(tMs,xMm)=>game.acceptVehicleInput({trip:'a'.repeat(32),segment:0,
     sample:{tMs,xMm,yMm:0,zMm:0,yawMrad:0}});
+  const start=navigation.read();
   sample(1,0);sample(2,2000);
-  const car=game.driving.pose;
-  assert.equal(navigation.read().actorName,car.name);
-  assert.deepEqual(navigation.read().position,{x:car.x,y:car.y,z:car.z});
-  await assert.rejects(navigation.act('right'),/unavailable/);
-  await assert.rejects(navigation.travel('place:halo'),/unavailable/);
-  await navigation.act('manual-avatar');
-  const before=navigation.read().position;
+  await navigation.act('car-avatar');
+  assert.equal(game.driving.camera,'director');
+  assert.equal(state.prepared,0);
+  assert.equal(navigation.read().actorName,start.actorName);
+  assert.deepEqual(navigation.read().position,start.position);
   await navigation.act('right');game.step(24);
   const walked=navigation.read().position;
-  assert.ok(walked.x>before.x);
+  assert.ok(walked.x>start.position.x);
   sample(3,3000);
-  assert.deepEqual(navigation.read().position,walked);
-  await navigation.act('car-avatar');
-  assert.equal(navigation.read().position.z,game.driving.pose.z);
   await navigation.act('manual-avatar');
+  assert.equal(game.driving.camera,null);
   assert.deepEqual(navigation.read().position,walked);
+  assert.ok(carVisit.visit('teleport'));
+  assert.ok(carVisit.visit('ride'));
+  await navigation.act('car-avatar');
+  assert.equal(navigation.read().controls.find(c=>c.id==='manual-avatar').label,'Seat view');
+  await assert.rejects(navigation.act('right'),/unavailable/);
+  await assert.rejects(navigation.travel('place:halo'),/unavailable/);
+  sample(4,3500);
+  assert.equal(navigation.read().position.z,game.driving.pose.z);
+  assert.equal(navigation.read().actorName,start.actorName);
+  game.driving.markStale();
+  await navigation.act('manual-avatar');
+  await assert.rejects(navigation.act('car-avatar'),/unavailable/);
+  await navigation.act('dismount-car');
+  assert.ok(game.driving.manual);
+  assert.deepEqual(navigation.read().position,{x:game.getState().actor.x,y:game.getState().actor.y,z:game.getState().actor.z});
 });

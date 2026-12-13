@@ -46,7 +46,7 @@ test('late keyboard response and changed arrivals cannot install an obsolete rep
   assert.throws(()=>sceneAnchor('1 -0.5 3 1'),/integer/);
 });
 
-test('ordinary manual play permits a second replay actor and a change of controlled body ends the visit',()=>{
+test('car observations and lenses preserve the local replay until the resident boards',()=>{
   const state=scene(),driving=createDrivingAvatars(),controller=createTraversalScene(()=>state,driving);
   assert.equal(driving.manual,true);
   const visit=controller.begin();
@@ -54,10 +54,17 @@ test('ordinary manual play permits a second replay actor and a change of control
   assert.ok(controller.sample(state)?.ghost);
   const sample={tMs:1,xMm:0,yMm:0,zMm:0,yawMrad:0};
   assert.ok(driving.accept({trip:'test',segment:0,sample},state.actor));
+  for(const lens of [null,'director','follow']){
+    assert.ok(driving.selectCamera(lens));
+    assert.equal(driving.manual,true);
+    assert.ok(controller.sample(state)?.ghost);
+  }
+  assert.equal(driving.setMounted(true),true);
   assert.equal(driving.manual,false);
   assert.equal(controller.sample(state),null);
   assert.throws(()=>controller.begin(),/local courtyard/);
-  driving.configure({manual:true});
+  assert.equal(driving.setMounted(false),true);
+  assert.equal(driving.manual,true);
   assert.equal(controller.sample(state),null);
   assert.ok(controller.begin());
 });

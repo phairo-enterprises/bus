@@ -7,7 +7,8 @@ import {createDistantActorView} from './distant-actor-view.js';
 import {locusText} from './locus-canvas.js';
 import {createBounceLighting} from './bounce-lighting.js';
 import {buildNewsroomTable} from './newsroom-table.js';
-import {forEachDrivingBody} from './driving-avatars.js';
+import {drivingLens,followDrivingTarget,createCarDirector} from './driving-avatars.js';
+import {createMeasuredCar,placeMeasuredCar,measuredCarSurvey} from './measured-car.js';
 import {forEachCommaRoadSegment} from './comma-road-lines.js';
 import {createDrivingTrailPass} from './driving-trail-pass.js';
 import {createMarbleMotion,hasMarbleShell,peerFinish} from './marble-motion.js';
@@ -222,7 +223,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     canvas.after(surface);
   }
   const camera=new T.PerspectiveCamera(48,1,1,16000), viewProjection=new T.Matrix4(),opticSlice=new T.Frustum();
-  const cinema=createCinematicCamera();
+  const cinema=createCinematicCamera(),carShot=createCarDirector();
   const aimCamera=createCameraAim(T,camera);
   const aimNewsroom=createCameraAim(T,camera);
   const worldScene=new T.Scene();
@@ -274,7 +275,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   }
   const travelerParts=new Map();
   const transports=new Map();
-  let fleet;
+  let fleet,measuredCar;
   function indexTraveler(group){
     const parts=[];
     group.traverse(object=>{
@@ -359,6 +360,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   function disposeMap() {
     for(const ride of transports.values())travelerParts.delete(ride);
     transports.clear();fleet=null;
+    if(measuredCar){travelerParts.delete(measuredCar);measuredCar=null;}
     bounceLighting.clear();
     courtyardStage?.clear();courtyardStage=null;
     environmentProxies.clearStage();
@@ -997,7 +999,8 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     trialVisible=trial;exteriorVisible=exteriorOn;mapId=state.mapId;
     const inspecting=Boolean(options.newsroomExpanded);
     if(!inspecting)lensState.setCinematic(!options.scoped && (state.actor.eyeManeuver || options.openingCamera),options.openingCamera);
-    const {view,zoom}=options.newsroomExpanded?{view:'first',zoom:1}:state.demoCamera??lensState;
+    const carLens=drivingLens(state,options);
+    const {view,zoom}=options.newsroomExpanded?{view:'first',zoom:1}:carLens??state.demoCamera??lensState;
     const sightline=state.demoCamera?.sightline??followHeight.sightline;
     const optic=options.opticalEye;
     const dock=optic?.dock===true;
@@ -1039,7 +1042,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     const cp=Math.cos(orbitPitch), sy=Math.sin(frameYaw), cy=Math.cos(frameYaw);
     const tracking=!optic && view==='director';
     camera.aspect=w/h;camera.fov=tracking?cinematicFov(w/h):inspecting?(state.newsroomFov??52):52;camera.updateProjectionMatrix();
-    if(!tracking)cinema.observe(a);
+    if(!tracking && !carLens)cinema.observe(a);
     let viewYaw=frameYaw;
     if(optic){
       camera.fov=optic.fov;camera.updateProjectionMatrix();
@@ -1052,7 +1055,8 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       camera.position.set(a.x,-a.y+(inspecting?16:avatarCrownHeight),a.z||0);
       center.copy(camera.position).add(direction.set(-sy*cp,-Math.sin(framePitch),-cy*cp));
     }else if(tracking) {
-      shot=cinema.frame(camera,center,state,slotsByMap[mapId],Boolean(options.openingCamera),w/h);
+      shot=carLens ? carShot(carLens,camera,center,state.map,w/h)
+        : cinema.frame(camera,center,state,slotsByMap[mapId],Boolean(options.openingCamera),w/h);
       viewYaw=Math.atan2(camera.position.x-center.x,camera.position.z-center.z);
     }else{
       if(hasFollowHeight(view))center.y=16-a.y+(levelFollow?16:followLift);
@@ -1081,12 +1085,13 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     if(!optic && !inspecting && !options.program && (view==='first' || hasFollowHeight(view)))
       applyNearEndpoint(camera,zoom,followHeight.nearEndpoint,state.equipment?.barrel);
     if(smooth && !courseCamera.framing)applyCameraFraction(camera,source,a,view,tracking);
+    followDrivingTarget(carLens,camera,center,a);
     const closeRail=!optic && options.drawMap && zoom>secondViewZoom && (view==='first' || hasFollowHeight(view))?
       {arm:dist,advance:0,lift:sightline==='elevated'?31:16,
         neutralPitch:sightline==='elevated'?followHeight.orbitPitch('follow',secondViewZoom,0,dist,31):0,
         sightline}:null;
     setSecondViewEye(camera,zoomAnchor,closeRail,followHeight.nearEndpoint,state.equipment?.barrel);
-    const opticalEye=optic || (!inspecting && atAvatarEye(view,zoom))?camera.position:null;
+    const opticalEye=optic || (!carLens && !inspecting && atAvatarEye(view,zoom))?camera.position:null;
     if(optic && !optic.fromLens)volume.update(a,state.map,null,Math.asin(optic.lookY));
     else volume.update(a,state.map,undefined,a.lookPitch??0,a.lookRoll??0,undefined,16,opticalEye);
     volume.setWorldNear(-a.y,bodyLook && !inspecting && !optic && !options.program);
@@ -1417,8 +1422,15 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         ball(peer,peerTint(peer),16,'peer:'+peer.id,true,16,undefined,true);
       }
       for(const peer of displayedPeers)peerBall(peer);
-      const first=atAvatarEye(view,zoom);
-      forEachDrivingBody(state,first,peerBall);
+      if(state.drivingBodies?.car){
+        if(!measuredCar){measuredCar=createMeasuredCar(T,own);indexTraveler(measuredCar);}
+        placeMeasuredCar(measuredCar,state.drivingBodies.car);
+        if(!optic && !(capturePair && usingSource))surveyBodies.push(measuredCarSurvey(T,measuredCar,surveyPass));
+        for(const part of travelerParts.get(measuredCar)){
+          part.verticesMoved=true;
+          enqueue(part,project,focal,w,h,queue);
+        }
+      }
       for(const marker of state.markers||[]) {
         if(marker.kind==='shot')ball({...marker,y:marker.y-14},actorCss.shot,3,'marker:'+marker.id);
         else if(marker.kind==='localRegion')ball(marker,actorCss.localRegion,9,marker.id,false,24);

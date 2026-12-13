@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {acceptAndroidPort,watchLiveCar,mountCarEntry,carSignalText} from '../plate/live-car.js';
+import {acceptAndroidPort,watchLiveCar,mountCarEntry,carSignalText,directCarGuidance} from '../plate/live-car.js';
 import {discoverPairedCar} from '../plate/pass-app-connection.js';
 
 const publicHost='https://backupstrats.com';
@@ -26,8 +26,9 @@ function setup(site=publicHost,android=true){
     Date:{now:()=>time},
     setTimeout:(cb,ms)=>{pending.set(++serial,{cb,deadline:time+ms});return serial;},
     clearTimeout:id=>pending.delete(id)});
+  let port;
   if(android){
-    const port={postMessage(data){
+    port={postMessage(data){
       if(data==='ready')return;
       const {action,args}=JSON.parse(data);
       calls.push([action,args]);
@@ -38,7 +39,8 @@ function setup(site=publicHost,android=true){
     time+=ms;
     for(const [id,{cb,deadline}] of pending)if(deadline<=time){pending.delete(id);cb();}
   }
-  const send=detail=>browser.dispatchEvent(new CustomEvent('max-android-car',{detail}));
+  const send=detail=>port?port.onmessage({data:JSON.stringify({car:detail})}):
+    browser.dispatchEvent(new CustomEvent('max-android-car',{detail}));
   const frame=(data,age=0)=>send({state:'frame',frame:data,observedAtMs:time-age});
   const receive=(site,source,data)=>browser.dispatchEvent(Object.assign(new Event('message'),{origin:site,source,data}));
   return {browser,doc,calls,advance,frame,send,receive,pending};
@@ -85,11 +87,47 @@ test('timestamps, missing measurements, disabled input, hidden pages and repeate
   frame(packet(5));assert.equal(feed.current,null);
   assert.equal(carSignalText('idle'),'');
 });
+test('permission, history-only waiting, expired readings, loss and rejoin retain a single title action',()=>{
+  const {browser,doc,send,frame,calls,advance,pending}=setup();
+  mountCarEntry(browser,assert.fail);
+  const feed=watchLiveCar(browser),[entry]=doc.body.children,[action,status]=entry.children;
+  assert.equal(feed.direct,true);
+  assert.match(directCarGuidance(browser),/Join trail Wi-Fi/);
+  browser.dispatchEvent(new CustomEvent('max-android-car',{detail:{
+    state:'frame',frame:packet(1),observedAtMs:browser.Date.now()
+  }}));
+  assert.equal(feed.current,null);
+  send({state:'permission'});
+  assert.equal(action.textContent,'Allow Comma Wi-Fi');
+  action.onclick();
+  assert.equal(feed.state,'connecting');
+  assert.match(status.textContent,/Connecting/);
+  assert.deepEqual(calls.at(-1),['car.permission',{}]);
+  assert.equal(action.hidden,true);
+  send({state:'permission'});advance(1900);
+  assert.equal(feed.state,'permission');
+  action.onclick();advance(1500);
+  assert.equal(feed.state,'waiting');
+  assert.equal(feed.current,null);
+  frame(packet(10));advance(110);
+  feed.connecting();
+  assert.equal(feed.state,'live');
+  feed.disconnected();
+  assert.equal(pending.size,0);
+  assert.match(status.textContent,/Offline/);
+  frame(packet(10));
+  assert.equal(feed.state,'disconnected');
+  frame(packet(11));assert.equal(feed.state,'live');
+  advance(1500);assert.equal(feed.state,'stale');
+  assert.equal(entry.children.length,2);
+});
+
 test('public pages and frames cannot activate the Android network reader',()=>{
   for(const site of [publicHost,publicHost+'/plate/','http://192.168.66.1:12783']){
     const {browser,doc,frame,calls}=setup(site,false);
     if(site.endsWith('/plate/'))browser.top={};
     const feed=watchLiveCar(browser);
+    assert.equal(directCarGuidance(browser),'');
     frame(packet(1));
     doc.dispatchEvent(new CustomEvent('wf-comma-input',{detail:{trip,segment:0,sample:packet(1).chunk.samples[0]}}));
     assert.equal(feed.current,null);assert.deepEqual(calls,[]);
@@ -98,8 +136,10 @@ test('public pages and frames cannot activate the Android network reader',()=>{
 test('the private paired opener can advertise a live hint without transferring data',()=>{
   const {browser,receive}=setup(publicHost+'/?open=comma#source='+encodeURIComponent(origin)+'&pair='+pair,false);
   const sent=[],opener=browser.opener={postMessage:(...args)=>sent.push(args)};
-  let actions=0;
-  discoverPairedCar(browser,()=>actions++);
+  let check,timer=null,actions=0,available;
+  browser.setInterval=(f,ms)=>{assert.equal(ms,1000);check=f;return timer=1;};
+  browser.clearInterval=id=>{assert.equal(id,timer);timer=null;};
+  discoverPairedCar(browser,connect=>{actions++;available=connect;});
   const caps={type:'wf.comma.capabilities',pair,capabilities:{schema:'wf.comma.capabilities.v1',transport:'bridge',
     chunk:{schema:'wf.comma.trail.v1',ack:true,maxSamples:512,liveHintMs:1500}}};
   receive(origin,{},caps);receive('https://example.org',opener,caps);
@@ -108,4 +148,10 @@ test('the private paired opener can advertise a live hint without transferring d
   assert.equal(actions,0);
   receive(origin,opener,caps);receive(origin,opener,caps);assert.equal(actions,1);
   assert.deepEqual(sent,[[{type:'wf.comma.discover',pair},origin]]);
+  assert.equal(typeof available,'function');
+  check();assert.equal(actions,1);
+  opener.closed=true;
+  check();assert.equal(actions,2);
+  assert.equal(available,null);assert.equal(timer,null);
+  assert.equal(sent.length,1);
 });

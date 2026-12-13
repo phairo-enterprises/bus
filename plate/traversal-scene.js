@@ -24,8 +24,8 @@ function scope(state){
 // This record never enters the network peer collection or simulation state.
 // Tick-based fit sampling preserves omitted vehicle legs and speed breaks.
 export function createTraversalScene(readScene,driving){
-  // The ordinary player owns manual movement. A vehicle view is a different
-  // observer and cannot inherit an existing placement or its clock.
+  // An observation lens keeps the resident pose and replay clock.
+  // Boarding attaches the avatar to a seat and ends the original visit.
   const readLocal=state=>driving && !driving.manual?null:readScene(state);
   let replay=null;
   function begin(){

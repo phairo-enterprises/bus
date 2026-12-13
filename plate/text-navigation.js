@@ -10,7 +10,7 @@ const directionLabels = [
 ];
 
 export function createTextNavigation({game,world,maps,districtCourses,devices,guestScene,
-  enterMap,selectDevice,hold,use,setManualDriving,prepareMovement,isOpen,setTimer=setTimeout,clearTimer=clearTimeout}) {
+  enterMap,selectDevice,hold,use,setManualDriving,dismountCar,prepareMovement,isOpen,setTimer=setTimeout,clearTimer=clearTimeout}) {
   const pulses = new Map();
 
   function lift(action) {
@@ -54,12 +54,16 @@ export function createTextNavigation({game,world,maps,districtCourses,devices,gu
     const ready = !session.holdScene && !['interrupted','joining'].includes(session.mode);
     const moving = ready && state.mode==='play';
     if (moving && state.drivingBodies) {
-      const manual=Boolean(state.drivingBodies.manual);
-      control(manual?'car-avatar':'manual-avatar',manual?'Follow car avatar':'Control second avatar',()=>{
-        release();
-        setManualDriving(!manual);
-      });
-      if (!manual) return {state,guest:false,destinations,controls,notice:state.notice};
+      const focused=Boolean(state.drivingBodies.camera);
+      const {mounted}=state.drivingBodies;
+      if (focused || game.driving.fresh) {
+        const label=focused?(mounted?'Seat view':'Avatar view'):'View Car';
+        control(focused?'manual-avatar':'car-avatar',label,()=>setManualDriving(focused));
+      }
+      if (mounted) {
+        control('dismount-car','Dismount',()=>{release();dismountCar();});
+        return {state,guest:false,destinations,controls,notice:state.notice};
+      }
     }
     if (moving) {
       for (const [id,label] of directionLabels) {
@@ -140,7 +144,7 @@ export function createTextNavigation({game,world,maps,districtCourses,devices,gu
     if (!item || item.available===false)
       throw Error(item?.reason || 'This action is unavailable at the current location.');
     if (key==='destinations') release();
-    else if (!scene.guest) prepareMovement();
+    else if (!scene.guest && id!=='car-avatar' && id!=='manual-avatar') prepareMovement();
     const result = await item.run();
     if (result===false) throw Error(id==='use'?'Nothing is within reach.':'The world did not accept this action.');
     return true;

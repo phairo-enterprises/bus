@@ -85,7 +85,8 @@ import {createRestaurantOrders} from './restaurant-orders.js';
 import {createFoodCustodyPanel} from './food-custody-panel.js';
 import {createDrivingSession, vehicleDetailText} from './comma-trail-session.js';
 import {attachCommaInput,isCommaLocalOrigin,COMMA_DIRECT_ORIGIN} from './comma-input.js';
-import {watchLiveCar,carSignalText} from './live-car.js';
+import {watchLiveCar,carSignalText,directCarGuidance} from './live-car.js';
+import {createCarVisit} from './driving-avatars.js';
 import {discoverPairedCar} from './pass-app-connection.js';
 import {createRouteImportPanel} from './route-import-panel.js';
 import {createWorldSandbox,sandboxPanel} from './world-sandbox.js';
@@ -837,101 +838,138 @@ function openDrivingTrails(){
   drivingSession??=createDrivingSession();
   openDialog('comma','Driving trails',drivingSession.element);
 }
-// The normal control deck always drives the manual sphere. Following the car
-// leaves that deck parked until the player takes control of the second avatar.
-let driveButtons=null, manualSpawned=false,carFeed=null,pairedCar=null,requestedCar=false;
+// The title, paired browser and mounted World share one observation clock.
+// Looking at the car never moves, parks or replaces the player's avatar.
+let driveButtons=null,carFeed=null,pairedCar=null,requestedCar=false;
+const carVisit=createCarVisit(game,state=>localCourtyard(state,world.status()) && !world.drives(state.map) &&
+  !world.watching && !world.savedEnvironment && !world.recorder.frozen && !world.jungle?.reservedOrRacing &&
+  !touchDemo?.active && !program && !raceSpectator && !sandbox?.housing.canHaul());
 const quickDrive=button('View Car',()=>{
-  if(carFeed?.state==='permission')return carFeed.authorize();
-  if(!game.driving.manual)return changeDriving({manual:true});
+  if(game.driving.camera)return selectCarCamera(null);
   viewCar();
 },'action');
-quickDrive.id='driving-avatar-switch';quickDrive.hidden=true;
+quickDrive.id='driving-avatar-switch';
 const drivingReadout=tex('output','');
-drivingReadout.id='driving-vehicle-readout';drivingReadout.hidden=true;
+drivingReadout.id='driving-vehicle-readout';
 const driveHud=document.createElement('div');
 driveHud.id='driving-controls';
-driveHud.append(quickDrive,drivingReadout);root.append(driveHud);
+const carLens=button('',()=>selectCarCamera(game.driving.camera==='director'?'follow':'director'),'action');
+const carJump=button('Teleport near car',()=>visitCar('teleport'),'action');
+// Paired website links can start in the ordinary observer session. Only
+// an explicit play command transfers control to the resident World.
+const carWorld=button('Enter World',()=>{
+  if(touchDemo?.active || world.live() || game.getState().mode!=='demo')return;
+  touchDeck?.close();takeControl();updateDrivingControls();
+},'action');
+const carSeat=button('Ride',()=>visitCar(game.driving.mounted?'dismount':'ride'),'action');
+const carActions=document.createElement('div');
+carActions.append(quickDrive,carLens,carWorld,carJump,carSeat);
+driveHud.append(carActions,drivingReadout);driveHud.hidden=true;root.append(driveHud);
 let controlsKey='';
-
+function authorizeCar(){
+  carFeed.connecting();
+  carFeed.authorize();
+}
+function selectCarCamera(mode){
+  requestedCar=false;
+  game.driving.selectCamera(mode);
+  touchDemo?.repaint();
+  updateDrivingControls();
+}
 function applyCarReading(){
-  const current=carFeed.current,d=game.driving;
-  if(!current)d.markStale();
-  else if(requestedCar || d.pose){
-    const wasManual=d.manual;
-    if(game.acceptVehicleInput(current,world.live())){
-      if(wasManual && !d.manual){releaseInputs();world.clear();game.clearInput();}
-      if(requestedCar){
-        requestedCar=false;
-        if(d.manual)changeDriving({manual:false});
-      }
-    }
+  const current=carFeed.current,d=game.driving,revision=d.revision;
+  if(!current){
+    d.markStale();
+    if(pairedCar && carFeed.state==='disconnected')requestedCar=false;
   }
+  else {
+    if(!d.pose && game.mapId===hubId)d.accept(current,game.getState().actor);
+    else game.acceptVehicleInput(current);
+    if(requestedCar && d.fresh)selectCarCamera('director');
+  }
+  if(d.camera && d.revision!==revision)touchDemo?.repaint();
   updateDrivingControls();
 }
 function viewCar(){
   if(!carFeed?.active || !game.driving.enabled)return;
+  if(carFeed.state==='permission')return authorizeCar();
+  if(game.mapId!==hubId || game.getState().map.waitRoom)return;
   if(pairedCar){
-    try{pairedCar();}catch(error){toast(error.message);return;}
+    try{pairedCar();}catch(error){carFeed.disconnected();toast(error.message);return;}
   }
-  closeDialog();
-  if(game.mapId!==hubId)enter(hubId);else takeControl();
+  // A shot borrows the lens only. Existing World travel, Takeover and
+  // Exit Demo commands remain the only way to change play context.
   requestedCar=true;
+  if(!carFeed.current && pairedCar)carFeed.connecting();
   applyCarReading();
-  if(game.driving.pose && game.driving.fresh && requestedCar){
-    requestedCar=false;changeDriving({manual:false});
-  }
 }
 function changeDriving(change) {
-  const driving=game.driving,startedManual=driving.manual;
-  if(change.car===false || change.manual===true)requestedCar=false;
+  if(change.car===false)requestedCar=false;
+  if(change.car===false && game.driving.mounted)game.clearInput();
   game.driving.configure(change);
-  if(driving.manual!==startedManual){
-    releaseInputs();world.clear();game.clearInput();
-    if(driving.manual && !manualSpawned && driving.pose && game.mapId===hubId && !world.live() && !world.watching){
-      manualSpawned=true;
-      const car=driving.pose;
-      game.placeActor({...car,x:car.x+48},{arrival:true});
-    }
+  preferences.driving=game.driving.preferences();save('driving');
+  document.dispatchEvent(new CustomEvent('wf-comma-config',{detail:{enabled:game.driving.enabled,details:game.driving.details}}));
+  updateDrivingControls();
+}
+function visitCar(action){
+  if(action!=='dismount' && (!carFeed.current || !carVisit.canVisit()))return;
+  releaseInputs();world.clear();game.clearInput();
+  if(!carVisit.visit(action)){
+    toast(action==='teleport'?'No supported ground near the car.':'Move closer to the car.');
   }
-  preferences.driving=driving.preferences();save('driving');
-  document.dispatchEvent(new CustomEvent('wf-comma-config',{detail:{enabled:driving.enabled,details:driving.details}}));
   updateDrivingControls();
 }
 function updateDrivingControls() {
   const d=game.driving;
-  const available=d.enabled && Boolean(d.pose);
   const state=carFeed?.state??'idle',canView=Boolean(carFeed?.current),permission=state==='permission';
   const visible=d.enabled && shellActive() && game.mapId===hubId && !isHollowSoul() && !reviveActive();
-  const action=visible && (permission || canView || !d.manual || Boolean(pairedCar)&&!requestedCar);
-  if(quickDrive.hidden===action)quickDrive.hidden=!action;
+  const focused=d.camera!==null;
+  const action=visible && (permission || canView || focused || Boolean(pairedCar)&&!requestedCar);
+  const local=focused && !d.mounted?game.getState():null;
+  const enterPlay=local?.mode==='demo' && !touchDemo?.active && !world.live() && canView;
+  const visit=Boolean(local && canView && carVisit.canVisit(local));
+  const showRide=d.mounted || visit && carVisit.canBoard(local);
   const detailText=d.fresh && d.details && d.reading ? vehicleDetailText(d.reading) : '';
   const signal=carSignalText(state) || (requestedCar?'Waiting for live motion':pairedCar?'Paired Comma':'');
-  const readout=visible?[signal,detailText].filter(Boolean).join(' · '):'';
-  if(drivingReadout.textContent!==readout)drivingReadout.textContent=readout;
-  if(drivingReadout.hidden===Boolean(readout))drivingReadout.hidden=!readout;
-  const label=d.manual?'View Car':'Control second avatar';
-  const quick=permission?'Allow Comma Wi-Fi':label;
-  if(quickDrive.textContent!==quick)quickDrive.textContent=quick;
-  if(!driveButtons || !driveButtons.root.isConnected)return;
-  const summary=d.details?vehicleDetailText(d.reading):'';
-  const key=[d.enabled,d.manual,d.details,d.fresh,available,signal,summary].join('/');
+  const readout=visible?[signal,d.mounted?'Riding in MAX':'',detailText].filter(Boolean).join(' · '):'';
+  const label=focused?(touchDemo?.active || local?.mode==='demo'?'Back to Demo':d.mounted?'Seat view':'Avatar view'):'View Car';
+  const quick=permission && !focused?'Allow Comma Wi-Fi':label;
+  const key=[visible,action,visit,enterPlay,showRide,quick,d.camera,readout,d.enabled,d.details,canView].join('/');
   if(controlsKey===key)return;
   controlsKey=key;
+  driveHud.hidden=!visible || !(action || readout || showRide);
+  quickDrive.hidden=!action;
+  quickDrive.textContent=quick;
+  carLens.hidden=!focused;
+  carLens.textContent=d.camera==='director'?'Follow car':'Cinematic car';
+  carWorld.hidden=!enterPlay;
+  carJump.hidden=!visit;
+  carSeat.hidden=!showRide;
+  carSeat.textContent=d.mounted?'Dismount':'Ride';
+  drivingReadout.textContent=readout;
+  drivingReadout.hidden=!readout;
+  if(!driveButtons || !driveButtons.root.isConnected)return;
   const {car,second,details,status,reading}=driveButtons;
   car.textContent=d.enabled?'Turn car mode off':'Turn car mode on';car.setAttribute('aria-pressed',String(d.enabled));
-  second.textContent=label;second.disabled=!available&&!canView;second.setAttribute('aria-pressed',String(d.manual));
+  second.textContent=quick;second.disabled=!d.enabled||!visible||!(canView||permission||pairedCar||focused);
   details.textContent=d.details?'Hide vehicle details':'Show vehicle details';details.setAttribute('aria-pressed',String(d.details));
-  const message=!d.enabled?'Car input off':signal||'Waiting for a connected Comma';
-  status.textContent=message+(available?(d.manual?' · Controlling second avatar':' · Following car avatar'):' · Manual avatar available');
-  reading.hidden=!d.details;reading.textContent=summary;
+  status.textContent=!d.enabled?'Car input off':directCarGuidance(window)||signal||'Waiting for a connected Comma';
+  reading.hidden=!d.details;reading.textContent=detailText;
 }
 function openCarMode() {
   const car=button('',()=>changeDriving({car:!game.driving.enabled}));
-  const second=button('',()=>{if(game.driving.manual)return viewCar();changeDriving({manual:true});closeDialog();});
+  const second=button('',()=>{
+    if(game.driving.camera)selectCarCamera(null);
+    else if(carFeed?.state==='permission')return authorizeCar();
+    else viewCar();
+    closeDialog();
+  });
   const details=button('',()=>changeDriving({details:!game.driving.details}));
   const status=tex('p',''),reading=tex('p','');
   const controls=list(status,car,second,details,reading);
-  if(!isCommaLocalOrigin(location))controls.append(link('Open nearby comma',COMMA_DIRECT_ORIGIN+'/'));
+  if(game.mapId!==hubId)controls.append(button('Enter World',()=>enter(hubId)));
+  if(!carFeed?.direct && !isCommaLocalOrigin(location) && !pairedCar)
+    controls.append(link('Open nearby Comma',COMMA_DIRECT_ORIGIN+'/'));
   controls.append(button('Saved driving trails',openDrivingTrails));
   driveButtons={root:controls,car,second,details,status,reading};controlsKey='';
   openDialog('car','Car mode',controls);updateDrivingControls();
@@ -1083,6 +1121,7 @@ function switchToDemo() {
     closeDialog();releaseInputs();
     touchDeck.close();
     touchDemo.start();
+    updateDrivingControls();
     syncShell();
     return;
   }
@@ -2713,6 +2752,7 @@ function performEyeManeuver(id){
   return true;
 }
 function switchPlateView(mode,slot){
+  if(game.driving.camera)selectCarCamera(null);
   if(game.getState().mode==='demo' && ObservationMap.moved()){
     renderer.setCinematic(false);
     refreshMapPresentation();
@@ -3930,7 +3970,7 @@ const directions={
 };
 const textNavigation=createTextNavigation({
   game,world,maps:[...PLATE_MAPS,tutorialMap],districtCourses:[...creatorCourses.values()],devices:PLATE_DEVICES,
-  hold,use:interact,setManualDriving:manual=>changeDriving({manual}),isOpen:textViewActive,
+  hold,use:interact,setManualDriving:manual=>selectCarCamera(manual?null:'director'),dismountCar:()=>visitCar('dismount'),isOpen:textViewActive,
   prepareMovement(){if(freeFlight())switchPlateView('follow');},
   enterMap(id){
     // Independent play owns the slot only after the chosen map opens.
@@ -4063,7 +4103,7 @@ if (commandBoard) {
     {id:'settings',label:'Settings',run:openMenu}, {id:'cabinets',label:'Cabinets',run:openCabinets},
     {id:'camera',label:'Camera',run:openCameraViews}, {id:'minimap',label:'Holographic view',keywords:'minimap projection cinematic visibility layers',run:openMapSettings}, {id:'screens',label:'Screens & OBS',run:openScreens},
     {id:'online',label:'Play online',run:openOnline},
-    {id:'car',label:'Car mode',keywords:'vehicle input second manual avatar',run:openCarMode},
+    {id:'car',label:'Car mode',keywords:'view car comma paired vehicle telemetry ride',run:openCarMode},
     {id:'comma',label:'PassApp · Driving trails',keywords:'comma 4 vehicle telemetry replay driving plans delivery breadcrumbs seed runs',run:openDrivingTrails},
     {id:'text-world',label:'Text world',keywords:'2D chat tables world places move avatar',run:openTextWorld},
     {id:'spatial-chat',label:'Wait 4 Me',keywords:'nearby chat speak text rooms shared waiting admission',run:openChat},
@@ -4428,7 +4468,9 @@ function frame(time) {
   if(courtyardTour && !tourAvailable())closeDialog();
   if (!program && !raceSpectator && !courtyardTour?.active) world.tick(time);
   if (!program) gauge.syncScope();
-  const engine=game.getState(),observed=game.driving.view(world.view(engine));
+  const engine=game.getState(),baseWorld=world.view(engine);
+  if(game.driving.mounted || game.driving.camera)carVisit.sync(engine);
+  const observed=game.driving.view(baseWorld);
   const outer=courtyardTour?.active && observed.mapId!==hubId?engine:observed;
   if(spiralPortals.active && (outer.mapId!==hubId || outer.mode!=='play' || !localCourtyard(outer,world.status())))spiralPortals.cancel();
   if(transfer){
@@ -4713,13 +4755,14 @@ function frame(time) {
   if (practice.visible && $('mapobjective').textContent!==practice.status) $('mapobjective').textContent=practice.status;
   const showWorldLabels=mapAvailable && showForwardVision() && !panel.open && !commandsBlocked && !practice.visible;
   const showPortals=local.mapId===hubId && !world.waitRooms.state().currentRoom && !program && !isHollowSoul() && !reviveActive() && !raceSpectator;
-  localPortalWalk(showPortals && !world.live() && localCourtyard(local,world.status()) && local.mode==='play'?local:null);
+  localPortalWalk(showPortals && !game.driving.mounted && !world.live() && localCourtyard(local,world.status()) && local.mode==='play'?local:null);
   renderPortalNetwork(world.live()?(world.portalState?.gates??[]):ARCHITECT_GATES,renderer.projectSpeech,showPortals&&showWorldLabels&&(!local.ratRaceActive || local.raceExteriorVisible!==false));
   const {outer:outerMetres,observer}=renderer.fields.displayState();
   renderSpeech(world,renderer.projectSpeech,local.actor,outerMetres,showWorldLabels);
   nearbyRoom=renderWaitRooms(world,renderer.projectSpeech,local.actor,outerMetres,showWorldLabels,time);
   if (!program && broadcast?.frameDue(time)) {
-    const source=courtyardTour?.active?local:state,scope=courtyardTour?.active?null:observer;
+    // A local car or seated viewpoint never enters the shared program feed.
+    const source=state.drivingBodies?baseWorld:courtyardTour?.active?local:state,scope=courtyardTour?.active?null:observer;
     broadcast.send({...source, observationAvatar:scope && {...scope,mapId:source.mapId}});
   }
   displayFrame=requestAnimationFrame(frame);
@@ -4757,8 +4800,9 @@ function syncShell() {
 }
 function openEntry() {
   if (program) return;
-  if(touchDemo?.active)touchDemo.exit();
   const url=new URL(location.href), entry=url.searchParams;
+  if(entry.get('open')==='car' && !entry.has('store'))return openCarMode();
+  if(touchDemo?.active)touchDemo.exit();
   if(entry.has('store') && commandBoard){
     openCarStoreCommands(startFeature('Car Store'),entry.get('store'));
   }else if(entry.get('open')==='runner-profile'){
@@ -4768,8 +4812,6 @@ function openEntry() {
     entry.delete('open');
     history.replaceState(history.state,'',url);
     takeControl();openBonus();
-  } else if(entry.get('open')==='car'){
-    takeControl();openCarMode();
   } else if(isCommaLocalOrigin(location) && !entry.has('open') && !entry.has('play') && !entry.has('preview')){
     takeControl();
   } else if(entry.get('open')==='comma'){
@@ -4806,7 +4848,11 @@ if(!program){
   document.addEventListener('max-car-state',applyCarReading);
   document.addEventListener('shellstatechange',updateDrivingControls);
   document.addEventListener('max-view-car',viewCar);
-  if(commandBoard)discoverPairedCar(window,connect=>{pairedCar=connect;updateDrivingControls();});
+  if(commandBoard)discoverPairedCar(window,connect=>{
+    pairedCar=connect;
+    if(!connect){requestedCar=false;carFeed.disconnected();}
+    updateDrivingControls();
+  });
   attachCommaInput(window,config);
   updateDrivingControls();
 }
@@ -4814,6 +4860,7 @@ if(!program){
 // and shared keyboard only while the resident World is parked.
 if(stageEntry && commandBoard && renderer){
   touchDemo=createTouchDemo({root,canvas,renderer,local:()=>game.getState(),deck:touchDeck,
+    present:(frame,resident)=>game.driving.presentDemo(frame,resident),
     observationMap,paintObservationPanes,palette:arcadeColors,reducedMotion,
     canPlay:()=>shellActive() && !panel.open && !document.hidden,
     leave(){
@@ -4821,11 +4868,14 @@ if(stageEntry && commandBoard && renderer){
       ObservationMap.moved();
       lastDisplayTime=null;
       refreshMapPresentation();
+      updateDrivingControls();
       syncShell();
       canvas.focus({preventScroll:true});
       updateHud(game.getState());
     }});
-  touchDemo.start();
+  if(!root.dataset.initialCar)touchDemo.start();
+  delete root.dataset.initialCar;
+  updateDrivingControls();
 }
 document.addEventListener('max-plate-entry',openEntry);
 document.addEventListener('max-text-world',()=>{if(touchDemo?.active)touchDemo.exit();if(!program)openTextWorld();});
