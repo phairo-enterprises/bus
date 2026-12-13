@@ -51,8 +51,8 @@ test('one translucent sheet follows only the original two top faces of each regi
       tops.set(xyz.join(),{vertexColors,id});
     }
   }
-  assert.equal(Object.keys(survey.sites).length,337);
-  assert.equal(expected.size,360);
+  assert.equal(Object.keys(survey.sites).length,359);
+  assert.equal(expected.size,373);
   assert.equal([...expected].filter(id=>id.startsWith('s9-cup-')).length,13);
   for(const [id] of [...Object.values(survey.sites),...Object.values(survey.anchors)])
     assert.ok(terrain.footprints.has(id),id);
@@ -61,7 +61,13 @@ test('one translucent sheet follows only the original two top faces of each regi
   assert.equal(survey.sites['crown-shadow'][0],'s9-crown-03-002');
   assert.deepEqual(downward,[['s9-crown-03-002',0,-2056],['s9-crown-03-002',1,-1807]]);
   assert.equal([...expected].filter(id=>id.startsWith('s9-crown-')).length,12);
-  assert.equal(tops.size,668);
+  assert.equal(survey.sites['rock-4'][0],'s9-arc-01-004');
+  assert.ok(expected.has('s9-arc-01-004'));
+  for(const id of ['s9-truss-02-009','s9-truss-02-010']){
+    assert.ok(!expected.has(id));
+    assert.ok(!terrain.footprints.has(id));
+  }
+  assert.equal(tops.size,694);
   assert.equal(position.count,(expected.size-vertical.size)*6-downward.length*3);
   assert.equal(position.count,color.count);
   for(let i=0;i<position.array.length;i+=9){
@@ -104,7 +110,7 @@ test('the live sheet precedes the permanent marks without changing contacts or a
     assert.deepEqual(source.array,live.children[i].geometry.attributes.position.array);
     count+=source.count/3;
   }
-  assert.equal(count,48576);
+  assert.equal(count,48732);
   assert.equal(course.space.plates,plates);
   assert.equal(course.space.roundSolids,roundSolids);
   assert.deepEqual([plates.length,roundSolids.length],before);

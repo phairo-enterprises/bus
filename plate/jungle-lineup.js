@@ -6,7 +6,8 @@ import {PLATE_SCALE} from './plate-movement.js';
 // retains its source, while a new entry or ranked time uses the active key.
 const grids=[
   'rat-001/super-s9-r8-1','rat-001/super-s9-r9-1',
-  'rat-001/super-s9-r10-1','rat-001/super-s9-r11-1'
+  'rat-001/super-s9-r10-1','rat-001/super-s9-r11-1',
+  'rat-001/super-s9-r12-1'
 ];
 export function acceptsJungleCheckpoint(course,source){
   if(source===course.raceRecordId)return true;

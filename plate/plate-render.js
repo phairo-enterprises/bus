@@ -1304,7 +1304,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     if(reset || !!builtFoundation!==isWorldFoundation(map) || builtFoundation?.changed(state.devices) ||
        jungle?.course!==(map.sharedJungle??undefined) || builtEdition!==graphicsEdition())build(state,options.cabinetStills);
     else if(changedLayout){
-      if(!map.waitRoom && courtyardStage?.refresh(priorResidency,map.worldLayout,exterior,updateCities)){
+      if(!map.waitRoom && (courtyardStage?.refresh(priorResidency,map.worldLayout,exterior,updateCities) ||
+          (!map.room && updateCities?.rebindFoundation?.(map.worldLayout,exterior)))){
         priorResidency=residency;roomLayout=layout;plateLayout=exterior.plates;
       }else build(state,options.cabinetStills);
     }
