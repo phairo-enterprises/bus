@@ -1,5 +1,5 @@
 import {PLATE_HZ} from './plate-movement.js';
-import {occupiesStartingBlock} from './jungle-lineup.js';
+import {acceptsJungleCheckpoint,occupiesStartingBlock} from './jungle-lineup.js';
 
 // The device clock advances in simulation frames. A reservation fixes the
 // signal frame once, even after saving, switching views or reopening a file.
@@ -23,7 +23,7 @@ function read(saved,course){
   if(t!==null){
     if(!t || t.id!==s.issued || !t.id || !whole(t.remaining) || t.remaining>lineupTicks ||
       (t.free!==undefined && (t.free!==true || t.kind!=='race')) ||
-      !['race','advance','spectator'].includes(t.kind) || t.source!==course.raceRecordId ||
+      !['race','advance','spectator'].includes(t.kind) || !acceptsJungleCheckpoint(course,t.source) ||
       t.destination!==(t.kind==='race'?first:second) || !['reserved','racing','forfeit','finished','admitted'].includes(t.phase) ||
       (t.remaining>0)!==(t.phase==='reserved') || !whole(t.number) || t.number>100 ||
       (t.kind==='race' ? !t.number || t.number>2 || t.owner!==junglePlayer || t.phase==='admitted' ||

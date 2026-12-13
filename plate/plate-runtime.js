@@ -1,6 +1,7 @@
 import {createCourtyardActivities} from './courtyard-activities.js';
 import {createMovementQueue} from './movement-queue.js';
 import {readBotBody,writeBotBody} from './attract-bot-state.js';
+import {acceptsJungleCheckpoint} from './jungle-lineup.js';
 import {PLATE_DEVICES} from './plate-devices.js';
 export {PLATE_DEVICES} from './plate-devices.js';
 import {createDrivingAvatars} from './driving-avatars.js';
@@ -375,7 +376,7 @@ export function createPlateGame(canvas, options={}) {
   // can retain an attempted run but cannot supply a ranked finish.
   function readRegisteredRace(saved,clock){
     const course=hub.sharedJungle;
-    if(!course || saved?.version!==1 || saved.course!==course.raceRecordId ||
+    if(!course || saved?.version!==1 || !acceptsJungleCheckpoint(course,saved.course) ||
         !Array.isArray(saved.position) || saved.position.length!==3 ||
         !Array.from(saved.position).every(Number.isSafeInteger) || typeof saved.exterior!=='boolean' ||
         !Number.isSafeInteger(saved.elapsedTicks) || saved.elapsedTicks<0 || saved.elapsedTicks>clock ||

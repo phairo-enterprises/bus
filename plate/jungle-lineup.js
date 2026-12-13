@@ -1,6 +1,16 @@
 import {standingOn} from './survey-support.js';
 import {PLATE_SCALE} from './plate-movement.js';
 
+// The lower recovery chamber changes the ranked course. The registered
+// stage, 100 places, coin positions and ordered gates still match R8.
+// Limit compatibility to local saves. New entries and times use the
+// mounted revision, and an existing ticket keeps the original source.
+export function acceptsJungleCheckpoint(course,source){
+  return source===course.raceRecordId || (
+    course.surveyRevision===9 && course.raceRecordId==='rat-001/super-s9-r9-1' &&
+    source==='rat-001/super-s9-r8-1');
+}
+
 // Use the same basis as the permanent ground mark. A foot on a steep
 // surface rests above the mark's center because the sphere has width.
 // Resolve the two surface coordinates from XZ, then check native support
