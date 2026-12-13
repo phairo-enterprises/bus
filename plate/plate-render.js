@@ -13,8 +13,7 @@ import {createSphereComparison} from './sphere-comparison.js';
 import {createSphereSourceRevision} from './sphere-source-revision.js';
 import {courseSignMaterial} from './course-sign.js';
 import {buildNewsroomTable} from './newsroom-table.js';
-import {drivingLens,followDrivingTarget,createCarDirector} from './driving-avatars.js';
-import {createMeasuredCar,placeMeasuredCar} from './measured-car.js';
+import {forEachDrivingBody,drivingLens,followDrivingTarget,createCarDirector} from './driving-avatars.js';
 import {createPlateOccupants} from './plate-occupants.js';
 import {createDistantActorView} from './distant-actor-view.js';
 import {eyeHeading,bankFromDrag} from './avatar-eye.js';
@@ -763,19 +762,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     localRegion:[actorInks.localRegion,9,24]};
   const badges=createSessionBadges(T,canvas.ownerDocument);
   const transports=residentVehicles(T,own),rides=new WeakMap();
-  let measuredCar;
-  function displayCar(car){
-    if(car){
-      measuredCar??=createMeasuredCar(T,own);
-      placeMeasuredCar(measuredCar,car);
-      if(measuredCar.parent!==stage){
-        stage.add(measuredCar);fields.trackObject(measuredCar);
-      }
-    }else if(measuredCar?.parent===stage){
-      fields.untrackObject(measuredCar);stage.remove(measuredCar);
-    }
-  }
-  function placePeers(poses,state) {
+  function placePeers(poses,state,firstPerson) {
     const present=new Set();
     function place(peer) {
       if (peer.id==null || ![peer.x,peer.y,peer.z].every(Number.isFinite)) return;
@@ -807,6 +794,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       badges.update(body,peer);
     }
     for(const peer of poses)place(peer);
+    forEachDrivingBody(state,firstPerson,place);
     for (const [id,body] of peers) {
       if (present.has(id)) continue;
       badges.remove(body);
@@ -955,7 +943,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const hiddenExterior=[];
   function maskExterior(){
     for(const root of stage.children){
-      if(!root.visible || jungle.inside.has(root) || root.userData.plateOccupant || root===measuredCar || root===occupants.dots)continue;
+      if(!root.visible || jungle.inside.has(root) || root.userData.plateOccupant || root===occupants.dots)continue;
       root.visible=false;
       hiddenExterior.push(root);
     }
@@ -1404,11 +1392,11 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     if(hub)updateCities?.();
     drawHousing?.(state.housing);
     const peerPoses=options.peers??state.peers;
-    if(measuredCar || state.drivingBodies)displayCar(state.drivingBodies?.car);
-    if (peerPoses?.length || peers.size) {
+    if (peerPoses?.length || peers.size || state.drivingBodies) {
+      const first=atAvatarEye(view,zoom);
       const presented=distantActors.update(peerPoses??[],state.peerSpace??map.id,state.tick,actor,
         fields.farStartMetres()*PLATE_UNITS_PER_METRE,null,options.program?state.observationAvatar:scopeBody,state.peerExits,showExterior);
-      placePeers(presented,state);
+      placePeers(presented,state,first);
     }
     const shots=state.equipment?.shots;
     if(state.mobilePlates)mobileScene(state.mobilePlates);

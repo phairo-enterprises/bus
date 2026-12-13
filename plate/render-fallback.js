@@ -7,8 +7,7 @@ import {createDistantActorView} from './distant-actor-view.js';
 import {locusText} from './locus-canvas.js';
 import {createBounceLighting} from './bounce-lighting.js';
 import {buildNewsroomTable} from './newsroom-table.js';
-import {drivingLens,followDrivingTarget,createCarDirector} from './driving-avatars.js';
-import {createMeasuredCar,placeMeasuredCar,measuredCarSurvey} from './measured-car.js';
+import {forEachDrivingBody,drivingLens,followDrivingTarget,createCarDirector} from './driving-avatars.js';
 import {forEachCommaRoadSegment} from './comma-road-lines.js';
 import {createDrivingTrailPass} from './driving-trail-pass.js';
 import {createMarbleMotion,hasMarbleShell,peerFinish} from './marble-motion.js';
@@ -275,7 +274,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   }
   const travelerParts=new Map();
   const transports=new Map();
-  let fleet,measuredCar;
+  let fleet;
   function indexTraveler(group){
     const parts=[];
     group.traverse(object=>{
@@ -360,7 +359,6 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   function disposeMap() {
     for(const ride of transports.values())travelerParts.delete(ride);
     transports.clear();fleet=null;
-    if(measuredCar){travelerParts.delete(measuredCar);measuredCar=null;}
     bounceLighting.clear();
     courtyardStage?.clear();courtyardStage=null;
     environmentProxies.clearStage();
@@ -1422,15 +1420,8 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         ball(peer,peerTint(peer),16,'peer:'+peer.id,true,16,undefined,true);
       }
       for(const peer of displayedPeers)peerBall(peer);
-      if(state.drivingBodies?.car){
-        if(!measuredCar){measuredCar=createMeasuredCar(T,own);indexTraveler(measuredCar);}
-        placeMeasuredCar(measuredCar,state.drivingBodies.car);
-        if(!optic && !(capturePair && usingSource))surveyBodies.push(measuredCarSurvey(T,measuredCar,surveyPass));
-        for(const part of travelerParts.get(measuredCar)){
-          part.verticesMoved=true;
-          enqueue(part,project,focal,w,h,queue);
-        }
-      }
+      const first=atAvatarEye(view,zoom);
+      forEachDrivingBody(state,first,peerBall);
       for(const marker of state.markers||[]) {
         if(marker.kind==='shot')ball({...marker,y:marker.y-14},actorCss.shot,3,'marker:'+marker.id);
         else if(marker.kind==='localRegion')ball(marker,actorCss.localRegion,9,marker.id,false,24);
