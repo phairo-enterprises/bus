@@ -53,7 +53,10 @@ export function createPlateSnapshots(T,renderer,scene,lights,submit,eyeDepth) {
   let pixels=0,captures=0,hits=0,frame=0,sourceTriangles=0,drawTriangles=0;
   function release(tile){
     tiles.delete(tile);tile.group.views.delete(tile);
-    for(const proxy of tile.proxies){scene.remove(proxy);proxy.material.dispose();}
+    for(const proxy of tile.proxies){
+      scene.remove(proxy);
+      if(!eyeDepth?.retire?.(proxy.material,true))proxy.material.dispose();
+    }
     tile.target.dispose();pixels-=tile.width*tile.height;
   }
   function invalidateViews(){

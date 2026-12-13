@@ -106,6 +106,138 @@ function customHud() {
   return new Map([['max.command-board.v1',JSON.stringify({movementMode:'both',hud:{portrait:{'arcade.second':profile,hollow:profile}}})]]);
 }
 
+test('a temporarily unreadable command profile survives a later movement edit',()=>{
+  const key='max.command-board.v1',original={typing:false,hud:{portrait:{'arcade.second':{keyboard:{x:0,y:.48}}}}};
+  for(const present of [false,true]){
+    const profile=present?{...original,movementMode:'both'}:original;
+    const memory=new Map([[key,JSON.stringify(profile)]]);
+    let first=true;
+    const f=fixture({get(k){
+      if(k===key && first){first=false;throw Error('temporarily unreadable');}
+      return memory.get(k);
+    },set:(k,v)=>memory.set(k,v)});
+    f.chooseMode('stick');
+    assert.deepEqual(JSON.parse(memory.get(key)),present?profile:{...profile,movementMode:'stick'});
+    if(present)f.chooseMode('both'); // An exact match confirms the recovered field.
+    f.chooseMode('keys');
+    assert.deepEqual(JSON.parse(memory.get(key)),{...profile,movementMode:'keys'});
+  }
+});
+
+test('invalid command profiles stay intact while in-memory controls work',()=>{
+  const key='max.command-board.v1';
+  for(const text of ['{','null','true','0','[]','"unknown"']){
+    const memory=new Map([[key,text]]),f=fixture(memory);
+    f.chooseMode('stick');
+    assert.equal(memory.get(key),text);
+    f.board.openFull();
+    assert.equal(f.stick.hidden,false);
+  }
+  const memory=customHud(),f=fixture(memory),prior=memory.get(key);
+  const storage=f.win.localStorage,{getItem}=storage;
+  storage.getItem=k=>k===key?'':getItem(k);
+  f.chooseMode('stick');
+  assert.equal(memory.get(key),prior);
+  storage.getItem=getItem;
+  f.win.MAXCommandBoard.changeLoadout('keyboard',{x:.25});
+  assert.equal(JSON.parse(memory.get(key)).movementMode,'stick');
+});
+
+test('command edits recover after a failed read, refused write, dropped write or missing confirmation',()=>{
+  const key='max.command-board.v1';
+  for(const failure of ['read','write','dropped','confirmation']){
+    const memory=customHud(),f=fixture(memory),storage=f.win.localStorage;
+    const {getItem,setItem}=storage;
+    let writes=0;
+    storage.getItem=k=>{
+      if(failure==='read'||failure==='confirmation' && writes)throw Error('unavailable');
+      return getItem(k);
+    };
+    storage.setItem=(k,v)=>{
+      writes++;
+      if(failure==='write')throw Error('unavailable');
+      if(failure!=='dropped')setItem(k,v);
+    };
+    f.chooseMode('stick');
+    Object.assign(storage,{getItem,setItem});
+    f.win.MAXCommandBoard.changeLoadout('keyboard',{x:0,y:.5});
+    const read=()=>JSON.parse(memory.get(key));
+    assert.equal(read().movementMode,'stick');
+    assert.equal(read().hud.portrait['arcade.second'].keyboard.x,0);
+    f.chooseMode('keys');
+    assert.equal(read().movementMode,'keys');
+  }
+});
+
+test('stale command boards preserve independent edits and leave conflicting fields intact',()=>{
+  const key='max.command-board.v1',memory=customHud(),a=fixture(memory),b=fixture(memory);
+  const read=()=>JSON.parse(memory.get(key));
+  a.chooseMode('stick');
+  b.win.MAXCommandBoard.changeLoadout('keyboard',{x:.25,y:.4});
+  assert.equal(read().movementMode,'stick');
+  b.chooseMode('keys');
+  a.win.MAXCommandBoard.changeLoadout('keyboard',{x:.75,y:.6});
+  assert.equal(read().movementMode,'stick');
+  assert.equal(read().hud.portrait['arcade.second'].keyboard.x,.25);
+  assert.equal(fixture(memory).win.MAXCommandBoard.loadoutBox('keyboard').x,.25);
+});
+
+test('command startup converts old key coordinates once and keeps unrelated settings across launches',()=>{
+  const key='max.command-board.v1',memory=customHud(),original=JSON.parse(memory.get(key));
+  original.typing=false;
+  original.hud.portrait['arcade.second']['play.up']={x:.4,y:.32,visible:true};
+  original.hud.landscape={entrance:{status:{x:0,y:.1,visible:false}}};
+  memory.set(key,JSON.stringify(original));
+  const first=fixture(memory),after=memory.get(key),stored=JSON.parse(after);
+  const box=first.win.MAXCommandBoard.loadoutBox('play.up');
+  assert.ok(Math.abs(box.x-.4)<1e-8 && Math.abs(box.y-.32)<1e-8);
+  assert.equal(stored.typing,false);
+  assert.deepEqual(stored.hud.landscape,original.hud.landscape);
+  assert.ok(Number.isFinite(stored.hud.portrait['arcade.second']['play.up'].dx));
+  const again=fixture(memory);
+  assert.equal(memory.get(key),after);
+  assert.equal(again.win.MAXCommandBoard.loadoutBox('play.up').x,box.x);
+});
+
+test('one document keeps a single command profile when attaching the entrance and returning',()=>{
+  const key='max.command-board.v1',memory=customHud(),f=fixture(memory);
+  const registry=f.win.MAXCommandBoard,keyboard=registry.current(f.doc);
+  f.chooseMode('stick');
+  registry.create({root:f.doc.createElement('main'),canvas:f.canvas,mode:'cave',rawActions:[],
+    readContext:()=>({id:'cave',keys:[]})});
+  registry.changeLoadout('status',{x:0,visible:false});
+  assert.equal(registry.current(f.doc),keyboard);
+  f.board.refresh(true);
+  registry.changeLoadout('keyboard',{x:.25});
+  const profile=JSON.parse(memory.get(key));
+  assert.equal(registry.current(f.doc),keyboard);
+  assert.deepEqual(profile.hud.portrait.entrance.status,{x:0,visible:false});
+  assert.equal(profile.hud.portrait['arcade.second'].keyboard.x,.25);
+  assert.equal(profile.movementMode,'stick');
+  memory.delete(key);
+  f.chooseMode('keys');
+  assert.equal(memory.has(key),false);
+});
+
+test('a command profile replaced during preparation is preserved until another edit',()=>{
+  const key='max.command-board.v1',memory=customHud(),f=fixture(memory);
+  const replacement=JSON.stringify({...JSON.parse(memory.get(key)),typing:false});
+  const {getItem}=f.win.localStorage;
+  f.win.localStorage.getItem=k=>{
+    const before=getItem(k);
+    memory.set(key,replacement);
+    return before;
+  };
+  f.chooseMode('stick');
+  assert.equal(memory.get(key),replacement);
+  f.win.localStorage.getItem=getItem;
+  f.win.MAXCommandBoard.changeLoadout('keyboard',{x:.3});
+  const stored=JSON.parse(memory.get(key));
+  assert.equal(stored.movementMode,'stick');
+  assert.equal(stored.typing,false);
+  assert.equal(stored.hud.portrait['arcade.second'].keyboard.x,.3);
+});
+
 test('a keyboard paint measures its mount once and takes fresh dimensions on the next paint',()=>{
   const f=fixture(customHud());
   f.win.MAXCommandBoard.changeLoadout('play.up',{dx:.125,dy:-.25,w:.0625,h:.125});

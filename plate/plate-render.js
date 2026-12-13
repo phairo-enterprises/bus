@@ -19,7 +19,7 @@ import {createDistantActorView} from './distant-actor-view.js';
 import {eyeHeading,bankFromDrag} from './avatar-eye.js';
 import {bindLookPointers} from './look-lock.js';
 import {createCommaRoadLines} from './comma-road-lines.js';
-import {createScenePrograms} from './scene-programs.js';
+import {createScenePrograms,createExteriorPrograms} from './scene-programs.js';
 import {createDrivingTrailPass} from './driving-trail-pass.js';
 import {pixelPose,applyCameraFraction,defaultFollowLift,cameraModes,createCameraViewState,createFollowCameraHeight,applyNearEndpoint,shoulderZoomPivot,stabilizeFollowFrame,setSecondViewEye,secondViewZoom,hasFollowHeight,atAvatarEye,avatarCrownHeight,projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,avatarScreenFootprint,createDrawingCamera,cameraBasis} from './plate-camera.js';
 import {actorInks} from './actor-inks.js';
@@ -352,6 +352,21 @@ export function createEyeSurfacePass(T,stage,depth,eye,bindRimMaterial,shareGrou
       // Rebase this display reader only. Other readers, including retained
       // snapshots, and the six writers still use absolute world coordinates.
       shader.uniforms.avatarDepthEye=eyeOffset;
+      // A discard in a neighboring pixel can zero the late derivatives
+      // used for flat lighting. Recover only a collapsed normal, using
+      // the same face in view space before the visibility cuts.
+      if(hold && material.isMeshStandardMaterial && material.flatShading){
+        const chunk=T.ShaderChunk?.normal_fragment_begin;
+        const flat='vec3 normal = normalize( cross( fdx, fdy ) );';
+        if(chunk?.includes(flat)){
+          shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_begin>',chunk.replace(flat,`
+            vec3 lightingFace=cross(fdx,fdy);
+            if(dot(lightingFace,lightingFace)==0. && dot(eyeFace,eyeFace)>0.)
+              lightingFace=mat3(viewMatrix)*eyeFace;
+            vec3 normal=normalize(lightingFace);
+          `));
+        }
+      }
     },compile,key);
     updateDisplayProgram(material);
   }
@@ -487,7 +502,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     sphereComparison?.dispose();sphereComparison=null;sourceRevision=hudSourceRevision=null;
   }
   const batches=renderer.capabilities.isWebGL2?createCourtBatches(T,stage):null;
-  const eyeDepth=createAvatarDepth(T,renderer,stage,undefined,submissions.eye,batches);
+  const exteriorPrograms=createExteriorPrograms(T,renderer);
+  const eyeDepth=createAvatarDepth(T,renderer,stage,undefined,submissions.eye,batches,exteriorPrograms.retire);
   const submitCourt=(scene,camera)=>batches.draw(scene,camera,submissions.world);
   let submitWorld=submissions.world,submitBase=submitWorld;
   const terrainPasses=new Map();
@@ -541,11 +557,11 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const starSky=createVoidSky(T,own,volume);scene.add(starSky.points);
   const programs=createScenePrograms(T,renderer,scene,volume,
     {sky,stars:starSky.points,depth:eyeDepth,outline},preparePrograms);
-  function preparePrograms({samples,shapes,raw},lens){
+  function preparePrograms({samples,shapes,raw,link:request},lens){
     const surface=shapes && createEyeSurfacePass(T,shapes,eyeDepth,volume.origin,nearPass.bindRimMaterial,true);
     const clip=!raw && createAvatarClipPass(T,renderer,samples,volume.environment);
     let links;
-    const link=()=>{links=renderer.prelinkClipped(samples,lens);};
+    const link=()=>{links=request(renderer,samples,lens);};
     const run=raw?link:()=>clip(lens,link);
     if(surface)surface(false,run,lens);
     else run();
@@ -906,6 +922,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     }
   }
   function build(state,stills) {
+    exteriorPrograms.clear();
     builtEdition=graphicsEdition();
     const priorFoundation=Boolean(builtFoundation);
     builtFoundation=isWorldFoundation(state.map)?foundationCabinets(state.devices):null;
@@ -1335,6 +1352,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const hub=map.id==='backup-strats' || !!jungle, actorZ=actor.z??0;
     const raceActive=!jungle || (!map.waitRoom && !!state.ratRaceActive);
     const showExterior=!jungle || !raceActive || state.raceExteriorVisible!==false;
+    exteriorPrograms.begin(!showExterior && tesseractLook && !!builtFoundation);
     if(jungle)for(const group of jungle.gates)group.visible=raceActive;
     const support=map.space?.plates ? supportBelow(map,actor) : null;
     if (updateActivity) updateActivity(state.worldActivity?.completedGates??0,state.worldActivity,actor);
@@ -1687,6 +1705,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
         const material=retired.pop();
         if(!transient.has(material))material.dispose();
       }
+      exteriorPrograms.finish();
       fields.endFrame();
       submissions.finish();
     }
@@ -1708,6 +1727,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   function destroy() {
     if(disposed) return;
     stopTracking();
+    exteriorPrograms.dispose();
     programs.dispose();
     bounceLighting.clear();
     disposed=true;

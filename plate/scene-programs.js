@@ -70,7 +70,7 @@ function describe(T,scene,kind,{sky,stars,outline,depth,precision}={}){
       dots.visible=true;add(dots);
       add(new T.Mesh(empty,new T.MeshBasicMaterial()));
     }
-    return {samples,shapes,dispose,raw:kind==='capture'};
+    return {samples,shapes,dispose,raw:kind==='capture',link:kind==='demo'?submitDemo:submitScene};
   }catch(error){dispose();throw error;}
 }
 
@@ -119,8 +119,88 @@ function createBatch(renderer,submit){
   return {hold,poll,release};
 }
 
+/**
+ * During a registered exterior cut the last opaque snapshot and plain
+ * two-sided distance writer can disappear. Keep only the ordinary r128
+ * disposal handles until the first restored draw. No tile, geometry,
+ * texture, depth or clipping value is carried into a replacement draw.
+ */
+export function createExteriorPrograms(T,renderer){
+  let hidden=false,card,writer;
+  function clear(){
+    hidden=false;
+    // The lost context already invalidates every driver program.
+    if((card || writer) && !renderer.getContext().isContextLost()){
+      card?.dispose();writer?.dispose();
+    }
+    card=writer=undefined;
+  }
+  function retire(m,snapshot=false){
+    if(!hidden || T.REVISION!=='128' || renderer.debug?.checkShaderErrors!==true)return false;
+    if(snapshot){
+      if(card || !m.isShaderMaterial || m.transparent)return false;
+    }else if(writer || !m.isMeshDistanceMaterial || m.side!==T.DoubleSide || m.map ||
+             m.alphaMap || m.displacementMap || m.alphaTest)return false;
+    // Inspect r128 ownership only. New draws still use the regular cache
+    // key and fresh uniforms. Material disposal owns the reference count.
+    const state=renderer.properties?.get(m),p=state?.currentProgram;
+    if(!p?.program || p.usedTimes!==1 || p.diagnostics?.runnable===false || state.programs?.size!==1 ||
+        state.programs.get(p.cacheKey)!==p || renderer.getContext().isContextLost())return false;
+    if(!snapshot){
+      if(!state.uniforms || Object.values(state.uniforms).some(item=>item?.value?.isTexture))return false;
+      writer=m;
+    }else{
+      if(!m.uniforms || state.uniforms!==m.uniforms)return false;
+      // The renderer shares this retiring material's dictionary. Detach
+      // references without touching the shared eye and floor uniform values.
+      for(const name of Object.keys(m.uniforms))delete m.uniforms[name];
+      card=m;
+    }
+    m.onBeforeCompile=T.Material.prototype.onBeforeCompile;
+    m.customProgramCacheKey=T.Material.prototype.customProgramCacheKey;
+    return true;
+  }
+  renderer.domElement?.addEventListener('webglcontextlost',clear);
+  return {retire,clear,begin(value){hidden=value;},finish(){if(!hidden && (card || writer))clear();},
+    dispose(){renderer.domElement?.removeEventListener('webglcontextlost',clear);clear();}};
+}
+
+function submitScene(renderer,samples,lens){
+  return renderer.prelinkClipped(samples,lens);
+}
+
+// Demo materials are independent. One unfinished program must not force
+// the first wide shot to build all the completed programs a second time.
+// The descriptor owns this detached scene. Keep all light counts and
+// restore its full child list before the caller disposes the descriptors.
+// Prepare the surface and clipping hooks once before splitting the links.
+function submitDemo(renderer,samples,lens){
+  const children=samples.children;
+  const lights=children.filter(o=>o.isLight),links=[],pending=new Set();
+  function cleanup(){
+    pending.clear();
+    while(links.length)links.pop().cleanup();
+  }
+  try{
+    for(const child of children){
+      if(child.isLight)continue;
+      samples.children=[...lights,child];
+      const result=submitScene(renderer,samples,lens);
+      if(!result){cleanup();return;}
+      pending.add(result);
+      links.push(result);
+    }
+  }catch(error){cleanup();throw error;}
+  finally{samples.children=children;}
+  return {cleanup,ready(){
+    for(const item of pending)if(item.ready())pending.delete(item);
+    return !pending.size;
+  }};
+}
+
 export function createScenePrograms(T,renderer,scene,volume,{sky,stars,depth,outline},submit){
-  const opening=createBatch(renderer,submit),demo=createBatch(renderer,submit),peaks=createBatch(renderer,submit);
+  const opening=createBatch(renderer,submit),peaks=createBatch(renderer,submit);
+  const demo=createBatch(renderer,submit);
   const capture=createBatch(renderer,submit),card=createBatch(renderer,submit);
   const board=()=>compatible(T,renderer,volume) && describe(T,scene,'capture');
   const snapshot=()=>compatible(T,renderer,volume) &&
