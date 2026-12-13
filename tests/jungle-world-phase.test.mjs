@@ -5,6 +5,7 @@ import {sharedJungleWorld} from '../plate/shared-jungle-world.js';
 import {jungleRace} from '../plate/shared-jungle.js';
 import {RAT_MAPS} from '../plate/rat-maps.js';
 import {cabinetExhibit,exhibitGate,setExhibitDestination} from '../plate/cabinet-exhibit.js';
+import {jungleKey} from '../plate/jungle-device.js';
 import {createWorldPlay} from '../plate/world-play.js';
 import {parseSceneSnapshot} from '../world/scene-snapshots.js';
 import {crossSection} from '../plate/survey-support.js';
@@ -279,6 +280,89 @@ for(const [name,ticks,place,coins] of [['direct',18067,1,75],['optional',29226,1
     assert.ok(game.getState().race);
   });
 }
+
+function file(){
+  const data=new Map([['max.local-demo.player-scene.v1','parked scene']]);
+  return {getItem:key=>data.get(key)??null,setItem:(key,value)=>data.set(key,value),data};
+}
+function restoredCourt(t,storage){
+  const {game}=start(t),alerts=[];
+  const world=createWorldPlay(game,()=>null,value=>alerts.push(value));
+  world.openJungleDevice(storage);
+  assert.ok(game.setRatRaceActive(true));
+  return {game,world,alerts};
+}
+
+test('a paid local restart keeps the ticket and original file until explicit resume',async t=>{
+  const storage=file(),a=restoredCourt(t,storage);
+  assert.equal(storage.data.size,1);
+  await a.world.jungle.prepare();
+  a.world.jungle.request('race');
+  drive(a.game,[...approach,['',2643],['j',69]]);
+  assert.equal(a.world.jungle.persist(),true);
+  const b=restoredCourt(t,storage);
+  assert.equal(b.world.jungle.pendingResume,true);
+  assert.equal(b.world.jungle.status.globs,0);
+  b.game.step(140);
+  assert.equal(b.world.jungle.status.ticket.remaining,1);
+  assert.equal(b.game.getState().actor.z,b.game.courtyardMap.space.spawnZ);
+  assert.equal(b.world.jungle.request('spectator'),false);
+  await b.world.jungle.prepare();
+  assert.ok(b.world.jungle.resume());
+  assert.equal(b.world.jungle.pendingResume,false);
+  assert.equal(b.game.getState().actor.vy,6.3125);
+  b.game.step();
+  assert.equal(b.world.jungle.ticket.phase,'racing');
+  assert.equal(b.game.getState().race.elapsedTicks,0);
+  drive(b.game,inputs.direct.slice(0,6));
+  assert.ok(b.world.jungle.persist());
+  const c=restoredCourt(t,storage);
+  await c.world.jungle.prepare();
+  assert.ok(c.world.jungle.resume());
+  assert.deepEqual(c.game.getState().race,b.game.getState().race);
+  drive(c.game,inputs.direct.slice(6));
+  const win=c.world.jungle.status;
+  assert.equal(win.ticket.ticks,18067);
+  assert.equal(win.ticket.place,1);
+  const d=restoredCourt(t,storage);
+  assert.equal(d.world.jungle.pendingResume,false);
+  assert.deepEqual(d.world.jungle.status,win);
+  const current=d.world.capture({portable:false});
+  assert.equal(current.app.houseOwner,'Local player');
+  assert.deepEqual(current.app.housing.residents,['Local player']);
+  assert.equal(storage.getItem('max.local-demo.player-scene.v1'),'parked scene');
+  const final=storage.getItem(jungleKey);
+  assert.equal(JSON.parse(final).scene,undefined);
+  assert.equal(a.world.jungle.persist(),false);
+  assert.equal(storage.getItem(jungleKey),final);
+});
+
+test('no silent replacement of a malformed race, stale tab or refused write',t=>{
+  const blocked=file();
+  blocked.setItem(jungleKey,'unreadable');
+  const a=restoredCourt(t,blocked);
+  assert.equal(a.world.jungle.blocked,true);
+  assert.equal(a.world.jungle.request('race'),false);
+  assert.equal(blocked.getItem(jungleKey),'unreadable');
+  const tiny=file();
+  tiny.setItem=()=>{throw new DOMException('Full','QuotaExceededError');};
+  const b=restoredCourt(t,tiny);
+  assert.equal(b.world.jungle.request('race'),false);
+  assert.equal(b.world.jungle.status.globs,1);
+  assert.equal(b.world.jungle.ticket,null);
+  assert.ok(b.alerts.some(text=>text.includes('space')));
+  const both=file(),c=restoredCourt(t,both),d=restoredCourt(t,both);
+  assert.equal(c.world.jungle.request('race').id,1);
+  const used=both.getItem(jungleKey);
+  assert.equal(d.world.jungle.request('spectator'),false);
+  assert.equal(both.getItem(jungleKey),used);
+  c.game.step(3600);
+  const reopened=restoredCourt(t,both);
+  assert.equal(reopened.world.jungle.status.globs,0);
+  assert.equal(reopened.world.jungle.ticket.phase,'forfeit');
+  assert.equal(reopened.world.jungle.request('race'),false);
+  assert.equal(reopened.world.jungle.status.claims,0);
+});
 
 test('Free travel across the Spiral seam and in-place phase changes keep the body and ground',t=>{
   const {game}=start(t);

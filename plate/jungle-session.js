@@ -1,3 +1,4 @@
+import {jungleDevice} from './jungle-device.js';
 import {createJungleSchedule} from './jungle-schedule.js';
 import {stageRunners} from './jungle-field.js';
 import {prepareJungleField,competingField} from './jungle-competition.js';
@@ -12,6 +13,64 @@ export function localJungleSession(game,available,notify,onResult,house){
   const active=()=>available() && game.courtyardMap.sharedJungle===course;
   let runners,runs,field,watching=false,arrival=null;
   const underway=()=>ticket?.kind==='race' && ['reserved','racing'].includes(ticket.phase);
+  let device,checkpoint,resumeScene,held=null,blocked=false,detached=false,lastWriteError='';
+  function openDevice(storage,capture,restore,restoreHouse){
+    if(!storage || device || ticket || blocked)return;
+    try{
+      device=jungleDevice(storage);
+      checkpoint=capture;
+      resumeScene=restore;
+      const saved=device.saved;
+      if(!saved)return;
+      const {scene,schedule:file}=saved;
+      const unfinished=['racing','reserved'].includes(file.ticket?.phase);
+      const point=scene?.sharedPlate?.registeredRace;
+      if(unfinished){
+        if(!scene || scene.app?.room!=='world' || !Number.isSafeInteger(scene.session?.tick) ||
+           JSON.stringify(scene.sharedPlate?.jungleSchedule)!==JSON.stringify(file) ||
+           (file.ticket.kind==='race' && !point))throw Error('Incomplete race checkpoint.');
+        if(point)game.readRegisteredRace(point,scene.session.tick);
+      }else if(scene)throw Error('Unexpected race checkpoint.');
+      read(file,point,true)();
+      if(unfinished){
+        // The normal opening always uses the stage. The stored clock and
+        // body remain together until the player selects the saved entry.
+        held=scene;
+        ticket=null;
+        field=null;
+      }
+      restoreHouse(schedule.snapshot());
+    }catch{
+      blocked=true;
+      notify('The saved race could not be opened. The original file is unchanged.');
+    }
+  }
+  function persist(){
+    if(!device || detached || held || !ticket)return !blocked;
+    try{
+      const file=schedule.snapshot();
+      let scene;
+      if(['reserved','racing'].includes(ticket.phase)){
+        if(!active() || game.mapId!==hub.id)return false;
+        scene=checkpoint();
+        if(!scene || (ticket.kind==='race' && !scene.sharedPlate?.registeredRace))return false;
+      }
+      device.write(file,scene);
+      lastWriteError='';
+      return true;
+    }catch(error){
+      const message=error.name==='QuotaExceededError'?'Race save needs more device space.':
+        'Race save could not be confirmed. The earlier file is preserved.';
+      if(lastWriteError!==message)notify(message);
+      lastWriteError=message;
+      return false;
+    }
+  }
+  function resume(){
+    if(!held || !active() || game.mapId!==hub.id || blocked)return false;
+    try{device.current();}catch{notify('The saved entry changed. Reopen the game.');return false;}
+    return resumeScene(held);
+  }
   function assemble(){
     field=runs && underway()?competingField(runs,ticket,ticket.defender,ticket.absent):null;
   }
@@ -34,7 +93,7 @@ export function localJungleSession(game,available,notify,onResult,house){
     return stage().map(r=>r.view());
   }
   function request(kind){
-    if(!active() || !['race','advance','spectator'].includes(kind) || game.mapId!==hub.id)return false;
+    if(blocked || held || !active() || !['race','advance','spectator'].includes(kind) || game.mapId!==hub.id)return false;
     const state=game.getState();
     if(state.mode!=='play' || state.arcadeRide || state.courseLoading || game.archiveDependency)return false;
     schedule.updateHouse(house());
@@ -45,6 +104,13 @@ export function localJungleSession(game,available,notify,onResult,house){
     ticket=schedule.request(kind);
     if(!ticket)return false;
     assemble();
+    if(!persist()){
+      schedule=createJungleSchedule(course,before);
+      ticket=schedule.ticket;
+      assemble();
+      if(!state.ratRaceActive && kind==='race')game.setRatRaceActive(false);
+      return false;
+    }
     return {...ticket};
   }
   function hold(map){
@@ -64,6 +130,7 @@ export function localJungleSession(game,available,notify,onResult,house){
       ticket=schedule.advance(null,null);
       arrival=null;
       watching=ticket.kind==='spectator';
+      persist();
       notify(watching?'Level Two · Spectator':'Level Two · Race entry');
     },true);
     if(!entered)arrival=null;
@@ -100,23 +167,33 @@ export function localJungleSession(game,available,notify,onResult,house){
     ticket=finished;
     field=null;
     onResult(schedule.snapshot());
+    persist();
     notify('Place '+ticket.place+' · '+(ticket.coins+ticket.extra)+' Globs'+
       (ticket.place===1 && ticket.full?' · Level Two pass':''));
     return true;
   }
-  function read(file,checkpoint){
+  function read(file,checkpoint,fromDevice=false){
     const next=createJungleSchedule(course,file);
     const current=next.ticket;
     if(current?.phase==='racing' ? checkpoint?.ticket!==current.id : checkpoint?.ticket!==undefined)
       throw Error('The saved ticket does not match the active run.');
     if(checkpoint?.connected===false && (current?.kind!=='race' || !['reserved','racing'].includes(current.phase)))
       throw Error('A disconnected start needs an active race ticket.');
-    return ()=>{schedule=next;ticket=current;watching=false;arrival=null;assemble();};
+    return ()=>{
+      // An explicitly selected, older World snapshot owns its own race
+      // branch. Never write it over a different current device ticket.
+      if(!fromDevice && device && !(held && file===held.sharedPlate.jungleSchedule) &&
+          (ticket || held || file) && JSON.stringify(file)!==JSON.stringify(schedule.snapshot()))detached=true;
+      held=null;
+      schedule=next;ticket=current;watching=false;arrival=null;assemble();
+    };
   }
-  return {step,request,hold,finish,read,active,actors,prepare,
+  return {step,request,hold,finish,read,active,actors,prepare,openDevice,persist,resume,
+    get pendingResume(){return Boolean(held);},
+    get blocked(){return blocked;},
     depart(){watching=false;},
     get watching(){return watching;},
-    updateHouse(){schedule.updateHouse(house());},
+    updateHouse(){schedule.updateHouse(house());persist();},
     get racingId(){return ticket?.phase==='racing'?ticket.id:null;},
     get reservedOrRacing(){return underway();},
     get ticket(){return ticket&&{...ticket};},

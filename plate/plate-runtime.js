@@ -1351,6 +1351,7 @@ export function createPlateGame(canvas, options={}) {
       ticketRace=null;
       if(ratRaceActive)race=null;
     }
+    if(event)localJungle.persist();
   }
   function moveOneTick(turnInput=false) {
     if(loadingMap || (parkedMovement && !steppingBranch && !runningBranch))return;

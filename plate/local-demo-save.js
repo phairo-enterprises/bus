@@ -1,3 +1,4 @@
+import {jungleKey} from './jungle-device.js';
 import {parseSceneSnapshot} from '../world/scene-snapshots.js';
 import {nativeRecordingTick} from './native-movement-history.js';
 import {withWorkshopLock,workshopStorageKey} from './workshop-revisions.js';
@@ -9,7 +10,7 @@ const names=new Set([
   ...['seed','clock','economy','residentMarket','residentPaceSince','flightPaceSince'].map(name=>'max.sandbox.v1.'+name),
   'max.sandbox.housing.v1','max.sandbox.mobile-plates.v1','max.wait-rooms.device.v1',
   workshopStorageKey,'max-level-madness.plate.v1','wf-local-save-v1','max.local-demo.attract.v1',
-  localPlayerKey,'max.local-demo.card-courtyard-tour.v1'
+  localPlayerKey,jungleKey,'max.local-demo.card-courtyard-tour.v1'
 ]);
 const spiralKey=key=>key.startsWith('max.spiral.v1/') && /^(earned|extra|visit|link|reward)\//.test(key.slice('max.spiral.v1/'.length));
 const recordKey=key=>names.has(key) || /^max\.plate\.race-best\.v1\/.+\/[1-9]\d*$/.test(key) ||

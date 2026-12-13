@@ -3,6 +3,7 @@ import test from 'node:test';
 import {createPlateGame} from '../plate/plate-runtime.js';
 import {sharedJungleWorld} from '../plate/shared-jungle-world.js';
 import {createWorldPlay} from '../plate/world-play.js';
+import {createWorldSandbox} from '../plate/world-sandbox.js';
 import {plateToWorld} from '../plate/world-coordinates.js';
 
 function scene(t){
@@ -98,4 +99,51 @@ test('local Watch Rat Race samples the actual registered racer and active gates'
   assert.deepEqual(game.getState().actor,current.actor);
   assert.ok(world.action('leaveRoom'));
   assert.equal(world.localRaceSample(),null);
+});
+
+test('local Jungle lobby runners leave World human capacity unchanged',async t=>{
+  const host={performance,clearTimeout,crypto:{getRandomValues:values=>values.fill(42)}};
+  const sandbox=createWorldSandbox(host);
+  const game=createPlateGame(null,{sharedJungleGround:sharedJungleWorld});
+  t.after(()=>{game.destroy();sandbox.housing.destroy();});
+  const world=createWorldPlay(game,()=>null,()=>{},host,sandbox);
+  game.start({mode:'play'});
+
+  const capacity={};
+  function observe(phase,active,exterior){
+    const local=game.getState();
+    assert.equal(world.live(),false,phase);
+    assert.equal(sandbox.online,false,phase);
+    assert.equal(local.ratRaceActive,active,phase);
+    assert.equal(local.raceExteriorVisible,exterior,phase);
+    const view=world.view(local);
+    assert.equal(view.mobilePlates!=null,exterior,phase);
+    const pair=(view.peers??[]).filter(p=>p.id?.startsWith('stage-runner-'));
+    assert.deepEqual(pair.map(p=>p.id).sort(),active?['stage-runner-1','stage-runner-2']:[],phase);
+    assert.ok(pair.every(p=>p.strawman===true && p.kind==='strawman'),phase);
+    assert.equal(sandbox.visiblePopulation,sandbox.population,phase);
+    const {people,networkPeople,localPeople}=sandbox.visiblePopulation.counts();
+    capacity[phase]=[people,networkPeople,localPeople];
+    t.diagnostic(phase+' runners='+pair.length+' total='+people+' network='+networkPeople+' local='+localPeople);
+  }
+
+  observe('before',false,true);
+  assert.ok(game.setRatRaceActive(true));
+  observe('entered',true,true);
+  assert.ok(game.setRaceExteriorVisible(false));
+  observe('hidden',true,false);
+  assert.ok(game.setRaceExteriorVisible(true));
+  observe('shown',true,true);
+  await world.jungle.prepare();
+  assert.ok(world.jungle.request('race'));
+  const group=world.view(game.getState()).peers.filter(p=>p.id.startsWith('jungle-') && p.strawman);
+  assert.equal(group.length,99);
+  assert.equal(sandbox.visiblePopulation.counts().networkPeople,0);
+  assert.ok(game.setRatRaceActive(false));
+  observe('left',false,true);
+
+  // One local player plus 99 approximations. No network player joined.
+  const offline=[100,0,99];
+  assert.deepEqual(capacity,{before:offline,entered:offline,hidden:offline,shown:offline,left:offline},
+    'Synthetic lobby runners must not consume human slots');
 });

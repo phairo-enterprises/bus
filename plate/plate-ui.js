@@ -766,7 +766,7 @@ function showDialogKeys(id, title) {
           })), description:control.selectedOptions[0]?.text || ''
         })};
       }
-      return {id:keyId, label, run:() => {
+      return {id:keyId,label,...(id==='jungle-tickets'?{code:control.dataset.ticketKey}:{}),run:() => {
         control.click();
         if (touchDeck.pageId === pageId && currentDialog === id && panelBody.contains(control)) render();
       }};
@@ -1682,12 +1682,12 @@ function buildJungleTickets(present){
   if(!canBookJungle(game.getState()))return;
   const {globs,banked,claims,ticket,holder,winner}=jungle.status;
   const notes=[globs+(globs===1?' Glob':' Globs')+' · Banked '+banked+' · Level Two passes '+claims];
-  if(holder)notes.push('Jungle Skybox · '+holder+' · Winner '+winner);
+  if(holder)notes.push('Jungle Skybox · '+holder+(winner?' · Winner '+winner:''));
   const current=ticketLine(ticket);
-  if(current)notes.push(current);
+  if(current && !jungle.pendingResume)notes.push(current);
   const choices=[];
   let pending=false;
-  function reserve(kind,label){
+  function reserve(kind,label,resuming=false){
     const control=button(label,async()=>{
       const mounted=()=>currentDialog==='jungle-tickets' && panelBody.contains(control) &&
         (panel.open || touchDeck?.pageId==='plate-jungle-tickets');
@@ -1696,7 +1696,7 @@ function buildJungleTickets(present){
       try{
         await jungle.prepare(kind);
         if(!mounted() || !canBookJungle(game.getState()))return;
-        const booked=jungle.request(kind);
+        const booked=resuming?(jungle.resume() && jungle.ticket):jungle.request(kind);
         if(!booked){buildJungleTickets(openDialog);return;}
         closeDialog();
         toast(ticketLine(booked));
@@ -1704,14 +1704,24 @@ function buildJungleTickets(present){
         if(mounted())toast(kind==='race'?'Race field unavailable.':'Peaks unavailable.');
       }finally{pending=false;}
     });
+    // Use fully visible keys on both default boards. keyLayout gives a
+    // saved binding precedence, even for a deliberately offscreen key.
+    control.dataset.ticketKey=({race:'KeyU',advance:'KeyI',spectator:'KeyO'})[kind];
     choices.push(control);
   }
-  if(ticket?.phase!=='reserved' && ticket?.phase!=='racing'){
+  if(jungle.blocked)notes.push('Saved race unavailable. The original file is unchanged.');
+  else if(jungle.pendingResume){
+    const place=ticket.kind==='race'?'Level One · Block '+ticket.number:
+      ticket.kind==='advance'?'Level Two · Peaks':'Level Two · Spectator';
+    reserve(ticket.kind,'Resume '+place,true);
+  }else if(ticket?.phase!=='reserved' && ticket?.phase!=='racing'){
     if(globs)reserve('race','Level One · 1 Glob');
     if(claims)reserve('advance','Level Two · Use pass');
     reserve('spectator','Level Two · Spectator');
   }
-  choices.push(button('Back to World destinations',openWorld),button('Back to play',closeDialog));
+  const back=button('Back to World destinations',openWorld),play=button('Back to play',closeDialog);
+  back.dataset.ticketKey='KeyP';play.dataset.ticketKey='KeyL';
+  choices.push(back,play);
   present('jungle-tickets','Race tickets',...notes.map(note=>tex('p',note)),list(...choices));
 }
 function openLinkPlates(selectedId) {
@@ -3366,10 +3376,20 @@ function drawTurnControls(turn,state) {
   controls.addEventListener('keydown',event=>event.stopPropagation());
   turnNotice.append(controls);
 }
+let announcedStart='';
 function updateRaceLine(state,hub) {
   let line='';
   const ticket=state.map.worldFoundation && world.jungle?.active()?world.jungle.ticket:null;
-  if(ticket?.phase==='reserved')line=ticketLine(ticket);
+  // The command board hides the location panel. Use the existing status
+  // output for the real simulation countdown, once per displayed second.
+  const countdown=ticket?.phase==='reserved'?ticketLine(ticket):'';
+  const shown=(integrated || commandBoard) && statusVisible?countdown:'';
+  if(shown!==announcedStart){
+    if(shown)toast(shown);
+    else if($('toast').textContent===announcedStart)$('toast').classList.remove('visible');
+    announcedStart=shown;
+  }
+  if(countdown)line=countdown;
   else if(world.jungle?.watching)line='Level Two · Spectator';
   else if(state.ratRaceActive && !state.race && ticket)line=ticketLine(ticket);
   else if(hub && spiralPortals.active){
@@ -4206,6 +4226,12 @@ await game.prepareCourt();
 // A playback asset failure must leave free traversal and the original save available.
 if(world.jungle)void world.jungle.prepare().catch(()=>{});
 game.start(startup);
+if(!program && world.jungle){
+  try{world.openJungleDevice(window.localStorage);}catch{toast('Local race storage unavailable.');}
+  const keepRace=()=>world.jungle.persist();
+  window.addEventListener('pagehide',keepRace);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)keepRace();});
+}
 if(stageEntry && world.jungle?.active())game.setRatRaceActive(true);
 if(stageEntry && preferences.device)game.selectDevice(preferences.device,false);
 function savedLocalPlayer(){
@@ -4216,7 +4242,12 @@ let rememberLocalPlayer=false;
 if(sandbox)demoSave.start(sandbox,()=>{
   // The title and cabinet joins must leave a previously parked save intact.
   if(!shellActive() || !world.canCapture() || game.archiveDependency || world.recorder.frozen || reviveActive() || isHollowSoul() || raceSpectator)return;
-  if(!rememberLocalPlayer && game.playerSavePositionKey()===entrancePosition)return;
+  if(world.jungle?.pendingResume || world.jungle?.blocked)return;
+  if(!rememberLocalPlayer){
+    if(game.playerSavePositionKey()===entrancePosition)return;
+    const prior=savedLocalPlayer()?.sharedPlate?.jungleSchedule?.ticket;
+    if(prior && ['reserved','racing'].includes(prior.phase) && !world.jungle?.ticket)return;
+  }
   rememberLocalPlayer=true;
   const snapshot=world.capture({portable:world.savedEnvironment,asText:true});
   if(snapshot)demoSave.retainPlayer(snapshot);

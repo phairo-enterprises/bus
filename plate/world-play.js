@@ -1155,7 +1155,12 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     const view=basis(local.mapId,local.arrival);
     return view ? Math.atan2(view.rightZ,-view.rightX) : Math.atan2(local.actor.lookX,local.actor.lookZ);
   }
-  function capture({includePins=false,portable=true,asText=false}={}) {
+  function openJungleDevice(storage){
+    // Race checkpoints do not replace or duplicate the World's full
+    // movement archive. Explicit World saves retain the complete history.
+    jungle?.openDevice(storage,()=>capture({portable:false,raceOnly:true}),restore,practice.restoreHouse);
+  }
+  function capture({includePins=false,portable=true,asText=false,raceOnly=false}={}) {
     if (!canCapture()) return null;
     if(portable && game.archiveDependency)
       throw Error('Archive visit '+game.archiveDependency+' cannot be bundled. Return to the courtyard before saving.');
@@ -1189,7 +1194,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     movementHistory.expire(tick);
     const snapshot={...prior,format:prior?.format ?? 'wf-plate-scene-1',app,session,
       camera:{...prior?.camera,x:pose.x/1000,z:pose.z/1000,yawUnits,lookPitch:local.actor.lookPitch??0,lookRoll:local.actor.lookRoll??0},cameraYaw:yaw,
-      sharedPlate:{...prior?.sharedPlate,nativeRecording:asText?undefined:movementHistory.save(),recorderThroughTick:prior?.sharedPlate?.recorderThroughTick ?? (prior?.format==='wf-local-scene-1'?oldSession.tick:null),
+      sharedPlate:{...prior?.sharedPlate,nativeRecording:asText || raceOnly?undefined:movementHistory.save(),recorderThroughTick:prior?.sharedPlate?.recorderThroughTick ?? (prior?.format==='wf-local-scene-1'?oldSession.tick:null),
         ...(recorderEnd ? {recorderEnd} : {}),...(recorderRoom ? {recorderRoom} : {})}};
     const registeredRace=room==='world' && !activePlate && game.captureRegisteredRace?.();
     if(registeredRace)snapshot.sharedPlate.registeredRace=registeredRace;
@@ -1394,7 +1399,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     newsReaders:()=>localPlateMode()&&!seat.state().holdScene?news.readers():readSharedNews(),
     speak,chatLog:()=>transcript.log(chatScope()),chatVersion:()=>chatScope()+'/'+transcript.version(),
     recorder,rehearsals,join,leave,waitRooms,disconnect:seat.leave,continueLocally:seat.continueLocally,restore,capture,canCapture,live,input,analog,clear,tick,drives,go,action,interact,nearby,beginDemo,takeOver,view,
-    configureLocalConnection,strawmanRoom,scopePeers,jungle,
+    configureLocalConnection,strawmanRoom,scopePeers,jungle,openJungleDevice,
     get localConnection(){
       const local=state();
       return {link,rate:requestedRate,load:destinationLoad,...sceneConditions(local.map,local.actor)};
