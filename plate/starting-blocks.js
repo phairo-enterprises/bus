@@ -1,4 +1,4 @@
-import {arcadeColors} from './arcade-palette.js';
+import {arcadeColors,enclosureOpacity,tesseractLook} from './arcade-palette.js';
 import {locusNumberGeometry} from './locus-number-geometry.js';
 
 // Permanent survey fixtures. The actor's standing point includes body clearance
@@ -22,9 +22,10 @@ export function mountStartingBlocks(T,stage,own,seats){
     right.crossVectors(ahead,up).normalize();
     ahead.crossVectors(up,right);
     const halfX=seat.width/2,halfY=seat.depth/2;
-    // The court's existing 1.5-unit divider height and two facet shades.
-    // Both edges meet the actual support. No cap spans the inside of the rim.
-    const rise=1.5,lip=2*rise;
+    // Keep the rim level with the number so the near edge cannot hide the
+    // strokes at grazing angles. The ground stays open inside the divider.
+    const rise=.35,lip=3;
+    ink.setHex(arcadeColors.wire);
     function ring(inset,height,light){
       const x=halfX-inset,y=halfY-inset;
       vertex(-x,-y,height,light);vertex(x,-y,height,light);
@@ -44,9 +45,10 @@ export function mountStartingBlocks(T,stage,own,seats){
     // across equally sized places, including the single-digit front row.
     const cell=Math.min((seat.width-2*lip)/19,(seat.depth-2*lip)/9);
     const number=locusNumberGeometry(seat.number),offset=positions.length/3;
+    ink.setHex(arcadeColors.cave);
     const halfInk=(number.advance-1/7)/2;
     for(let i=0;i<number.positions.length;i+=2){
-      vertex((number.positions[i]-halfInk)*7*cell,(number.positions[i+1]-.5)*7*cell,.35,1);
+      vertex((number.positions[i]-halfInk)*7*cell,(number.positions[i+1]-.5)*7*cell,rise,1);
     }
     for(const i of number.indices)indices.push(offset+i);
   }
@@ -55,7 +57,8 @@ export function mountStartingBlocks(T,stage,own,seats){
   shape.setAttribute('color',new T.Float32BufferAttribute(colors,3));
   shape.setIndex(indices);
   shape.computeVertexNormals();shape.computeBoundingSphere();
-  const mesh=new T.Mesh(shape,own(new T.MeshBasicMaterial({vertexColors:true})));
+  const mesh=new T.Mesh(shape,own(new T.MeshBasicMaterial({vertexColors:true,transparent:tesseractLook,
+    opacity:tesseractLook?enclosureOpacity:1,depthWrite:!tesseractLook})));
   mesh.name='Starting blocks';
   mesh.userData.staticGround=true;
   stage.add(mesh);

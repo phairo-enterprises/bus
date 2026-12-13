@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
+import {arcadeColors,enclosureOpacity,tesseractLook} from '../plate/arcade-palette.js';
 import {mountStartingBlocks} from '../plate/starting-blocks.js';
 import {registerSurvey,mountRegisteredSurvey} from '../plate/survey-stage.js';
 import {locusNumberGeometry} from '../plate/locus-number-geometry.js';
@@ -23,7 +24,10 @@ test('numbered rims and Locus faces follow every measured plane including the st
   assert.equal(mesh.userData.staticGround,true);
   assert.equal(resources.length,2);
   const {geometry:g,material:m}=mesh;
-  assert.ok(m.depthTest && m.depthWrite && !m.transparent && !m.map && m.vertexColors);
+  assert.ok(m.depthTest && !m.map && m.vertexColors);
+  assert.equal(m.transparent,tesseractLook);
+  assert.equal(m.depthWrite,!tesseractLook);
+  assert.equal(m.opacity,tesseractLook?enclosureOpacity:1);
   assert.equal(m.side,T.FrontSide);
   assert.ok(!g.getAttribute('uv'));
   const xyz=g.getAttribute('position');
@@ -52,9 +56,11 @@ test('numbered rims and Locus faces follow every measured plane including the st
           assert.ok(Math.abs(Math.abs(y)-seat.depth/2)<epsilon);
         }
         if(outer || i>=12)assert.ok(Math.abs(z)<epsilon);
-        else assert.ok(z>0 && z<=1.5+epsilon);
+        else assert.ok(z>0 && Math.abs(z-local(16)[2])<epsilon,'the ridge must stay level with the ink');
       }else{
         assert.ok(z>0 && z<1.5 && Math.abs(z-local(16)[2])<epsilon);
+        const color=new T.Color().fromBufferAttribute(g.getAttribute('color'),offset+i);
+        assert.equal(color.getHex(),arcadeColors.cave);
         const j=(i-16)*2,py=glyph.positions[j+1]-.5;
         const px=glyph.positions[j]-(glyph.advance-1/7)/2;
         cellSize??=y/py;
