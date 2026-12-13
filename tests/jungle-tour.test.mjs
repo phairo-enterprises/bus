@@ -78,3 +78,72 @@ test('an interrupted Demo resumes midjump and takeover keeps the observed positi
   assert.equal(browser.disk.get(oldBot),'preserved bot');
   assert.equal(browser.disk.get(jungleKey),'preserved ticket');
 });
+
+// Closing during a tour must keep the last actual play frame. The observed
+// bot still owns the displayed pose until an explicit takeover.
+for(const mode of ['reserved','racing','spectator','retry'])test('Demo keeps the last playable device checkpoint · '+mode,async t=>{
+  const browser=local();
+  browser.disk.delete(jungleKey);
+  const open=async()=>{
+    const s=session(t,browser,true);
+    s.world.openJungleDevice(browser.localStorage);
+    if(mode!=='spectator')await s.world.jungle.prepare();
+    return s;
+  };
+  const a=await open(),j=a.world.jungle;
+  const ticket=j.request(mode==='spectator'?'spectator':'race');
+  assert.equal(ticket.id,1);
+  if(mode==='racing'){
+    const move=(codes,ticks)=>{
+      for(const code of codes)a.game.press(code);
+      a.game.step(ticks);
+      for(const code of codes)a.game.press(code,false);
+    };
+    move(['left','backward'],196);
+    move(['backward'],440);
+    move(['right','backward'],102);
+    a.game.step(2862);
+    assert.equal(j.ticket.phase,'racing');
+    move(['forward'],46);
+    assert.equal(a.game.captureRegisteredRace().elapsedTicks,46);
+  }else{
+    const ticks=mode==='reserved'?3598:120;
+    a.game.step(ticks);
+    assert.equal(j.ticket.remaining,3600-ticks);
+  }
+  const departure=a.game.captureRegisteredRace(),status=j.status;
+  const write=browser.localStorage.setItem;
+  let attempts=0;
+  browser.localStorage.setItem=(key,value)=>{
+    if(key===jungleKey && ++attempts===1 && mode==='retry')throw Error('One interrupted write.');
+    write(key,value);
+  };
+  a.world.beginDemo();
+  a.game.step(120);
+  const view=a.world.view(a.game.getState());
+  assert.ok(view.demoSource);
+  assert.ok(j.persist());
+  assert.ok(j.persist());
+  assert.equal(attempts,mode==='retry'?2:1);
+  const prior=browser.disk.get(jungleKey);
+  assert.deepEqual(JSON.parse(prior).scene.sharedPlate.registeredRace,departure);
+  const b=await open(),loaded=b.world.jungle;
+  assert.ok(loaded.pendingResume);
+  b.world.beginDemo();
+  b.game.step(20);
+  b.world.view(b.game.getState());
+  assert.ok(loaded.persist());
+  b.world.takeOver();
+  assert.equal(browser.disk.get(jungleKey),prior);
+  assert.ok(loaded.resume());
+  assert.deepEqual(loaded.status,status);
+  // The reopened World owns a new absolute motion clock. The saved body
+  // and the elapsed race clock still belong to the departure frame.
+  const normalized=r=>({...r,body:{dashDescending:false,...r.body}});
+  const expected=normalized(departure);
+  expected.body.logicTick=b.game.getState().tick;
+  assert.deepEqual(normalized(b.game.captureRegisteredRace()),expected);
+  b.game.step(1);
+  if(mode==='racing')assert.equal(b.game.captureRegisteredRace().elapsedTicks,47);
+  else assert.equal(loaded.ticket.remaining,status.ticket.remaining-1);
+});
