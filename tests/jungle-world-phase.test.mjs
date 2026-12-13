@@ -5,7 +5,7 @@ import {sharedJungleWorld} from '../plate/shared-jungle-world.js';
 import {jungleRace} from '../plate/shared-jungle.js';
 import {RAT_MAPS} from '../plate/rat-maps.js';
 import {cabinetExhibit,exhibitGate,setExhibitDestination} from '../plate/cabinet-exhibit.js';
-import {jungleKey} from '../plate/jungle-device.js';
+import {jungleKey,peaksReceiptKey} from '../plate/jungle-device.js';
 import {createWorldPlay} from '../plate/world-play.js';
 import {parseSceneSnapshot} from '../world/scene-snapshots.js';
 import {crossSection} from '../plate/survey-support.js';
@@ -292,7 +292,7 @@ for(const [name,ticks,place,coins] of [['direct',18067,1,75],['optional',29226,1
 
 function file(){
   const data=new Map([['max.local-demo.player-scene.v1','parked scene']]);
-  return {getItem:key=>data.get(key)??null,setItem:(key,value)=>data.set(key,value),data};
+  return {getItem:key=>data.get(key)??null,setItem:(key,value)=>data.set(key,value),removeItem:key=>data.delete(key),data};
 }
 function restoredCourt(t,storage){
   const {game,raceRecords,finishes}=start(t),alerts=[];
@@ -489,7 +489,60 @@ test('no silent replacement of a malformed race, stale tab or refused write',t=>
   assert.equal(again.world.jungle.request('race'),false);
 });
 
-for(const interruption of ['once','ongoing','concurrent'])test('confirmed World save after a refused forfeit · '+interruption,t=>{
+for(const phase of ['forfeit','finished'])test('a refused Jungle result survives immediate restart · '+phase,async t=>{
+  const storage=file(),set=storage.setItem;
+  const {game,world}=restoredCourt(t,storage);
+  const j=world.jungle;
+  await j.prepare();
+  const paid=j.request('race');
+  if(phase==='finished')drive(game,[...approach,['',2713]]);
+  const earlier=storage.getItem(jungleKey);
+  const stale=restoredCourt(t,storage);
+  storage.setItem=(key,value)=>{
+    if(key!==jungleKey)return set(key,value);
+    if(phase==='forfeit')throw new DOMException('Full','QuotaExceededError');
+    // A silently dropped terminal write has the same recovery requirements.
+  };
+  if(phase==='finished')drive(game,inputs.direct);
+  else game.step(paid.remaining);
+  const terminal=j.status;
+  assert.equal(terminal.ticket.phase,phase);
+  assert.equal(terminal.ticket.id,paid.id);
+  assert.equal(storage.getItem(jungleKey),earlier);
+  assert.equal(storage.getItem('max.local-demo.player-scene.v1'),'parked scene');
+  storage.setItem=set;
+  // No player save or pagehide callback before the next opening.
+  const fresh=restoredCourt(t,storage);
+  const copy=fresh.world.jungle;
+  assert.equal(copy.blocked,false);
+  assert.equal(copy.pendingResume,false);
+  assert.deepEqual(copy.status,terminal);
+  assert.equal(copy.resume(),false);
+  const contents=[...storage.data];
+  assert.equal(stale.world.jungle.resume(),false);
+  assert.deepEqual([...storage.data],contents);
+  if(phase==='finished'){
+    assert.equal(copy.status.globs,75);
+    assert.equal(copy.status.claims,1);
+    assert.equal(copy.status.ticket.ticks,18067);
+    assert.equal(fresh.world.capture({portable:false}).app.houseOwner,'Local player');
+    await copy.prepare('advance');
+    assert.equal(copy.request('advance').id,paid.id+1);
+    fresh.game.step(3600);
+    assert.equal(copy.status.banked,75);
+    assert.equal(copy.status.claims,0);
+  }else{
+    const next=copy.request('race');
+    assert.equal(next.id,paid.id+1);
+    assert.equal(next.free,true);
+    assert.equal(copy.status.globs,0);
+  }
+  assert.equal(storage.getItem(peaksReceiptKey),null);
+  const again=restoredCourt(t,storage).world.jungle;
+  assert.deepEqual(again.status,copy.status);
+});
+
+for(const interruption of ['once','ongoing','concurrent','concurrent with receipt'])test('confirmed World save after a refused forfeit · '+interruption,t=>{
   const storage=file(),set=storage.setItem;
   const {game,world,alerts}=restoredCourt(t,storage);
   const j=world.jungle;
@@ -497,6 +550,9 @@ for(const interruption of ['once','ongoing','concurrent'])test('confirmed World 
   const booked=storage.getItem(jungleKey);
   let attempts=0;
   storage.setItem=(key,text)=>{
+    // If both writes failed, the second window can still reach the old
+    // reservation. A confirmed receipt closes that window of reuse.
+    if(key===peaksReceiptKey && interruption==='concurrent')throw new DOMException('No room','QuotaExceededError');
     if(key===jungleKey && (++attempts===1 || interruption==='ongoing'))
       throw new DOMException('No room','QuotaExceededError');
     set(key,text);
@@ -512,6 +568,14 @@ for(const interruption of ['once','ongoing','concurrent'])test('confirmed World 
     assert.ok(b.world.jungle.resume());
     b.game.step(120);
     assert.ok(b.world.jungle.persist());
+  }else if(interruption==='concurrent with receipt'){
+    const b=restoredCourt(t,storage);
+    assert.equal(b.world.jungle.resume(),false);
+    assert.equal(b.world.jungle.ticket.phase,'forfeit');
+    const next=b.world.jungle.request('race');
+    assert.ok(next.free);
+    assert.equal(next.id,2);
+    assert.equal(storage.getItem(peaksReceiptKey),null);
   }
   const prior=storage.getItem(jungleKey);
   j.afterPlayerSave();
@@ -524,6 +588,10 @@ for(const interruption of ['once','ongoing','concurrent'])test('confirmed World 
     assert.deepEqual(b.world.jungle.status,j.status);
     assert.equal(b.world.jungle.request('race').id,2);
     assert.equal(b.world.jungle.status.globs,0);
+  }else if(interruption==='concurrent with receipt'){
+    assert.equal(storage.getItem(jungleKey),prior);
+    assert.equal(JSON.parse(prior).schedule.ticket.id,2);
+    assert.equal(attempts,3);
   }else{
     assert.equal(storage.getItem(jungleKey),prior);
     assert.equal(JSON.parse(prior).schedule.ticket.remaining,interruption==='concurrent'?3480:3600);

@@ -88,6 +88,45 @@ test('a failed ordinary reservation cannot create an alternate receipt',()=>{
   assert.equal(files.size,0);
 });
 
+test('a Jungle receipt closes the original reservation even after a missed racing write',()=>{
+  const {files,storage}=device(),original=storage.setItem;
+  const gate=jungleDevice(storage),s=createJungleSchedule(course);
+  const paid=s.request('race'),reservation=s.snapshot();
+  gate.write(reservation,{session:{tick:17}});
+  const racing={...reservation,ticket:{...paid,phase:'racing',remaining:0}};
+  const run=createJungleSchedule({...course,checkpoints:[{requiredCoins:75}],coins:[{value:75}]},racing);
+  run.finish({ticks:18067,gateIndex:1,coins:75,entries:100,order:['jungle-2',player]});
+  const result=run.snapshot();
+  assert.equal(result.globs,125);
+  assert.equal(result.claims,0);
+  storage.setItem=(key,value)=>{if(key!==jungleKey)original(key,value);};
+  assert.throws(()=>gate.write(racing,{session:{tick:3617}}),/could not be saved/);
+  assert.equal(files.has(peaksReceiptKey),false);
+  gate.write(result);
+  assert.equal(gate.pendingResult,true);
+  assert.deepEqual(jungleDevice(storage).saved.schedule,result);
+  const raw=files.get(peaksReceiptKey),receipt=JSON.parse(raw);
+  for(const change of [
+    a=>a.ticket.number++,a=>a.ticket.owner='jungle-2',a=>a.ticket.defender='jungle-3',
+    a=>a.ticket.free=true,a=>a.ticket.absent=true,a=>a.ticket.remaining++,
+    a=>a.globs++,a=>a.banked++,a=>a.claims++,a=>a.ticket.coins++,a=>a.ticket.extra++,
+    a=>a.ticket.full=false,a=>a.ticket.place=1,a=>a.peaks={winner:player}
+  ]){
+    const changed=structuredClone(result);
+    change(changed);
+    files.set(peaksReceiptKey,JSON.stringify({...receipt,after:JSON.stringify({version:1,schedule:changed})}));
+    const prior=Array.from(files);
+    assert.throws(()=>jungleDevice(storage),/does not match/);
+    assert.deepEqual(Array.from(files),prior);
+  }
+  storage.setItem=original;
+  files.set(peaksReceiptKey,raw);
+  gate.write(result);
+  assert.equal(gate.pendingResult,false);
+  assert.equal(files.has(peaksReceiptKey),false);
+  assert.deepEqual(jungleDevice(storage).saved.schedule,result);
+});
+
 test('a local demo checkpoint carries a matching pending result, never an orphan',async()=>{
   const {browser,files,result}=refused();
   let stored={revision:'0',checkpoint:''};
