@@ -4303,7 +4303,8 @@ function syncDisplayLoadout(){
     if(!extra){
       const dock=observationMap.parentElement;
       while(dock.children.length>1)dock.lastElementChild.remove();
-      ObservationMap.hide(observationMap);
+      // A fresh pin selector starts numbering revisions from the beginning.
+      ObservationMap.hide(observationMap,true);
       root.dataset.viewLayout='cinematic';
       const ownsMapPage=id=>/^(?:(?:plate-)?minimap(?:-|$)|observation-map-size$)/.test(id??'');
       if(shellActive()){

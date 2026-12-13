@@ -18,10 +18,8 @@ function castsShadow(part) {
     m.depthWrite && !m.alphaMap && !m.alphaTest;
 }
 
-function outputPoint({wx, wy, wz, u, v}) {
-  const point = {x:wx, y:wy, z:wz};
-  if (u !== undefined) Object.assign(point, {u, v});
-  return point;
+function outputPoint({wx:x, wy:y, wz:z, u, v}) {
+  return u===undefined?{x,y,z}:{x,y,z,u,v};
 }
 
 // World-space component tests reject enclosed-model features beyond this

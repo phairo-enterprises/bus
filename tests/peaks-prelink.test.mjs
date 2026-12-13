@@ -240,15 +240,27 @@ test('a failed platform or wire link releases borrowed references without droppi
   assert.equal(display().programs[0],runner);
 });
 
-// Limit the opt-in bridge to a single reversible addition to upstream Three.js.
+// Two disjoint, independently removable MAX extensions inside original r128.
 test('the r128 bridge preserves the complete licensed upstream bundle',async()=>{
   const {readFile}=await import('node:fs/promises');
   const {createHash}=await import('node:crypto');
   const raw=await readFile(new URL('../vendor/three-r128.min.js',import.meta.url),'utf8');
-  const start='\n/* MAX r128 extension.',end='/* End MAX r128 extension. */\n';
-  const a=raw.indexOf(start),b=raw.indexOf(end);
-  assert.ok(a>0 && b>a && raw.indexOf(start,a+1)===-1 && raw.indexOf(end,b+1)===-1);
-  const original=raw.slice(0,a)+raw.slice(b+end.length);
+  const blocks=[
+    ['/* MAX r128 fixed floor planes.', '/* End MAX r128 fixed floor planes. */', 'this.uniform=l,this.numPlanes=0'],
+    ['/* MAX r128 extension.', '/* End MAX r128 extension. */', 'this.compile=function']
+  ];
+  let original='',cursor=0;
+  for(const [start,end,next] of blocks){
+    const a=raw.indexOf(start),b=raw.indexOf(end),after=b+end.length;
+    assert.ok(a>cursor && b>a+start.length && after<raw.length);
+    assert.equal(raw.lastIndexOf(start),a);
+    assert.equal(raw.lastIndexOf(end),b);
+    assert.equal(raw[a-1],'\n');
+    assert.ok(raw.startsWith('\n'+next,after));
+    original+=raw.slice(cursor,a-1);
+    cursor=after+1;
+  }
+  original+=raw.slice(cursor);
   assert.equal(createHash('sha256').update(original).digest('hex'),
     '9274bbcec8d96168626c732b5d31c775aa8cfb7eaa0599bec0c175908a2c1ce2');
 });
@@ -459,4 +471,141 @@ for(const disposition of ['ready','missing','throw'])test('one Demo clip retains
   assert.equal(live().length,disposition==='ready'?8:0);
   leave();
   assert.ok(gl.programs.every(p=>p.deleted));
+});
+
+test('r128 title lines reuse the matching basic program before, during and after desktop lighting',async t=>{
+  const {readFile}=await import('node:fs/promises');
+  const {createDesktopImmersion}=await import('../plate/desktop-immersion.js');
+  const source=await readFile(new URL('../cave-controls.js',import.meta.url),'utf8');
+  const start='scene.add(cave);';
+  const shapes=new Function('THREE',source.slice(source.indexOf(start)+start.length,source.indexOf('const shapeCatalog ='))+
+    '\nreturn [createCube(),createSphere(),createPyramid(),createHypercube()];');
+  const lines=parts=>parts.flatMap(p=>p.children).filter(o=>o.isLineSegments);
+  const untested=shapes({...T,REVISION:'future'}),original=new T.LineBasicMaterial();
+  for(const {material} of lines(untested)){
+    assert.equal(material.combine,original.combine);
+    assert.equal(material.skinning,original.skinning);
+  }
+  const {renderer,gl,canvas}=fixture(t);
+  const camera=new T.PerspectiveCamera(75,16/9,.1,1000),scene=new T.Scene(),parts=shapes(T);
+  camera.position.z=5;
+  scene.add(camera,...parts);
+  const wires=lines(parts).map(o=>o.material);
+  assert.equal(new Set(wires).size,3);
+  assert.ok(wires.every(m=>m.isLineBasicMaterial && m.transparent && m.opacity===.5 && m.userData.baseOpacity===.5));
+  Object.assign(canvas,{width:1280,height:720,dataset:{}});
+  const target={drawingBufferWidth:1280,drawingBufferHeight:720,MAX_SAMPLES:1,MAX_RENDERBUFFER_SIZE:2,
+    getParameter:k=>k===1?4:4096,FRAMEBUFFER_COMPLETE:3,checkFramebufferStatus:()=>3};
+  // The desktop pass selects the real material hooks. Compile without drawing.
+  const pass=createDesktopImmersion(T,{domElement:canvas,capabilities:renderer.capabilities,getContext:()=>target,
+    getClearAlpha:()=>1,getClearColor(){},setClearColor(){},setRenderTarget(){},render(){}},camera,parts,0);
+  try{
+    renderer.compile(scene,camera);
+    assert.equal(gl.programs.length,1);
+    assert.equal(pass.resize(1280,720,1),true);
+    assert.equal(pass.draw(scene,{visible:false},1/60),true);
+    renderer.compile(scene,camera);
+    assert.equal(gl.programs.length,2);
+    assert.match(gl.programs[1].sources[1],/length\(eyePoint\)/);
+    pass.fallback('test');
+    renderer.compile(scene,camera);
+    assert.equal(gl.programs.length,2);
+  }finally{
+    scene.traverse(o=>{o.geometry?.dispose();o.material?.dispose();});
+  }
+});
+
+import {createAvatarEyeMesh} from '../plate/gravy-avatar.js';
+import {createMarbleMotion} from '../plate/marble-motion.js';
+
+function firstSurfaceSet(t,finish='spiral'){
+  const f=setupPrograms(t),{renderer,camera,near,depth,volume,gl}=f;
+  const stencil=finish==='spiral' || finish==='glass';
+  gl.getContextAttributes=()=>({alpha:true,depth:true,stencil});
+  gl.DEPTH_BITS=0x0d56;
+  const param=gl.getParameter.bind(gl);
+  gl.getParameter=k=>k===gl.DEPTH_BITS?24:param(k);
+  const outline=createGeometryOutline(T,renderer,()=>{});
+  const owned=[],eye=createAvatarEyeMesh(T,x=>{owned.push(x);return x;});
+  const actor=createMarbleMotion(finish)(null,{});
+  const deck=new T.MeshBasicMaterial({depthWrite:false,toneMapped:false});
+  const original=eye.mesh.material.customProgramCacheKey(),pose=eye.mesh.position.clone();
+  const prepare=add=>{
+    add(eye.sampleMaterial(actor));
+    add(near.compositeMaterial(),volume.environment.planes);
+    add(outline.outlineMaterial());
+    add(depth.plainWriter(T.DoubleSide));add(depth.plainWriter());
+    add(deck.clone());
+  };
+  function checkEye(){
+    assert.equal(eye.mesh.material.customProgramCacheKey(),original);
+    assert.deepEqual(eye.mesh.position,pose);
+  }
+  const empty=new T.BufferGeometry();
+  empty.setAttribute('position',new T.Float32BufferAttribute([],3));
+  function submit(material,planes=[]){
+    const scene=new T.Scene(),mesh=new T.Mesh(empty,material);
+    mesh.frustumCulled=false;scene.add(mesh);
+    const prior=renderer.clippingPlanes;
+    renderer.clippingPlanes=planes;
+    try{renderer.render(scene,camera);}finally{renderer.clippingPlanes=prior;}
+    assert.equal(renderer.info.render.calls,0);
+    return renderer.properties.get(material).currentProgram;
+  }
+  function visible(){
+    eye.update(actor,new T.Vector3(),.5,1,camera);
+    const composite=near.compositeMaterial(),ink=outline.outlineMaterial();
+    const front=depth.plainWriter(),both=depth.plainWriter(T.DoubleSide);
+    owned.push(composite,ink,front,both);
+    return [submit(eye.mesh.material),submit(composite,volume.environment.planes),submit(ink),
+      submit(both),submit(front),submit(deck)];
+  }
+  function clear(){
+    for(const item of owned.splice(0))item.dispose();
+    empty.dispose();deck.dispose();outline.dispose();
+  }
+  return {...f,prepare,checkEye,visible,clear};
+}
+
+for(const finish of ['spiral','crystal','glass',null])test('opening display reuses six independent links for '+finish,t=>{
+  const {gl,camera,renderer,live,programs,paint,prepare,checkEye,visible,clear,submitted,disposed}=firstSurfaceSet(t,finish);
+  const planes=renderer.clippingPlanes;
+  programs.start(camera,prepare);programs.start(camera,prepare);
+  assert.equal(renderer.clippingPlanes,planes);assert.equal(gl.programs.length,17);
+  assert.equal(gl.uses,0);assert.deepEqual(disposed.slice(-6),submitted.slice(-6));
+  assert.equal(live().length,0);checkEye();paint();checkEye();
+  assert.equal(live().length,17);
+  const actual=visible();
+  assert.equal(gl.programs.length,17);
+  assert.equal(new Set(actual).size,6);
+  assert.ok(actual.every(p=>p.usedTimes===2 && live().includes(p)));
+  programs.finishDisplay();programs.finishDisplay();
+  assert.ok(actual.every(p=>p.usedTimes===1 && live().includes(p)));
+  programs.dispose();assert.equal(live().length,6);
+  clear();assert.equal(live().length,0);
+});
+
+for(const kind of ['unsupported','cancelled','partial','interrupted','failed'])test('first display preserves the ordinary viewport after '+kind+' preparation',t=>{
+  const {gl,camera,renderer,live,programs,volume,paint,prepare,checkEye,visible,clear,submitted,disposed}=firstSurfaceSet(t);
+  const planes=renderer.clippingPlanes,request=renderer.prelinkClipped;
+  const warnings=t.mock.method(console,'warn',()=>{});
+  if(kind==='unsupported')gl.extension=false;
+  if(kind==='interrupted')renderer.prelinkClipped=(sample,lens)=>{
+    if(renderer.clippingPlanes===volume.environment.planes)throw Error('test composite failure');
+    return request(sample,lens);
+  };
+  programs.start(camera,prepare);
+  assert.equal(renderer.clippingPlanes,planes);assert.deepEqual(disposed.slice().sort(),submitted.slice().sort());checkEye();
+  if(kind==='unsupported')assert.equal(submitted.length,0);
+  if(kind==='failed')gl.programs.at(-3).failed=true;
+  if(kind==='partial'){
+    gl.finishLinks();gl.programs.at(-2).done=false;programs.poll();
+    assert.equal(live().length,16);
+  }else if(kind!=='cancelled')paint();
+  programs.finishDisplay();paint();
+  assert.equal(warnings.mock.callCount(),kind==='interrupted'||kind==='failed'?1:0);
+  assert.equal(live().length,kind==='unsupported'?0:11);
+  assert.equal(renderer.clippingPlanes,planes);checkEye();programs.dispose();
+  assert.equal(live().length,0);assert.ok(gl.programs.every(p=>p.deleted));
+  assert.equal(visible().length,6);clear();
 });

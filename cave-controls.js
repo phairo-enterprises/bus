@@ -65,8 +65,6 @@ const scene = new THREE.Scene();
         let frame = null;
         let entrance = null;
         
-        renderer.setPixelRatio(window.devicePixelRatio);
-        renderer.setSize(window.innerWidth, window.innerHeight);
         // The existing shell owns the one canvas.
         camera.rotation.order = 'YXZ';
 
@@ -139,14 +137,25 @@ const scene = new THREE.Scene();
         const cave = new THREE.Mesh(caveGeometry, caveMaterial);
         scene.add(cave);
         
+        function artifactLineMaterial() {
+            const material = new THREE.LineBasicMaterial({ color: 0xFFFFFF, transparent: true, opacity: 0.5 });
+            // r128 keys the same basic shader differently for these untextured
+            // lines and meshes. Match the two unused mesh defaults.
+            if (THREE.REVISION === '128') {
+                material.combine = THREE.MultiplyOperation;
+                material.skinning = false;
+            }
+            material.userData.baseOpacity = 0.5;
+            return material;
+        }
+
         function createCube() {
             const group = new THREE.Group();
             const material = new THREE.MeshBasicMaterial({ color: 0xFF0000, transparent: true, opacity: 0.1, depthWrite: false });
             material.userData.baseOpacity = 0.1;
             const body = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), material);
             group.add(body);
-            const wireframe = new THREE.LineSegments(new THREE.EdgesGeometry(body.geometry), new THREE.LineBasicMaterial({ color: 0xFFFFFF, transparent: true, opacity: 0.5 }));
-            wireframe.material.userData.baseOpacity = 0.5;
+            const wireframe = new THREE.LineSegments(new THREE.EdgesGeometry(body.geometry), artifactLineMaterial());
             group.add(wireframe);
             return group;
         }
@@ -166,8 +175,7 @@ const scene = new THREE.Scene();
             material.userData.baseOpacity = 0.1;
             const body = new THREE.Mesh(new THREE.ConeGeometry(1.5, 2.5, 4), material);
             group.add(body);
-            const wireframe = new THREE.LineSegments(new THREE.EdgesGeometry(body.geometry), new THREE.LineBasicMaterial({ color: 0xFFFFFF, transparent: true, opacity: 0.5 }));
-            wireframe.material.userData.baseOpacity = 0.5;
+            const wireframe = new THREE.LineSegments(new THREE.EdgesGeometry(body.geometry), artifactLineMaterial());
             group.add(wireframe);
             return group;
         }
@@ -199,9 +207,7 @@ const scene = new THREE.Scene();
             }
             const geometry = new THREE.BufferGeometry().setFromPoints(projectedVertices);
             geometry.setIndex(edges);
-            const material = new THREE.LineBasicMaterial({ color: 0xFFFFFF, transparent: true, opacity: 0.5 });
-            material.userData.baseOpacity = 0.5;
-            const hypercube = new THREE.LineSegments(geometry, material);
+            const hypercube = new THREE.LineSegments(geometry, artifactLineMaterial());
             const invisibleBodyMaterial = new THREE.MeshBasicMaterial({ visible: false });
             invisibleBodyMaterial.userData = { baseOpacity: 0.0 };
             const invisibleBody = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), invisibleBodyMaterial);

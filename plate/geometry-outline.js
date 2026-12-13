@@ -71,6 +71,19 @@ export function createGeometryOutline(T,renderer,submit){
     radius:{value:1},nearOverFar:{value:1},focal:{value:1},stroke:{value:new T.Vector2()}
   };
   let target,triangle;
+  function outlineMaterial(){
+    return new T.ShaderMaterial({
+      uniforms,toneMapped:false,depthTest:!copy,depthWrite:!copy,
+      // Multiply destination RGB only. Preserve the exact alpha of every
+      // aperture and retain the original antialiased color in place.
+      transparent:copy,blending:copy?T.CustomBlending:T.NoBlending,
+      blendSrc:T.ZeroFactor,blendDst:T.OneMinusSrcAlphaFactor,
+      blendSrcAlpha:T.ZeroFactor,blendDstAlpha:T.OneFactor,
+      depthFunc:T.AlwaysDepth,extensions:{fragDepth:!copy},
+      vertexShader:'void main(){gl_Position=vec4(position,1.);}',
+      fragmentShader:fragment(renderer.capabilities.precision??'highp',!copy)
+    });
+  }
   function prepare(width,height){
     if(target){target.setSize(width,height);return;}
     const depthTexture=new T.DepthTexture(width,height,T.UnsignedIntType);
@@ -86,17 +99,7 @@ export function createGeometryOutline(T,renderer,submit){
     target.texture.encoding=renderer.outputEncoding;
     if(!copy)uniforms.colors.value=target.texture;
     uniforms.depths.value=depthTexture;
-    const material=new T.ShaderMaterial({
-      uniforms,toneMapped:false,depthTest:!copy,depthWrite:!copy,
-      // Multiply destination RGB only. Preserve the exact alpha of every
-      // aperture and retain the original antialiased color in place.
-      transparent:copy,blending:copy?T.CustomBlending:T.NoBlending,
-      blendSrc:T.ZeroFactor,blendDst:T.OneMinusSrcAlphaFactor,
-      blendSrcAlpha:T.ZeroFactor,blendDstAlpha:T.OneFactor,
-      depthFunc:T.AlwaysDepth,extensions:{fragDepth:!copy},
-      vertexShader:'void main(){gl_Position=vec4(position,1.);}',
-      fragmentShader:fragment(renderer.capabilities.precision??'highp',!copy)
-    });
+    const material=outlineMaterial();
     const geometry=new T.BufferGeometry();
     geometry.setAttribute('position',new T.Float32BufferAttribute([-1,-1,0,3,-1,0,-1,3,0],3));
     triangle=new T.Mesh(geometry,material);triangle.frustumCulled=false;view.add(triangle);
@@ -149,5 +152,5 @@ export function createGeometryOutline(T,renderer,submit){
     mesh.geometry.setAttribute('markY',new T.BufferAttribute(data.y,4));
     bindMarks(mesh.material);
   }
-  return {draw,dispose,startingMarks,bindMarks,allocations(visit){visit.target('targets',target,4,copy?1:4);visit.tree(view);}};
+  return {draw,dispose,startingMarks,bindMarks,outlineMaterial,allocations(visit){visit.target('targets',target,4,copy?1:4);visit.tree(view);}};
 }
