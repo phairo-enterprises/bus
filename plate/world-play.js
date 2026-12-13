@@ -31,6 +31,7 @@ import {localJungleSession} from './jungle-session.js';
 import {NEWSROOM_TABLE} from './starting-district.js';
 import {plateFloorAt} from './tectonic-plates.js?v=void-20261202-1';
 import {captureSceneDependencies,resolveSceneDependencies} from './scene-dependencies.js';
+import {registeredSaveContact} from './registered-save-contact.js';
 
 const hub='backup-strats';
 const cardinal={left:'west',right:'east',forward:'north',backward:'south',jump:'wait'};
@@ -1126,7 +1127,10 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     // Rebuild a supporting grade inside that cell after terrain is present.
     // An authored relocation already has exact plate coordinates.
     const restored=resumedCut?.arrival??{...(resumedRace?.position??mapPose('world',outer)),grounded:outer.grounded,inVoid:outer.inVoid};
-    game.placeActor(restored,{arrival:true,wireMillimetres:!resumedCut && !resumedRace});
+    const wire=!resumedCut && !resumedRace;
+    const contact=wire && room==='world' && !saved?.activeId
+      ? registeredSaveContact(state().map,restored,outer) : null;
+    game.placeActor(contact??restored,{arrival:true,wireMillimetres:wire && !contact});
     resumedSchedule?.();
     resumedRace?.apply();
     snapshotSource=snapshot;
