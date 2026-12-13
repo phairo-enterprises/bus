@@ -16,9 +16,10 @@ const previous='rat-001/super-s9-r6-1';
 const interim='rat-001/super-s9-r7-1';
 const opening='rat-001/super-s9-r8-1';
 const chamberCourse='rat-001/super-s9-r9-1';
-const record='rat-001/super-s9-r10-1';
+const ridgeCourse='rat-001/super-s9-r10-1';
+const record='rat-001/super-s9-r11-1';
 function start(t){
-  const raceRecords=new Map([['rat-001',45],[jungleRace.raceRecordId,65],[previous,2746],[interim,4976],[opening,18954],[chamberCourse,30113]]),finishes=[];
+  const raceRecords=new Map([['rat-001',45],[jungleRace.raceRecordId,65],[previous,2746],[interim,4976],[opening,18954],[chamberCourse,30113],[ridgeCourse,18954]]),finishes=[];
   const game=createPlateGame(null,{maps:[jungleRace,RAT_MAPS[1],RAT_MAPS[2]],raceRecords,
     sharedJungleGround:sharedJungleWorld,onExit:(id,result)=>finishes.push({id,...result}),
     onDevice(device){
@@ -107,6 +108,7 @@ for(const [name,commands] of Object.entries(inputs)){
     assert.equal(raceRecords.get(interim),4976);
     assert.equal(raceRecords.get(opening),18954);
     assert.equal(raceRecords.get(chamberCourse),30113);
+    assert.equal(raceRecords.get(ridgeCourse),18954);
     assert.equal(raceRecords.get('rat-001'),45);
     assert.equal(raceRecords.get(jungleRace.raceRecordId),65);
   });
@@ -129,7 +131,7 @@ test('a descending foot meets the higher measured strip with no snap across open
       if(before){
         assert.equal(surfaces.find(h=>h.top*scale===b.y).id,'s9-basin-04-001');
         const layout=JSON.parse(captureNativeWindow(map,limit,before).layout);
-        assert.equal(layout.surveyRevision,10);
+        assert.equal(layout.surveyRevision,11);
         const replay=(data,reverse=false)=>{
           const scene=nativeGeometry(data,map.id).map,actor=structuredClone(before);
           if(reverse)scene.space.roundSolids.reverse();
@@ -300,8 +302,8 @@ function restoredCourt(t,storage){
   return {game,world,alerts,raceRecords,finishes};
 }
 
-for(const [source,best] of [[opening,18954],[chamberCourse,30113]])
-test(source+' local entry resumes on the R10 grid without changing the original ticket or best',t=>{
+for(const [source,best] of [[opening,18954],[chamberCourse,30113],[ridgeCourse,18954]])
+test(source+' local entry resumes on the R11 grid without changing the original ticket or best',t=>{
   const storage=file(),a=restoredCourt(t,storage);
   a.world.jungle.request('race');
   drive(a.game,[...approach,['',2643],['j',69]]);
@@ -317,7 +319,7 @@ test(source+' local entry resumes on the R10 grid without changing the original 
     assert.equal(storage.getItem(jungleKey),text);
     return b;
   }
-  for(const key of [previous,interim,'rat-001/super-s9-r11-1','rat-002']){
+  for(const key of [previous,interim,'rat-001/super-s9-r12-1','rat-002']){
     const rejected=identify(key);
     assert.ok(rejected.world.jungle.blocked);
     assert.equal(rejected.world.jungle.resume(),false);

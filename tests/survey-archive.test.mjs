@@ -69,7 +69,7 @@ test('the original textured survey stays addressable and verified outside startu
     const texture=new T.Texture();ready(texture);return texture;
   }};
   const terrain=surveyedTerrain();
-  assert.equal(finishData.revision,10);
+  assert.equal(finishData.revision,11);
   assert.equal(finishData.ground,terrain.digest);
   assert.equal(images.length,18);
   for(const group of [stage,copy])mountSurveyFinishes(T,group,own,terrain,loader);
@@ -87,7 +87,7 @@ test('the original textured survey stays addressable and verified outside startu
     assert.equal(copy.children[i].material,mesh.material);
     assert.equal(copy.children[i].geometry,mesh.geometry);
   }
-  assert.equal(faces,48432);
-  // The R10 archive pairs each measured corner with the original texture coordinates.
-  assert.equal(mapping.digest('hex'),'5ae1bedfe5e11d5f1c9c18deb5534c4debada71f2847c4442206b6ae111e0bfe');
+  assert.equal(faces,48576);
+  // The R11 archive pairs each measured corner with the original texture coordinates.
+  assert.equal(mapping.digest('hex'),'0089d697b03bdf22df1d1cd45c5ba1ac50966fcf40c717aa634b87ea06a572b3');
 });

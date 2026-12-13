@@ -33,7 +33,7 @@ test('one translucent sheet follows only the original two top faces of each regi
     ...course.lineup.seats.map(p=>p.support)
   ]);
   const {position,color}=g.attributes;
-  const tops=new Map(),vertical=new Set();
+  const tops=new Map(),vertical=new Set(),downward=[];
   for(const id of expected){
     const {points,ink}=terrain.footprints.get(id);
     for(const [j,corners] of [[3,7,6],[3,6,2]].entries()){
@@ -43,6 +43,7 @@ test('one translucent sheet follows only the original two top faces of each regi
       const [a,b,c]=[0,3,6].map(k=>new T.Vector3().fromArray(xyz,k));
       const normal=b.sub(a).cross(c.sub(a));
       if(normal.y===0){vertical.add(id);continue;}
+      if(normal.y<0){downward.push([id,j,normal.y]);continue;}
       assert.ok(normal.y>0,id);
       const tint=walkingPaneTint(Array.isArray(ink)?ink[j]:ink);
       const rgb=new T.Color(tint).toArray();
@@ -50,14 +51,18 @@ test('one translucent sheet follows only the original two top faces of each regi
       tops.set(xyz.join(),{vertexColors,id});
     }
   }
-  assert.equal(Object.keys(survey.sites).length,325);
-  assert.equal(expected.size,348);
+  assert.equal(Object.keys(survey.sites).length,337);
+  assert.equal(expected.size,360);
   assert.equal([...expected].filter(id=>id.startsWith('s9-cup-')).length,13);
   for(const [id] of [...Object.values(survey.sites),...Object.values(survey.anchors)])
     assert.ok(terrain.footprints.has(id),id);
   assert.equal(vertical.size,25);
-  assert.equal(tops.size,646);
-  assert.equal(position.count,(expected.size-vertical.size)*6);
+  // The registered crown-shadow panel faces down and has no walking pane.
+  assert.equal(survey.sites['crown-shadow'][0],'s9-crown-03-002');
+  assert.deepEqual(downward,[['s9-crown-03-002',0,-2056],['s9-crown-03-002',1,-1807]]);
+  assert.equal([...expected].filter(id=>id.startsWith('s9-crown-')).length,12);
+  assert.equal(tops.size,668);
+  assert.equal(position.count,(expected.size-vertical.size)*6-downward.length*3);
   assert.equal(position.count,color.count);
   for(let i=0;i<position.array.length;i+=9){
     const xyz=position.array.subarray(i,i+9),key=xyz.join();
@@ -99,7 +104,7 @@ test('the live sheet precedes the permanent marks without changing contacts or a
     assert.deepEqual(source.array,live.children[i].geometry.attributes.position.array);
     count+=source.count/3;
   }
-  assert.equal(count,48432);
+  assert.equal(count,48576);
   assert.equal(course.space.plates,plates);
   assert.equal(course.space.roundSolids,roundSolids);
   assert.deepEqual([plates.length,roundSolids.length],before);

@@ -15,7 +15,7 @@ import {crossSection} from '../plate/survey-support.js';
 
 const map=sharedJungleWorld(createCourtyardMap(null,true));
 const course=map.sharedJungle,seats=course.lineup.seats;
-assert.equal(course.raceRecordId,'rat-001/super-s9-r10-1');
+assert.equal(course.raceRecordId,'rat-001/super-s9-r11-1');
 assert.equal(seats.length,100);
 const runner=compileMovement(MOVEMENT_COMPONENTS.runner);
 const max=map.space.width*scale;
