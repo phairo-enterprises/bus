@@ -1,0 +1,108 @@
+import {PLATE_HZ} from './plate-movement.js';
+import {occupiesStartingBlock} from './jungle-lineup.js';
+
+// The device clock advances in simulation frames. A reservation fixes the
+// signal frame once, even after saving, switching views or reopening a file.
+export const lineupTicks=30*PLATE_HZ;
+export const junglePlayer='Local player';
+const first='rat-001',second='rat-002';
+const whole=n=>Number.isSafeInteger(n)&&n>=0;
+const actorId=id=>id===junglePlayer || (typeof id==='string' && /^jungle-(?:[1-9][0-9]?|100)$/.test(id));
+const vacant=()=>({version:1,globs:1,banked:0,claims:0,issued:0,holder:null,residents:[],away:false,winner:null,ticket:null});
+const invalid=()=>{throw Error('Invalid local Jungle race save.');};
+
+function read(saved,course){
+  if(saved===undefined)return vacant();
+  const s=structuredClone(saved);
+  if(s?.version!==1 || ![s.globs,s.banked,s.claims,s.issued].every(whole) || s.claims>s.issued ||
+    (s.winner!==null && !actorId(s.winner)) || (s.holder!==null && !actorId(s.holder)) ||
+    typeof s.away!=='boolean' || !Array.isArray(s.residents) || s.residents.length>2 ||
+    !s.residents.every(actorId) || new Set(s.residents).size!==s.residents.length ||
+    (s.holder===null ? s.residents.length || s.away : s.residents[0]!==s.holder))invalid();
+  const t=s.ticket;
+  if(t!==null){
+    if(!t || t.id!==s.issued || !t.id || !whole(t.remaining) || t.remaining>lineupTicks ||
+      !['race','advance','spectator'].includes(t.kind) || t.source!==course.raceRecordId ||
+      t.destination!==(t.kind==='race'?first:second) || !['reserved','racing','forfeit','finished','admitted'].includes(t.phase) ||
+      (t.remaining>0)!==(t.phase==='reserved') || !whole(t.number) || t.number>100 ||
+      (t.kind==='race' ? !t.number || !actorId(t.owner) || t.phase==='admitted' : t.number!==0 || t.owner!==null ||
+        !['reserved','admitted'].includes(t.phase)))invalid();
+    if(t.phase==='finished' && (!whole(t.place) || t.place<1 || t.place>100 || !whole(t.ticks) || !t.ticks))invalid();
+  }
+  return s;
+}
+
+// Roles belong to the seat, including an absent titleholder represented by
+// a stand-in. The race journal and all personal bests stay in World's Fastest.
+export function awardJungleHouse(state,winner){
+  if(!actorId(winner))invalid();
+  const previous=state.holder;
+  state.winner=winner;
+  if(previous===winner)return;
+  if(previous && state.away){
+    state.residents=[previous,winner];
+    return;
+  }
+  state.holder=winner;
+  state.residents=[winner];
+  state.away=false;
+}
+
+export function createJungleSchedule(course,saved){
+  if(course?.id!==first || course.next!==second || course.lineup?.seats?.length!==100 || !course.raceRecordId)
+    throw Error('Unregistered Jungle starting grid.');
+  const state=read(saved,course);
+  const snapshot=()=>structuredClone(state);
+  function request(kind){
+    if(!['race','advance','spectator'].includes(kind) || ['reserved','racing'].includes(state.ticket?.phase) ||
+       !whole(state.issued+1))return false;
+    let number=0,owner=null;
+    if(kind==='race'){
+      if(!state.globs)return false;
+      number=state.holder && state.holder!==junglePlayer?2:1;
+      owner=junglePlayer;
+      state.globs--;
+    }else if(kind==='advance'){
+      if(!state.claims)return false;
+      state.claims--;
+    }
+    state.ticket={id:++state.issued,source:course.raceRecordId,kind,number,owner,
+      destination:kind==='race'?first:second,remaining:lineupTicks,phase:'reserved'};
+    return {...state.ticket};
+  }
+  function advance(space,actor){
+    const t=state.ticket;
+    if(t?.phase!=='reserved' || --t.remaining)return;
+    if(t.kind==='race'){
+      const seat=course.lineup.seats[t.number-1];
+      t.phase=seat.number===t.number && occupiesStartingBlock(space,seat,actor)?'racing':'forfeit';
+    }else{
+      if(t.kind==='advance'){
+        if(!whole(state.banked+state.globs))invalid();
+        state.banked+=state.globs;state.globs=0;
+      }
+      t.phase='admitted';
+    }
+    return {...t};
+  }
+  // The caller owns native gate and pickup contact, and supplies the actual
+  // ordered finishers. A forecast or a server receipt cannot finish a race.
+  function finish({ticks,gateIndex,coins,order,entries}){
+    const t=state.ticket;
+    if(t?.phase!=='racing' || !whole(ticks) || !ticks || gateIndex!==course.checkpoints.length ||
+       !whole(coins) || coins<course.checkpoints.at(-1).requiredCoins || coins>course.coins.reduce((n,p)=>n+p.value,0) ||
+       !Array.isArray(order) || !order.length || order.at(-1)!==t.owner || !order.every(actorId) ||
+       !whole(entries) || entries<order.length || entries>100 || new Set(order).size!==order.length)return false;
+    const place=order.length,full=entries===100;
+    const extra=place===1?0:place===2?50:place===3?25:place<=10?18:place<=49?8:0;
+    if(!whole(state.globs+coins+extra))invalid();
+    state.globs+=coins+extra;
+    if(full){
+      awardJungleHouse(state,order[0]);
+      if(order[0]===junglePlayer)state.claims++;
+    }
+    Object.assign(t,{phase:'finished',place,ticks,full});
+    return {...t};
+  }
+  return {snapshot,request,advance,finish,get ticket(){return state.ticket?{...state.ticket}:null;}};
+}
