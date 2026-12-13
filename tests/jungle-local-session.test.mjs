@@ -16,6 +16,36 @@ function mm({x,y,z}){
   const p=plateToWorld(x,y,z);
   return [p.x,p.y,p.z].map(n=>Math.round(n*1000));
 }
+test('a real transfer planning window cannot spend the countdown or advance a runner',t=>{
+  let frame,link=null;
+  const game=createPlateGame(null,{sharedJungleGround:sharedJungleWorld,
+    requestFrame:fn=>{frame=fn;return 1;},cancelFrame(){},readBudgetPressure:()=>link});
+  t.after(()=>game.destroy());
+  const world=createWorldPlay(game,()=>null,()=>{});
+  game.start({mode:'play'});
+  assert.equal(world.jungle.request('race').remaining,3600);
+  const actors=()=>world.view(game.getState()).peers;
+  const initial=actors();
+  frame(0);
+  link={source:'network',interval:500,waiting:false};
+  frame(25);
+  assert.equal(game.playTurn.phase,'planning');
+  const due=game.playTurn.nextAt;
+  link=null;
+  frame(due-1);
+  assert.equal(world.jungle.ticket.remaining,3600);
+  assert.deepEqual(actors(),initial);
+  frame(due);
+  assert.equal(game.playTurn.phase,'playback');
+  assert.equal(world.jungle.ticket.remaining,3600);
+  for(let i=1;i<=5;i++)frame(due+i*100);
+  assert.equal(game.getState().tick,60);
+  assert.equal(world.jungle.ticket.remaining,3540);
+  assert.notDeepEqual(actors(),initial);
+  game.setPaused(true);
+  frame(due+8000);
+  assert.equal(world.jungle.ticket.remaining,3540);
+});
 test('two synthetic runners move on the T only in the local race phase',t=>{
   const {game,world}=scene(t);
   const runners=()=>(world.view(game.getState()).peers??[]).filter(p=>p.id.startsWith('stage-runner-'));
