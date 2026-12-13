@@ -13,7 +13,7 @@ export function localJungleSession(game,available,notify,onResult,house,sceneTic
   let schedule=createJungleSchedule(course),ticket=null;
   const active=()=>available() && game.courtyardMap.sharedJungle===course;
   let runners,runs,field,watching=false,arrival=null;
-  let peaks,visit,preparing,unavailable,settlement;
+  let peaks,visit,preparing,unavailable,settlement,refreshPlayer;
   const underway=()=>ticket?.kind==='race' && ['reserved','racing'].includes(ticket.phase);
   let device,checkpoint,resumeScene,held=null,excursion=null,blocked=false,detached=false,lastWriteError='';
   function openDevice(storage,capture,restore,restoreHouse){
@@ -90,6 +90,19 @@ export function localJungleSession(game,available,notify,onResult,house,sceneTic
       if(!held)excursion=(leaving || parked)?scene:null;
       device.write(file,scene);
       if(held)held=scene;
+      if(refreshPlayer && ticket?.kind==='race' && ['finished','forfeit'].includes(ticket.phase)){
+        const closed=ticket,refresh=refreshPlayer;
+        refreshPlayer=null;
+        // Wait until the fixed step has cleared the old race body. Loading
+        // another scene, rebooking or losing the device cancels this save.
+        const save=()=>{
+          if(ticket!==closed || detached || !active() || game.mapId!==hub.id)return;
+          try{device.current();}catch{return;}
+          refresh();
+        };
+        if(closed.phase==='forfeit')save();
+        else queueMicrotask(save);
+      }
       lastWriteError='';
       return true;
     }catch(error){
@@ -100,10 +113,18 @@ export function localJungleSession(game,available,notify,onResult,house,sceneTic
       return false;
     }
   }
-  function resume(){
+  function resumePlayer(matchingPlayer){
+    if(!held || schedule.ticket?.kind!=='race' || !active() || game.mapId!==hub.id || blocked)return false;
+    const player=matchingPlayer?.(held);
+    if(!player || !resumeScene(player.scene))return false;
+    refreshPlayer=player.refresh;
+    return true;
+  }
+  function resume(matchingPlayer){
     if(!held || !active() || game.mapId!==hub.id || blocked)return false;
     try{device.current();}catch{notify('The saved entry changed. Reopen the game.');return false;}
-    return persist() && resumeScene(held);
+    if(!persist())return false;
+    return resumePlayer(matchingPlayer) || resumeScene(held);
   }
   function assemble(){
     field=runs && underway()?competingField(runs,ticket,ticket.defender,ticket.absent):null;
@@ -273,15 +294,19 @@ export function localJungleSession(game,available,notify,onResult,house,sceneTic
       if(!fromDevice && device && !(held && file===held.sharedPlate.jungleSchedule) &&
           (ticket || held || file) && JSON.stringify(file)!==JSON.stringify(schedule.snapshot()))detached=true;
       held=excursion=null;
+      refreshPlayer=null;
       schedule=next;ticket=current;watching=false;arrival=visit=null;assemble();
     };
   }
-  return {step,request,hold,finish,finishPeaks,read,active,actors,prepare,openDevice,persist,resume,
+  return {step,request,hold,finish,finishPeaks,read,active,actors,prepare,openDevice,persist,resume,resumePlayer,
     get pendingResume(){return Boolean(held);},
     get blocked(){return blocked;},
     // A confirmed World write is a recovery point for a previously refused
     // race record. Never infer a result from an imported or older scene.
-    afterPlayerSave(){if(lastWriteError || device?.pendingResult)persist();},
+    afterPlayerSave(refresh){
+      refreshPlayer=device && !detached && underway()?refresh:null;
+      if(lastWriteError || device?.pendingResult)persist();
+    },
     beforeLeave(){
       if(!held && ['reserved','racing'].includes(ticket?.phase))persist(true);
     },

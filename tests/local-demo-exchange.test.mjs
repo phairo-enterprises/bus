@@ -161,6 +161,7 @@ test('hydration cannot commit new records without the matching receipt after a q
   await save.initialize();
   assert.equal(browser.rows.get(clock),'7');assert.equal(browser.rows.has(seed),false);
   assert.equal(browser.rows.get(receipt),last);
+  assert.match(save.status,/could not restore/i);
   browser.localStorage.setItem=set;
   await save.initialize();
   assert.equal(browser.rows.get(clock),'13');assert.equal(browser.rows.get(seed),'318');
@@ -187,7 +188,13 @@ test('a silently discarded record cannot be reported as a retained checkpoint',a
   const save=createLocalDemoSave(browser,db.checkpoint);
   await save.initialize();
   assert.equal(browser.rows.size,0);assert.equal(db.read().revision,'1');
-  assert.doesNotMatch(save.status,/Local SpacetimeDB · save/);
+  assert.doesNotMatch(save.status,/Local SpacetimeDB · save|Saved in this browser/);
+  assert.match(save.status,/restore/i);
+  browser.localStorage.setItem=set;
+  await save.initialize();
+  assert.equal(browser.rows.get(clock),'25');
+  assert.equal(browser.rows.get(seed),'16');
+  assert.equal(save.status,'Local SpacetimeDB · save 1');
 });
 
 test('invalid player progress cannot displace a working local save or be posted',async()=>{

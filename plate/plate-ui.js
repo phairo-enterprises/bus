@@ -1700,7 +1700,7 @@ function buildJungleTickets(present){
       try{
         await jungle.prepare(kind);
         if(!mounted() || !canBookJungle(game.getState()))return;
-        const booked=resuming?(jungle.resume() && jungle.ticket):jungle.request(kind);
+        const booked=resuming?(jungle.resume(demoSave?.racePlayer) && jungle.ticket):jungle.request(kind);
         if(!booked){buildJungleTickets(openDialog);return;}
         closeDialog();
         toast(ticketLine(booked));
@@ -1922,8 +1922,9 @@ function openLocalPlay(commandId){
     runCourse,snapshot,
     resume:metadata.resume || (demoSave?.pendingCheckpoint && savedLocalPlayer())?()=>{
       if(!demoSave?.canCheckpoint)return;
-      const snapshot=savedLocalPlayer();
-      if(snapshot && world.restore(snapshot)){closeDialog();takeControl();rememberLocalPlayer=true;}
+      const resumed=world.jungle?.resumePlayer(demoSave.racePlayer);
+      const snapshot=!resumed && savedLocalPlayer();
+      if(resumed || (snapshot && world.restore(snapshot))){closeDialog();takeControl();rememberLocalPlayer=true;}
     }:null,
     campaign:()=>{closeDialog();openDevice(devices.get('subgame-0'));},
     bonus:openBonus,
@@ -4249,11 +4250,11 @@ function savedLocalPlayer(){
 }
 const entrancePosition=game.playerSavePositionKey();
 let rememberLocalPlayer=false;
-if(sandbox)demoSave.start(sandbox,()=>{
+if(sandbox)demoSave.start(sandbox,priorPlayer=>{
   // The title and cabinet joins must leave a previously parked save intact.
   if(!shellActive() || !world.canCapture() || game.archiveDependency || world.recorder.frozen || reviveActive() || isHollowSoul() || raceSpectator)return;
   if(world.jungle?.pendingResume || world.jungle?.blocked)return;
-  if(!rememberLocalPlayer){
+  if(!rememberLocalPlayer && priorPlayer===undefined){
     if(game.playerSavePositionKey()===entrancePosition)return;
     const prior=savedLocalPlayer()?.sharedPlate?.jungleSchedule?.ticket;
     if(prior && ['reserved','racing'].includes(prior.phase) && !world.jungle?.ticket)return;
@@ -4261,8 +4262,8 @@ if(sandbox)demoSave.start(sandbox,()=>{
   rememberLocalPlayer=true;
   const snapshot=world.capture({portable:world.savedEnvironment,asText:true});
   if(snapshot){
-    demoSave.retainPlayer(snapshot);
-    world.jungle?.afterPlayerSave();
+    const refresh=demoSave.retainPlayer(snapshot,priorPlayer);
+    if(priorPlayer===undefined)world.jungle?.afterPlayerSave(refresh);
   }
 },()=>savedSceneHolds.size===0,toast);
 function frame(time) {
