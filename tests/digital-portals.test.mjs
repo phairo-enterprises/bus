@@ -78,6 +78,36 @@ test('the Point trial follows the scene on resize and stays above the map band',
   draw([starterPoint],project,false);
   assert.equal(overlay.hidden,true);
 });
+test('an empty gate layer skips repeated clears and keeps the current scene dimensions',()=>{
+  const visibility=[],clears=[];
+  let fills=0,hidden=false;
+  const ctx={clearRect(...bounds){clears.push(bounds);},beginPath(){},moveTo(){},lineTo(){},fill(){fills++;},stroke(){}};
+  const overlay={style:{},setAttribute(){},getContext:()=>ctx,get hidden(){return hidden;},set hidden(v){visibility.push(v);hidden=v;}};
+  const root={ownerDocument:{createElement:()=>overlay},append(){}};
+  const scene={clientWidth:480,clientHeight:671};
+  const draw=createPortalOverlay(root,scene);
+  const point=()=>({x:.4,y:.65}),miss=()=>null;
+  const gates=[starterPoint];
+  draw([],point,true);draw(gates,miss,true);
+  assert.equal(fills,0);assert.deepEqual(clears,[]);
+  assert.deepEqual([overlay.width,overlay.height],[480,671]);
+  draw(gates,point,true);draw(gates,point,true);
+  assert.equal(fills,2);assert.deepEqual(clears,[[0,0,480,671]]);
+  draw(gates,point,false);draw(gates,point,false);
+  assert.deepEqual(visibility,[true]);
+  scene.clientHeight=0;draw(gates,miss,true);
+  assert.equal(overlay.height,0);
+  scene.clientHeight=732;draw(gates,miss,true);draw(gates,miss,true);
+  assert.deepEqual(clears,[[0,0,480,671],[0,0,480,732]]);
+  assert.deepEqual(visibility,[true,false]);
+  let calls=0;
+  draw(gates,()=>++calls===18?null:point(),true);
+  assert.equal(calls,18);assert.equal(fills,2);
+  draw([],point,true);
+  assert.equal(clears.length,2);
+  draw(gates,point,true);draw([],point,true);draw([],point,true);
+  assert.equal(clears.length,3);assert.equal(fills,3);
+});
 test('the private cabinet court traverses both physical mouths with ordinary fixed-point walking',()=>{
   const game=createPlateGame(null);game.start({mode:'play'});
   const messages=[],step=createLocalPortalWalk(game,m=>messages.push(m));

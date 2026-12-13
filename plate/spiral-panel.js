@@ -93,8 +93,9 @@ export function spiralMarker(root,openBoard){
     const p=run?(run.started===null?run.from:run.to):nearbyPoint;
     displayed=run?null:p;
     const screen=p && project(p);
-    mark.hidden=!screen;
-    if(!screen)return;
+    const hidden=!screen;
+    if(mark.hidden!==hidden)mark.hidden=hidden;
+    if(hidden)return;
     mark.style.pointerEvents=run?'none':'auto';mark.tabIndex=run?-1:0;
     mark.style.left=screen.x*100+'%';mark.style.top=screen.y*100+'%';
     mark.textContent=(run?(run.started===null?'Start':'Finish'):'Point portal')+' · '+p.level;

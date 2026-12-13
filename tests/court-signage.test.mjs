@@ -60,3 +60,40 @@ test('registered cabinet labels use the height and identity of the actual blocke
   assert.equal(visible(246,device.id),true,'a second body of the target is still the target');
   labels.destroy();
 });
+
+test('cabinet names stay visible through steady draws and motion until a placement changes',()=>{
+  const nodes=[],writes=[];
+  const doc={createElement:()=>({
+    style:{},setAttribute(){},append(node){nodes.push(node);},remove(){},
+    get hidden(){return this.concealed??false;},
+    set hidden(value){writes.push([this.textContent,value]);this.concealed=value;},
+    get offsetWidth(){return this.hidden?0:90;},get offsetHeight(){return this.hidden?0:24;}
+  })};
+  const labels=courtLabels(T,{ownerDocument:doc,after(){}}),camera=new T.PerspectiveCamera(60,1,1,1000);
+  camera.position.z=240;
+  const screens=[-80,0,80].map((x,id)=>{
+    const device={id,name:'Station '+id,x,y:105,z:0,normalX:0,normalZ:1,color:0x2266ee};
+    labels.build(device);
+    return {device,width:64,group:new T.Group()};
+  });
+  function draw(width=600,enabled=true){
+    camera.updateMatrixWorld();
+    labels.draw(camera,{map:{space:{solids:[]}}},screens.values(),width,600,enabled);
+  }
+  draw();
+  assert.deepEqual(nodes.map(label=>label.hidden),[false,false,false]);
+  const first=nodes[0].style.transform;
+  writes.length=0;
+  draw();camera.position.x=1;draw();
+  assert.notEqual(nodes[0].style.transform,first);
+  assert.deepEqual(writes,[]);
+  screens[1].group.layers.mask=0;draw();draw();
+  assert.deepEqual(writes,[['Station 1',true]]);
+  writes.length=0;
+  draw(600,false);draw(600,false);
+  assert.deepEqual(writes,[[undefined,true]]);
+  draw(320);
+  assert.equal(nodes[0].style.width,'99.2px');
+  assert.deepEqual(nodes.map(label=>label.hidden),[false,true,false]);
+  labels.destroy();
+});

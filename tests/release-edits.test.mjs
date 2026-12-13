@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {runInNewContext} from 'node:vm';
-import {currentEdits,editsFor,releaseInputs,manifestEdit} from '../tools/release-edits.mjs';
+import {currentEdits,editsFor,releaseInputs,manifestEdit,selectRelease} from '../tools/release-edits.mjs';
 const releaseEdits=async(...args)=>(await releaseInputs(...args)).updates;
 
 const tag=data=>'sha256-'+createHash('sha256').update(data).digest('base64');
@@ -160,4 +160,99 @@ test('an archive retains valid hints without build history and drops stale targe
   await assert.rejects(releaseEdits(...args,prior),/Previous manifest mismatch/);
   await writeFile(join(root,'map-stream-version.js'),'invalid');
   assert.equal(await releaseEdits(...args),undefined);
+
+  // Retain compact metadata without reading a historical release.
+  const short=bytes.subarray(0,7200),edited=Buffer.concat([short,Buffer.from('changed')]);
+  await prepare(prior,short);
+  const compact=await prepare(root,edited);
+  const selected=await releaseEdits(...compact,prior);
+  assert.deepEqual(selected,{'/stage.js':editsFor(short,edited)});
+  await prepare(root,edited,selected);
+  assert.deepEqual(await releaseEdits(...compact),selected);
+  assert.deepEqual((await releaseInputs(...compact,prior)).extra.changed.map(row=>row.url),['/stage.js']);
+  assert.deepEqual((await releaseInputs(...compact,root)).extra.changed,[]);
+  await writeFile(join(prior,'stage.js'),short.subarray(0,-1));
+  await assert.rejects(releaseEdits(...compact,prior),/Previous file mismatch/);
+
+  // A high-density short row must not consume space reserved for older,
+  // larger candidates. Exclude source files outside the old startup set.
+  const oldFiles={},newFiles={},large=[],small=[];
+  for(let i=0;i<16;i++){
+    const full=i<10,path='/asset-'+i+'.js';
+    const source=Buffer.alloc(full?16000:9000,65),target=Buffer.from(source);
+    target.fill(66,0,full?500:1);
+    oldFiles[path]=record(source);newFiles[path]=record(target);(full?large:small).push(path);
+    await writeFile(join(prior,path),source);await writeFile(join(root,path),target);
+  }
+  const old=JSON.stringify({files:oldFiles,startup:[...large,...small.slice(1)]})+'\n';
+  await writeFile(join(prior,'map-stream-manifest.json'),old);
+  await writeFile(join(prior,'map-stream-version.js'),'export const integrity='+JSON.stringify(tag(old))+';\n');
+  const regular=await releaseEdits(root,newFiles,large,prior);
+  const combined=await releaseInputs(root,newFiles,[...small,...large],prior);
+  assert.deepEqual(combined.extra.standard,regular);
+  assert.equal(Object.keys(regular).length,large.length);
+  assert.ok(!combined.updates[small[0]] && combined.updates[small[1]]);
+  assert.ok(Object.keys(combined.updates).length<large.length+small.length-1);
+  assert.ok(Buffer.byteLength(JSON.stringify({updates:combined.updates}))<=8192);
+});
+
+// Compact rows have the same complete source and destination checks. The
+// manifest repair path retains its independent 12 KiB lower bound.
+test('only verified short startup scripts and styles bypass a full request',async()=>{
+  const before=bytes.subarray(0,5800),after=Buffer.concat([before,Buffer.from('\n// refreshed\n')]);
+  const edit=editsFor(before,after);
+  for(const [url,mime] of [['/stage.js','text/javascript'],['/stage.mjs','application/javascript'],['/style.css','text/css']]){
+    const fixture={before,after,edit,url,mime};
+    assert.deepEqual((await install(fixture)).reads,[]);
+    for(const change of [{source:before.subarray(0,-1)},{mime:'application/octet-stream'},
+      {edit:{...edit,from:tag(after)}},{headers:{'content-range':'bytes 0-1/2'}},{fail:'read'},{fail:'write'}]){
+      assert.deepEqual((await install({...fixture,...change})).reads,[url]);
+    }
+  }
+  const tiny=after.subarray(0,3071);
+  assert.deepEqual((await install({before,after:tiny,edit:editsFor(before,tiny)})).reads,['/stage.js']);
+  assert.equal(manifestEdit(before,after),null);
+});
+
+test('short edits cannot trigger another full manifest or increase delivery cost',()=>{
+  const standard={worker:'a',marker:'m',change:{},manifest:'standard'};
+  const expanded={worker:'a',marker:'m',change:{},manifest:'extra'};
+  const inputs={priorBytes:Buffer.from('prior'),updates:{},extra:{bytes:1024,gzip:36}};
+  const render=rows=>rows?expanded:standard;
+  assert.equal(selectRelease(inputs,render),expanded);
+  expanded.change=null;
+  assert.equal(selectRelease(inputs,render),standard);
+  expanded.change={};expanded.worker='x'.repeat(2048);
+  assert.equal(selectRelease(inputs,render),standard);
+  expanded.worker=bytes.subarray(0,900).toString();
+  assert.equal(selectRelease(inputs,render),standard);
+  assert.equal(selectRelease({...inputs,priorBytes:Buffer.from('extra')},render),expanded);
+});
+
+test('a reversible manifest trims only the lowest density changed short rows in at most four tries',()=>{
+  const standard={'/large.js':{}},updates={...standard,'/carried.css':{}};
+  const changed=Array.from({length:6},(_,i)=>({url:'/short-'+i+'.js',bytes:4000,gzip:100}));
+  for(const row of changed)updates[row.url]={};
+  const inputs={priorBytes:Buffer.from('prior'),updates,extra:{standard,changed,bytes:24000,gzip:600}};
+  const calls=[];
+  function choose(limit,worker='b'){
+    calls.length=0;
+    return selectRelease(inputs,rows=>{
+      const keys=Object.keys(rows);
+      calls.push(keys);
+      return {keys,worker:rows===standard?'a':worker,marker:'m',manifest:'current',
+        change:keys.length<=limit?{}:null};
+    }).keys;
+  }
+  const all=Object.keys(updates),base=Object.keys(standard);
+  assert.deepEqual(choose(6),all.slice(0,-2));
+  assert.deepEqual(calls,[all,base,all.slice(0,-1),all.slice(0,-2)]);
+  assert.deepEqual(choose(3),base);
+  assert.equal(calls.length,6);
+  // Two remaining edits can save only 8,000 raw bytes and 200 compressed.
+  assert.deepEqual(choose(4,'x'.repeat(8100)),base);
+  assert.deepEqual(choose(4,Buffer.from(Array.from({length:240},(_,i)=>i))),base);
+  assert.deepEqual(choose(8),all);
+  assert.equal(calls.length,2);
+  assert.deepEqual(Object.keys(updates),all);
 });

@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {releaseInputs,manifestEdit} from './release-edits.mjs';
+import {releaseInputs,manifestEdit,selectRelease} from './release-edits.mjs';
 import {readFile,readdir,writeFile,mkdir,stat} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
@@ -369,21 +369,27 @@ for(const [url,content] of workerOutputs)await output(url,content);
 // bytes cannot prove an exact optional edit, including every initial install.
 const reuseOption=process.argv.indexOf('--reuse-from');
 if(reuseOption>=0 && !process.argv[reuseOption+1])throw Error('Expected a prior release directory');
-const {updates,priorBytes}=await releaseInputs(root,files,startup,reuseOption<0?undefined:process.argv[reuseOption+1]);
-function serializeManifest(){
+const inputs=await releaseInputs(root,files,startup,reuseOption<0?undefined:process.argv[reuseOption+1]);
+function serializeManifest(updates){
   return JSON.stringify({worker:'sha256-'+digest(workerTemplate),files:Object.fromEntries(Object.entries(files).sort(([a],[b])=>a<b?-1:a>b?1:0)),
     startup:[...startup].sort(),updates})+'\n';
 }
-// Fingerprint the full release with blank identifiers, then hash the actual published bytes.
-stampTitles('000000000000');
-const titleBuild=hex(serializeManifest()).slice(0,12);
-for(const [file,document] of stampTitles(titleBuild))await output(file,document);
-const manifest=serializeManifest();
-await output('/map-stream-manifest.json',manifest);
-await output('/map-stream-version.js','// Generated from the verified static map and shell assets.\n'+
-  'export const version='+JSON.stringify(hex(manifest))+';\nexport const integrity='+JSON.stringify('sha256-'+digest(manifest))+';\n'+
-  'export const titleBuild='+JSON.stringify(titleBuild)+';\n');
-const sameRelease=workerSource.includes('const version="'+hex(manifest)+'";');
-const change=manifestEdit(priorBytes,Buffer.from(manifest),sameRelease?saved:null);
-await output(workerFile,workerTemplate.replace('__RELEASE__',hex(manifest)).replace('__STORAGE__',storageHash)
-  .replace(patchLine,'const manifestChange='+JSON.stringify(change)+';'));
+const result=selectRelease(inputs,updates=>{
+  // Fingerprint the full release with blank identifiers, then hash the actual published bytes.
+  stampTitles('000000000000');
+  const titleBuild=hex(serializeManifest(updates)).slice(0,12);
+  const documents=stampTitles(titleBuild);
+  const manifest=serializeManifest(updates);
+  const marker='// Generated from the verified static map and shell assets.\n'+
+    'export const version='+JSON.stringify(hex(manifest))+';\nexport const integrity='+JSON.stringify('sha256-'+digest(manifest))+';\n'+
+    'export const titleBuild='+JSON.stringify(titleBuild)+';\n';
+  const sameRelease=workerSource.includes('const version="'+hex(manifest)+'";');
+  const change=manifestEdit(inputs.priorBytes,Buffer.from(manifest),sameRelease?saved:null);
+  const worker=workerTemplate.replace('__RELEASE__',hex(manifest)).replace('__STORAGE__',storageHash)
+    .replace(patchLine,'const manifestChange='+JSON.stringify(change)+';');
+  return {documents,manifest,marker,worker,change};
+});
+for(const [file,document] of result.documents)await output(file,document);
+await output('/map-stream-manifest.json',result.manifest);
+await output('/map-stream-version.js',result.marker);
+await output(workerFile,result.worker);

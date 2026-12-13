@@ -432,3 +432,40 @@ test('the first regular title handoff measures the same full scene as the settle
     assert.equal(open(411,849,saved)[1][0],761,'an existing layout or different lens retains the current measurement path');
   }
 });
+
+test('a fitted minimap restores the measured scene before the first mixed paint after hologram only',()=>{
+  for(const via of ['cycle','menu','demo','resize','off','short','placed','height']){
+    const {runtime:r,renderer,lens,frame,mapCanvas}=displayFixture(),root=r.root,dock=mapCanvas.parentElement;
+    let w=411,h=849,band='',space=209,custom='';
+    const scene=r.game.getState(),height=()=>root.dataset.viewLayout==='second' &&
+      root.dataset.dockInside!=='true'?Math.round(.9*h-3):h;
+    Object.assign(root,{getBoundingClientRect:()=>({width:w,height:h,bottom:h}),
+      style:{getPropertyValue:()=>band,setProperty:(_,v)=>{band=v;}}});
+    Object.assign(dock,{hasAttribute:key=>key===custom,getBoundingClientRect:()=>({bottom:h-3,top:custom?h/2:h-3-.1*h})});
+    Object.assign(lens,{sightline:'elevated',cameraHeight:0,zoom:1});
+    renderer.setCinematic=active=>{lens.view=active?'director':'follow';};
+    renderer.fields.mapFrame=()=>({primary:{},cameraBasis:{}});
+    r.rearDeckHeight=()=>space;
+    r.ObservationMap={...globalThis.ObservationMap,automatic:true,mode:'second',size:'small',panes:[1]};
+    r.minimapPins={revision:0,angle:()=>0,forMap:()=>[]};
+    r.preparePinMap=()=>({geometry:[],revision:1});
+    r.paintObservationPanes=()=>({visionOpacity:1,drawn:0});
+    const seen=[];
+    renderer.draw=(_,options)=>{const before=height();options.drawMap?.();seen.push([before,height(),band]);};
+    function layer(i,time){r.ObservationMap.layer=r.ObservationMap.layers[i];r.ObservationMap.visibility=i;frame(time);}
+    layer(0,0);layer(3,200);
+    assert.deepEqual(seen.at(-1),[761,761,''],via+' enters the reserved strip');
+    if(via==='resize'){w=1280;h=720;space=156;}
+    if(via==='short')space=0;
+    if(via==='placed'||via==='height')custom='data-loadout-'+via;
+    layer(3,400);
+    if(via==='cycle')layer(4,600);
+    if(via==='off'){r.ObservationMap.size='off';frame(600);r.ObservationMap.size='small';}
+    if(via==='menu'){r.panel.open=true;frame(600);r.panel.open=false;}
+    if(via==='demo'){scene.mode='demo';frame(600);scene.mode='play';}
+    layer(0,800);layer(0,1000);
+    const expected=custom || !space?[761,761,'']:[h,h,space+'px'];
+    assert.deepEqual(seen.at(-2),expected,via+' first mixed draw');
+    assert.deepEqual(seen.at(-1),expected,via+' settled mixed draw');
+  }
+});

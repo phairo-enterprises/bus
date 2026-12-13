@@ -106,14 +106,15 @@ export function courtLabels(T,canvas) {
     label.hidden=true;root.append(label);labels.set(device.id,label);
   }
   function draw(camera,state,screens,w,h,enabled,contains,opaqueBounds) {
-    root.hidden=!enabled;
-    if (!enabled) return;
-    const candidates=[];
+    const hidden=!enabled;
+    if (root.hidden!==hidden) root.hidden=hidden;
+    if (hidden) return;
+    const candidates=[],seen=[];
     for (const {group,device,width} of screens) {
       const label=labels.get(device.id);
+      seen.push(label);
       // Exclude hidden and cached panorama layers. A view from behind a
       // cabinet cannot read its front marquee.
-      label.hidden=true;
       if (!(group.layers.mask & 9) || ((camera.position.x-device.x)*device.normalX+
         (camera.position.z-device.z)*device.normalZ)<=0) continue;
       const zFace=13;
@@ -151,9 +152,13 @@ export function courtLabels(T,canvas) {
     for (const item of candidates.sort((a,b)=>a.weight-b.weight)) {
       if (placed.length>=3) break;
       if (placed.some(p=>item.left<p.right+5 && item.right>p.left-5 && item.top<p.y+4 && item.y>p.top-4)) continue;
-      item.label.hidden=false;
       item.label.style.transform='translate('+Math.round(item.x)+'px,'+Math.round(item.y)+'px) translate(-50%,-100%)';
       placed.push(item);
+    }
+    // Hide only after placement to avoid reflow on steady frames.
+    for (const label of seen) {
+      const hide=!placed.some(item=>item.label===label);
+      if (label.hidden!==hide) label.hidden=hide;
     }
   }
   function pick(x,y) {
