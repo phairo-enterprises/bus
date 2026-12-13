@@ -148,3 +148,30 @@ test('glazing, cutouts, decals, custom shaders and sprites retain ordinary rejec
     }
   },camera,348,true);
 });
+
+test('flat opaque lighting keeps ordinary derivatives and repairs only a collapsed cross product after clipping',t=>{
+  const {stage,camera,own,shader,surfaces}=fixture(t,true);
+  const materials=[
+    new T.MeshStandardMaterial({flatShading:true,vertexColors:true}),
+    new T.MeshStandardMaterial({flatShading:false}),
+    new T.MeshStandardMaterial({flatShading:true,transparent:true}),
+    new T.MeshStandardMaterial({flatShading:true,map:own(new T.Texture())}),
+    new T.MeshBasicMaterial({vertexColors:true})
+  ];
+  for(const item of materials){
+    const part=new T.Mesh(own(new T.PlaneGeometry()),own(item));
+    part.userData={staticGround:true,surveySurface:true};
+    stage.add(part);
+  }
+  surfaces(true,()=>{
+    const [lit,...rest]=materials.map(m=>shader(m).fragmentShader);
+    const before=lit.indexOf('vec3 eyeFace=cross('),clip=lit.indexOf('if(avatarRejected){');
+    const recover=lit.indexOf('vec3 lightingFace=cross(fdx,fdy);');
+    assert.ok(before>=0 && clip>before && recover>clip);
+    assert.ok(lit.includes('if(dot(lightingFace,lightingFace)==0. && dot(eyeFace,eyeFace)>0.)'));
+    assert.ok(lit.includes('lightingFace=mat3(viewMatrix)*eyeFace;'));
+    assert.ok(lit.indexOf('vec3 normal=normalize(lightingFace);')>recover);
+    assert.ok(lit.indexOf('vec3 geometryNormal = normal;')>recover);
+    for(const other of rest)assert.ok(!other.includes('lightingFace'));
+  },camera,348);
+});

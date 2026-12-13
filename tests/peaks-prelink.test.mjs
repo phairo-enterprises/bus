@@ -263,7 +263,7 @@ function setupPrograms(t){
   const submitted=[],disposed=[];
   const outline=createGeometryOutline(T,renderer,()=>{});
   t.after(()=>outline.dispose());
-  const programs=createScenePrograms(T,renderer,scene,volume,{sky,stars,depth,outline},({samples,shapes,raw},lens)=>{
+  const programs=createScenePrograms(T,renderer,scene,volume,{sky,stars,depth,outline},({samples,shapes,raw,link:request},lens)=>{
     const surface=shapes && createEyeSurfacePass(T,shapes,depth,volume.origin,near.bindRimMaterial,true);
     const clip=!raw && createAvatarClipPass(T,renderer,samples,volume.environment);
     let links;
@@ -272,7 +272,7 @@ function setupPrograms(t){
       submitted.push(o.material.type);
       o.material.addEventListener('dispose',()=>disposed.push(o.material.type));
     });
-    const link=()=>{links=renderer.prelinkClipped(samples,lens);};
+    const link=()=>{links=request(renderer,samples,lens);};
     const run=raw?link:()=>clip(lens,link);
     if(surface)surface(false,run,lens);else run();
     return links;
@@ -386,4 +386,77 @@ test('pending Demo programs follow context restoration and release on teardown',
   assert.ok(live().every(p=>!p.program.stale));
   programs.dispose();
   assert.equal(live().length,0);
+});
+
+test('a late Demo material leaves the other seven validated programs available for the first shot',t=>{
+  const {enter,leave,programs,gl,live}=setupPrograms(t);
+  enter('demo');
+  const delayed=gl.programs[5];
+  for(const p of gl.programs)p.done=p!==delayed;
+  programs.poll();
+  assert.equal(gl.checks,7);assert.equal(gl.logs,7);
+  assert.equal(live().length,7);
+  assert.ok(live().every(p=>p.program.done && !p.program.deleted));
+  const ready=live().slice();
+  const polls=gl.polls;programs.poll();
+  assert.equal(gl.polls,polls+1);assert.equal(gl.checks,7);
+  delayed.done=true;programs.poll();
+  assert.equal(gl.checks,8);assert.equal(gl.logs,8);
+  assert.equal(live().length,8);assert.ok(ready.every(p=>live().includes(p)));
+  leave();assert.equal(live().length,0);
+  assert.ok(gl.programs.every(p=>p.deleted));
+});
+
+for(const disposition of ['cancel','rejection'])test('a partial Demo release handles '+disposition+' without orphaning links',t=>{
+  const {enter,leave,programs,gl,live}=setupPrograms(t);
+  const warnings=t.mock.method(console,'warn',()=>{});
+  enter('demo');
+  const last=gl.programs[2];
+  for(const p of gl.programs)p.done=p!==last;
+  programs.poll();
+  assert.equal(live().length,7);
+  if(disposition==='rejection'){
+    last.failed=last.done=true;
+    programs.poll();
+    assert.equal(warnings.mock.callCount(),1);
+    assert.equal(live().length,0);
+  }
+  leave();programs.dispose();
+  assert.equal(live().length,0);assert.ok(gl.programs.every(p=>p.deleted));
+});
+
+for(const disposition of ['ready','missing','throw'])test('one Demo clip retains both lights and restores eight materials on '+disposition,t=>{
+  const {renderer,enter,leave,paint,live,gl,submitted,disposed}=setupPrograms(t);
+  const planes=renderer.clippingPlanes,local=renderer.localClippingEnabled,invoke=renderer.prelinkClipped;
+  const calls=[],warnings=t.mock.method(console,'warn',()=>{});
+  renderer.prelinkClipped=(scene,lens)=>{
+    const lights=scene.children.filter(o=>o.isLight),models=scene.children.filter(o=>o.material);
+    const material=models[0]?.material;
+    calls.push({lights,models,material,world:renderer.clippingPlanes,floor:material?.clippingPlanes});
+    if(calls.length===4){
+      if(disposition==='missing')return;
+      if(disposition==='throw')throw Error('test interruption');
+    }
+    return invoke(scene,lens);
+  };
+  enter('demo');
+  assert.equal(calls.length,disposition==='ready'?8:4);
+  assert.equal(warnings.mock.callCount(),disposition==='throw'?1:0);
+  assert.equal(new Set(calls.map(c=>c.material)).size,calls.length);
+  for(const call of calls){
+    assert.deepEqual(call.lights.map(l=>l.type),['HemisphereLight','DirectionalLight']);
+    assert.equal(call.models.length,1);
+    assert.equal(call.models[0].geometry.attributes.position.count,0);
+    assert.equal(call.world,calls[0].world);
+    assert.equal(call.floor,calls[0].floor);
+    assert.equal(call.world.length,37);assert.equal(call.floor.length,32);
+    assert.equal(call.material.clippingPlanes,null);
+    assert.equal(call.material.clipIntersection,false);
+  }
+  assert.equal(submitted.length,8);assert.equal(disposed.length,8);
+  assert.equal(renderer.clippingPlanes,planes);assert.equal(renderer.localClippingEnabled,local);
+  paint();
+  assert.equal(live().length,disposition==='ready'?8:0);
+  leave();
+  assert.ok(gl.programs.every(p=>p.deleted));
 });
