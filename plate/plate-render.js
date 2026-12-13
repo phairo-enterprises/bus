@@ -99,6 +99,7 @@ export function createAvatarClipPass(T,renderer,scene,volume) {
   // vary the active prefix/group lengths as data. Small WebGL1 implementations
   // and larger authored convex supports retain the compact variable-size path.
   const stableHardware=fixedClipCapacity(renderer);
+  if(stableHardware)for(const planes of [floor,starFloor])Object.defineProperty(planes,'maxFixedFloor',{value:true});
   const shareSprites=fixedClipCapacity(renderer,1),spriteHooks=new WeakMap();
   const worldSlots=volume.planes.slice(),worldCount={value:worldSlots.length},groupLengths={value:new T.Vector4()};
   // WebGL2 supports uniform loop bounds. Keep the active prefixes small
@@ -568,7 +569,14 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     return links;
   }
   function prelinkOpening(){
-    if(!disposed && tesseractLook)programs.start(camera);
+    if(!disposed && tesseractLook)programs.start(camera,add=>{
+      add(eyeBody.sampleMaterial(marbleMotion(null,{})));
+      add(nearPass.compositeMaterial(),volume.environment.planes);
+      add(outline.outlineMaterial());
+      add(eyeDepth.plainWriter(T.DoubleSide));
+      add(eyeDepth.plainWriter());
+      add(deck.material.clone());
+    });
   }
   function prelinkDemo(){
     if(!disposed && tesseractLook && builtFoundation)programs.present(camera);
@@ -1672,6 +1680,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       if(!programsPrepared && hub && priorResidency)
         programsPrepared=preloadCourtyardPrograms(T,renderer,scene,stage,lens,volume,eyeDepth,nearPass.bindRimMaterial,own);
       drawRear(lens);
+      programs.finishDisplay();
       if(options.compareFrame){
         // Read both images before returning to the game loop. The frozen eye,
         // projection, feeds, star positions, actor poses and tick stay identical.

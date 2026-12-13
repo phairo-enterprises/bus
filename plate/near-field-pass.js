@@ -126,24 +126,9 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
     updateDisplayProgram(material);
   }
 
-  function prepare(w,h) {
-    if (target) {
-      if (target.width !== w || target.height !== h) {target.setSize(w, h); alphaDepth.setSize(w, h);}
-      return;
-    }
-    target = new T.WebGLRenderTarget(w, h, {
-      format:T.RGBAFormat, minFilter:T.NearestFilter, magFilter:T.NearestFilter,
-      depthBuffer:true, stencilBuffer:false, depthTexture:new T.DepthTexture(w, h, T.UnsignedIntType)
-    });
-    target.texture.generateMipmaps = false;
-    alphaDepth = new T.WebGLRenderTarget(w,h,{format:depthColor,depthBuffer:true,stencilBuffer:false,
-      depthTexture:new T.DepthTexture(w,h,T.UnsignedIntType)});
-    alphaDepth.texture.generateMipmaps=false;
-    // Match the authored materials' output to the native pass. The quad
-    // transfers these encoded values directly to the same destination.
-    target.texture.encoding = renderer.outputEncoding;
-    const material = new T.ShaderMaterial({
-      uniforms:{...partition,opaqueProjection:{value:false},colorMap:{value:target.texture},depthMap:{value:target.depthTexture},
+  function compositeMaterial(colorMap=null,depthMap=null){
+    return new T.ShaderMaterial({
+      uniforms:{...partition,opaqueProjection:{value:false},colorMap:{value:colorMap},depthMap:{value:depthMap},
         sourceSize:{value:new T.Vector2()},compositeRegion:{value:new T.Vector4()},softEdges:{value:false}},
       extensions:{fragDepth:true}, transparent:true, premultipliedAlpha:true,
       depthTest:true, depthWrite:false, toneMapped:false,
@@ -187,6 +172,24 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
           gl_FragColor=color;
         }`
     });
+  }
+  function prepare(w,h) {
+    if (target) {
+      if (target.width !== w || target.height !== h) {target.setSize(w, h); alphaDepth.setSize(w, h);}
+      return;
+    }
+    target = new T.WebGLRenderTarget(w, h, {
+      format:T.RGBAFormat, minFilter:T.NearestFilter, magFilter:T.NearestFilter,
+      depthBuffer:true, stencilBuffer:false, depthTexture:new T.DepthTexture(w, h, T.UnsignedIntType)
+    });
+    target.texture.generateMipmaps = false;
+    alphaDepth = new T.WebGLRenderTarget(w,h,{format:depthColor,depthBuffer:true,stencilBuffer:false,
+      depthTexture:new T.DepthTexture(w,h,T.UnsignedIntType)});
+    alphaDepth.texture.generateMipmaps=false;
+    // Match the authored materials' output to the native pass. The quad
+    // transfers these encoded values directly to the same destination.
+    target.texture.encoding = renderer.outputEncoding;
+    const material=compositeMaterial(target.texture,target.depthTexture);
     quad = new T.Mesh(new T.PlaneGeometry(2,2), material);
     quad.frustumCulled = false;
     overlay = new T.Scene();
@@ -752,7 +755,7 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
     quad.geometry.dispose();
     quad.material.dispose();
   }
-  return {draw,dispose,bindRimMaterial,allocations(visit){
+  return {draw,dispose,bindRimMaterial,compositeMaterial,allocations(visit){
     visit.target('targets',target,4);visit.target('targets',alphaDepth,4,depthColor===T.RedFormat?1:4);
     visit.geometry(quad?.geometry);
     peerBatch?.allocations(visit);

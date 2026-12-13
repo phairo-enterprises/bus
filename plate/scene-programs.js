@@ -70,7 +70,7 @@ function describe(T,scene,kind,{sky,stars,outline,depth,precision}={}){
       dots.visible=true;add(dots);
       add(new T.Mesh(empty,new T.MeshBasicMaterial()));
     }
-    return {samples,shapes,dispose,raw:kind==='capture',link:kind==='demo'?submitDemo:submitScene};
+    return {samples,shapes,dispose,raw:kind==='capture',link:kind==='demo'?submitIndependent:submitScene};
   }catch(error){dispose();throw error;}
 }
 
@@ -169,13 +169,13 @@ function submitScene(renderer,samples,lens){
   return renderer.prelinkClipped(samples,lens);
 }
 
-// Demo materials are independent. One unfinished program must not force
+// Independent materials can link separately. One unfinished program must not force
 // the first wide shot to build all the completed programs a second time.
 // The descriptor owns this detached scene. Keep all light counts and
 // restore its full child list before the caller disposes the descriptors.
 // Prepare the surface and clipping hooks once before splitting the links.
-function submitDemo(renderer,samples,lens){
-  const children=samples.children;
+function submitIndependent(renderer,samples,lens){
+  const children=samples.children,planes=renderer.clippingPlanes;
   const lights=children.filter(o=>o.isLight),links=[],pending=new Set();
   function cleanup(){
     pending.clear();
@@ -185,22 +185,44 @@ function submitDemo(renderer,samples,lens){
     for(const child of children){
       if(child.isLight)continue;
       samples.children=[...lights,child];
+      // The Center pass submits its quad while the global planes are bound.
+      // r128 includes their count even for a shader with no clip declaration.
+      renderer.clippingPlanes=child.userData.displayPlanes??planes;
       const result=submitScene(renderer,samples,lens);
       if(!result){cleanup();return;}
       pending.add(result);
       links.push(result);
     }
   }catch(error){cleanup();throw error;}
-  finally{samples.children=children;}
+  finally{samples.children=children;renderer.clippingPlanes=planes;}
   return {cleanup,ready(){
     for(const item of pending)if(item.ready())pending.delete(item);
     return !pending.size;
   }};
 }
 
+// Depth writers, screen composites and the local ball are submitted without
+// scene lights or environment. Link their real material variants
+// using empty geometry and no image allocation. Retain through one frame.
+function firstDisplay(T,assemble){
+  const samples=new T.Scene(),empty=new T.BufferGeometry();
+  function dispose(){
+    for(const mesh of samples.children)mesh.material.dispose();
+    empty.dispose();samples.clear();
+  }
+  try{
+    assemble((material,planes)=>{
+      const mesh=new T.Mesh(empty,material);
+      if(planes)mesh.userData.displayPlanes=planes;
+      samples.add(mesh);
+    });
+    return {samples,dispose,raw:true,link:submitIndependent};
+  }catch(error){dispose();throw error;}
+}
+
 export function createScenePrograms(T,renderer,scene,volume,{sky,stars,depth,outline},submit){
   const opening=createBatch(renderer,submit),peaks=createBatch(renderer,submit);
-  const demo=createBatch(renderer,submit);
+  const demo=createBatch(renderer,submit),display=createBatch(renderer,submit);
   const capture=createBatch(renderer,submit),card=createBatch(renderer,submit);
   const board=()=>compatible(T,renderer,volume) && describe(T,scene,'capture');
   const snapshot=()=>compatible(T,renderer,volume) &&
@@ -209,13 +231,15 @@ export function createScenePrograms(T,renderer,scene,volume,{sky,stars,depth,out
   const presentation=()=>compatible(T,renderer,volume) && describe(T,scene,'demo');
   const race=ticket=>peaksDescriptors(T,renderer,scene,volume,ticket);
   return {
-    start(lens){
+    start(lens,assemble){
       opening.hold(true,lens,first);
       capture.hold(true,lens,board);
       card.hold(true,lens,snapshot);
+      if(assemble)display.hold(true,lens,()=>compatible(T,renderer,volume) && firstDisplay(T,assemble));
     },
     present(lens){demo.hold(true,lens,presentation);},
-    poll(){opening.poll();demo.poll();peaks.poll();capture.poll();card.poll();},
+    finishDisplay(){display.hold(null);},
+    poll(){opening.poll();display.poll();demo.poll();peaks.poll();capture.poll();card.poll();},
     afterPaint(lens,film,ticket,world){
       // The first new ground can be assembled before a mark enters the
       // display lens. Retain its program through those empty submissions.
@@ -225,6 +249,6 @@ export function createScenePrograms(T,renderer,scene,volume,{sky,stars,depth,out
       demo.hold(film?true:null,lens,presentation);
       peaks.hold(ticket?.id,lens,race,ticket);
     },
-    dispose(){opening.release();demo.release();peaks.release();capture.release();card.release();}
+    dispose(){opening.release();display.release();demo.release();peaks.release();capture.release();card.release();}
   };
 }

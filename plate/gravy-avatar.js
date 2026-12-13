@@ -79,7 +79,13 @@ export function createAvatarEyeMesh(T,own){
     color:surface.color,transparent:true,opacity:0,depthWrite:false,toneMapped:false
   })));
   const paint=bindMarbleShell(T,own,mesh.material);
-  return {mesh,update(actor,eye,opacity,displayScale=1,camera){
+  // Prepare the selected finish independently of the live eye, rotation and pose.
+  function sampleMaterial(actor){
+    const copy=mesh.material.clone();
+    bindMarbleShell(T,own,copy)(actor);
+    return copy;
+  }
+  return {mesh,sampleMaterial,update(actor,eye,opacity,displayScale=1,camera){
     mesh.position.copy(eye);
     if(displayScale>1)mesh.quaternion.copy(camera.quaternion);
     else mesh.rotation.set(-(actor.lookPitch??0),eyeHeading(actor),actor.lookRoll??0,'YXZ');

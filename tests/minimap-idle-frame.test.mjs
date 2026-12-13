@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {runInNewContext} from 'node:vm';
+import {createRequire} from 'node:module';
+import {createPinMapFrame} from '../plate/pin-map-frame.js';
 import {courtyardCadence} from '../plate/courtyard-cadence.js';
 import {createTraversalScene} from '../plate/traversal-scene.js';
 import {effectiveRenderingLabel} from '../plate/rendering-profiles.js';
@@ -338,4 +340,44 @@ test('held minimap wakes a source change inside an unchanged row',()=>{
   runtime.refreshMapPresentation();
   frame(16);frame(32);
   assert.deepEqual(requests,[true,true]);
+});
+
+test('a restored minimap paints current peers even when the new selector repeats a revision',()=>{
+  const {frame,runtime,renderer,mapCanvas,allowed,sync}=displayFixture();
+  const dock=mapCanvas.parentElement;
+  Object.assign(runtime.root,{clientWidth:1280,clientHeight:720});
+  Object.assign(dock,{clientWidth:1272,clientHeight:153});
+  const positions=[],revisions=[],pins=[];
+  let clears=0,peerX=-40;
+  const ctx={save(){},restore(){},clip(){},beginPath(){},closePath(){},fill(){},stroke(){},moveTo(){},lineTo(){},
+    clearRect(){clears++;positions.length=0;},ellipse(x){positions.push(x);}};
+  Object.assign(mapCanvas,{style:{},clientWidth:144,clientHeight:153,setAttribute(){},getAttribute(){},getContext:()=>ctx});
+  const snapshot={primary:{x:0,y:0,z:0},cameraBasis:{
+    eye:{x:0,y:66,z:312},right:{x:1,y:0,z:0},up:{x:0,y:1,z:0},forward:{x:0,y:0,z:-1},
+    projection:{x:1,y:1,offsetX:0,offsetY:0}
+  }};
+  runtime.ObservationMap={...globalThis.ObservationMap,mode:'second',size:'small',panes:[1]};
+  runtime.THREE=createRequire(import.meta.url)('../vendor/three-r128.min.js');
+  runtime.arcadeColors=null;
+  runtime.minimapPins={revision:0,angle:()=>0,forMap:()=>pins};
+  runtime.preparePinMap=null;
+  runtime.createPinMapFrame=T=>{
+    const select=createPinMapFrame(T);
+    return (...args)=>{const value=select(...args);revisions.push(value.revision);return value;};
+  };
+  const end=ui.indexOf('function refreshMapPresentation()');
+  runtime.paintObservationPanes=runInNewContext(ui.slice(ui.indexOf('function paintObservationPanes('),end)+'\npaintObservationPanes',runtime);
+  renderer.fields.mapFrame=()=>snapshot;
+  renderer.fields.mapSolids=()=>[{round:true,surveyId:'peer',x:peerX/29,y:0,z:-30/29,w:20/29,h:20/29,color:0xffffff}];
+  renderer.draw=(_scene,options)=>options.drawMap?.();
+  frame(0);
+  assert.equal(clears,1);assert.equal(positions.length,2);assert.ok(positions[0]<72);
+  allowed.extraView=false;sync();frame(20);
+  peerX=40;frame(140);
+  assert.equal(mapCanvas.hidden,true);assert.equal(clears,1);
+  allowed.extraView=true;sync();frame(200);
+  assert.equal(revisions[0],revisions[1]);
+  assert.equal(clears,2);assert.equal(positions.length,2);assert.ok(positions[0]>72);
+  frame(720);frame(1400);
+  assert.equal(clears,2,'the restored stationary pane stays cached');
 });
