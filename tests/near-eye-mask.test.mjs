@@ -19,7 +19,7 @@ function fixture(t,shareGround=false){
     const source={...T.ShaderLib[m.isSpriteMaterial?'sprite':m.isMeshStandardMaterial?'standard':'basic'],uniforms:{}};
     m.onBeforeCompile(source,renderer);return source;
   }
-  return {stage,eye,camera,surfaces,own,shader};
+  return {stage,eye,camera,surfaces,own,shader,depth};
 }
 
 test('a rejected cabinet face masks a farther surface on the oblique display ray only',t=>{
@@ -48,12 +48,48 @@ test('a rejected cabinet face masks a farther surface on the oblique display ray
     assert.equal(text.match(/cross\(dFdx/g).length,1);
     assert.ok(text.indexOf('avatarOccluded(avatarWorldPoint,eyeFace)')>text.indexOf('#include <clipping_planes_fragment>'));
     assert.ok(text.indexOf('if(avatarRejected)')>text.indexOf('#include <clipping_planes_fragment>'));
-    assert.match(text,/dot\(offset,offset\)>=abs\(avatarBarrier\.w\)/);
-    assert.deepEqual(source.uniforms.avatarBarrier.value.toArray(),[490,-342,50,348*348]);
+    assert.match(text,/dot\(avatarWorldPoint,avatarWorldPoint\)>=abs\(avatarBarrier\)/);
+    assert.deepEqual(source.uniforms.avatarDepthEye.value.toArray(),[-100,-72,-90]);
+    assert.equal(source.uniforms.avatarBarrier.value,348*348);
   },camera,348);
-  surfaces(true,()=>assert.equal(source.uniforms.avatarBarrier.value.w,-348*348),camera,348,true);
-  surfaces(false,()=>assert.equal(source.uniforms.avatarBarrier.value.w,0),camera,348);
+  surfaces(true,()=>assert.equal(source.uniforms.avatarBarrier.value,-348*348),camera,348,true);
+  surfaces(false,()=>assert.equal(source.uniforms.avatarBarrier.value,0),camera,348);
   assert.equal(source.uniforms.avatarSurfaceTest.value,false);
+});
+
+test('surface rays retain sub-unit precision at the outer Spiral and leave capture coordinates absolute',t=>{
+  const {stage,eye,camera,surfaces,own,shader,depth}=fixture(t,true);
+  const material=own(new T.MeshBasicMaterial({vertexColors:true}));
+  const floor=new T.Mesh(own(new T.PlaneGeometry(16,16)),material);
+  floor.userData={surveySurface:true,staticGround:true};
+  stage.add(floor);
+  const snapshot={fragmentShader:T.ShaderLib.basic.fragmentShader,uniforms:{}};
+  depth.patchShader(snapshot,'captureWorldPosition',true);
+  const absolute=snapshot.uniforms.avatarDepthEye;
+  let active;
+  const origin=new T.Vector3(32751,-430,6694),shift=new T.Vector3(0,0,0);
+  for(const lens of [camera,camera.clone(),camera]){
+    shift.add(origin);
+    lens.position.copy(shift).add(new T.Vector3(21,74.25,312));
+    lens.lookAt(shift);lens.updateMatrixWorld();
+    eye.copy(shift).add(new T.Vector3(0,16.125,-.03125));
+    absolute.value.copy(eye);
+    surfaces(true,()=>{
+      active??=shader(material);
+      assert.match(active.vertexShader,/mat3\(avatarDrawToWorld\)\*mvPosition\.xyz/);
+      assert.match(active.fragmentShader,/dot\(eyeFace,avatarDepthEye-avatarWorldPoint\)/);
+      const {avatarDepthEye:offset,avatarDrawToWorld:basis}=active.uniforms;
+      assert.notEqual(offset,absolute);
+      assert.equal(basis.value,lens.matrixWorld);
+      assert.deepEqual(offset.value.toArray(),[-21,-58.125,-312.03125]);
+      const point=shift.clone().add(new T.Vector3(-.00390625,0,1.125));
+      const delta=point.clone().applyMatrix4(lens.matrixWorldInverse)
+        .applyMatrix3(new T.Matrix3().setFromMatrix4(basis.value)).sub(offset.value);
+      assert.ok(delta.distanceTo(point.sub(eye))<1e-8);
+    },lens,348);
+    assert.deepEqual(absolute.value.toArray(),eye.toArray());
+    assert.equal(active.uniforms.avatarSurfaceTest.value,false);
+  }
 });
 
 test('solid ground and walls share one program per front-facing family with exact deck rays',t=>{

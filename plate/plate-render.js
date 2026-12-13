@@ -286,7 +286,7 @@ export function createAvatarClipPass(T,renderer,scene,volume) {
 // uniforms only apply to the displayed world, never a minimap or cache capture.
 export function createEyeSurfacePass(T,stage,depth,eye,bindRimMaterial,shareGround=false){
   const installed=new WeakSet(),enabled={value:false},drawToWorld={value:new T.Matrix4()};
-  const barrier={value:new T.Vector4(0,0,0,0)};
+  const barrier={value:0},eyeOffset={value:new T.Vector3()};
   function bind(material,face,ground){
     if(!material || installed.has(material))return;
     if(material.terrainMarkBatch)bind(material.terrainMarkBatch,face,ground);
@@ -315,20 +315,21 @@ export function createEyeSurfacePass(T,stage,depth,eye,bindRimMaterial,shareGrou
       const vertexHook='#include <clipping_planes_vertex>';
       if(!shader.vertexShader.includes(vertexHook))return;
       shader.uniforms.avatarSurfaceTest=enabled;
-      shader.uniforms.avatarSurfaceEye={value:eye};
-      // r128 uploads its camera uniforms selectively by material. mvPosition
-      // already includes skinning, instance transforms and sprite billboarding.
+      // Keep the axes of the World, with the drawing lens as origin. Adding
+      // city-scale coordinates before dFdx/dFdy loses the low bits of a
+      // sloping surface and rejects visible ground at grazing angles.
+      // mvPosition includes instance transforms, skinning and billboarding.
       shader.uniforms.avatarDrawToWorld=drawToWorld;
       shader.vertexShader='varying vec3 avatarWorldPoint;\nuniform mat4 avatarDrawToWorld;\n'+shader.vertexShader.replace(vertexHook,
-        'avatarWorldPoint=(avatarDrawToWorld*mvPosition).xyz;\n'+vertexHook);
-      shader.fragmentShader='varying vec3 avatarWorldPoint;\nuniform bool avatarSurfaceTest;\nuniform vec3 avatarSurfaceEye;\n'+shader.fragmentShader;
+        'avatarWorldPoint=mat3(avatarDrawToWorld)*mvPosition.xyz;\n'+vertexHook);
+      shader.fragmentShader='varying vec3 avatarWorldPoint;\nuniform bool avatarSurfaceTest;\n'+shader.fragmentShader;
       const clip='#include <clipping_planes_fragment>';
       const hold=solid && shader.fragmentShader.includes(clip);
       if(face){
         shader.fragmentShader=shader.fragmentShader.replace(/void\s+main\s*\(\s*\)\s*\{/,main=>main+`
           #if __VERSION__ >= 300 || defined(GL_OES_standard_derivatives)
           vec3 eyeFace=cross(dFdx(avatarWorldPoint),dFdy(avatarWorldPoint));
-          if(avatarSurfaceTest && dot(eyeFace,avatarSurfaceEye-avatarWorldPoint)<0.0) ${hold?'avatarRejected=true;':'discard;'}
+          if(avatarSurfaceTest && dot(eyeFace,avatarDepthEye-avatarWorldPoint)<0.0) ${hold?'avatarRejected=true;':'discard;'}
           #else
           vec3 eyeFace=vec3(0.);
           #endif
@@ -339,24 +340,27 @@ export function createEyeSurfacePass(T,stage,depth,eye,bindRimMaterial,shareGrou
         // pixel writes its own depth, with black ink or an aperture into the
         // cinematic projection. No proxy geometry or second world draw.
         shader.uniforms.avatarBarrier=barrier;
-        shader.fragmentShader='uniform vec4 avatarBarrier;\n'+shader.fragmentShader.replace(clip,clip+`
+        shader.fragmentShader='uniform float avatarBarrier;\n'+shader.fragmentShader.replace(clip,clip+`
           if(avatarRejected){
-            vec3 offset=avatarWorldPoint-avatarBarrier.xyz;
-            if(opacity<1. || dot(offset,offset)>=abs(avatarBarrier.w))discard;
-            gl_FragColor=vec4(0.,0.,0.,step(0.,avatarBarrier.w));
+            if(opacity<1. || dot(avatarWorldPoint,avatarWorldPoint)>=abs(avatarBarrier))discard;
+            gl_FragColor=vec4(0.,0.,0.,step(0.,avatarBarrier));
             return;
           }`);
       }
       depth.patchShader(shader,'avatarWorldPoint',ground,hold?'eyeFace':null,groundFlag);
+      // Rebase this display reader only. Other readers, including retained
+      // snapshots, and the six writers still use absolute world coordinates.
+      shader.uniforms.avatarDepthEye=eyeOffset;
     },compile,key);
     updateDisplayProgram(material);
   }
   return (test,paint,lens,radius=0,projection=false)=>{
     drawToWorld.value=lens.matrixWorld;
-    if(test && radius>0){
+    if(test){
       const m=lens.matrixWorld.elements;
-      barrier.value.set(m[12],m[13],m[14],(projection?-1:1)*radius*radius);
-    }else barrier.value.w=0;
+      eyeOffset.value.set(eye.x-m[12],eye.y-m[13],eye.z-m[14]);
+    }
+    barrier.value=test && radius>0?(projection?-1:1)*radius*radius:0;
     stage.traverseVisible(o=>{
       if(!o.material)return;
       const face=o.isMesh===true;
@@ -993,7 +997,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       }
     } else if (!map.space) for(const [x,y,width] of map.platforms) addFloor(x,y,width,12,48,0,floorWindows);
     // The registered World uses the surveyed vertex colors in both displays.
-    if((jungle && !map.waitRoom) || course.surveyRevision)mountRegisteredSurvey(T,stage,perMap,course,!builtFoundation);
+    if((jungle && !map.waitRoom) || course.surveyRevision)mountRegisteredSurvey(T,stage,perMap,course,!builtFoundation,!!builtFoundation);
     for(const slope of course.slopes??[])addCourseSlope(T,stage,perMap,slope,material(stagePaint.slope,'platform'));
     addDepthCourse(T,stage,perMap,course.depthCourse);
     addJungleTree(T,stage,perMap,course);

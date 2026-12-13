@@ -111,7 +111,8 @@ export const enclosureOpacity=.84;
 // One solid blue face holds the depth under the glass ticks. Keep the
 // older cyan composite when the player selects a different color family.
 export const courtDeck=originalCourtyard?0x075ecc:dominantSwatch(mixSwatches(cave,cyan,.23));
-export const courtGlass=Object.freeze([cyan,green].map(ink=>dominantSwatch(mixSwatches(cave,ink,.72))));
+export const walkingPaneTint=ink=>mixSwatches(cave,ink,.72);
+export const courtGlass=Object.freeze([cyan,green].map(ink=>dominantSwatch(walkingPaneTint(ink))));
 const routes=[cyan,orange,purple,red,blue,green,yellow];
 const routeColors=Object.freeze(originalCourtyard?[
   ...routes.map(ink=>courtyardFinish(ink).enamel),0x1461dc,0x802cee

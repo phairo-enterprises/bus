@@ -13,11 +13,12 @@ function glazeDeck(T,body,geometry,levels){
   body?.add(pane);
   return pane;
 }
+export const deckGlints=Object.freeze([.49,1.2,1.65,.85]);
 function deckPane(T,own,corners){
   const glass=own(new T.BufferGeometry());
   glass.setAttribute('position',new T.Float32BufferAttribute(corners.flat(),3));
   // Modulate the existing enamel edge tint across the pane.
-  glass.setAttribute('color',new T.Float32BufferAttribute([.49,1.2,1.65,.85].flatMap(k=>[k,k,k]),3));
+  glass.setAttribute('color',new T.Float32BufferAttribute(deckGlints.flatMap(k=>[k,k,k]),3));
   glass.setIndex([0,1,2,0,2,3]);glass.computeVertexNormals();
   return glass;
 }

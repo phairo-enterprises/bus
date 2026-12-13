@@ -13,7 +13,7 @@ const manifestKey='sha256-'+Buffer.from(version,'hex').toString('base64');
 function release({marker=false,missing=true,quota=false,transient=false,
   path='/new.js',asset={integrity:'changed'},fetch}={}){
   const cached=new Map();
-  const events={},reads=[],stored=new Set([manifestKey,'same']);
+  const events={},reads=[],verified=[],stored=new Set([manifestKey,'same']);
   let scans=0,activations=0;
   if(marker)stored.add(manifestKey+'?offline');
   if(!missing)stored.add(asset.integrity);
@@ -36,12 +36,13 @@ function release({marker=false,missing=true,quota=false,transient=false,
   const files={'/kept.js':{integrity:'same'},[path]:asset};
   runInNewContext(worker,{self,URL,Request,Response,Headers,fetch,crypto,atob,btoa,assetCache:'assets',cacheAddress:key=>key,
     caches:{open:async name=>name==='assets'?cache:state},
-    async readMapResource(path,file){
+    async readMapResource(path,file,verifyCached=false){
       if(path==='/map-stream-manifest.json?v='+version){
         assert.equal(file.integrity,manifestKey);
         return {json:async()=>({files,startup:Object.keys(files)})};
       }
       reads.push(path);
+      if(verifyCached)verified.push(path);
       assert.equal(file,files[path]);
       if(!quota)stored.add(file.integrity);
     }});
@@ -50,7 +51,13 @@ function release({marker=false,missing=true,quota=false,transient=false,
     events[name]({data:'map-stream:prepare-offline',source:{id:'tab'},waitUntil:promise=>{result=promise;}});
     return result;
   }
-  return {stored,reads,cached,get scans(){return scans;},get activations(){return activations;},
+  function request(path,options){
+    let response;
+    events.fetch({request:new Request(new URL(path,self.location),options),clientId:'tab',
+      respondWith:promise=>{response=promise;}});
+    return response;
+  }
+  return {stored,reads,verified,cached,request,get scans(){return scans;},get activations(){return activations;},
     install:()=>send('install'),prepare:()=>send('message')};
 }
 
@@ -107,6 +114,45 @@ test('first offline preparation keeps a matching title dependency without a seco
   }
 });
 
+test('first offline preparation can retain the verified HTML from the root navigation',async()=>{
+  const path='/index.html',html='<!doctype html><title>MAX</title>';
+  const title={integrity:'sha256-'+createHash('sha256').update(html).digest('base64'),bytes:html.length};
+  const headers={'content-type':'text/html; charset=utf-8','content-encoding':'br','content-length':'17'};
+  const hit=()=>new Response(html,{headers});
+  const probes=[];
+  const boot=release({path,asset:title,fetch:async request=>{probes.push(request);return hit();}});
+  await boot.prepare();
+  assert.deepEqual(boot.reads,[]);
+  assert.equal(probes.length,1);
+  const [r]=probes;
+  assert.equal(r.url,'https://example.test/');
+  assert.equal(r.cache,'only-if-cached');assert.equal(r.mode,'same-origin');
+  assert.equal(r.credentials,'same-origin');assert.equal(r.redirect,'error');
+  assert.equal(r.integrity,title.integrity);
+  const saved=boot.cached.get(title.integrity);
+  assert.equal(await saved.text(),html);
+  assert.equal(saved.headers.get('content-type'),headers['content-type']);
+  assert.equal(saved.headers.has('content-length'),false);
+  assert.equal(saved.headers.has('content-encoding'),false);
+  for(const reply of [
+    ()=>new Response(null,{status:504}),()=>new Response(html.replace('MAX','OLD'),{headers}),
+    ()=>new Response(html),()=>Object.defineProperty(hit(),'redirected',{value:true}),
+    ()=>Object.defineProperty(hit(),'url',{value:'https://elsewhere.test/'})
+  ]){
+    const miss=release({path,asset:title,fetch:async()=>reply()});
+    await miss.prepare();
+    assert.deepEqual(miss.reads,[path]);
+    assert.equal(miss.cached.has(title.integrity),false);
+  }
+  const full=release({path,asset:title,quota:true,fetch:async()=>hit()});
+  await full.prepare();
+  assert.equal(full.stored.has(manifestKey+'?offline'),false);
+  const next=release({path,asset:title,fetch:async request=>{probes.push(request);return hit();}});
+  await next.install();
+  assert.deepEqual(next.reads,[path]);
+  assert.equal(probes.length,1);
+});
+
 test('a missing, stale or unreadable title body falls back to verified retrieval before completion',async()=>{
   for(const reply of [
     ()=>new Response(null,{status:504}),()=>new Response('changed title bytes'),
@@ -134,4 +180,31 @@ test('HTTP title reuse cannot bypass offline quota checks or change replacement 
   assert.deepEqual(upgrade.reads,['/new.js']);
   assert.equal(probes,1);
   assert.equal(upgrade.activations,1);
+});
+
+test('the offline worker verifies the four cached card tour JSON imports and leaves unrelated requests alone',async()=>{
+  const engine=await readFile(new URL('../plate/card-tour-engine.js',import.meta.url),'utf8');
+  const paths=[...engine.matchAll(/^import \w+ from ['"]([^'"]+\.json)['"]/gm)]
+    .map(([,spec])=>new URL(spec,'https://example.test/plate/card-tour-engine.js').pathname);
+  assert.equal(new Set(paths).size,4);
+  for(const path of paths){
+    const data=await readFile(new URL('..'+path,import.meta.url));
+    const digest=createHash('sha256').update(data).digest();
+    const file={integrity:'sha256-'+digest.toString('base64'),bytes:data.length};
+    const tab=release({path,asset:file,fetch:assert.fail});
+    const response=tab.request(path+'?asset='+digest.toString('hex'));
+    assert.ok(response,path);
+    await response;
+    assert.deepEqual(tab.reads,[path]);
+    assert.deepEqual(tab.verified,[path]);
+  }
+  const script=release();
+  await script.request('/new.js');
+  assert.deepEqual(script.verified,[]);
+  const path=paths[0],tab=release({path,fetch:assert.fail});
+  for(const other of ['/local-world/cards/nested/session.json','/world/scores.json',
+    '/__android/atlas/1.jpg','https://elsewhere.test'+path])assert.equal(tab.request(other),undefined);
+  for(const options of [{method:'POST'},{headers:{range:'bytes=0-1'}},{headers:{authorization:'fixture'}}])
+    assert.equal(tab.request(path,options),undefined);
+  assert.deepEqual(tab.reads,[]);
 });

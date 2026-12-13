@@ -92,12 +92,6 @@ async function receive(url,integrity,cache,address,chunk,verified,fresh=false) {
 }
 
 export function readMapResource(url,asset,verifyCached=false,{earlyChunk=false}={}) {
-  // Opening courses share the title's durable asset inventory. Retain
-  // chunk identity for release checks but never trim the title cache.
-  if(asset.chunk && asset.startup){
-    asset={...asset,chunk:false};
-    verifyCached=true;
-  }
   return readResource(url,asset,verifyCached,earlyChunk,(bytes,headers)=>new Response(bytes,{headers}));
 }
 
@@ -110,7 +104,40 @@ export function readTerrainChunk(ref) {
     async bytes=>JSON.parse(new TextDecoder().decode(bytes)));
 }
 
+async function verifiedBytes(response,asset) {
+  const bytes=await response.arrayBuffer();
+  if(bytes.byteLength!==asset.bytes)return;
+  const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
+  if('sha256-'+btoa(String.fromCharCode(...hash))===asset.integrity)return bytes;
+}
+
+// A course promoted to startup may already exist in the earlier chunk
+// store. Read one content address without opening or altering that store.
+async function openingResource(url,asset,cache,address) {
+  try {
+    const old=await caches.match(address,{cacheName:chunkCache});
+    if(old?.status===200 && !old.redirected){
+      const bytes=await verifiedBytes(old,asset);
+      if(bytes){
+        const headers=new Headers(old.headers);
+        headers.delete('x-map-content-bytes');
+        headers.delete('content-encoding');headers.delete('content-length');
+        try {await cache?.put(address,new Response(bytes,{headers}));} catch {} // Memory only on quota failure.
+        return new Response(bytes,{headers});
+      }
+    }
+  } catch {} // An inaccessible previous store cannot block retrieval.
+  return receive(url,asset.integrity,cache,address,false);
+}
+
 async function readResource(url,asset,verifyCached,earlyChunk,consume) {
+  // Opening courses share the title's durable asset inventory. Retain
+  // chunk identity for release checks but never trim the title cache.
+  const opening=asset.chunk && asset.startup;
+  if(opening){
+    asset={...asset,chunk:false};
+    verifyCached=true;
+  }
   const address=cacheAddress(asset.integrity), name=asset.chunk?chunkCache:assetCache;
   let cache;
   try {
@@ -123,12 +150,8 @@ async function readResource(url,asset,verifyCached,earlyChunk,consume) {
     }
     if(local && !verifyCached)return local;
     if(local){
-      const bytes=await local.arrayBuffer();
-      if(bytes.byteLength===asset.bytes){
-        const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
-        if('sha256-'+btoa(String.fromCharCode(...hash))===asset.integrity)
-          return consume(bytes,local.headers);
-      }
+      const bytes=await verifiedBytes(local,asset);
+      if(bytes)return consume(bytes,local.headers);
       await cache.delete(address);
     }
   } catch {}
@@ -140,7 +163,8 @@ async function readResource(url,asset,verifyCached,earlyChunk,consume) {
     // receipt. Worker responses still settle both before returning.
     let verified;
     const early=asset.chunk && new Promise(resolve=>{verified=resolve;});
-    const stored=receive(url,asset.integrity,cache,address,asset.chunk,verified);
+    const stored=opening ? openingResource(url,asset,cache,address)
+      : receive(url,asset.integrity,cache,address,asset.chunk,verified);
     request={stored,early,readers:1};
     pending.set(key,request);
     const release=()=>pending.delete(key);

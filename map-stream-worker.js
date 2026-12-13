@@ -1,7 +1,7 @@
-import {assetCache,cacheAddress,readMapResource,removeObsolete} from './plate/map-storage.js?asset=XOkobZWQ0bo_Sm71moKjI63YyBFv1UVaTIexpWRNrwk';
+import {assetCache,cacheAddress,readMapResource,removeObsolete} from './plate/map-storage.js?asset=kx9NcXCjt7Ki2pUgH5PYjQz1tliizLtM6xn43IPik9g';
 
 // The build stamps this worker and its storage dependency after hashing the shell.
-const version="974a12fdd98b637b8f235c7b197f662015014042d463b86060e4f796b916406e";
+const version="264d02fdc4df9217b2ef87fb1e39c58aa1c311915308a2f3c78483f00c8ebe45";
 const requested=new URL(self.location.href).searchParams.get('release');
 if(requested && requested!==version)throw Error('The release worker has changed.');
 const digestOf=release=>'sha256-'+btoa(String.fromCharCode(...release.match(/../g).map(pair=>parseInt(pair,16))));
@@ -94,18 +94,21 @@ async function recoverLegacyRelease(event){
 }
 // During first control the title may already have downloaded these exact
 // assets before the worker could store them. Only consult the local HTTP
-// cache, with the same content address and integrity as the mounted title.
+// cache. The root navigation uses the release digest of its index alias.
 async function retainTitleAsset(cache,path,asset) {
-  if(!/\.(?:js|css)$/.test(path))return false;
+  const root=path==='/index.html';
+  if(!root && !/\.(?:js|css)$/.test(path))return false;
   try{
     const digest=Array.from(atob(asset.integrity.slice(7)),b=>b.charCodeAt(0).toString(16).padStart(2,'0')).join('');
-    const key=path+(path==='/map-bootstrap.js'?'?boot=':'?asset=')+digest;
+    const key=root?'/':path+(path==='/map-bootstrap.js'?'?boot=':'?asset=')+digest;
     const request=new Request(new URL(key,self.location.origin),{
       cache:'only-if-cached',mode:'same-origin',credentials:'same-origin',redirect:'error',integrity:asset.integrity
     });
     if(request.cache!=='only-if-cached' || request.integrity!==asset.integrity)return false;
     const response=await fetch(request);
     if(response.status!==200 || response.redirected)return false;
+    if(root && ((response.url && response.url!==request.url) ||
+      !/^text\/html(?:\s*;|$)/i.test(response.headers.get('content-type')??'')))return false;
     const bytes=await response.arrayBuffer();
     if(bytes.byteLength!==asset.bytes)return false;
     const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
@@ -224,6 +227,12 @@ self.addEventListener('message',event=>{
 });
 const aliases={'/':'/index.html','/plate':'/plate/index.html','/plate/':'/plate/index.html',
   '/world':'/world/index.html','/world/':'/world/index.html'};
+// These four static JSON modules already belong to the offline release.
+// Leave other JSON requests, including live card sessions, with the origin.
+const tourModules=new Set([
+  '/local-world/cards/rules/tour-opening.json','/local-world/cards/nested/tour-courtyard.json',
+  '/local-world/cards/nested/original-28.json','/local-world/cards/nested/original-32.json'
+]);
 self.addEventListener('fetch',event=>{
   const {request}=event,url=new URL(request.url);
   if(request.method!=='GET' || url.origin!==self.location.origin || request.headers.has('range') ||
@@ -231,13 +240,13 @@ self.addEventListener('fetch',event=>{
   const route=aliases[url.pathname]||url.pathname;
   if(request.integrity && route.startsWith('/plate/map-data/'))return;
   if(!/\.(?:m?js|html|css|png|svg|webp|jpg|woff2?|webmanifest)$/.test(route) &&
-    !route.startsWith('/plate/map-data/'))return;
+    !route.startsWith('/plate/map-data/') && !tourModules.has(route))return;
   event.respondWith((async()=>{
     const release=request.mode==='navigate' ? version : await documentRelease(event.clientId);
     const {files}=await currentManifest(release), file=files[route];
     if(!file)return fetch(request);
     if(file.chunk && url.searchParams.has('v') && url.searchParams.get('v')!==file.integrity)
       return new Response('Reload to open this version of the map.',{status:409});
-    return readMapResource(route,file);
+    return readMapResource(route,file,tourModules.has(route));
   })());
 });
