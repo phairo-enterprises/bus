@@ -151,7 +151,7 @@ export function createLocalDemoSave(browser,request=(revision,checkpoint)=>callL
       launchWriter?.();
     });
   }
-  let status='Saving the engine demo in this browser.';
+  let status='Saving the engine demo in this browser.',restoring=false;
   function changedDuringRestore(revision){
     blocked=true;
     status='This browser and the local database have different saves.';
@@ -165,6 +165,7 @@ export function createLocalDemoSave(browser,request=(revision,checkpoint)=>callL
       if(!revision(remote?.revision) || typeof remote.checkpoint!=='string' ||
          (remote.revision==='0')!==!remote.checkpoint)throw Error('Invalid database reply.');
       if(remote.checkpoint){
+        restoring=startup;
         const restored=await decode(remote.checkpoint),entries=unpack(restored);
         const remoteHash=await digest(restored),next=JSON.stringify({revision:remote.revision,hash:remoteHash});
         const known=remote.revision===last?.revision && remoteHash===last.hash;
@@ -186,6 +187,7 @@ export function createLocalDemoSave(browser,request=(revision,checkpoint)=>callL
           if(!installed)return changedDuringRestore(remote.revision);
         }else return changedDuringRestore(remote.revision);
         confirmed=next;
+        restoring=false;
         if(selected)browser.sessionStorage.removeItem('max.local-demo.restore');
       }else{
         confirmed=JSON.stringify({revision:'0',hash:''});
@@ -222,31 +224,54 @@ export function createLocalDemoSave(browser,request=(revision,checkpoint)=>callL
     async function drain(){
       do{
         queued=false;
+        restoring=false;
         try{
           const locks=browser.navigator?.locks;
           if(locks)await locks.request('max.local-demo.checkpoint',()=>sync(startup));
           else await sync(startup);
         }catch(error){
           connected=false;
-          status=error.message.includes('request size')?error.message:'Saved in this browser. Start the local SpacetimeDB launcher to sync.';
+          status=restoring?'Could not restore the database save in this browser.':
+            error?.message?.includes('request size')?error.message:
+            'Sync unavailable in this browser. Check the local SpacetimeDB launcher.';
         }
         startup=false;
       }while(queued && !blocked);
     }
   }
-  let playerIssue='';
-  function retainPlayer(snapshot){
+  let playerIssue='',refreshPlayer;
+  function retainPlayer(snapshot,expected){
     const text=typeof snapshot==='string'?snapshot:JSON.stringify(snapshot);
+    if(expected!==undefined && storage.getItem(localPlayerKey)!==expected)return;
     storage.setItem(localPlayerKey,text);
     if(storage.getItem(localPlayerKey)!==text)throw Error('Player checkpoint write was discarded.');
     playerIssue='';
+    // A race can settle between the periodic saves. Only refresh the
+    // checkpoint written here, while the same local writer is eligible.
+    return ()=>refreshPlayer?.(text);
+  }
+  function racePlayer(parked){
+    if(!refreshPlayer || blocked)return;
+    try{
+      const text=storage.getItem(localPlayerKey);
+      if(!text)return;
+      // The automatic World includes movement history. The smaller race
+      // checkpoint omits only that history. Require the entire same scene.
+      const scene=parseSceneSnapshot(text);
+      const {nativeRecording,...sharedPlate}=scene.sharedPlate;
+      if(JSON.stringify({...scene,sharedPlate})!==JSON.stringify(parked))return;
+      if(nativeRecording!==undefined && nativeRecordingTick(nativeRecording)>scene.session.tick)return;
+      return {scene,refresh:()=>refreshPlayer(text)};
+    }catch{} // A different or unreadable World stays parked.
   }
   function start(sandbox,savePlayer=()=>{},canSave=()=>true,report=()=>{}){
     if(!enabled && !continued){launchWriter=()=>start(sandbox,savePlayer,canSave,report);return;}
     if(started)return;
     started=true;
-    function checkpoint(){
-      try{savePlayer();}
+    function checkpoint(prior){
+      try{
+        if(prior===undefined || storage.getItem(localPlayerKey)===prior)savePlayer(prior);
+      }
       catch(error){
         const message=error?.name==='QuotaExceededError'?
           'Player checkpoint could not be saved. Device storage needs more space.':
@@ -254,6 +279,9 @@ export function createLocalDemoSave(browser,request=(revision,checkpoint)=>callL
         if(playerIssue!==message){playerIssue=message;report(message);}
       }
     }
+    refreshPlayer=prior=>{
+      if(!blocked && canSave() && !sandbox.online && sandbox.housing.canAdvance)checkpoint(prior);
+    };
     sandbox.onSavePlayer(()=>{if(canSave())checkpoint();});
     const save=()=>{
       if(canSave() && !sandbox.online && sandbox.housing.canAdvance){
@@ -304,6 +332,6 @@ export function createLocalDemoSave(browser,request=(revision,checkpoint)=>callL
   }
   return {initialize:()=>flush(true),start,enterDemo,enable,restoreFromDatabase,get conflict(){return blocked;},get enabled(){return enabled;},get canCheckpoint(){return enabled || continued;},
     get pendingCheckpoint(){return pendingCheckpoint;},
-    get canEnable(){return publicTitle && !!storage && !enabled;},retainPlayer,
+    get canEnable(){return publicTitle && !!storage && !enabled;},retainPlayer,racePlayer,
     get status(){return playerIssue?(blocked?playerIssue+' '+status:playerIssue):status;},flush};
 }

@@ -6,6 +6,7 @@ import {jungleRace} from '../plate/shared-jungle.js';
 import {RAT_MAPS} from '../plate/rat-maps.js';
 import {cabinetExhibit,exhibitGate,setExhibitDestination} from '../plate/cabinet-exhibit.js';
 import {jungleKey,peaksReceiptKey} from '../plate/jungle-device.js';
+import {createLocalDemoSave,localPlayerKey} from '../plate/local-demo-save.js';
 import {createWorldPlay} from '../plate/world-play.js';
 import {parseSceneSnapshot} from '../world/scene-snapshots.js';
 import {crossSection} from '../plate/survey-support.js';
@@ -367,10 +368,16 @@ test('a paid local restart keeps the ticket and original file until explicit res
   await c.world.jungle.prepare();
   assert.ok(c.world.jungle.resume());
   assert.deepEqual(c.game.getState().race,b.game.getState().race);
+  let playerResult;
+  c.world.jungle.afterPlayerSave(()=>{playerResult=c.world.capture({portable:false});});
   drive(c.game,inputs.direct.slice(6));
+  await new Promise(setImmediate);
   const win=c.world.jungle.status;
   assert.equal(win.ticket.ticks,18067);
   assert.equal(win.ticket.place,1);
+  assert.deepEqual(playerResult?.sharedPlate.jungleSchedule,win);
+  assert.equal(playerResult.sharedPlate.registeredRace,undefined);
+  assert.equal(playerResult.app.results.filter(row=>row.outcome==='Place 1').length,1);
   const d=restoredCourt(t,storage);
   assert.equal(d.world.jungle.pendingResume,false);
   assert.deepEqual(d.world.jungle.status,win);
@@ -487,6 +494,73 @@ test('no silent replacement of a malformed race, stale tab or refused write',t=>
   assert.ok(again.world.jungle.resume());
   assert.deepEqual(again.world.jungle.ticket,replacement);
   assert.equal(again.world.jungle.request('race'),false);
+});
+
+function playingWriter(t,storage){
+  const {game,world}=restoredCourt(t,storage);
+  const j=world.jungle;
+  const browser={localStorage:storage,location:{origin:'http://127.0.0.1:3181'},
+    setInterval(){return 1;},addEventListener(){},document:{addEventListener(){}}};
+  const save=createLocalDemoSave(browser,()=>assert.fail('No database calls'));
+  let timer,writes=0;
+  save.start({housing:{canAdvance:true},onSavePlayer(fn){timer=fn;}},prior=>{
+    const snapshot=world.capture({portable:false,asText:true});
+    const refresh=save.retainPlayer(snapshot,prior);
+    writes++;
+    if(prior===undefined)j.afterPlayerSave(refresh);
+  });
+  return {game,world,j,save,timer,get writes(){return writes;}};
+}
+test('automatic player position follows the confirmed forfeit before the next timer',async t=>{
+  const storage=file(),a=playingWriter(t,storage);
+  const ticket=a.j.request('race');
+  a.game.step(ticket.remaining-1);
+  a.timer();
+  const player=()=>parseSceneSnapshot(storage.getItem(localPlayerKey));
+  assert.equal(player().sharedPlate.jungleSchedule.ticket.remaining,1);
+  assert.ok(a.j.persist());
+  const both=new Map(storage.data);
+  a.game.step();
+  assert.equal(a.j.ticket.phase,'forfeit');
+  await new Promise(setImmediate);
+  const snapshot=player();
+  assert.equal(snapshot.sharedPlate.jungleSchedule.ticket.phase,'forfeit');
+  assert.equal(snapshot.sharedPlate.registeredRace,undefined);
+  assert.equal(a.writes,2);
+  const fresh=restoredCourt(t,storage);
+  assert.ok(fresh.world.restore(snapshot));
+  fresh.game.step();
+  assert.deepEqual(fresh.world.jungle.ticket,a.j.ticket);
+  assert.ok(!fresh.alerts.some(a=>a.includes('False start')));
+  assert.ok(fresh.world.jungle.request('race').free);
+  assert.equal(JSON.parse(storage.getItem(jungleKey)).schedule.ticket.id,2);
+  // One tick until Go on a different launch. Only identical automatic
+  // checkpoints can carry forward the recorded movement and the result.
+  for(const kind of ['different','invalid','same','local']){
+    const other=file();
+    for(const [k,v] of both)other.setItem(k,v);
+    const old=parseSceneSnapshot(other.getItem(localPlayerKey));
+    if(kind==='different')old.camera.yawUnits=(old.camera.yawUnits+1)%1024;
+    if(kind==='invalid')old.sharedPlate.nativeRecording={version:-1};
+    const prior=JSON.stringify(old);
+    other.setItem(localPlayerKey,prior);
+    const b=playingWriter(t,other);
+    if(kind==='local')assert.ok(b.j.resumePlayer(b.save.racePlayer));
+    else assert.ok(b.j.resume(b.save.racePlayer));
+    b.game.step();
+    assert.equal(b.j.ticket.phase,'forfeit');
+    if(kind==='invalid'||kind==='different'){
+      await new Promise(setImmediate);
+      assert.equal(b.writes,0);
+      assert.equal(other.getItem(localPlayerKey),prior);
+    }else{
+      const current=parseSceneSnapshot(other.getItem(localPlayerKey));
+      assert.equal(current.sharedPlate.jungleSchedule.ticket.phase,'forfeit');
+      assert.equal(b.writes,1);
+      assert.equal(current.session.tick,3600);
+      assert.deepEqual(current.sharedPlate.nativeRecording.details.slice(0,-1),old.sharedPlate.nativeRecording.details);
+    }
+  }
 });
 
 for(const phase of ['forfeit','finished'])test('a refused Jungle result survives immediate restart · '+phase,async t=>{

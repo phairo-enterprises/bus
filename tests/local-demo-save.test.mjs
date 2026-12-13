@@ -21,6 +21,33 @@ function service(){
   },get current(){return current;},get reads(){return reads;}};
 }
 
+test('a terminal refresh requires the same saved bytes and the active local writer',()=>{
+  const browser=device(),storage=browser.localStorage;
+  Object.assign(browser,{setInterval(){return 1;},addEventListener(){},document:{addEventListener(){}}});
+  const save=createLocalDemoSave(browser,()=>assert.fail('No database request'));
+  let held=false,calls=0,refresh,checkpoint;
+  const sandbox={online:false,housing:{canAdvance:true},onSavePlayer(fn){checkpoint=fn;}};
+  save.start(sandbox,prior=>{refresh=save.retainPlayer({tick:++calls},prior);},()=>!held);
+  checkpoint();
+  const initial=refresh;
+  held=true;initial();held=false;
+  sandbox.online=true;initial();sandbox.online=false;
+  sandbox.housing.canAdvance=false;initial();sandbox.housing.canAdvance=true;
+  assert.equal(calls,1);
+  initial();
+  assert.equal(calls,2);
+  initial();
+  assert.equal(calls,2);
+  storage.setItem(localPlayerKey,'{"tick":5}');
+  refresh();
+  assert.equal(save.retainPlayer({tick:4},'{"tick":2}'),undefined);
+  assert.equal(storage.getItem(localPlayerKey),'{"tick":5}');
+  storage.removeItem(localPlayerKey);
+  refresh();
+  assert.equal(storage.getItem(localPlayerKey),null);
+  assert.equal(calls,2);
+});
+
 test('an edit saved after the desktop restore started survives the pending database reply',async()=>{
   const db=service(),first=device(),other=device(),key='max.tectonic-workshop.v1';
   first.localStorage.setItem(key,JSON.stringify({active:'host'}));
