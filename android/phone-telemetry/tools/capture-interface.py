@@ -429,34 +429,38 @@ def settle(label=None, *, world=None):
 
 
 def check_car_title():
-    # The emulator has no physical Comma. Feed one protocol fixture to the
-    # hosted title, check the touch target and expiry, then clear the fixture.
+    # Native measurements arrive on a transferred port. The public event
+    # only notifies listeners. Exercise the actual live parser and document
+    # delivery path with a fixture, without replacing the native channel.
     eventually(lambda: page.read("Boolean(window.maxAndroid?.directCar && document.querySelector('#live-car-entry'))"),
                "Missing local vehicle bridge")
-    result = page.read("""(() => {
+    result = page.read("""(async () => {
         const entry = document.querySelector('#live-car-entry');
         const button = entry.querySelector('button');
-        const emit = detail => window.dispatchEvent(new CustomEvent('max-android-car', {detail}));
-        const observedAtMs = Date.now();
+        const {latestCommaInput,deliverCommaInput}=await import('/plate/comma-input.js');
         const frame = {schema:'wf.comma.live.v1',state:'live',next:1,
           chunk:{schema:'wf.comma.trail.v1',trip:'0a'.repeat(16),segment:0,start:0,
             samples:[{tMs:10,xMm:0,yMm:0,zMm:0,yawMrad:0}]}};
         const empty = entry.hidden && !button.offsetWidth;
-        emit({state:'frame',observedAtMs,frame});
+        const detail={state:'frame',observedAtMs:Date.now(),frame};
+        window.dispatchEvent(new CustomEvent('max-android-car',{detail}));
+        const ignored=entry.hidden && !button.offsetWidth;
+        const {input}=latestCommaInput(frame,null);
+        deliverCommaInput(document,{...input,observedAtMs:Date.now()});
         const box=button.getBoundingClientRect();
         const touch=box.height>=44 && document.elementFromPoint(box.x+box.width/2,box.y+box.height/2)===button;
         const ready=button.textContent==='View Car' && entry.textContent.includes('Local origin');
-        emit({state:'frame',observedAtMs:observedAtMs-2000,frame});
+        await new Promise(resolve=>setTimeout(resolve,1800));
         const expired=entry.textContent.includes('Stale') && !button.offsetWidth;
-        emit({state:'disconnected'});
+        document.dispatchEvent(new CustomEvent('wf-comma-stale',{detail:{reason:'disconnected'}}));
         const lost=entry.textContent.includes('disconnected') && !button.offsetWidth;
         for(const enabled of [false,true])
           document.dispatchEvent(new CustomEvent('wf-comma-config',{detail:{enabled,details:false}}));
-        return {empty,ready,touch,expired,lost,reset:entry.hidden};
-    })()""")
+        return {empty,ignored,ready,touch,expired,lost,reset:entry.hidden};
+    })()""", await_promise=True)
     evidence["carTitleFixture"] = result
     assert result and all(result.values()), result
-    print("Verified the local View Car action with fixture input. Physical network verification remains separate.")
+    print("View Car rejected a synthetic notification and accepted a parsed local observation.")
 
 
 def exercise():
@@ -474,7 +478,9 @@ def exercise():
     verify_release("cold", keyboard)
     if keyboard["screen"] == "apps":
         key("app.resume")
-    wait_for("game controls", lambda s: s.get("screen") == "play")
+    if "demo.exit" in keyboard["keys"]:
+        key("demo.exit")
+    wait_for("game controls", lambda s: s.get("screen") == "play" and "demo.exit" not in s["keys"])
     settle("cold")
     screenshot("02-game")
     activate(".bumper-handle")
