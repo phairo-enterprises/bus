@@ -438,14 +438,28 @@ export function preloadCourtyardPrograms(T,renderer,scene,stage,camera,volume,de
   return true;
 }
 
+// r128 registers a disposal listener per renderer on a global Sprite quad.
+// A private quad per view releases the retired renderer and context without
+// touching an active game or replay.
+function spriteLibrary(three,own){
+  let quad;
+  class Sprite extends three.Sprite {
+    constructor(material){
+      super(material);
+      this.geometry=quad??=own(this.geometry.clone());
+    }
+  }
+  return Object.create(three,{Sprite:{value:Sprite}});
+}
+
 export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, canControl=()=>true, mouseTurn=()=>1,cameraSmoothing=()=>false,inspectHologram,turnAvatar,eyeBasis,zoomControl,onFrameVertices,transientView,lookStrip,hudRoot}={}) {
-  const T = globalThis.THREE;
-  if (!T) return null;
+  const three = globalThis.THREE;
+  if (!three) return null;
   const preference=gpuPreference();
   const requireHardware=preference!=='low-power';
   let renderer;
   try {
-    renderer = new T.WebGLRenderer({canvas,antialias:true,alpha:true,stencil:true,powerPreference:preference,
+    renderer = new three.WebGLRenderer({canvas,antialias:true,alpha:true,stencil:true,powerPreference:preference,
       failIfMajorPerformanceCaveat:requireHardware});
   } catch (error) {
     if (/creating WebGL context/i.test(error.message)) return null;
@@ -466,6 +480,10 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     renderer.dispose();
     return null;
   }
+  const fixed=new Set(),transient=new Set(),retired=[];
+  const own = value => { fixed.add(value); return value; };
+  const perMap = value => { transient.add(value); return value; };
+  const T=spriteLibrary(three,own);
   canvas.style.imageRendering='auto';
   const scene = new T.Scene();
   let androidView=null;
@@ -485,9 +503,6 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const aimCamera = createCameraAim(T,camera);
   const aimNewsroom = createCameraAim(T,camera);
   const drawingCamera=createDrawingCamera(T),zoomAnchor=new T.Vector3();
-  const fixed=new Set(),transient=new Set(),retired=[];
-  const own = value => { fixed.add(value); return value; };
-  const perMap = value => { transient.add(value); return value; };
   const stage = new T.Group();
   const characterLighting=renderer.capabilities.isWebGL2 && gpuPreference()==='high-performance' &&
     !/swiftshader|llvmpipe|software|basic render driver/i.test(device);

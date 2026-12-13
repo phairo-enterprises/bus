@@ -73,6 +73,11 @@
   max-height:var(--pane-height) !important;
   max-width:100%;
 }
+/* Placement alone uses the compact height, even before the previous
+   automatic rear band clears on a profile change. */
+:root #plate[data-view-layout="second"] #map-dock[data-loadout-placed]:not([data-loadout-height]){
+  --pane-height:var(--map-height);
+}
 :root #plate[data-view-layout="second"] #map-dock[data-loadout-placed]{
   --dock-height:min(var(--hud-h,var(--map-height)),var(--map-height));
   --dock-base:calc(100% - var(--map-bottom) - var(--dock-height) / 2);

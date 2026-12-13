@@ -82,11 +82,25 @@ export function createNearbyPeers(browser,signal,readPose,readTariff,{visit,hear
   function deliver(){
     const now=Date.now();
     for(const [key,expiry] of heard)if(expiry<=now)heard.delete(key);
+    let missing;
     for(const [key,item] of pending){
       if(item.expiry<=now){pending.delete(key);continue;}
+      if(missing?.has(item.eventId))continue;
       const grant=discovery.whisperGrants?.find(g=>g.eventId===item.eventId && g.linkId===item.linkId &&
         g.visitId===item.visitId && (g.room??'world')===item.room && g.speaker===item.peer && samePose(g.anchor,item.anchor));
-      if(!grant)continue;
+      if(!grant){
+        // Rule out only IDs absent from the entire current grant list. A
+        // present ID still needs the full speaker, link and position proof.
+        const grants=discovery.whisperGrants;
+        if(!missing && pending.size>4 && Array.isArray(grants) && grants.length){
+          missing=new Set();
+          for(const p of pending.values())missing.add(p.eventId);
+          for(const g of grants)missing.delete(g.eventId);
+        }
+        continue;
+      }
+      // A listener can synchronously update the roster or reset the room.
+      missing=null;
       pending.delete(key);heard.set(key,now+60000);
       lastSpeaker=item.name;lastWhisper=item.text;messageCount++;
       hear?.({speaker:item.peer,name:item.name,anchor:item.anchor,room:item.room,text:item.text,...(item.entry?{entry:item.entry}:{}),...(item.here?{here:true}:{})});

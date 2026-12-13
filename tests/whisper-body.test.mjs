@@ -77,3 +77,33 @@ test('a listener matches a direct payload to its event-time audience grant and d
   nearby.observe({peers:[{id:peer,name:'Old host',kinds:['whisper']}],links:[]});
   assert.deepEqual(nearby.state().peers,[]);
 });
+
+test('a delayed speech batch skips repeated misses and rechecks grants after a listener callback',()=>{
+  const heard=[],peer='0000000000000001',visitId=randomUUID(),anchor={x:140,y:0,z:360};
+  const link={kind:'hearing',id:visitId+'/0000000000000002',visitId,peer,name:'Lynx',
+    phase:'open',initiator:false,anchor,room:'world',here:true,chatEntries:true};
+  const discovery={peers:[],links:[link],spatialWhisper:1};
+  const ids=Array.from({length:24},()=>randomUUID());
+  const grant=eventId=>({eventId,linkId:link.id,visitId,anchor,room:'world',speaker:peer});
+  let reads=0,pc;
+  const prior=randomUUID();
+  const grants=[{...grant(prior),get eventId(){reads++;return prior;}},
+    ...Array.from({length:23},()=>grant(randomUUID()))];
+  const browser={RTCPeerConnection:class {constructor(){pc=this;}close(){}},crypto:{randomUUID},
+    clearInterval,clearTimeout,setTimeout};
+  const nearby=createNearbyPeers(browser,async()=>({ok:true}),()=>anchor,null,{hear:e=>{
+    heard.push(e.text);
+    if(e.text==='22')grants.push(grant(ids[23]));
+  }});
+  nearby.observe(discovery);
+  const channel={label:'world-hearing',readyState:'open',close(){}};
+  pc.ondatachannel({channel});channel.onopen();
+  ids.forEach((eventId,i)=>channel.onmessage({data:JSON.stringify({t:'utterance',eventId,text:String(i)})}));
+  grants.push({...grant(ids[19]),room:'rat'},grant(ids[22]));
+  nearby.observe({...discovery,whisperGrants:grants});
+  assert.deepEqual(heard,['22','23']);
+  assert.ok(reads<ids.length,'avoid a full repeated scan per pending entry');
+  nearby.observe({...discovery,whisperGrants:[grant(ids[19]),grant(ids[22])]});
+  assert.deepEqual(heard,['22','23','19']);
+  nearby.reset();
+});

@@ -26,6 +26,26 @@ export function geometryBounds(geometry){
   return geometry.boundingBox;
 }
 
+function bound(m,i,a,b,side){
+  const x=m[i],y=m[i+4],z=m[i+8];
+  return side(x*a.x,x*b.x)+side(y*a.y,y*b.y)+side(z*a.z,z*b.z)+m[i+12];
+}
+
+// Each affine output axis is independent. Choose the endpoints of the
+// three signed products, then add in the same order as Vector3.applyMatrix4.
+// Projective and nonfinite cases retain the full eight-corner transform.
+function worldBox(box,matrix){
+  const m=matrix.elements;
+  if(box.isEmpty() || m[3]!==0 || m[7]!==0 || m[11]!==0 || m[15]!==1)return box.applyMatrix4(matrix);
+  const {min:a,max:b}=box;
+  const loX=bound(m,0,a,b,Math.min),loY=bound(m,1,a,b,Math.min),loZ=bound(m,2,a,b,Math.min);
+  const hiX=bound(m,0,a,b,Math.max),hiY=bound(m,1,a,b,Math.max),hiZ=bound(m,2,a,b,Math.max);
+  if(!Number.isFinite(loX+loY+loZ+hiX+hiY+hiZ))return box.applyMatrix4(matrix);
+  a.set(loX,loY,loZ);
+  b.set(hiX,hiY,hiZ);
+  return box;
+}
+
 export function createRenderBorders(T) {
   const position=new T.Vector3(),scale=new T.Vector3(),span=new T.Vector3();
   const viewMatrix=new T.Matrix4(),paneMatrix=new T.Matrix4(),frustum=new T.Frustum();
@@ -61,8 +81,8 @@ export function createRenderBorders(T) {
         // A newly decoded feed can change aspect after the field assignment.
         // Its complete glass aperture is known before any feed is requested.
         paneMatrix.compose(object.position,object.quaternion,scale.set(pane.width,pane.height,1));
-        box.applyMatrix4(paneMatrix.premultiply(object.parent.matrixWorld));
-      }else box.applyMatrix4(object.matrixWorld);
+        worldBox(box,paneMatrix.premultiply(object.parent.matrixWorld));
+      }else worldBox(box,object.matrixWorld);
     }
     for(let i=0;i<object.children.length;i++){
       const child=object.children[i];

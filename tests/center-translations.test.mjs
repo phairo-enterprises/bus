@@ -168,3 +168,53 @@ test('peer sprites keep the same pixel through depth, color and interrupted subm
     }
   }finally{fields.dispose();pass.dispose();sprite.material.dispose();}
 });
+
+test('compound bounds match all eight corners through reflection, shear, projection and live vertex edits',()=>{
+  const stage=new T.Group(),parent=new T.Group(),body=cube(),pane=cube(),borders=createRenderBorders(T);
+  parent.matrixAutoUpdate=false;
+  body.position.set(.0625,-4.75,1.25);
+  body.rotation.set(.3,-.7,.5);
+  body.scale.set(-2,.625,4);
+  pane.userData.cabinetPane={width:5.25,height:10.5};
+  pane.rotation.set(.2,-.8,.4);
+  pane.scale.set(1,1,.125);
+  parent.add(body,pane);
+  stage.add(parent);
+  borders.index(stage,new Set());
+  const bases=[
+    [1,0,0,-0,0,1,0,0,0,0,1,0,0,0,0,1],
+    [0,-4,1,1024.75,3,0,-.625,-.3125,1,-2,-1,16,0,0,0,1],
+    [2,-.3,1,4,7,1.5,-1,2,0,-1,.125,0,.0001,0,0,1],
+    [1,0,0,2,0,0,0,1,0,0,-.25,-2,0,0,0,1]
+  ];
+  for(const entries of bases){
+    parent.matrix.set(...entries);
+    const attr=body.geometry.attributes.position;
+    attr.setX(0,attr.getX(0)+1.625);
+    attr.needsUpdate=true;
+    pane.userData.cabinetPane.width+=.125;
+    borders.refresh();
+    const full=new T.Box3().setFromBufferAttribute(attr).applyMatrix4(body.matrixWorld);
+    const {width,height}=pane.userData.cabinetPane;
+    const aperture=new T.Matrix4().compose(pane.position,pane.quaternion,new T.Vector3(width,height,1));
+    const glass=pane.geometry.boundingBox.clone().applyMatrix4(aperture.premultiply(parent.matrixWorld));
+    assert.deepEqual(borders.bounds(body),full);
+    assert.deepEqual(borders.bounds(pane),glass);
+    assert.deepEqual(borders.bounds(parent),full.union(glass));
+  }
+});
+
+test('empty, degenerate and nonfinite box transforms retain Three corner selection',()=>{
+  const stage=new T.Group(),body=cube(),borders=createRenderBorders(T);
+  body.matrixAutoUpdate=false;
+  stage.add(body);
+  borders.index(stage,new Set());
+  const local=body.geometry.boundingBox;
+  for(const extent of [0,-0,Number.MIN_VALUE,1e308,Infinity,null]){
+    if(extent===null)local.makeEmpty();
+    else local.set(new T.Vector3(-extent,0,-0),new T.Vector3(extent,1,0));
+    body.matrix.set(2,1,-2,0,0,-.5,0,-0,-1,0,0,0,0,0,0,1);
+    borders.refresh();
+    assert.deepEqual(borders.bounds(body),local.clone().applyMatrix4(body.matrixWorld));
+  }
+});

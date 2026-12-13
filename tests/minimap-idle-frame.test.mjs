@@ -469,3 +469,39 @@ test('a fitted minimap restores the measured scene before the first mixed paint 
     assert.deepEqual(seen.at(-1),expected,via+' settled mixed draw');
   }
 });
+
+test('moving a compact dock without resizing restores the same scene on the first return from projection',async()=>{
+  const css=await readFile(new URL('../plate/observation-map.css',import.meta.url),'utf8');
+  // The DOM fixture has no CSS engine. Resolve the placed dock's local
+  // height override, falling back to the last inherited automatic band.
+  const placedRule=css.match(/#map-dock\[data-loadout-placed\]:not\(\[data-loadout-height\]\)\s*\{([^}]*)\}/)?.[1]??'';
+  const localHeight=/--pane-height:\s*var\(--map-height\)/.test(placedRule);
+  const {runtime:r,renderer,lens,frame,mapCanvas}=displayFixture(),root=r.root,dock=mapCanvas.parentElement;
+  let w=411,h=849,band='',placed=false;
+  const compact=()=>root.dataset.viewLayout==='second',inside=()=>root.dataset.dockInside==='true';
+  const sceneHeight=()=>compact()&&!inside()?Math.round(.9*h-3):h;
+  Object.assign(root,{getBoundingClientRect:()=>({width:w,height:h,bottom:h}),
+    style:{getPropertyValue:()=>band,setProperty:(_,v)=>{band=v;}}});
+  Object.assign(dock,{hasAttribute:key=>placed&&key==='data-loadout-placed',
+    getBoundingClientRect(){
+      const height=inside()&&band&&!(placed&&localHeight)?parseFloat(band)-3:h*.1;
+      // At the upper drag stop the saved center is 15dvh above the inset.
+      const center=h-3-(placed?h*.15:height/2);
+      return {top:center-height/2,bottom:center+height/2};
+    }});
+  Object.assign(lens,{sightline:'elevated',cameraHeight:0,zoom:1});
+  renderer.fields.mapFrame=()=>({primary:{},cameraBasis:{}});
+  r.rearDeckHeight=()=>w===411?209:156;
+  r.ObservationMap={...globalThis.ObservationMap,mode:'second',size:'small',panes:[1]};
+  r.minimapPins={revision:0,angle:()=>0,forMap:()=>[]};
+  r.preparePinMap=()=>({geometry:[],revision:1});
+  r.paintObservationPanes=()=>({visionOpacity:1,drawn:0});
+  const seen=[];
+  renderer.draw=(_,options)=>{const before=sceneHeight();options.drawMap?.();seen.push([before,sceneHeight(),band]);};
+  frame(0);
+  r.ObservationMap.mode='projection';frame(200);
+  w=2560;h=720;frame(400);
+  r.ObservationMap.mode='second';placed=true;frame(600);frame(800);frame(1000);
+  assert.deepEqual(seen.slice(-3),[[720,720,''],[720,720,''],[720,720,'']]);
+  assert.equal(seen[0][2],'209px');
+});

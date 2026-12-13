@@ -1,20 +1,41 @@
 import {assetCache,cacheAddress,readMapResource,removeObsolete} from './plate/worker/map-storage.js?asset=LsKfYSrsJB--WH7T-pBXGtZzmRMB3D16ErSTCmQlC20';
 
 // The build stamps this worker and its storage dependency after hashing the shell.
-const version="d7bf4f806bb7a04ff1fe3649224bea187aa2c6c469a4106c5e3155c9e6b8c991";
-const manifestChange={"from":"sha256-WYraLfOPdoP3ExrYZBm9yKXpSM+xf2HW1yEH9vO7QJs=","bytes":102288,"edits":[[1911,43,"SXhXNnVhdWI4MElJTUxWVWJCTlltNDZMSHVHSlEzcGRMa1lwalRxRGFjWQ=="],[27833,43,"N3kzYUJscDNmNHNFdlNHLysyNTE2VE05WHJZaVhMdnN3SWczS0drcXRncw=="],[28053,58,"V3huMk5mMk5UQTN5Q3ZYcGgvRGhlb1BMSm1ZU1BRU3Q2OEhOUFFldXAvND0iLCJieXRlcyI6ODAxMA=="],[28702,59,"T0Nud1k2ODhMZGpOMzYxazQ0QlRjR2xranRzcjhMOGFtVFR0bG1NeXhEQT0iLCJieXRlcyI6MTU0MDM="],[53220,60,"dmpWMEl4RnAyQWFBSGFaM3B1T3p6K2U1a3llMURSUWZXMFhHTW0yanRLRT0iLCJieXRlcyI6MjYyNDM2"],[55165,58,"NnhodnVIQWFLMFU1NWlQSjhNbnhrbElsUWF1Y2VKT2psZzEzS3UydW5XUT0iLCJieXRlcyI6MjAzOA=="],[75844,59,"TzVkTjFGYnYwZm1kTC83OWhUNHc5RklwVDZ5RjVJc2pya05sUzQyMWhDOD0iLCJieXRlcyI6ODIyMTU="],[96509,0,"dWkuanMiOnsiZnJvbSI6InNoYTI1Ni1lenFEK25EZlVVUGNQZW1UeHpWVktuQkdLcW5DcVVKYWNkaEVLZlNwZVFzPSIsImJ5dGVzIjoyNjI0MjQsImVkaXRzIjpbWzIzNTgwMCwwLCJMSEpoWTJWU1pXTnZjbVJ6Il1dfSwiL3BsYXRlL3dvcmxkLXBsYXkuanMiOnsiZnJvbSI6InNoYTI1Ni1oMHd0VzlpdU04ZHNpWUJFMWk1MTJ0MldyRGxlNlp3aFpGcXNjd2tieXFNPSIsImJ5dGVzIjo4MjE5OSwiZWRpdHMiOltbNjE3NDgsMCwiTEhKbFkyOXlaSE09Il0sWzYxOTk5LDAsIkxISmxZMjl5WkhNPSJdXX0sIi9wbGF0ZS9wbGF0ZS0="],[96953,2800,""],[100239,0,"anVuZ2xlLXNlc3Npb24uanMiOnsiZnJvbSI6InNoYTI1Ni13MjdXM0tSNi9RWWF1VmN4T3RpQlFLYXdKSVp4U1RBOFRtV2ZZU0dUVHZFPSIsImJ5dGVzIjoxNTI4NiwiZWRpdHMiOltbMTE2NiwwLCJiR1YwSUhKbFkyOXlaSE03Q2lBZyJdLFsxMjIyLDAsIkxHSmxjM1J6Il0sWzE0MjUsMCwiY21WamIzSmtjejFpWlhOMGN6c0tJQ0FnSUNBZyJdLFsyNDQ0LDAsIklDQmtaWFpwWTJVdWNtVmpiM1psY2xScGJXVW9jbVZqYjNKa2N5azdDaUFnSUNBPSJdLFsyOTY0LDEwLCJjMlYwZEd4bFVHVmhhM01vWm1sc1pTeHlaV052Y21SekxDRjJhWE5wZENCOGZDQjJhWE5wZEM1bWFXNXBjMmhwYm1jPSJdXX0sIi9wbGF0ZS8="],[100752,934,""]],"target":99200,"undo":"NlBaTlZQK2JVUnNNSWIzZlcyRUFpcnRneXUwWHRUMzJoUkRMQlpnYnUwUXhqSVpUd1pNdkdtSlplQytUYVFlVEZJTHdHWCsxSGNsL0pueS8yRE9zNDhGYy90dlo1MFQzYmM5TjJHNVdKTFJyK3JQOHdGVjI3K1FTejBQY1V6UjBBPSIsImJ5dGVzIjo1MzAydzI3VzNLUjYvUVlhdVZjeE90aUJRS2F3SklaeFNUQThUbVdmWVNHVFR2RT0iLCJieXRlcyI6MTUyODZlenFEK25EZlVVUGNQZW1UeHpWVktuQkdLcW5DcVVKYWNkaEVLZlNwZVFzPSIsImJ5dGVzIjoyNjI0MjRaaUg4Q0o0elVvd3ZVVHdtc0xoUTluMHpWMTBTTzE4Zm9aRWlGMkFJT3NJPSIsImJ5dGVzIjoxOTA2aDB3dFc5aXVNOGRzaVlCRTFpNTEydDJXckRsZTZad2haRnFzY3drYnlxTT0iLCJieXRlcyI6ODIxOTl3b3JsZC1wbGF5LmpzIjp7ImZyb20iOiJzaGEyNTYtZjhSQUo3WElmczR3Rmk5d2pNVzIrMWVjbXZZNlozNkE3cWdWZjVYNUlZUT0iLCJieXRlcyI6ODE5NjIsImVkaXRzIjpbWzI1NTMsMCwiYVcxd2IzSjBJSHR5WldkcGMzUmxjbVZrVTJGMlpVTnZiblJoWTNSOUlHWnliMjBnSnk0dmNtVm5hWE4wWlhKbFpDMXpZWFpsTFdOdmJuUmhZM1F1YW5Nbk93bz0iXSxbNTk1NDcsODIsIlkyOXVjM1FnZDJseVpUMGhjbVZ6ZFcxbFpFTjFkQ0FtSmlBaGNtVnpkVzFsWkZKaFkyVTdDaUFnSUNCamIyNXpkQ0JqYjI1MFlXTjBQWGRwY21VZ0ppWWdjbTl2YlQwOVBTZDNiM0pzWkNjZ0ppWWdJWE5oZG1Wa1B5NWhZM1JwZG1WSlpBb2dJQ0FnSUNBL0lISmxaMmx6ZEdWeVpXUlRZWFpsUTI5dWRHRmpkQ2h6ZEdGMFpTZ3BMbTFoY0N4eVpYTjBiM0psWkN4dmRYUmxjaWtnT2lCdWRXeHNPd29nSUNBZ1oyRnRaUzV3YkdGalpVRmpkRzl5S0dOdmJuUmhZM1EvUDNKbGMzUnZjbVZrTEh0aGNuSnBkbUZzT25SeWRXVXNkMmx5WlUxcGJHeHBiV1YwY21Wek9uZHBjbVVnSmlZZ0lXTnZiblJoWTNRPSJdXX0sIi9wbGF0ZS9wbGF0ZS11aS5qcyI6eyJmcm9tIjoic2hhMjU2LUJibzFYY2M4M2xtVUhMbEtpOEg2WlIxMURCcUlzSTd1czYwUUVSdllKenM9IiwiYnl0ZXMiOjI2MTY2MiwiZWRpdHMiOltbMjMzMDE1LDAsImRYTndaVzVrWldSRWIyTnJPd3BtZFc1amRHbHZiaUJ0WldGemRYSmxaRVJ2WTJzb2MyNWhjSE5vYjNRc1pHOWpheWw3Q2lBZ1kyOXVjM1FnWm5KaGJXVTljbTl2ZEM1blpYUkNiM1Z1WkdsdVowTnNhV1Z1ZEZKbFkzUW9LU3h6ZEhKcGNEMWtiMk5yTG1kbGRFSnZkVzVrYVc1blEyeHBaVzUwVW1WamRDZ3BPd29nSUdOdmJuTjBJR0YyWVdsc1lXSnNaVDFOWVhSb0xtWnNiMjl5S0hKbFlYSkVaV05yU0dWcFoyaDBLSE51WVhCemFHOTBMR1p5WVcxbExuZHBaSFJvTEdaeVlXMWxMbWhsYVdkb2RDa3BPd29nSUM4dklGUm9aU0IxYzJWeUozTWdjR3hoWTJWa0lHOXlJSEpsYzJsNlpXUWdjR0Z1WlhNZ2EyVmxjQ0IwYUdWcGNpQnpZWFpsWkNCaWIzZ3VJRTl1SUdFZ2MzUnZZMnNLSUNBdkx5QmtiMk5yTENCbmNtOTNJSFZ3SUdaeWIyMGdkR2hsSUhOaFptVXRZWEpsWVNCcGJuTmxkQ0IwYnlCMGFHVWdZV04wZFdGc0lIWnBjMmx2YmlCbFpHZGxMZ29nSUM4dklGSmxZV1FnZEdobElIVnVaWGh3WVc1a1pXUWdhR1ZwWjJoMElHbHVaR1Z3Wlc1a1pXNTBiSGtnZEc4Z1lYWnZhV1FnY21WemFYcGxJR1psWldSaVlXTnJMZ29nSUdOdmJuTjBJR04xYzNSdmJUMWtiMk5yTG1oaGMwRjBkSEpwWW5WMFpTZ25aR0YwWVMxc2IyRmtiM1YwTFhCc1lXTmxaQ2NwSUh4OElHUnZZMnN1YUdGelFYUjBjbWxpZFhSbEtDZGtZWFJoTFd4dllXUnZkWFF0YUdWcFoyaDBKeWs3Q2lBZ1kyOXVjM1FnYVc1elpYUTlabkpoYldVdVltOTBkRzl0TFhOMGNtbHdMbUp2ZEhSdmJUc0tJQ0JqYjI1emRDQnRhVzVwYlhWdFBXTjFjM1J2YlQ5bWNtRnRaUzVpYjNSMGIyMHRjM1J5YVhBdWRHOXdPbWx1YzJWMEsyWnlZVzFsTG1obGFXZG9kQ29vZTNOdFlXeHNPaTR4TEcxbFpHbDFiVG91TVRVc2JHRnlaMlU2TGpKOVcwOWljMlZ5ZG1GMGFXOXVUV0Z3TG5OcGVtVmRQejh1TVNrN0NpQWdZMjl1YzNRZ1ptbDBjejFoZG1GcGJHRmliR1UrUFcxcGJtbHRkVzA3Q2lBZ2NtVjBkWEp1SUh0bWFYUnpMR0poYm1RNlptbDBjeUFtSmlBaFkzVnpkRzl0UDJGMllXbHNZV0pzWlNzbmNIZ25PaWNuZlRzS2ZRcHNaWFFnY3c9PSJdLFsyNDU4MzYsMCwiTHk4Z1FTQm9iMnh2WjNKaGJTMXZibXg1SUhOMGNtbHdJSFJsYlhCdmNtRnlhV3g1SUdScGMzQnNZV05sY3lCaElHWnBkSFJsWkNCa2IyTnJMaUJEYUdWamF5QjBhR1VLSUNBdkx5QmpkWEp5Wlc1MElHSnZlQ0JoWjJGcGJuTjBJSFJvWlNCc1lYTjBJR052YlhCaFkzUWdiR1Z1Y3lCaVpXWnZjbVVnY21WemRHOXlhVzVuSUhSb1pTQnpZMlZ1WlM0S0lDQnBaaWhzWVhsdmRYUTlQVDBuYzJWamIyNWtKeUFtSmlBaGJtOXliV0ZzSUNZbUlISnZiM1F1WkdGMFlYTmxkQzVrYjJOclNXNXphV1JsUFQwOUozUnlkV1VuS1hzS0lDQWdJSE4xYzNCbGJtUmxaRVJ2WTJzOWUzMDdDaUFnSUNCeWIyOTBMbVJoZEdGelpYUXVaRzlqYTBsdWMybGtaVDBuWm1Gc2MyVW5Pd29nSUgxbGJITmxJR2xtS0d4aGVXOTFkRDA5UFNkelpXTnZibVFuSUNZbUlHNXZjbTFoYkNBbUppQnpkWE53Wlc1a1pXUkViMk5yS1hzS0lDQWdJR2xtS0hOMWMzQmxibVJsWkVSdlkyc3VZMkZ0WlhKaFFtRnphWE1nSmlZZ2JXVmhjM1Z5WldSRWIyTnJLSE4xYzNCbGJtUmxaRVJ2WTJzc2IySnpaWEoyWVhScGIyNU5ZWEF1Y0dGeVpXNTBSV3hsYldWdWRDa3VabWwwY3lseWIyOTBMbVJoZEdGelpYUXVaRzlqYTBsdWMybGtaVDBuZEhKMVpTYzdDaUFnSUNCemRYTndaVzVrWldSRWIyTnJQVzUxYkd3N0NpQWdmUW9nSUE9PSJdLFsyNDcwMjcsNzMwLCJhV1lvSVc1dmNtMWhiQ0FtSmlCemRYTndaVzVrWldSRWIyTnJLWHNLSUNBZ0lDQWdJQ0FnSUhOMWMzQmxibVJsWkVSdlkyc3VZMkZ0WlhKaFFtRnphWE05YzI1aGNITm9iM1F1WTJGdFpYSmhRbUZ6YVhNN0NpQWdJQ0FnSUNBZ0lDQnpkWE53Wlc1a1pXUkViMk5yTG5KbFlYSkVaV05yUFhOdVlYQnphRzkwTG5KbFlYSkVaV05yUHk1dFlYQW9LSHQ0TEhrc2VuMHBQVDRvZTNnc2VTeDZmU2twT3dvZ0lDQWdJQ0FnSUgwS0lDQWdJQ0FnSUNCamIyNXpkQ0I3Wm1sMGN5eGlZVzVrZlQxdWIzSnRZV3crTUQ5dFpXRnpkWEpsWkVSdlkyc29jMjVoY0hOb2IzUXNaRzlqYXlrNmUyWnBkSE02Wm1Gc2MyVXNZbUZ1WkRvbkozMD0iXSxbMjQ3ODQ1LDU0LCIiXV19LCIvcGxhdGUvIl1dfSwiL3BsYXRlL2p1bmdsZS1zZXNzaW9uLmpzIjp7ImZyb20iOiJzaGEyNTYtZE82QlNIcEl4dlJrL24rVnhIVStVR0ZpWnRPMUdqVm5USnhOZ3VPeUdaRT0iLCJieXRlcyI6MTQ5MDcsImVkaXRzIjpbWzI1OTksMCwiTEdKdmIydHBibWM5Wm1Gc2MyVT0iXSxbMjY5NywwLCJiR1YwSUhOalpXNWxPd29nSUNBZyJdLFszMTk4LDE3LCIiXSxbNTI0MywwLCJMeThnUVNCeVpYUjFjbTVsWkNCaWIyOXJhVzVuSUhkeWFYUmxJR05oYmlCb1lYWmxJSE53Wlc1MElIUm9aU0JIYkc5aUlHOXlJSEJoYzNNdUlFaHZiR1FnZEdobENpQWdJQ0FnSUM4dklHOXlhV2RwYm1Gc0lHTm9aV05yY0c5cGJuUWdkVzUwYVd3Z2RHaGxJR1JsZG1salpTQmpiMjVtYVhKdGN5QmliM1JvSUhOMGIzSmxaQ0J5WldOdmNtUnpMZ29nSUNBZ0lDQnBaaWhpYjI5cmFXNW5JQ1ltSUhOalpXNWxJQ1ltSUdSbGRtbGpaUzUxYm1OdmJtWnBjbTFsWkZOalpXNWxQVDA5YzJObGJtVXBhR1ZzWkQxelkyVnVaVHNLSUNBZ0lDQWciXSxbNTM3MSwzMSwiIl0sWzU1NzMsMCwiWkdWMmFXTmxQeTUxYm1OdmJtWnBjbTFsWkZOalpXNWxJSHg4SUE9PSJdLFs1OTU1LDcxLCJDaUFnSUNCallYUmphSHNLSUNBZ0lDQWdibTkwYVdaNUtHUmxkbWxqWlM1MWJtTnZibVpwY20xbFpGTmpaVzVsUHlkU1lXTmxJSE5oZG1VZ1kyOTFiR1FnYm05MElHSmxJR052Ym1acGNtMWxaQzRuT2lkVWFHVWdjMkYyWldRZ1pXNTBjbmtnWTJoaGJtZGxaQzRnVW1WdmNHVnVJSFJvWlNCbllXMWxMaWNwT3dvZ0lDQWdJQ0J5WlhSMWNtNGdabUZzYzJVN0NpQWdJQ0E9Il0sWzc5MDMsNCwiWm1Gc2MyVXNkSEoxWlNrcGV3b2dJQ0FnSUNCcFppaG9aV3hrS1hScFkydGxkRDF1ZFd4c093b2dJQ0FnSUNCbGJITmxld29nSUE9PSJdLFs3OTY1LDIzLCJJQ0IwYVdOclpYUTljMk5vWldSMWJHVXVkR2xqYTJWME93b2dJQ0FnSUNCOQ=="};
+const version="38e75c003499790eb4259867861e61c6a7860ce00e30671ac6bbaeb2cc89a63c";
+const manifestChange={"from":"sha256-179PgGu3oE/x/jZJIkvqGHqixsRppBBsXjFVyea4yZE=","bytes":99200,"edits":[[18,43,"UXiM4MihmSQjKciSFM33Wrwmm2vrV2Rk+B7J11zxfsQ"],[1911,43,"XzlB3j6hOkLLp+y3px4DfVZGvgFJZyct+l/xZn2ovis"],[9913,58,"LdQI7BdX8m7vOTVnuKaPKlW9WJ7763J9JHIaLT0SOxw=\",\"bytes\":11710"],[22003,59,"7EqW0EfCHo0j5uc/7jzABKn4au68ffTw60Xp0ibAQgM=\",\"bytes\":23199"],[27833,43,"8GfGG3yF9N5Movi25viXhKsLxOog92m+8ljwukBVC9o"],[44676,59,"ky999k1IkfAzQcpmR+8t/QswWakoF/svm5h5oXKJfp0=\",\"bytes\":20888"],[46404,168,"qfZPPu9EMSSI7TxFER49BLWzgmJ8RIBIULLpzVZaGNk=\",\"bytes\":3990},\"/plate/observation-map.js\":{\"integrity\":\"sha256-KPJVe8/N6Ss3GRDzXTPNf+m58lbSSmg2ReuTWD9ZHPk=\",\"bytes\":37144"],[52575,59,"KmNheBnrr7RQOo9l8ZKR34sXEJhLhMrkjg/ArZvsVhM=\",\"bytes\":96604"],[56490,59,"YtqpAEVFcXBQ16cUFTerNexAx63lnX4z9hXMXsmF8Vk=\",\"bytes\":16665"],[96802,450,""],[97437,0,"plate-render.js\":{\"from\":\"sha256-qORFUV2pWCbwBWjot3IsDP+ShFbGXYA4Ux/T+7q3i3s=\",\"bytes\":96107,\"edits\":[[24763,0,\"Ly8gcjEyOCByZWdpc3RlcnMgYSBkaXNwb3NhbCBsaXN0ZW5lciBwZXIgcmVuZGVyZXIgb24gYSBnbG9iYWwgU3ByaXRlIHF1YWQuCi8vIEEgcHJpdmF0ZSBxdWFkIHBlciB2aWV3IHJlbGVhc2VzIHRoZSByZXRpcmVkIHJlbmRlcmVyIGFuZCBjb250ZXh0IHdpdGhvdXQKLy8gdG91Y2hpbmcgYW4gYWN0aXZlIGdhbWUgb3IgcmVwbGF5LgpmdW5jdGlvbiBzcHJpdGVMaWJyYXJ5KHRocmVlLG93bil7CiAgbGV0IHF1YWQ7CiAgY2xhc3MgU3ByaXRlIGV4dGVuZHMgdGhyZWUuU3ByaXRlIHsKICAgIGNvbnN0cnVjdG9yKG1hdGVyaWFsKXsKICAgICAgc3VwZXIobWF0ZXJpYWwpOwogICAgICB0aGlzLmdlb21ldHJ5PXF1YWQ/Pz1vd24odGhpcy5nZW9tZXRyeS5jbG9uZSgpKTsKICAgIH0KICB9CiAgcmV0dXJuIE9iamVjdC5jcmVhdGUodGhyZWUse1Nwcml0ZTp7dmFsdWU6U3ByaXRlfX0pOwp9Cgo=\"],[25015,30,\"dGhyZWUgPSBnbG9iYWxUaGlzLlRIUkVFOwogIGlmICghdGhyZWU=\"],[25189,1,\"dGhyZWU=\"],[26200,0,\"b25zdCBmaXhlZD1uZXcgU2V0KCksdHJhbnNpZW50PW5ldyBTZXQoKSxyZXRpcmVkPVtdOwogIGNvbnN0IG93biA9IHZhbHVlID0+IHsgZml4ZWQuYWRkKHZhbHVlKTsgcmV0dXJuIHZhbHVlOyB9OwogIGNvbnN0IHBlck1hcCA9IHZhbHVlID0+IHsgdHJhbnNpZW50LmFkZCh2YWx1ZSk7IHJldHVybiB2YWx1ZTsgfTsKICBjb25zdCBUPXNwcml0ZUxpYnJhcnkodGhyZWUsb3duKTsKICBj\"],[26867,183,\"\"]]},\"/plate/"],[98598,0,"\"]]},\"/plate/gravy-avatar.js\":{\"from\":\"sha256-/aQcZAf8i2sGPAYqQS2QuLOCq3VMVnUZWHwpKXMDCFQ=\",\"bytes\":22723,\"edits\":[[17257,0,\"Ly8gQXZvaWQgYnVpbGRpbmcgdGhlIHNhbWUgY29uc3RhbnQgc3VmZml4IGZvciBvcmRpbmFyeSBudW1lcmljIGNvbG9ycy4KLy8gTm9uLW51bWVyaWMgY2FsbGVycyBrZWVwIHRoZSBwcmV2aW91cyBrZXksIGluY2x1ZGluZyBkZWNpbWFsIGFsaWFzZXMuCmZ1bmN0aW9uIG1hdGVyaWFsS2V5KHRpbnQsZ2hvc3QscGF0dGVybixhcnQpewogIGlmKHR5cGVvZiB0aW50PT09J251bWJlcicgJiYgZ2hvc3Q9PT1mYWxzZSAmJiAhcGF0dGVybiAmJiAhYXJ0KXJldHVybiB0aW50OwogIGNvbnN0IGtleT10aW50KycvJytnaG9zdCsnLycrKHBhdHRlcm4/PycnKSsoYXJ0PycvbmVhcic6JycpOwogIGNvbnN0IHN1ZmZpeD0nL2ZhbHNlLyc7CiAgaWYoIWtleS5lbmRzV2l0aChzdWZmaXgpKXJldHVybiBrZXk7CiAgY29uc3QgdmFsdWU9TnVtYmVyKGtleS5zbGljZSgwLC1zdWZmaXgubGVuZ3RoKSk7CiAgcmV0dXJuIHZhbHVlK3N1ZmZpeD09PWtleT92YWx1ZTprZXk7Cn0KCg==\"],[17631,48,\"bWF0ZXJpYWxLZXkodGludCxnaG9zdCxwYXR0ZXJuLGFydA==\"]]},\"/plate/nearby-peers.js\":{\"from\":\"sha256-4CQnysNYsgZgS/zaiL+OxYIlFS7zNYBjojeKLgUDSKk=\",\"bytes\":20269,\"edits\":[[4428,0,\"bGV0IG1pc3Npbmc7CiAgICA=\"],[4526,0,\"aWYobWlzc2luZz8uaGFzKGl0ZW0uZXZlbnRJZCkpY29udGludWU7CiAgICAgIA==\"],[4768,8,\"ewogICAgICAgIC8vIFJ1bGUgb3V0IG9ubHkgSURzIGFic2VudCBmcm9tIHRoZSBlbnRpcmUgY3VycmVudCBncmFudCBsaXN0LiBBCiAgICAgICAgLy8gcHJlc2VudCBJRCBzdGlsbCBuZWVkcyB0aGUgZnVsbCBzcGVha2VyLCBsaW5rIGFuZCBwb3NpdGlvbiBwcm9vZi4KICAgICAgICBjb25zdCBncmFudHM9ZGlzY292ZXJ5LndoaXNwZXJHcmFudHM7CiAgICAgICAgaWYoIW1pc3NpbmcgJiYgcGVuZGluZy5zaXplPjQgJiYgQXJyYXkuaXNBcnJheShncmFudHMpICYmIGdyYW50cy5sZW5ndGgpewogICAgICAgICAgbWlzc2luZz1uZXcgU2V0KCk7CiAgICAgICAgICBmb3IoY29uc3QgcCBvZiBwZW5kaW5nLnZhbHVlcygpKW1pc3NpbmcuYWRkKHAuZXZlbnRJZCk7CiAgICAgICAgICBmb3IoY29uc3QgZyBvZiBncmFudHMpbWlzc2luZy5kZWxldGUoZy5ldmVudElkKTsKICAgICAgICB9CiAgICAgICAgY29udGludWU7CiAgICAgIH0KICAgICAgLy8gQSBsaXN0ZW5lciBjYW4gc3luY2hyb25vdXNseSB1cGRhdGUgdGhlIHJvc3RlciBvciByZXNldCB0aGUgcm9vbS4KICAgICAgbWlzc2luZz1udWxs\"]]},\"/plate/observation-map.js\":{\"from\":\"sha256-O1oTiOP/HIbkbb5+N+0Pvh2POLgxauoe2dErQmiTcv4=\",\"bytes\":35752,\"edits\":[[21193,0,\"LGdsYXNzT3JkZXI9ZmFsc2UsZmFjZU5lYXI=\"],[22660,80,\"Ly8gTG9jYWwgZ2xhc3MgaGFzIG5vIGRlcHRoIGdyaWQuIFRoZSBub3JtYWwgY3V0IGFuZCBhcmVhIHRlc3RzIHN0aWxsIGFwcGx5LgogICAgICBsZXQgYm94LHowPUluZmluaXR5LHoxPS1JbmZpbml0eTsKICAgICAgaWYoIWxvY2FsR2xhc3MpewogICAgICAgIGxldCB4MD1JbmZpbml0eSx4MT0tSW5maW5pdHkseTA9SW5maW5pdHkseTE9LUluZmluaXR5OwogIA==\"],[22791,41,\"ICBjb25zdCB7eCx5fT1wcm9qZWN0ZWRbaV0sej1jbGlwcGVkW2ldLno7CiAg\"],[22921,76,\"ICB6MD1NYXRoLm1pbih6MCx6KTt6MT1NYXRoLm1heCh6MSx6KTsKICAgICAgICB9CiAgICAgICAgYm94PVt4MCx5MCx4MSx5MV07CiAg\"],[23075,0,\"fQogICAgICA=\"],[24299,0,\"Z2xhc3NPcmRlcilpdGVtLm5lYXI9ZmFjZU5lYXI7CiAgICAgICAgaWYo\"],[24671,100,\"Y29uc3Qgb3JkZXJzPW5ldyBNYXAoKTsKICAgICAgLy8gQ2xlYXIgZ2xhc3MgaGFzIG5vIGZyb250LXRvLWJhY2sgY292ZXJhZ2Ugd3JpdGVzLiBBIHNvdXJjZSByYW5rcyBieQogICAgICAvLyB0aGUgbmVhcmVzdCBvcmlnaW5hbCBmYWNlLCB0aGVuIGl0cyBmaXJzdCBzdWNoIG9jY3VycmVuY2UsIGV2ZW4gd2hlbgogICAgICAvLyBmdWxseSBjbGlwcGVkLiBQb3J0cmFpdCBtYXNrcyBzdGlsbCBjb2xsZWN0IGNsaXBzIGluIG5lYXIgb3JkZXIuCiAgICAgIGlmKGxvY2FsR2xhc3MgJiYgdmlzaWJsZS5ldmVyeShmYWNlPT5OdW1iZXIuaXNGaW5pdGUoZmFjZS5uZWFyKSkpewogICAgICAgIGdsYXNzT3JkZXI9dHJ1ZTsKICAgICAgICBjb25zdCBwb3J0cmFpdHM9W107CiAgICAgICAgbGV0IGNvdW50PTA7CiAgICAgICAgZm9yKGxldCBpPTA7aTx2aXNpYmxlLmxlbmd0aDtpKyspewogICAgICAgICAgY29uc3QgZmFjZT12aXNpYmxlW2ldLG1lc2g9ZmFjZS5mcmFnbWVudC5tZXNoOwogICAgICAgICAgY29uc3QgcmFuaz1vcmRlcnMuZ2V0KG1lc2gpOwogICAgICAgICAgaWYoIXJhbmspb3JkZXJzLnNldChtZXNoLHtuZWFyOmZhY2UubmVhcixpbmRleDppfSk7CiAgICAgICAgICBlbHNlIGlmKGZhY2UubmVhcjxyYW5rLm5lYXIpe3JhbmsubmVhcj1mYWNlLm5lYXI7cmFuay5pbmRleD1pO30KICAgICAgICAgIGlmKG1lc2g/LnBvcnRyYWl0KXBvcnRyYWl0cy5wdXNoKGZhY2UpOwogICAgICAgICAgZWxzZSB2aXNpYmxlW2NvdW50KytdPWZhY2U7CiAgICAgICAgfQogICAgICAgIHBvcnRyYWl0cy5zb3J0KChhLGIpPT5hLm5lYXItYi5uZWFyKTsKICAgICAgICBmb3IoY29uc3QgZmFjZSBvZiBwb3J0cmFpdHMpdmlzaWJsZVtjb3VudCsrXT1mYWNlOwogICAgICB9ZWxzZSB2aXNpYmxlLnNvcnQoKGEsYik9PmEubmVhci1iLm5lYXIpOwogICAgICBmb3IoY29uc3Qge2ZyYWdtZW50LHZlcnRpY2VzLG5lYXI=\"],[25014,0,\"ZmFjZU5lYXI9bmVhcjs=\"],[30970,0,\"IC8vIFdpdGhpbiBvbmUgbWVzaCwgZXF1YWwgcGFpbnRlZCBkZXB0aHMga2VlcCB0aGUgb3JpZ2luYWwgbmVhciBvcmRlciwKICAgIC8vIHdpdGggZXhhY3QgdGllcyByZXNvbHZlZCBieSB0aGUgc3RhYmxlIHNvdXJjZSBzZXF1ZW5jZS4KICAgIGlmKGdsYXNzT3JkZXIpcXVldWUuc29ydCgoYSxiKT0+Yi56LWEueiB8fCBhLnNvdXJjZU9yZGVyLm5lYXItYi5zb3VyY2VPcmRlci5uZWFyIHx8CiAgICAgIGEuc291cmNlT3JkZXIuaW5kZXgtYi5zb3VyY2VPcmRlci5pbmRleCB8fCAoYS5uZWFyPz8wKS0oYi5uZWFyPz8wKSk7CiAgICBlbHNl"]],"target":104211,"undo":"OUIz5JZthzrU7P1HN8xNCbQ7hE7sNaBFsHUYDJ5Wq0EIxW6uaub80IIMLVUbBNYm46LHuGJQ3pdLkYpjTqDacYophZCtt3GOCli4+Akm4Kk0gaSwgZloWx2oQBqAdiK8Y=\",\"bytes\":5798/aQcZAf8i2sGPAYqQS2QuLOCq3VMVnUZWHwpKXMDCFQ=\",\"bytes\":227237y3aBlp3f4sEvSG/+2516TM9XrYiXLvswIg3KGkqtgs4CQnysNYsgZgS/zaiL+OxYIlFS7zNYBjojeKLgUDSKk=\",\"bytes\":202693+DC5AMDWuMfkRNFznnLYBKID6Dn5FIC4QBQNRqg6r0=\",\"bytes\":3731},\"/plate/observation-map.js\":{\"integrity\":\"sha256-O1oTiOP/HIbkbb5+N+0Pvh2POLgxauoe2dErQmiTcv4=\",\"bytes\":35752qORFUV2pWCbwBWjot3IsDP+ShFbGXYA4Ux/T+7q3i3s=\",\"bytes\":96107gtN1D+DgQRhOE8P+8kEnKXlbErMkt4DktoCVibza6oo=\",\"bytes\":15797plate-render.js\":{\"from\":\"sha256-n6CcZuPo7ylIz9MAOiBk78inQ6/+gZAz4rKM9PG24OM=\",\"bytes\":95874,\"edits\":[[31954,0,\"Ly8gQSByZXN0b3JlZCBmaXJzdC1wZXJzb24gbGVucyBzdGFydHMgYXQgdGhlIGV5ZS4gQSBsYXRlciB2aWV3IGNoYW5nZQogICAgICAvLyBzdGlsbCBhY3F1aXJlcyB0aGUgc2hlbGwsIGRldGFjaGVkIGRlcHRoIGFuZCByZWFyIG1hdGVyaWFscyBub3JtYWxseS4KICAgICAgY29uc3QgZmlyc3Q9bGVuc1N0YXRlLnZpZXc9PT0nZmlyc3QnOwogICAgICBpZighZmlyc3Qp\"],[32109,0,\"OwogICAgICBpZihmaXJzdClyZXR1cm4=\"]]},\"/plate/","ascii":1};
 const requested=new URL(self.location.href).searchParams.get('release');
 if(requested && requested!==version)throw Error('The release worker has changed.');
 const digestOf=release=>'sha256-'+btoa(String.fromCharCode(...release.match(/../g).map(pair=>parseInt(pair,16))));
 const integrity=digestOf(version);
 
+// Expand the optional printable spans once. All normal byte, digest and
+// reverse checks operate on the same representation as older releases.
+function manifestProof(value){
+  if(value?.ascii===undefined)return value;
+  if(value.ascii!==1 || !Array.isArray(value.edits) || value.edits.length>96 ||
+    JSON.stringify(value).length>8192)return null;
+  const encode=s=>typeof s==='string' && s.length<=6144 && !/[^ -~]/.test(s)?btoa(s):null;
+  const undo=encode(value.undo),edits=[];
+  if(undo===null)return null;
+  let removed=0,inserted=0;
+  for(const row of value.edits){
+    if(!Array.isArray(row) || row.length!==3)return null;
+    const text=encode(row[2]);
+    if(text===null || !Number.isSafeInteger(row[1]))return null;
+    removed+=row[1];inserted+=row[2].length;
+    edits.push([row[0],row[1],text]);
+  }
+  if(removed!==value.undo.length || value.bytes-removed+inserted!==value.target)return null;
+  return {from:value.from,bytes:value.bytes,edits,target:value.target,undo};
+}
+const releaseChange=manifestProof(manifestChange);
 const manifests=new Map();
 function currentManifest(release=version) {
   if(!manifests.has(release)){
     // Verify each cached manifest before trusting routes or pruning older releases.
     const file={integrity:digestOf(release),releaseManifest:true};
     const read=()=>readMapResource('/map-stream-manifest.json?v='+release,file,true);
-    const response=release!==version && file.integrity===manifestChange?.from
+    const response=release!==version && file.integrity===releaseChange?.from
       ?retainedManifest(release,file.integrity).catch(()=>null).then(local=>local||read()):read();
     manifests.set(release,response.then(r=>r.json())
       .catch(error=>{manifests.delete(release);throw error;}));
@@ -63,12 +84,20 @@ async function multipleReleases(previous){
 async function pinDocuments(previous,repair=false,installed){
   const [state,windows]=await Promise.all([installed || readState(previous),
     self.clients.matchAll({type:'window',includeUncontrolled:true})]);
+  // A same-release retry shares the active worker's pin keys. If earlier
+  // tabs may still exist, do not overwrite unreadable proof or enter waiting.
+  if(!installed && previous===version && windows.length &&
+    (state.pending || (!state.previous && await multipleReleases(previous))))throw Error('Document list unavailable.');
   if(!state.previous && windows.length && predecessor() && await multipleReleases(previous))return;
   const clients=Object.create(null);
   for(const client of windows){
     const release=Object.hasOwn(state.clients,client.id)?state.clients[client.id]:previous;
     if(release!==version)clients[client.id]=release;
   }
+  // A second retry URL can install this same release again. New tabs still
+  // belong to this release. Keep the proven repair only for a pinned parent.
+  if(previous===version && state.release===version && state.repair===true && releaseChange &&
+    Object.values(clients).some(id=>digestOf(id)===releaseChange.from))repair=true;
   const pins={previous,clients,repair};
   if(globalThis.crypto?.subtle){
     pins.release=version;
@@ -250,9 +279,10 @@ async function reuseEdits(cache,file,change,source,minimum=12288){
 // Do not create a completion marker or alter the list of current assets.
 async function retainedManifest(release,id){
   const pins=await documents;
-  if(pins?.repair!==true || pins.previous!==release)return;
+  if(pins?.repair!==true || (pins.previous!==release &&
+    !(pins.previous===version && pins.release===version && Object.values(pins.clients).includes(release))))return;
   const cache=await caches.open(assetCache);
-  const {bytes,edits,undo,target}=manifestChange;
+  const {bytes,edits,undo,target}=releaseChange;
   const stored=await updateSource(cache,null,id,bytes);
   if(stored)return new Response(stored.bytes);
   if(typeof undo!=='string' || undo.length>8192 || !Array.isArray(edits) || edits.length>96)return;
@@ -274,9 +304,8 @@ async function retainedManifest(release,id){
   });
   // Read back through normal verification even after a successful put.
 }
-// A release can change only the generated addresses in the two title pages.
-// Replay the stamps using verified cached inputs, never fetching an old release.
-// Any document or module list change falls through to normal verified retrieval.
+// Replay verified stamps and ordinary bare script additions or removals.
+// Authored query aliases are never inferred from a pathname.
 const titles=['/plate/index.html','/index.html'];
 function predecessor(){
   const url=self.registration.active?.scriptURL;
@@ -290,13 +319,34 @@ async function restampTitles(cache,available,current,previous){
   const hex=id=>Array.from(atob(id.slice(7)),c=>c.charCodeAt(0).toString(16).padStart(2,'0')).join('');
   const manifest=await previous();
   if(!manifest)return;
-  const prior=JSON.parse(decoder.decode(manifest.bytes)).files,files={...current.files};
-  if(titles.some(path=>prior[path]?.bytes!==files[path].bytes))return;
+  const old=JSON.parse(decoder.decode(manifest.bytes)),prior=old.files,files={...current.files};
+  const resized=titles.some(path=>prior[path]?.bytes!==files[path].bytes);
+  if(resized && titles.some(path=>prior[path]?.bytes>2097152 || files[path].bytes>2097152))return;
   const input=await Promise.all(titles.map(async path=>{
-    const page=await updateSource(cache,available,prior[path].integrity,files[path].bytes,pageType);
+    const page=await updateSource(cache,available,prior[path].integrity,prior[path].bytes,pageType);
     if(page)return {source:decoder.decode(page.bytes),headers:page.headers};
   }));
   if(!input.every(Boolean))return;
+  if(resized){
+    const block=/<script type="importmap" id="release-imports">([^<]+)<\/script>/.exec(input[0].source);
+    if(!block || !input[1].source.includes(block[0]))return;
+    const {imports}=JSON.parse(block[1]);
+    const encode=()=>JSON.stringify({imports:Object.fromEntries(Object.keys(imports).sort().map(k=>[k,imports[k]]))});
+    if(encode()!==block[1])return;
+    let count=0;
+    for(const name of [...old.startup,...current.startup]){
+      if(!/^\/(?:[\w-]+\/)*[\w.-]+\.m?js$/.test(name) || !!prior[name]===!!files[name])continue;
+      const file=files[name]||prior[name];
+      if(file.chunk || ++count>96)return;
+      const url=name+'?asset='+hex(file.integrity);
+      if(files[name] && !Object.hasOwn(imports,name))imports[name]=url;
+      else if(!files[name] && imports[name]===url)delete imports[name];
+      else return;
+    }
+    const updated=encode();
+    if(titles.some(path=>files[path].bytes-prior[path].bytes!==updated.length-block[1].length))return;
+    for(const page of input)page.source=page.source.replace(block[1],()=>updated);
+  }
 
   // The mounted screen is stamped first so the root points at its new digest.
   // Work on a copy: the verified manifest and the active pages stay immutable.
@@ -337,8 +387,8 @@ function prepareOffline(replacement=false) {
     let prior;
     const active=replacement && predecessor();
     const previous=()=>active && (prior??=updateSource(cache,available,active).catch(()=>null));
-    if(replacement && manifestChange && !available.has(manifest)){
-      await reuseEdits(cache,{bytes:manifestChange.target,integrity},manifestChange,async id=>{
+    if(replacement && releaseChange && !available.has(manifest)){
+      await reuseEdits(cache,{bytes:releaseChange.target,integrity},releaseChange,async id=>{
         if(id!==active)return;
         const base=await previous();
         if(base)return {bytes:base.bytes,headers:{'content-type':'application/json'}};
@@ -349,7 +399,7 @@ function prepareOffline(replacement=false) {
     const queue=startup.filter((_,i)=>!available.has(required[i]));
     // A previously completed replacement may have lost a file to eviction.
     if(complete && !queue.length && available.has(manifest))return;
-    const pages=replacement && titles.every(path=>queue.includes(path))
+    const pages=replacement && titles.some(path=>queue.includes(path))
       ?restampTitles(cache,available,current,previous).catch(()=>null):null;
     const delivered=openingReads=replacement?null:new WeakSet();
     await Promise.all(Array.from({length:4},async()=>{
@@ -399,7 +449,7 @@ self.addEventListener('install',event=>{
     await prepareOffline(true);
     const previous=await activeRelease(self.registration.active);
     if(previous){
-      const repair=manifestChange!==null && predecessor()===manifestChange.from;
+      const repair=releaseChange!==null && predecessor()===releaseChange.from;
       if(await pinDocuments(previous,repair))await self.skipWaiting();
     }
   })());

@@ -369,6 +369,7 @@ for(const [url,content] of workerOutputs)await output(url,content);
 // bytes cannot prove an exact optional edit, including every initial install.
 const reuseOption=process.argv.indexOf('--reuse-from');
 if(reuseOption>=0 && !process.argv[reuseOption+1])throw Error('Expected a prior release directory');
+const printable=workerTemplate.includes('const releaseChange=manifestProof(manifestChange);');
 const inputs=await releaseInputs(root,files,startup,reuseOption<0?undefined:process.argv[reuseOption+1]);
 function serializeManifest(updates){
   return JSON.stringify({worker:'sha256-'+digest(workerTemplate),files:Object.fromEntries(Object.entries(files).sort(([a],[b])=>a<b?-1:a>b?1:0)),
@@ -384,9 +385,9 @@ const result=selectRelease(inputs,updates=>{
     'export const version='+JSON.stringify(hex(manifest))+';\nexport const integrity='+JSON.stringify('sha256-'+digest(manifest))+';\n'+
     'export const titleBuild='+JSON.stringify(titleBuild)+';\n';
   const sameRelease=workerSource.includes('const version="'+hex(manifest)+'";');
-  const change=manifestEdit(inputs.priorBytes,Buffer.from(manifest),sameRelease?saved:null);
+  const change=manifestEdit(inputs.priorBytes,Buffer.from(manifest),sameRelease?saved:null,printable);
   const worker=workerTemplate.replace('__RELEASE__',hex(manifest)).replace('__STORAGE__',storageHash)
-    .replace(patchLine,'const manifestChange='+JSON.stringify(change)+';');
+    .replace(patchLine,()=>'const manifestChange='+JSON.stringify(change)+';');
   return {documents,manifest,marker,worker,change};
 });
 for(const [file,document] of result.documents)await output(file,document);
