@@ -1,7 +1,7 @@
 import {assetCache,cacheAddress,readMapResource,removeObsolete} from './plate/worker/map-storage.js?asset=S68quIDM274us3GPuvoYHNpNqF_s501lh2GQzWnaz4c';
 
 // The build stamps this worker and its storage dependency after hashing the shell.
-const version="775ff0a28a6685fc82b9886a7086380feb23f55d8031ea6fef99db1e8eea1de2";
+const version="cfdf971fae4e0985b79d94ed75732940c29dbc1d272ed1c8bba130ecad30178b";
 const requested=new URL(self.location.href).searchParams.get('release');
 if(requested && requested!==version)throw Error('The release worker has changed.');
 const digestOf=release=>'sha256-'+btoa(String.fromCharCode(...release.match(/../g).map(pair=>parseInt(pair,16))));
@@ -250,20 +250,52 @@ const tourModules=new Set([
   '/local-world/cards/rules/tour-opening.json','/local-world/cards/nested/tour-courtyard.json',
   '/local-world/cards/nested/original-28.json','/local-world/cards/nested/original-32.json'
 ]);
+// An interrupted first installation may have saved neither the manifest
+// nor the entry document. A new origin release cannot serve the older
+// digest. Use the existing same-origin updater to replace the controller
+// before serving any new game code under the interrupted release.
+async function recoverEntrance(error){
+  if(self.navigator?.onLine===false)throw error;
+  const repair=new URL('/update/',self.location.origin);
+  repair.searchParams.set('release-check',crypto.randomUUID());
+  const response=await fetch(repair,{mode:'same-origin',credentials:'same-origin',
+    cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10000)});
+  if(response.status!==200 || response.redirected || !/^text\/html\b/i.test(response.headers.get('content-type')||''))
+    throw error;
+  // Keep the original document address, including shell and launch options.
+  const headers=new Headers(response.headers);
+  headers.set('cache-control','no-store');
+  headers.delete('content-length');headers.delete('content-encoding');
+  return new Response(response.body,{headers});
+}
 self.addEventListener('fetch',event=>{
   const {request}=event,url=new URL(request.url);
   if(request.method!=='GET' || url.origin!==self.location.origin || request.headers.has('range') ||
     request.headers.has('authorization') || url.pathname.startsWith('/__android/'))return;
+  // The publication marker is independent of every local manifest.
+  // A missing old manifest must never block checking for a replacement.
+  if(url.pathname==='/map-stream-version.js' && url.searchParams.has('release-check'))return;
   const route=aliases[url.pathname]||url.pathname;
   if(request.integrity && route.startsWith('/plate/map-data/'))return;
   if(!/\.(?:m?js|html|css|png|svg|webp|jpg|woff2?|webmanifest)$/.test(route) &&
     !route.startsWith('/plate/map-data/') && !tourModules.has(route))return;
-  event.respondWith((async()=>{
+  const title=route==='/index.html' || route==='/plate/index.html' || route==='/world/index.html';
+  const entrance=title && request.mode==='navigate' && request.destination==='document' && !request.integrity;
+  const reply=(async()=>{
     const release=request.mode==='navigate' ? version : await documentRelease(event.clientId);
     const {files}=await currentManifest(release), file=files[route];
     if(!file)return fetch(request);
     if(file.chunk && url.searchParams.has('v') && url.searchParams.get('v')!==file.integrity)
       return new Response('Reload to open this version of the map.',{status:409});
+    if(entrance || (title && url.searchParams.has('installed-check'))){
+      // A cached document alone cannot update a missing startup script.
+      // Check both before opening, including the updater's same-version probe.
+      const boot=route==='/world/index.html'?'/world/redirect-to-shell.js':'/map-bootstrap.js';
+      const [page]=await Promise.all([readMapResource(route,file,true),
+        files[boot] && readMapResource(boot,files[boot],true)]);
+      return page;
+    }
     return readMapResource(route,file,tourModules.has(route));
-  })());
+  })();
+  event.respondWith(entrance?reply.catch(recoverEntrance):reply);
 });

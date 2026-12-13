@@ -27,6 +27,7 @@ globalThis.mapStreamReady=(async()=>{
     if(!service || !isSecureContext)return;
     registration=await service.getRegistration('/');
   }catch(error){if(denied(error))return;throw error;}
+  const initiallyActive=registration?.active;
   const previous=service.controller,deadline=Date.now()+8000,timedOut=Symbol();
   async function duringBoot(promise){
     if(!previous)return promise;
@@ -135,7 +136,9 @@ globalThis.mapStreamReady=(async()=>{
     });
     // The first worker claims the existing title. Its pending Play click then
     // mounts the game shell through the verified worker on the same document.
-    if(!previous && service.controller===worker)return;
+    // A hard refresh can have an active predecessor but no controller.
+    // The replacement pins that open document to the predecessor's bytes.
+    if(!previous && (!initiallyActive || initiallyActive===worker) && service.controller===worker)return;
     const key='map-stream:recover-control', attempt=location.href+' '+worker.scriptURL;
     if(!service.controller && sessionStorage.getItem(key)===attempt)throw Error('The game release is not controlling this page.');
     sessionStorage.setItem(key,attempt);

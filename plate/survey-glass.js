@@ -1,6 +1,51 @@
 import {walkingPaneTint,tesseractLook} from './arcade-palette.js';
 import {deckGlints} from './course-slope.js';
 
+function walkingSupports(survey,space,seats){
+  const supports=new Set(space.plates.map(plate=>plate.id));
+  for(const sites of [survey.anchors,survey.sites]){
+    for(const [id] of Object.values(sites))supports.add(id);
+  }
+  for(const seat of seats)supports.add(seat.support);
+  return supports;
+}
+function upward(part,face){
+  const [a,b,c]=face.map(i=>part.points[i]);
+  return (b[2]-a[2])*(c[0]-a[0])>(b[0]-a[0])*(c[2]-a[2]);
+}
+
+// Registered groups append one non-indexed mesh in survey order. Verify
+// each cap against the actual six corners before recording a source offset.
+export function indexSurveyCaps(stage,first,course,{survey,terrain}){
+  if(!terrain?.groups || course.surveyRevision!==survey.revision || course.space.plates!==terrain.space.plates)return;
+  const seats=course.lineup?.seats??survey.lineup?.seats??[];
+  const supports=walkingSupports(survey,terrain.space,seats);
+  const starts=new Set(seats.map(seat=>seat.support));
+  const stride=survey.faces.length*3;
+  for(const parts of terrain.groups.values()){
+    const mesh=stage.children[first++],g=mesh?.geometry,p=g?.attributes.position;
+    if(!mesh?.userData?.surveySurface || g?.index || p?.count!==parts.length*stride)continue;
+    const pairs=[],lineup=[];
+    for(let i=0;i<parts.length;i++){
+      const part=parts[i],base=i*stride;
+      if(!supports.has(part.id))continue;
+      let valid=true;
+      for(let f=0;f<2 && valid;f++){
+        const face=survey.faces[f];
+        if(!upward(part,face)){valid=false;break;}
+        for(let k=0;k<3;k++){
+          const [x,y,z]=part.points[face[k]],j=base+3*f+k;
+          if(p.getX(j)!==x || p.getY(j)!==-y || p.getZ(j)!==z){valid=false;break;}
+        }
+      }
+      if(!valid)continue;
+      pairs.push(base);
+      if(starts.has(part.id))lineup.push(base);
+    }
+    if(pairs.length)g.surveyCaps={positions:p,version:p.version,pairs,lineup};
+  }
+}
+
 // A historical survey point can lie outside a refitted board. Locate the
 // measured cap by support identity. Keep its actual two triangles, including
 // the diagonal and winding, even on a nonplanar ramp.
@@ -8,11 +53,7 @@ export function mountSurveyGlass(T,stage,own,course,{survey,terrain}){
   if(!tesseractLook || !course.lineup?.seats?.length || course.surveyRevision!==survey.revision)return;
   const {space,footprints}=terrain;
   if(course.space.plates!==space.plates)return;
-  const supports=new Set(space.plates.map(plate=>plate.id));
-  for(const sites of [survey.anchors,survey.sites]){
-    for(const [id] of Object.values(sites))supports.add(id);
-  }
-  for(const seat of course.lineup.seats)supports.add(seat.support);
+  const supports=walkingSupports(survey,space,course.lineup.seats);
   const position=new Float32Array(supports.size*18),paint=new Float32Array(position.length);
   const corners=[[0,1,2],[0,2,3]];
   const color=new T.Color();
@@ -22,8 +63,8 @@ export function mountSurveyGlass(T,stage,own,course,{survey,terrain}){
     if(!part)continue;
     // Faces 0 and 1 use the same top corners as recovered-terrain.
     for(let f=0;f<2;f++){
-      const face=survey.faces[f], [a,b,c]=face.map(i=>part.points[i]);
-      if((b[2]-a[2])*(c[0]-a[0])<=(b[0]-a[0])*(c[2]-a[2]))continue;
+      const face=survey.faces[f];
+      if(!upward(part,face))continue;
       const hex=Array.isArray(part.ink)?part.ink[f]:part.ink;
       color.setHex(walkingPaneTint(hex));
       for(let i=0;i<3;i++){

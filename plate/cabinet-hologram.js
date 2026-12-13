@@ -21,10 +21,45 @@ function silhouetteAnchors(positions,ids,step){
   return anchors;
 }
 
+// In a nonindexed panel the shared diagonal occurs at (0,2) and
+// (3,4). Fill a missing half only for verified pairs within the cap.
+function wholePanels(kept,p,limit){
+  const same=(a,b)=>p.getX(a)===p.getX(b) && p.getY(a)===p.getY(b) && p.getZ(a)===p.getZ(b);
+  const panels=new Set();
+  for(let i=0;i<kept.length;i+=3){
+    const j=kept[i]-kept[i]%6;
+    if(j+5>=p.count || !same(j,j+3) || !same(j+2,j+4))return kept;
+    panels.add(j);
+    if(panels.size*2>limit)return kept;
+  }
+  const out=[];
+  for(const j of panels)out.push(j,j+1,j+2,j+3,j+4,j+5);
+  return out;
+}
+
+// Preserve every selected triangle. Add complete measured tops in source
+// order only when the whole set fits, then try the registered starting set.
+function includeCaps(ids,caps,positions,limit){
+  if(!caps || caps.positions!==positions || caps.version!==positions.version)return ids;
+  const selected=new Set();
+  for(let i=0;i<ids.length;i+=3)selected.add(ids[i]);
+  for(const pairs of [caps.pairs,caps.lineup]){
+    if(!pairs.length || pairs.length*2>limit)continue;
+    const faces=new Set(selected);
+    for(const j of pairs){faces.add(j);faces.add(j+3);}
+    if(faces.size>limit)continue;
+    if(faces.size===selected.size)return ids;
+    const out=[];
+    for(const i of [...faces].sort((a,b)=>a-b))out.push(i,i+1,i+2);
+    return out;
+  }
+  return ids;
+}
+
 // Collapse vertices of dense meshes into a local grid. Only triangles/lines
 // connected in the original mesh can survive. Holes and gaps never become
 // the six painted faces of an enclosing measurement box.
-function topology(geometry,step,limit,T) {
+function topology(geometry,step,limit,T,keepFaces) {
   const positions=geometry.getAttribute('position'),indexBuffer=geometry.index;
   const positionVersion=positions.data?.version??positions.version;
   let record=topologies.get(geometry);
@@ -35,7 +70,7 @@ function topology(geometry,step,limit,T) {
     topologies.set(geometry,record);
   }
   const variants=record.variants;
-  const key=step+'/'+limit;
+  const key=step+'/'+limit+(keepFaces?'/survey':'');
   if(variants.has(key))return variants.get(key);
   const indexed=indexBuffer?.array;
   const count=indexed?.length??positions.count;
@@ -70,14 +105,41 @@ function topology(geometry,step,limit,T) {
         const face=step===2?(a<b?a+','+b:b+','+a):a<=b&&a<=c?a+','+b+','+c:
           b<=a&&b<=c?b+','+c+','+a:c+','+a+','+b;
         if(seen.has(face))continue;
-        seen.add(face);kept.push(a,b);
+        seen.add(face);
+        // A registered ground mesh batches disconnected supports. A cell
+        // can contain corners from several supports with different inks.
+        // Use the grid to select faces, retaining the source triangle intact.
+        if(keepFaces){kept.push(ids[i],ids[i+1],ids[i+2]);continue;}
+        kept.push(a,b);
         if(step===3)kept.push(c);
       }
-      if(kept.length<=limit*step || n===1){ids=kept;break;}
+      if(kept.length<=limit*step || n===1){
+        ids=kept;
+        if(keepFaces){
+          ids=wholePanels(kept,positions,limit);
+          ids=includeCaps(ids,geometry.surveyCaps,positions,limit);
+        }
+        break;
+      }
+    }
+  }
+  // Reuse exact shared corners within the retained survey. The first
+  // source vertex of each triangle owns the face ink, independent of
+  // the shared coordinate. UV-bearing models keep their own corners.
+  let faceInks;
+  if(keepFaces && !geometry.attributes.uv){
+    const shared=new Map();
+    faceInks=new Uint32Array(ids.length/3);
+    for(let i=0;i<ids.length;i++){
+      const j=ids[i];
+      if(i%3===0)faceInks[i/3]=j;
+      const pos=positions.getX(j)+'/'+positions.getY(j)+'/'+positions.getZ(j);
+      if(!shared.has(pos))shared.set(pos,j);
+      else ids[i]=shared.get(pos);
     }
   }
   const sources=[...new Set(ids)],index=new Map(sources.map((id,i)=>[id,i]));
-  const out={sources,indices:Array.from(ids,id=>index.get(id))};
+  const out={sources,faceInks,indices:Array.from(ids,id=>index.get(id))};
   variants.set(key,out);
   return out;
 }
@@ -101,7 +163,7 @@ export function cabinetHologram(root,units,limit=Infinity,T=globalThis.THREE,onl
         part.base=surveyPaint(color.setHex(tint));
         part.paint.length=0;
         if(vertexPaint)for(let i=0;i<part.indices.length;i+=part.step){
-          part.paint.push(surveyPaint(color.fromBufferAttribute(colors,part.sources[part.indices[i]]).multiply(material.color)));
+          part.paint.push(surveyPaint(color.fromBufferAttribute(colors,part.faceInks?.[i/part.step]??part.sources[part.indices[i]]).multiply(material.color)));
         }
       }
       part.material=material;parts.push(part);
@@ -123,8 +185,10 @@ export function cabinetHologram(root,units,limit=Infinity,T=globalThis.THREE,onl
         let part=byMesh.get(mesh);
         if(!part || part.geometry!==geo || part.positions!==positions || part.positionVersion!==positionVersion ||
             part.indexBuffer!==geo.index || part.indexVersion!==geo.index?.version){
-          const {sources,indices}=topology(geo,step,limit,T);
-          part={mesh,geometry:geo,step,sources,indices,vertices:sources.map(i=>({x:0,y:0,z:0,u:uv?.getX(i)??0,v:uv?.getY(i)??0})),
+          const keepFaces=step===3 && !geo.index && positions.count>3*limit && mesh.userData?.surveySurface &&
+            mesh.userData.staticGround && mesh.userData.plateId==null;
+          const {sources,indices,faceInks}=topology(geo,step,limit,T,keepFaces);
+          part={mesh,geometry:geo,step,sources,indices,faceInks,vertices:sources.map(i=>({x:0,y:0,z:0,u:uv?.getX(i)??0,v:uv?.getY(i)??0})),
             paint:[],matrix:null,visible:true,positions,indexBuffer:geo.index,indexVersion:geo.index?.version};
           byMesh.set(mesh,part);
         }

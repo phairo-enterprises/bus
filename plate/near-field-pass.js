@@ -1,3 +1,4 @@
+import {createPeerSpriteBatch} from './peer-sprite-batch.js';
 import {centerBufferSize,centerPitchAt,centerPixelPitch,centerSoftEdges,worldPixelRatio} from './plate-display.js';
 import {usesTerrainDrawRange} from './terrain-preview.js';
 import {updateDisplayProgram} from './avatar-depth.js';
@@ -86,6 +87,12 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
   const spriteScale=new T.Vector3();
   const region=new T.Vector4(),grid=new T.Vector2();
   const patched=new WeakSet();
+  const peerBatch=createPeerSpriteBatch(T,renderer,m=>{
+    if(!patched.has(m) || !m.userData?.centerPeerMaterial)return false;
+    let hook=m.onBeforeCompile;
+    for(let i=0;i<8 && depthHookParents.has(hook);i++)hook=depthHookParents.get(hook)(m);
+    return hook===T.Material.prototype.onBeforeCompile;
+  });
   const partition={centerScreenScale:{value:new T.Vector2()},centerRegion:{value:region},centerGrid:{value:grid},
     centerInverse:{value:new T.Matrix4()},centerEyes:{value:fieldEyes},
     centerPitch:{value:pitches},centerRadius:{value:1},centerSourceStep:{value:new T.Vector2(1,1)}};
@@ -100,9 +107,10 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
     if(!material || patched.has(material))return;
     patched.add(material);
     const compile=material.onBeforeCompile,key=material.customProgramCacheKey();
-    material.customProgramCacheKey=()=>key+'/center-rim';
+    material.customProgramCacheKey=()=>key+'/center-rim'+(material.isSpriteMaterial && peerBatch?'/peer-origin':'');
     material.onBeforeCompile=surfacePassHook(function(shader,gl){
       compile.call(this,shader,gl);
+      peerBatch?.compile(shader,material);
       Object.assign(shader.uniforms,rimUniforms);
       const declarations=`uniform bool centerRimOnly;uniform ${precision} sampler2D centerSelectionDepth;\n`+partitionSource+'\n';
       shader.fragmentShader=declarations+shader.fragmentShader.replace(/\bvoid\s+main\s*\(\s*(?:void\s*)?\)\s*\{/,main=>main+`
@@ -591,11 +599,19 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
       // depth passes only change layers, material flags and render targets.
       scene.autoUpdate=false;
       peerMaterials(true);
-      for(const item of opaque)item.object.layers.mask=item.layers;
+      // Tiny groups cost more in matrix checks and uploads than individual draws.
+      const minimumRun=64;
+      let billboards=0;
+      for(const item of opaque){
+        item.object.layers.mask=item.layers;
+        if(item.layers===1 && item.object.isSprite)billboards++;
+      }
       for(const item of transparent) item.object.layers.mask=0;
       camera.layers.mask=originalMask;
       camera.layers.disable(NEAR_FIELD_LAYER);
-      submit(scene,camera);
+      const drawPeers=!grouped && billboards>=minimumRun && peerBatch?.plan(opaque,scene,camera,minimumRun);
+      if(drawPeers)drawPeers(scene,camera,submit);
+      else submit(scene,camera);
       scene.background=null;
       renderer.autoClear=false;
       renderer.setClearColor(0,0);
@@ -629,7 +645,9 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
             if(!needsReplay(item))item.object.layers.mask=0;
           }
         }
-        onlyDepth(opaque,false,drawCrop);
+        onlyDepth(opaque,false,drawPeers?()=>{
+          crop.layers.mask=camera.layers.mask;drawPeers(scene,crop,submit);
+        }:drawCrop);
       }
       for(const item of opaque) item.object.layers.mask=0;
       const subset=stage?.parent===scene && !grouped && !renderer.shadowMap?.enabled &&
@@ -697,6 +715,7 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
       }
     } finally {
       scene.autoUpdate=previousSceneUpdate;
+      peerBatch?.end();
       peerMaterials(false);
       for(const item of [...opaque,...transparent]) item.object.layers.mask=item.original;
       scene.background=previousBackground;
@@ -707,6 +726,7 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
   }
 
   function dispose() {
+    peerBatch?.dispose();
     if (!target) return;
     target.dispose();
     alphaDepth.dispose();
@@ -716,5 +736,6 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
   return {draw,dispose,bindRimMaterial,allocations(visit){
     visit.target('targets',target,4);visit.target('targets',alphaDepth,4,depthColor===T.RedFormat?1:4);
     visit.geometry(quad?.geometry);
+    peerBatch?.allocations(visit);
   }};
 }
