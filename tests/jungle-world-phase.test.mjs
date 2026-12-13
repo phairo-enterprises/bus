@@ -8,9 +8,10 @@ import {cabinetExhibit,exhibitGate,setExhibitDestination} from '../plate/cabinet
 import {createWorldPlay} from '../plate/world-play.js';
 
 const previous='rat-001/super-s9-r6-1';
-const record='rat-001/super-s9-r7-1';
+const interim='rat-001/super-s9-r7-1';
+const record='rat-001/super-s9-r8-1';
 function start(t){
-  const raceRecords=new Map([['rat-001',45],[jungleRace.raceRecordId,65],[previous,2746]]),finishes=[];
+  const raceRecords=new Map([['rat-001',45],[jungleRace.raceRecordId,65],[previous,2746],[interim,4976]]),finishes=[];
   const game=createPlateGame(null,{maps:[jungleRace,RAT_MAPS[1]],raceRecords,
     sharedJungleGround:sharedJungleWorld,onExit:(id,result)=>finishes.push({id,...result}),
     onDevice(device){
@@ -51,9 +52,12 @@ async function cabinet(game){
   assert.equal(state.actor.z,course.space.spawnZ);
   assert.equal(course.raceRecordId,record);
 }
+// Reconstructed digital controls from the registered T. Both routes reach
+// the first starting block under native physics, without placing the actor.
+const approach=[["as",15],["a",174],["ds",19],["s",164],["ds",12],["s",72],["ds",19],["s",89],["ds",38],["s",50],["ds",35],["s",76],["dsj",1],["ds",12],["s",58],["ds",21],["s",20],["",12]];
 const inputs={
-  direct:[["left",28],["backward jump",85],["backward jump",85],["backward jump",85],["backward jump",19],["left",115],["left jump",115],["left jump",67],["backward",561],["right",63],["backward",633],["left",401],["backward",489]],
-  optional:[["left",28],["backward jump",85],["backward jump",85],["backward jump",85],["backward jump",19],["left",115],["left jump",115],["left jump",67],["backward",314],["right",63],["forward",260],["backward",260],["left",63],["backward",247],["left",63],["backward",95],["forward",285],["backward",190],["right",126],["backward",633],["left",401],["forward",84],["right",360],["left",360],["backward",84],["backward",489]]
+  direct:[["ds",44],["as",501],["a",13],["as",112],["a",10],["as",204],["s",110],["as",727],["a",619],["as",418],["a",190],["s",3642],["ds",685],["s",4209],["as",458],["a",2022],["as",1030],["s",3076]],
+  optional:[["ds",44],["as",501],["a",13],["as",112],["a",10],["as",204],["s",110],["as",727],["a",619],["as",418],["a",190],["s",1943],["d",485],["w",1942],["as",686],["s",1618],["as",458],["a",162],["s",1700],["dw",686],["w",971],["s",970],["ds",686],["s",4209],["aw",456],["a",2185],["ds",914],["d",810],["a",1295],["as",1029],["s",3076]]
 };
 for(const [name,commands] of Object.entries(inputs)){
   test('World cabinet to measured Jungle Cliffside and Peaks · '+name,async t=>{
@@ -61,8 +65,8 @@ for(const [name,commands] of Object.entries(inputs)){
     await cabinet(game);
     const gates=[];
     let ticks=0;
-    for(const [chord,count] of commands){
-      const keys=chord.split(' ');
+    for(const [chord,count] of [...approach,...commands]){
+      const keys=[...chord].map(c=>({w:'forward',a:'left',s:'backward',d:'right',j:'jump'})[c]);
       for(const key of keys)game.press(key);
       for(let i=0;i<count;i++){
         game.step();ticks++;
@@ -87,12 +91,13 @@ for(const [name,commands] of Object.entries(inputs)){
       for(const key of keys)game.press(key,false);
     }
     assert.deepEqual(gates,name==='direct'?[25,50,75]:[250,600,1000]);
-    assert.equal(ticks,name==='direct'?2746:4976);
+    assert.equal(ticks,name==='direct'?18954:30113);
     assert.equal(game.getState().mapId,'rat-002');
     assert.equal(game.getState().ratRaceActive,false);
     assert.deepEqual(finishes,[{id:'rat-001',ticks,bestTicks:ticks,gateCount:3,ranked:true}]);
     assert.equal(raceRecords.get(record),ticks);
     assert.equal(raceRecords.get(previous),2746);
+    assert.equal(raceRecords.get(interim),4976);
     assert.equal(raceRecords.get('rat-001'),45);
     assert.equal(raceRecords.get(jungleRace.raceRecordId),65);
   });
@@ -104,10 +109,10 @@ test('Free travel across the Spiral seam and in-place phase changes keep the bod
   assert.equal(jungleGround.measured,sharedJungle.space);
   assert.ok(hub.space.plates.includes(jungleGround.plates[0]));
   assert.ok(hub.space.plates.includes(jungleGround.exterior.plates[0]));
-  game.placeActor({x:6500,y:430,z:4000},{arrival:true});
+  game.placeActor({x:540,y:430,z:320},{arrival:true});
   walk(game,'right',240);
   const before=game.getState();
-  assert.ok(before.actor.grounded && before.actor.x>6560 && before.actor.vx>0);
+  assert.ok(before.actor.grounded && before.actor.x>600 && before.actor.vx>0);
   for(const enabled of [true,false]){
     assert.ok(game.setRatRaceActive(enabled));
     const state=game.getState();
@@ -123,13 +128,13 @@ test('Free travel across the Spiral seam and in-place phase changes keep the bod
   assert.equal(game.setRaceExteriorVisible(false),false);
   game.step(70);
   walk(game,'left',285);
-  assert.ok(game.getState().actor.x<6560 && game.getState().actor.grounded);
+  assert.ok(game.getState().actor.x<600 && game.getState().actor.grounded);
 });
 
 test('World actions switch the local phase in place and cannot rank a midcourse connection',t=>{
   const {game}=start(t);
   const world=createWorldPlay(game,()=>null,()=>{});
-  game.placeActor({x:6500,y:430,z:4000},{arrival:true});
+  game.placeActor({x:540,y:430,z:320},{arrival:true});
   walk(game,'right',240);
   const before=game.getState();
   assert.ok(world.actions.some(([,cmd])=>cmd==='enterRace'));
