@@ -563,3 +563,52 @@ test('a blocked retry followed by a different device result never applies the ol
   assert.equal(b.records.get('rat-002'),undefined);
   assert.deepEqual([...d.files],before);
 });
+
+for(const action of ['booking','page hide'])test('a stale '+action+' cannot publish a pending Peaks best over a replacement file',async t=>{
+  const d=timingDevice(),a=await paidVisit(t,d);
+  d.interrupt();
+  drive(a.game,quick);
+  d.recover();
+  d.refuseBest();
+  const stale=playTimed(t,d);
+  assert.equal(stale.records.get('rat-002'),452);
+  assert.equal(stale.records.retained('rat-002'),false);
+  d.recover();
+  const newer=timingDevice(),b=await paidVisit(t,newer);
+  drive(b.game,allJumps);
+  assert.equal(b.records.get('rat-002'),739);
+  assert.ok(b.game.enterMap(b.game.courtyardMap.id));
+  assert.equal(b.j.request('spectator').phase,'reserved');
+  d.files.clear();
+  for(const [key,value] of newer.files)d.files.set(key,value);
+  const start=d.writes.length;
+  assert.equal(action==='booking'?stale.j.request('race'):stale.j.persist(),false);
+  assert.deepEqual(d.writes.slice(start),[]);
+  assert.deepEqual([...d.files],[...newer.files]);
+  assert.equal(playTimed(t,d).records.get('rat-002'),739);
+});
+
+for(const denied of ['timing evidence','personal time'])test('recovery after a new booking retries the unavailable '+denied,async t=>{
+  const d=timingDevice(),a=await paidVisit(t,d);
+  d.interrupt(true);
+  drive(a.game,quick);
+  d.recover();
+  const read=d.storage.getItem;
+  if(denied==='timing evidence')d.storage.getItem=k=>{
+    if(k==='max.local-demo.peaks-time-retry.v1')throw Error('Blocked read');
+    return read(k);
+  };
+  else d.refuseBest();
+  const b=playTimed(t,d);
+  const next=b.j.request('spectator');
+  assert.equal(next.id,a.j.ticket.id+1);
+  assert.equal(b.records.retained('rat-002'),false);
+  d.recover();
+  d.storage.getItem=read;
+  assert.ok(b.j.persist());
+  assert.equal(d.files.has('max.local-demo.peaks-time-retry.v1'),false);
+  const reopened=playTimed(t,d);
+  assert.equal(reopened.j.pendingResume,true);
+  assert.equal(reopened.records.get('rat-002'),452);
+  assert.equal(d.writes.filter(key=>key===peaksKey(452)).length,1);
+});

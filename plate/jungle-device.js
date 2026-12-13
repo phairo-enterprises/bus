@@ -87,7 +87,7 @@ export function jungleDevice(storage){
     if(retryTime){
       const retry=retryTime;
       retryTime=null;
-      if(retry.after===(receipt?.after??prior))recoverTime(retry.records,retry.ticket);
+      retry();
       current();
     }
     // A verified receipt completes the interrupted result write even while
@@ -127,22 +127,22 @@ export function jungleDevice(storage){
     // another frame to call the normal finish writer.
     if(delayed)recoverTime(records,file.ticket,true);
   }
-  function matchesTime(raw){
+  function matchesTime(raw,after,marker){
     if(!raw)return false;
-    if(pending!==null)return raw===pending;
-    if(raw===prior)return true;
+    if(marker!==null)return raw===marker;
+    if(raw===after)return true;
     // A receipt can be promoted while personal records are unavailable.
     // The validated transition must end at the exact current main file.
     const result=JSON.parse(raw);
-    return result?.version===1 && result.after===prior &&
-      sameEntry(JSON.parse(result.before),JSON.parse(prior));
+    return result?.version===1 && result.after===after &&
+      sameEntry(JSON.parse(result.before),JSON.parse(after));
   }
-  function recoverTime(records,ticket,observed=false){
+  function recoverTime(records,ticket,observed=false,after=receipt?.after??prior,marker=pending){
     if(!records || ticket?.kind!=='advance' || ticket.phase!=='finished')return;
     try{
       if(observed)records.set(ticket.destination,ticket.ticks);
       const raw=storage.getItem(timeRetryKey);
-      if(!matchesTime(raw))return;
+      if(!matchesTime(raw,after,marker))return;
       if(!observed){
         current();
         records.set(ticket.destination,ticket.ticks);
@@ -152,8 +152,11 @@ export function jungleDevice(storage){
         return;
       }
     }catch{} // A time write cannot reopen an already settled race.
-    retryTime={after:receipt?.after??prior,records,ticket};
+    // Keep the original verified pair while the same session advances.
+    // Only a current device can retry, even after another local booking.
+    retryTime=()=>recoverTime(records,ticket,false,after,marker);
   }
-  return {saved,write,current,settlePeaks,recoverTime,get pendingResult(){return Boolean(receipt);},
+  return {saved,write,current,settlePeaks,recoverTime:records=>recoverTime(records,saved?.schedule.ticket),
+    get pendingResult(){return Boolean(receipt);},
     get unconfirmedScene(){return unconfirmed?.scene;}};
 }
