@@ -7,13 +7,13 @@ import {PLATE_HZ,PLATE_SCALE as scale} from './plate-movement.js';
 
 // Local schedules use the mounted game's fixed steps. No browser timer,
 // network receipt or spectator sample can signal a start or a finish.
-export function localJungleSession(game,available,notify,onResult,house){
+export function localJungleSession(game,available,notify,onResult,house,sceneTick){
   const hub=game.courtyardMap,course=hub?.sharedJungle;
   if(!hub?.worldFoundation || !course?.lineup)return null;
   let schedule=createJungleSchedule(course),ticket=null;
   const active=()=>available() && game.courtyardMap.sharedJungle===course;
   let runners,runs,field,watching=false,arrival=null;
-  let peaks,visit,preparing,unavailable;
+  let peaks,visit,preparing,unavailable,settlement;
   const underway=()=>ticket?.kind==='race' && ['reserved','racing'].includes(ticket.phase);
   let device,checkpoint,resumeScene,held=null,excursion=null,blocked=false,detached=false,lastWriteError='';
   function openDevice(storage,capture,restore,restoreHouse){
@@ -52,6 +52,18 @@ export function localJungleSession(game,available,notify,onResult,house){
     if(blocked)return false;
     if(!device || detached || (!held && !ticket))return true;
     try{
+      if(settlement){
+        // A real finish has a single time and order. Publish the title and
+        // World record only after confirming the result on this device.
+        const file=settlement.next.snapshot();
+        device.write(file);
+        const stamp=settlement.stamp;
+        schedule=settlement.next;ticket=schedule.ticket;
+        settlement=null;
+        lastWriteError='';
+        onResult(file,stamp);
+        return true;
+      }
       const file=schedule.snapshot();
       let scene;
       const parked=held || (!active() && excursion);
@@ -123,6 +135,7 @@ export function localJungleSession(game,available,notify,onResult,house){
   }
   function request(kind){
     if(blocked || held || !active() || !['race','advance','spectator'].includes(kind) || game.mapId!==hub.id)return false;
+    if(settlement && !persist())return false;
     const state=game.getState();
     if(state.mode!=='play' || state.arcadeRide || state.courseLoading || game.archiveDependency)return false;
     schedule.updateHouse(house());
@@ -145,7 +158,7 @@ export function localJungleSession(game,available,notify,onResult,house){
   function hold(map){
     if(!ticket || !active())return false;
     if(map===course)return ticket.phase==='reserved';
-    return map.id===course.next && (watching || (visit && ticket.phase==='finished' && ticket.place!==1));
+    return map.id===course.next && (watching || (visit && !visit.finishing && ticket.phase==='finished' && ticket.place!==1));
   }
   function admit(){
     // A queued stream read is not an arrival. Keep the final frame, pass
@@ -215,21 +228,39 @@ export function localJungleSession(game,available,notify,onResult,house){
     return true;
   }
   function finishPeaks(tick,ranked){
-    if(!visit || !active() || watching || game.mapId!==course.next || ticket.phase!=='admitted')return false;
+    if(!visit || !active() || watching || game.mapId!==course.next)return false;
+    if(visit.finishing){
+      if(settlement && (tick<visit.retry || !persist())){
+        if(tick>=visit.retry)visit.retry=tick+PLATE_HZ;
+        return false;
+      }
+      visit.finishing=false;
+      return {...ticket};
+    }
+    if(ticket.phase!=='admitted')return false;
     if(!ranked){
       if(!visit.unranked)notify('Peaks · Unranked finish');
       visit.unranked=true;
       return false;
     }
     const ticks=tick-visit.start;
-    const finished=schedule.finishPeaks({ticks,...visit.field.order(ticks)});
-    if(!finished)return false;
-    ticket=finished;
-    onResult(schedule.snapshot());
-    persist();
+    const next=createJungleSchedule(course,schedule.snapshot());
+    if(!next.finishPeaks({ticks,...visit.field.order(ticks)}))return false;
+    if(!device || detached){
+      schedule=next;ticket=next.ticket;
+      onResult(schedule.snapshot());
+    }else{
+      settlement={next,stamp:sceneTick?.()};
+      if(!persist()){
+        visit.finishing=true;
+        visit.retry=tick+PLATE_HZ;
+        return false;
+      }
+    }
     return {...ticket};
   }
   function read(file,checkpoint,fromDevice=false){
+    if(settlement && !persist())throw Error('A Peaks finish still needs to be saved.');
     const next=createJungleSchedule(course,file);
     const current=next.ticket;
     if(current?.phase==='racing' ? checkpoint?.ticket!==current.id : checkpoint?.ticket!==undefined)
@@ -254,9 +285,13 @@ export function localJungleSession(game,available,notify,onResult,house){
     beforeLeave(){
       if(!held && ['reserved','racing'].includes(ticket?.phase))persist(true);
     },
-    depart(){watching=false;visit=null;},
+    depart(){
+      if(settlement)persist();
+      watching=false;visit=null;
+    },
     get peaksStart(){return visit?.start;},
-    get peaksResult(){return visit && ticket.phase==='finished'?ticket:null;},
+    get finishingPeaks(){return Boolean(visit?.finishing);},
+    get peaksResult(){return visit && !visit.finishing && ticket.phase==='finished'?ticket:null;},
     get watching(){return watching;},
     updateHouse(){schedule.updateHouse(house());persist();},
     get racingId(){return ticket?.phase==='racing'?ticket.id:null;},

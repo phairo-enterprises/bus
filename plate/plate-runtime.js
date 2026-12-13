@@ -1092,7 +1092,7 @@ export function createPlateGame(canvas, options={}) {
     if((finishReported || localJungle?.peaksResult) && map.next && failedMap?.id===map.next && Date.now()>=failedMap.retry &&
       nearPoint(map.exit,32,60))return enterSuccessor();
     if(localJungle?.peaksResult)return false;
-    if (!map.exit || finishReported || !nearPoint(map.exit,32,60)) return false;
+    if (!map.exit || finishReported || (!localJungle?.finishingPeaks && !nearPoint(map.exit,32,60))) return false;
     if(race?.components && (!actor.grounded || Math.abs(actor.y/scale-map.exit[1])>4 ||
       !map.coins.some((p,i)=>p.component===movement.id && race.found.has(i))))return false;
     if (race && race.gateIndex<(map.checkpoints?.length??0)) {
@@ -1114,7 +1114,7 @@ export function createPlateGame(canvas, options={}) {
     finishReported=true;
     let result=null;
     if (race) {
-      const elapsed=tick-race.start;
+      const elapsed=placement?.ticks??tick-race.start;
       if (race.ranked && elapsed>0) bestTimes.set(raceKey(),Math.min(currentRaceBest()??Infinity,elapsed));
       result={ticks:elapsed,bestTicks:currentRaceBest(),gateCount:race.gateIndex,ranked:race.ranked};
       if(race.components)result.component=movement.id;

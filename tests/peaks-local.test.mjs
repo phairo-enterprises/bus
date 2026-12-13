@@ -33,7 +33,7 @@ function fixture(t,fromDisk=null,options={}){
   for(let i=0;i<issued.remaining;i++)earned.advance(hub.space,{...c.lineup.seats[0],grounded:true});
   assert.equal(earned.finish({ticks:18067,gateIndex:3,coins:75,order:[junglePlayer],entries:100}).place,1);
   const files=fromDisk??new Map([[jungleKey,JSON.stringify({version:1,schedule:earned.snapshot()})]]);
-  world.openJungleDevice({getItem:key=>files.get(key)??null,setItem:(k,v)=>files.set(k,v)});
+  world.openJungleDevice({getItem:key=>files.get(key)??null,setItem:(k,v)=>files.set(k,v),removeItem:k=>files.delete(k)});
   const j=world.jungle;
   const peers=()=>world.view(game.getState()).peers?.filter(row=>row.strawman)??[];
   async function enter(kind='advance'){
@@ -171,4 +171,92 @@ test('a spectator finish and an ordinary Peaks visit never share match results',
   assert.equal(exits.length,1);
   assert.equal(exits[0].place,undefined);
   assert.equal(files.get(jungleKey),original);
+});
+
+// All processes use fresh games. Only the disposable device survives a close.
+test('an unwritable device cannot publish conflicting wins from the same ticket',async t=>{
+  const {game,j,world,files,exits,messages}=fixture(t);
+  await j.prepare('advance');
+  const ticket=j.request('advance');
+  game.step(ticket.remaining-1);
+  assert.ok(j.persist());
+  const reserved=files.get(jungleKey),write=files.set;
+  let writes=0;
+  files.set=()=>{writes++;throw new DOMException('Full','QuotaExceededError');};
+  game.step();
+  drive(game,quick);
+  game.step(240);
+  assert.equal(game.mapId,'rat-002');
+  assert.equal(exits.length,0);
+  assert.equal(j.status.peaks,undefined);
+  assert.equal(game.getState().race.bestTicks,null);
+  assert.equal(files.get(jungleKey),reserved);
+  assert.equal(messages.filter(m=>m.includes('device space')).length,1);
+  assert.ok(writes<12);
+  files.set=write;
+  // The same device accepts a real save again after the finish frame.
+  // A later save cannot change the crossing time or computed order.
+  assert.ok(j.persist());
+  game.step();
+  assert.equal(j.ticket.ticks,452);
+  assert.equal(j.ticket.place,1);
+  assert.equal(exits.length,1);
+  assert.equal(exits[0].ticks,452);
+  assert.equal(exits[0].bestTicks,452);
+  assert.equal(game.mapId,'rat-003');
+  assert.ok(game.enterMap(game.courtyardMap.id));
+  const results=world.capture({portable:false}).app.results.filter(r=>r.outcome==='Peaks · Place 1');
+  assert.equal(results.length,1);
+  assert.equal(results[0].elapsedMs,Math.round(452*1000/120));
+  const next=fixture(t,files);
+  assert.equal(next.j.resume(),false);
+  assert.deepEqual(next.j.status,j.status);
+});
+
+for(const phase of ['both','result','discard'])test('interrupted Peaks save · '+phase+' · recover independently of World saves',async t=>{
+  const files=new Map();
+  let deny=false;
+  const write=files.set.bind(files);
+  files.set=(key,value)=>{
+    if(key===jungleKey && deny && (phase==='both' || JSON.parse(value).schedule.ticket.phase==='finished')){
+      if(phase==='discard')return files;
+      throw new DOMException('No space','QuotaExceededError');
+    }
+    return write(key,value);
+  };
+  const initial=fixture(t);
+  write(jungleKey,initial.files.get(jungleKey));
+  const a=fixture(t,files);
+  await a.j.prepare('advance');
+  const paid=a.j.request('advance');
+  a.game.step(paid.remaining-1);
+  assert.ok(a.j.persist());
+  const stale=fixture(t,files);
+  assert.equal(stale.j.pendingResume,true);
+  deny=true;
+  a.game.step();
+  assert.equal(a.game.mapId,'rat-002');
+  drive(a.game,quick);
+  assert.equal(a.exits.length,1);
+  assert.equal(a.exits[0].place,1);
+  assert.equal(a.game.mapId,'rat-003');
+  const won=a.j.status;
+  assert.deepEqual([won.ticket.id,won.ticket.place,won.banked,won.claims],[paid.id,1,75,0]);
+  const before=Array.from(files);
+  assert.equal(stale.j.resume(),false);
+  assert.deepEqual(Array.from(files),before);
+  const b=fixture(t,files);
+  assert.equal(b.j.pendingResume,false);
+  assert.deepEqual(b.j.status,won);
+  assert.equal(b.j.resume(),false);
+  assert.equal(b.j.request('advance'),false);
+  deny=false;
+  assert.ok(b.j.persist());
+  assert.deepEqual(JSON.parse(files.get(jungleKey)),{version:1,schedule:won});
+  assert.equal(b.j.request('race').id,paid.id+1);
+  const c=fixture(t,files);
+  assert.equal(c.j.status.ticket.id,paid.id+1);
+  assert.equal(c.j.status.peaks.holder,junglePlayer);
+  assert.equal(c.j.status.banked,75);
+  assert.equal(c.j.status.claims,0);
 });

@@ -1,4 +1,4 @@
-import {jungleKey} from './jungle-device.js';
+import {jungleDevice,jungleKey,peaksReceiptKey} from './jungle-device.js';
 import {jungleBotKey} from './attract-bot-state.js';
 import {parseSceneSnapshot} from '../world/scene-snapshots.js';
 import {nativeRecordingTick} from './native-movement-history.js';
@@ -11,7 +11,7 @@ const names=new Set([
   ...['seed','clock','economy','residentMarket','residentPaceSince','flightPaceSince'].map(name=>'max.sandbox.v1.'+name),
   'max.sandbox.housing.v1','max.sandbox.mobile-plates.v1','max.wait-rooms.device.v1',
   workshopStorageKey,'max-level-madness.plate.v1','wf-local-save-v1','max.local-demo.attract.v1',
-  localPlayerKey,jungleKey,jungleBotKey,'max.local-demo.card-courtyard-tour.v1'
+  localPlayerKey,jungleKey,peaksReceiptKey,jungleBotKey,'max.local-demo.card-courtyard-tour.v1'
 ]);
 const spiralKey=key=>key.startsWith('max.spiral.v1/') && /^(earned|extra|visit|link|reward)\//.test(key.slice('max.spiral.v1/'.length));
 const recordKey=key=>names.has(key) || /^max\.plate\.race-best\.v1\/.+\/[1-9]\d*$/.test(key) ||
@@ -39,6 +39,10 @@ function unpack(text){
         throw Error('The native recording extends beyond this scene.');
     }else if(!spiralKey(row[0]))JSON.parse(row[1]);
     seen.add(row[0]);
+  }
+  if(seen.has(peaksReceiptKey)){
+    const values=new Map(packet.records);
+    jungleDevice({getItem:key=>values.get(key)??null});
   }
   return packet.records;
 }

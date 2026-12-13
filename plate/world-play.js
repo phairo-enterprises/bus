@@ -590,7 +590,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
   const localPlateMode=()=>['idle','local','error'].includes(seat.state().mode);
   const jungle=localJungleSession(game,()=>localPlateMode() && !seat.state().holdScene &&
     !localRoom && !demo.active && !activePlate && !waitRooms.state().currentRoom,
-    notify,result=>practice.registerJungle(result,sceneTick()),practice.snapshotApp);
+    notify,(result,tick=sceneTick())=>practice.registerJungle(result,tick),practice.snapshotApp,sceneTick);
   if(jungle)game.setLocalJungle(jungle);
   if(sandbox?.setAttractRecorder)sandbox.setAttractRecorder(demo);
   else {
