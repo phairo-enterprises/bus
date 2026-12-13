@@ -1,7 +1,8 @@
 import {jungleRace} from './shared-jungle.js';
 import {recoveredJungle} from './recovered-jungle.js';
 import {sharedJungleGround} from './shared-jungle-ground.js';
-import {surveyedTerrain,modelPoint} from './recovered-terrain.js';
+import {surveyedTerrain,modelPoint,surveyPoint} from './recovered-terrain.js';
+import {survey} from './recovered-blocks.js';
 import {standingOn} from './survey-support.js';
 import {spiralPlates,DEV_SPIRAL_LEVELS} from './dev-spiral-path.js';
 import {translateTerrain} from './community-drift.js';
@@ -16,13 +17,26 @@ const terrain=surveyedTerrain();
 const firstSupport=terrain.footprints.get('s9-tee-01-005');
 // Derive the recovery volume from the registered chamber itself. Keep
 // the unbounded underside of the surrounding Spiral in the original Void.
+function fluidBounds(points){
+  const edge=(axis,combine)=>combine(...points.map(p=>p[axis]));
+  return {minX:edge(0,Math.min),maxX:edge(0,Math.max),minZ:edge(2,Math.min),
+    maxZ:edge(2,Math.max),bottom:edge(1,Math.max)};
+}
 function measuredChamber(){
   if(terrain.revision<9)return;
-  const pieces=terrain.parts.filter(p=>/^s9-(wrap|wood)-/.test(p.assembly));
-  if(!pieces.length)return;
-  const edge=(field,combine)=>combine(...pieces.map(p=>p.box[field]));
-  return Object.freeze({minX:edge('minX',Math.min),maxX:edge('maxX',Math.max),
-    minZ:edge('minZ',Math.min),maxZ:edge('maxZ',Math.max),bottom:edge('bottom',Math.max)});
+  const points=terrain.parts.filter(p=>/^s9-(wrap|wood)-/.test(p.assembly)).flatMap(p=>p.points);
+  if(!points.length)return;
+  const volume=fluidBounds(points);
+  if(terrain.revision>=10){
+    // R02, 08:34–08:39. Clip the long stone to the observed strip on the crest.
+    // The deep exterior and the rest of the Spiral retain the existing Void.
+    const bend=terrain.parts.filter(p=>p.assembly==='s9-cup-03').flatMap(p=>p.points);
+    const ridge=survey.ridgeBand.map(surveyPoint);
+    const corners=Object.freeze(ridge.map(([x,,z])=>Object.freeze([x,z])));
+    volume.extensions=Object.freeze([Object.freeze(fluidBounds(bend)),
+      Object.freeze({...fluidBounds(ridge),corners})]);
+  }
+  return Object.freeze(volume);
 }
 const chamber=measuredChamber();
 const entryPlate={id:firstSupport.id,...firstSupport.box};

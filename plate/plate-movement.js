@@ -32,9 +32,14 @@ function floorBeneath(map,x,y,z) {
 // keeps its own lower surface. Membership uses the fixed-point foot center.
 function fluidBottom(fluid,x,z){
   const c=fluid.chamber;
-  if(c && x>=c.minX*scale && x<=c.maxX*scale && z>=c.minZ*scale && z<=c.maxZ*scale)
-    return c.bottom*scale;
-  return fluid.bottom*scale;
+  if(!c)return fluid.bottom*scale;
+  let bottom=plateContains(c,x,z,scale)?c.bottom:fluid.bottom;
+  // Overlapping survey regions share the deeper limit. No collision surface
+  // or reset is created at the fluid boundary.
+  if(c.extensions)for(const part of c.extensions){
+    if(part.bottom>bottom && plateContains(part,x,z,scale))bottom=part.bottom;
+  }
+  return bottom*scale;
 }
 
 export function bodyInVoid(map, body, below) {
