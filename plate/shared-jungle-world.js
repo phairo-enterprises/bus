@@ -3,7 +3,9 @@ import {recoveredJungle} from './recovered-jungle.js';
 import {sharedJungleGround} from './shared-jungle-ground.js';
 import {surveyedTerrain,modelPoint} from './recovered-terrain.js';
 import {standingOn} from './survey-support.js';
-import {spiralPlates} from './dev-spiral-path.js';
+import {spiralPlates,DEV_SPIRAL_LEVELS} from './dev-spiral-path.js';
+import {translateTerrain} from './community-drift.js';
+import {museumPlate} from './museum-anchors.js';
 import {WORLD_PLACES} from './world-landmarks.js?v=void-20261202-1';
 import {deviceSolid} from './arcade-court.js?v=void-20261202-1';
 import {landmarkSolids} from './community-geometry.js';
@@ -25,9 +27,28 @@ const cabinets={
   'drive-rat-race':[111,-203], 'drive-revive':[75,-201], 'propeller-ride':[69,-195]
 };
 const landmarks={
-  spiral:[115,-196.5],rat:[105,-207],house:[99,-201],peer:[81,-206],
-  halo:[63,-204],gears:[47,-201]
+  spiral:[115,-196.5],rat:[105,-207],house:[99,-201],peer:[81,-206]
 };
+// Four level joints of the eastern bend. The first two existing gangways
+// end on the centre line. Each smaller floating landing extends into one
+// edge of the walk. Keep the transverse route clear at both crossings.
+const berths={
+  'museum-dark-souls':[118,-184], 'museum-halo':[119,-358],
+  'native-dock-crosswell':[120,-96], 'native-dock-tinwater':[121,96]
+};
+const museumOrigins=Object.freeze(Object.fromEntries(Object.entries(berths).map(([id,[n,dx]])=>{
+  const {x,y,z}=DEV_SPIRAL_LEVELS[n-1].start;
+  return [id,Object.freeze({x:x+dx,y,z})];
+})));
+function slip(id){
+  const p=museumOrigins[id],anchor=museumPlate(id);
+  return [p.x-anchor.x,p.z-anchor.z];
+}
+function translatedSlab(slab,id){
+  const copy=structuredClone(slab);
+  translateTerrain(copy,...slip(id));
+  return copy;
+}
 function supported(x,z,height=224,radius=125){
   const [px,,pz]=modelPoint([x,0,z]);
   const support=terrain.space.plates.find(p=>p.region==='basin' && px>=p.minX&&px<=p.maxX&&pz>=p.minZ&&pz<=p.maxZ);
@@ -49,25 +70,50 @@ function cabinetBodies(device){
   return [shell];
 }
 function registeredPlaces(source){
-  const places=[];
-  let extra=0;
+  const places=[],projected=new Set();
   for(const place of source){
+    // The original city object, local poses, Workshop attachments and
+    // active drift share a single frame in the first turn of the Spiral.
+    if(place.type==='city'||place.exampleOnly){places.push(place);continue;}
+    if(place.museumGame && Object.hasOwn(museumOrigins,place.id)){
+      const anchor=museumPlate(place.id);
+      if(place.museumPositioned || place.driftTarget || place.x!==anchor.x || place.z!==anchor.z){
+        places.push(place);continue;
+      }
+      const [dx,dz]=slip(place.id);
+      const arrival={...place.arrival,x:place.arrival.x+dx,z:place.arrival.z+dz};
+      projected.add(place.id);
+      places.push({...place,...museumOrigins[place.id],arrival});
+      continue;
+    }
     const point=landmarks[place.id];
-    if(!point && !place.exampleOnly)continue;
-    const i=point?-1:extra++;
-    const site=point??[41+i%6*6,-172+Math.floor(i/6)*5];
-    const p=supported(...site);
+    if(!point)continue;
+    const p=supported(...point);
     const arrival=place.id==='spiral'?{...p,x:p.x-32}:
        {...p,x:p.x+place.arrival.x-place.x,z:p.z+place.arrival.z-place.z};
     places.push({...place,...p,arrival});
   }
-  return places;
+  return {places,projected};
 }
-function registeredExterior(hub,places,devices){
+function registeredExterior(hub,places,devices,projected){
   const original=hub.space;
-  const plates=[...spiralPlates,...original.plates.filter(p=>p.workshop || p.region==='chat-plate')];
-  const solids=[...devices.filter(d=>!d.workshop).flatMap(cabinetBodies),...places.flatMap(landmarkSolids),
-    ...restaurantSections(places).filter(p=>p.placeId!=='backup-strats').map(restaurantCounter),
+  const plates=[...spiralPlates];
+  const drifts=hub.worldLayout?.drifts;
+  const named=new Set(places.filter(p=>p.type==='city'||p.exampleOnly||p.museumGame).map(p=>p.id));
+  for(const slab of original.plates){
+    if(slab.workshop || slab.region==='chat-plate'){plates.push(slab);continue;}
+    if(slab.region==='museum-dock'){
+      const id=slab.id.slice(0,-5);
+      if(named.has(id) && Object.hasOwn(museumOrigins,id))plates.push(translatedSlab(slab,id));
+      continue;
+    }
+    const id=slab.museumId??slab.dockId??slab.id;
+    if(named.has(id))plates.push(projected.has(id)?translatedSlab(slab,id):slab);
+  }
+  // The drift owns the exact collision instances translated on every tick.
+  const solids=[...devices.filter(d=>!d.workshop).flatMap(cabinetBodies),
+    ...places.flatMap(p=>drifts?.get(p.id)?.carrying??landmarkSolids(p)),
+    ...restaurantSections(places).filter(p=>p.placeId!=='backup-strats' && !drifts?.has(p.placeId)).map(restaurantCounter),
     ...original.solids.filter(p=>p.workshop)];
   const roundSolids=(original.roundSolids??[]).filter(p=>p.workshop);
   const {floor,radius,gravityFluid}=original;
@@ -88,9 +134,9 @@ export function sharedJungleWorld(hub){
   if(hub.worldFoundation===true)return hub;
   const old=hub.worldLayout;
   const devices=hub.devices.map(registeredStation);
-  const places=registeredPlaces(old?.places??WORLD_PLACES);
-  const exterior=registeredExterior(hub,places,devices);
-  const worldLayout={...old,places,space:exterior,drifts:new Map(),
+  const {places,projected}=registeredPlaces(old?.places??WORLD_PLACES);
+  const exterior=registeredExterior(hub,places,devices,projected);
+  const worldLayout={...old,places,space:exterior,museumOrigins,drifts:old?.drifts??new Map(),
     signature:'s9-'+terrain.digest+';'+(old?.signature??'')};
   const world=sharedJungleGround({...hub,devices,worldFoundation:true,entryPlate,worldLayout,
     space:exterior,spawn:course.spawn},course);

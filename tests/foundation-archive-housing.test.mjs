@@ -42,7 +42,12 @@ test('rotation archives the original examples even after removing the visible mu
   for(const record of records)assert.deepEqual(await fresh.get(record.sha256),record);
   assert.ok(!messages.some(s=>s.includes('could not be archived')));
   assert.deepEqual(game.getState().actor,before);
-  assert.ok(!game.courtyardMap.space.plates.some(p=>p.museumId));
+  const registered=game.courtyardMap.jungleGround.exterior.plates.filter(p=>p.museumId);
+  const native=game.courtyardMap.space.plates.filter(p=>p.museumId);
+  assert.ok(registered.length>0);
+  assert.equal(native.length,registered.length);
+  assert.equal(new Set(native.map(p=>p.id)).size,native.length);
+  for(const p of native)assert.ok(registered.includes(p));
 });
 test('an explicitly recalled archive mounts a single supported deck and retires only the recalled geometry',t=>{
   const {world,game}=open(t),place=world.plateScope.places.find(p=>p.exampleDestination);

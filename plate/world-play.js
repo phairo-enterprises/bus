@@ -716,7 +716,8 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     if(mode!=='push'&&mode!=='teleport')throw Error('Choose a museum plate move.');
     if(live())return seat.editPlate({op:mode==='push'?'museumPush':'museumTeleport',id,x,z});
     if(mode==='teleport')throw Error('Join a shared World to spend mined Gravy Globs.');
-    const target=editLocalLayout(()=>localPlates.pushMuseum(id,x,z,state().actor,sceneTick()));
+    const target=editLocalLayout(()=>localPlates.pushMuseum(id,x,z,state().actor,sceneTick(),
+      game.courtyardMap?.worldLayout?.museumOrigins?.[id]));
     if(!snapshotSource)saveDeviceMuseumTarget(browser,id,target);
     return id;
   }
