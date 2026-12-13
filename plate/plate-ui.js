@@ -184,6 +184,7 @@ function mergedPreferences(){
   for(const [file,edit] of pendingFiles){
     // Local play can start while reads fail. Only advance the checkpoint
     // actually opened, or an unconfirmed write from the same play session.
+    if(preferences.files[file]!==edit.slot)continue;
     const saved=latest.files[file],text=JSON.stringify(saved);
     if(saved!==undefined && (!saved || typeof saved!=='object' || Array.isArray(saved)))continue;
     if(text!==edit.before && text!==edit.written)continue;
@@ -200,6 +201,12 @@ function save(key,file,previous){
       pendingFiles.set(file,edit);
     }
     edit.slot=preferences.files[file];
+    // A second window can return to the exact same map, cast and equipment
+    // after accepting a pending change. Distinguish that later checkpoint
+    // per color, without rewriting old files on selection or device changes.
+    const revision=previous?.checkpointRevision??0;
+    if(Number.isSafeInteger(revision) && revision>=0 && revision<Number.MAX_SAFE_INTEGER)
+      edit.slot.checkpointRevision=revision+1;
   }else pendingFields.add(key);
   let latest;
   try {

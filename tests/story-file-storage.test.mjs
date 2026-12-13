@@ -160,8 +160,52 @@ test('retrying an earlier pending checkpoint cannot replace a newer save of the 
   local.pick('Blue');
   assert.equal(local.arrival().id,'dupeland');
   local.onEquipment({saved:21});
-  assert.deepEqual(data.read().files.Blue,{...confirmed,equipment:{saved:21}});
+  const checkpoint=data.read().files.Blue;
+  assert.equal(checkpoint.equipment.saved,21);
+  assert.deepEqual(checkpoint.cast,confirmed.cast);
+  assert.equal(checkpoint.map,confirmed.map);
 });
+
+for(const route of ['device','reselect','reopen during outage','equipment']){
+  test('another window confirms the original Blue contents again before a delayed '+route,()=>{
+    const data=store(),a=mount(data),b=mount(data);
+    b.pick('Blue');b.story('Blue','doomland',1);
+    a.pick('Blue');
+    const original=data.read().files.Blue;
+    const set=data.setItem;
+    data.setItem=function(key,value){
+      set.call(this,key,value);
+      this.blockRead=true;
+    };
+    if(route==='equipment')a.onEquipment({saved:7});
+    else a.story('Blue','dupeland',2);
+    data.setItem=set;data.blockRead=false;
+    const accepted=data.read().files.Blue;
+    b.pick('Blue');
+    assert.deepEqual(JSON.parse(JSON.stringify(b.arrival().slot)),accepted);
+    if(route==='reopen during outage'){
+      b.story('Blue','safeside-jungle',3);
+      a.show('Blue');
+      data.blockRead=true;a.play();data.blockRead=false;
+      assert.equal(a.arrival().id,'safeside-jungle');
+    }
+    if(route==='equipment'){
+      b.onEquipment({saved:17});
+      b.onEquipment({saved:12});
+    }else b.story('Blue','doomland',1);
+    const confirmed=data.read().files.Blue;
+    assert.deepEqual(confirmed.cast,original.cast);
+    assert.deepEqual(confirmed.equipment,original.equipment);
+    assert.ok(confirmed.checkpointRevision>accepted.checkpointRevision);
+    assert.ok(accepted.checkpointRevision>original.checkpointRevision);
+    if(route==='reselect')a.pick('Blue');
+    else a.device('subgame-2');
+    assert.deepEqual(data.read().files.Blue,confirmed);
+    assert.deepEqual(JSON.parse(JSON.stringify(b.preferences.files.Blue)),confirmed);
+    assert.deepEqual(data.read().files.Teal,seed.files.Teal);
+    assert.deepEqual(data.read().files.Other,seed.files.Other);
+  });
+}
 
 test('new installations and earlier preference files without a story can create a checkpoint',()=>{
   for(const raw of [null,'{"monkeyBall":true,"extra":23}']){
