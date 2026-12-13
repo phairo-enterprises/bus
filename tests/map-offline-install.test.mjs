@@ -367,3 +367,67 @@ test('Play racing initial preparation skips a second open only on a readable nam
     assert.equal(tab.stored.has(manifestKey+'?offline'),mode!=='quota');
   }
 });
+
+test('only exact cached title stamps can replace the two verified HTML requests',async()=>{
+  const load=name=>readFile(new URL('..'+name,import.meta.url));
+  const tag=bytes=>'sha256-'+createHash('sha256').update(bytes).digest('base64');
+  const hex=id=>Buffer.from(id.slice(7),'base64').toString('hex');
+  const pages=['/plate/index.html','/index.html'];
+  const current=JSON.parse(await load('/map-stream-manifest.json'));
+  const source=await Promise.all(pages.map(load));
+  const vendor='/vendor/three-r128.min.js',site='https://example.test/map-stream-worker.js?release=';
+  for(const mode of ['match','renamed','evicted','corrupt','manifest','mime','quota']){
+    const files=structuredClone(current.files),originals=new Map(),writes=new Map(),requests=[];
+    const old=tag('earlier script');
+    files[vendor].integrity=old;
+    for(const [i,path] of pages.entries()){
+      let text=source[i].toString().replace(/\bdata-title-build="[\w]+"/,'data-title-build="000000000000"')
+        .replace(/data-screen-id="[a-f0-9]+"/,'data-screen-id="000000000000"')
+        .replaceAll(current.files[vendor].integrity,old).replaceAll(hex(current.files[vendor].integrity),hex(old))
+        .replaceAll(hex(current.files[pages[0]].integrity),hex(files[pages[0]].integrity));
+      if(mode==='renamed')text=text.replace('"/plate/plate-ui.js":','"/plate/plate-ux.js":');
+      files[path]={integrity:tag(text),bytes:Buffer.byteLength(text)};
+      originals.set(files[path].integrity,text);
+    }
+    const metadata=JSON.stringify({...current,files}),id=tag(metadata),events={};
+    originals.set(id,metadata);
+    const stored=new Set([manifestKey,...originals.keys(),...current.startup.filter(p=>!pages.includes(p)).map(p=>current.files[p].integrity)]);
+    if(mode==='evicted')stored.delete(files[pages[0]].integrity);
+    const headers={'content-type':'text/html; charset=utf-8','content-encoding':'gzip','content-length':'3',etag:'old'};
+    const assets={
+      async match(key){
+        if(!originals.has(key) || !stored.has(key))return;
+        if(key===id)return new Response(mode==='manifest'?'{}':metadata);
+        return new Response(mode==='corrupt'?'damaged':originals.get(key),{headers:mode==='mime'?{'content-type':'text/plain'}:headers});
+      },
+      async keys(){return Array.from(stored,url=>({url}));},
+      async put(key,response){
+        assert.ok(!originals.has(key));
+        if(mode==='quota' && key===current.files[pages[0]].integrity)throw Error('No space');
+        writes.set(key,response);stored.add(key);
+      }
+    };
+    const self={location:new URL(site+version),registration:{active:{scriptURL:site+hex(id)}},
+      addEventListener:(name,fn)=>{events[name]=fn;},clients:{matchAll:async()=>[]},async skipWaiting(){}};
+    const state={async match(){},async put(){}};
+    runInNewContext(worker,{self,URL,Response,Headers,TextDecoder,TextEncoder,crypto,atob,btoa,assetCache:'assets',cacheAddress:key=>key,
+      caches:{open:async name=>name==='assets'?assets:state},
+      async readMapResource(path,file){
+        if(path==='/map-stream-manifest.json?v='+version)return {json:()=>current};
+        assert.equal(file,current.files[path]);
+        requests.push(path);stored.add(file.integrity);
+      }});
+    let done;
+    events.install({waitUntil:task=>{done=task;}});await done;
+    const expected=mode==='match'?[]:mode==='quota'?[pages[0]]:pages;
+    assert.deepEqual(requests.sort(),expected.slice().sort(),mode);
+    for(const [i,path] of pages.entries()){
+      const response=writes.get(current.files[path].integrity);
+      if(expected.includes(path)){assert.equal(response,undefined);continue;}
+      assert.deepEqual(Buffer.from(await response.arrayBuffer()),source[i]);
+      assert.equal(response.headers.get('content-type'),headers['content-type']);
+      for(const name of ['etag','content-encoding','content-length'])assert.equal(response.headers.get(name),null);
+    }
+    assert.ok(writes.has(manifestKey+'?offline'));
+  }
+});

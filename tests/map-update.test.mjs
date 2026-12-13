@@ -39,6 +39,7 @@ async function recover({installed=previous,online=true,fetch,register}){
 
 test('recovery hashes the original manifest bytes when the installed worker blocks the JS marker',async()=>{
   assert.match(page,/<p role="status"><\/p>/);
+  assert.match(page,/\[role="status"\]\s*\{\s*font-family:\s*monospace\s*;?\s*\}/);
   const bytes=Buffer.concat([manifest,Buffer.from(' \n')]);
   const result=await recover({fetch:p=>p===marker?unreachable():new Response(bytes)});
   assert.deepEqual(result.calls.map(c=>c.address.pathname),[marker,json]);

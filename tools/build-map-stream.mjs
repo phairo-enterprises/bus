@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto';
+import {releaseEdits} from './release-edits.mjs';
 import {readFile,readdir,writeFile,mkdir,stat} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
@@ -353,9 +354,16 @@ if(!entryImport.test(workerSource) || !workerTemplate.includes('__RELEASE__'))
   throw Error('The release worker is missing its generated stamp.');
 if(!check)await mkdir(filename(workerRoot),{recursive:true});
 for(const [url,content] of workerOutputs)await output(url,content);
+// Use --reuse-from <verified prior release directory> for a release comparison.
+// An ordinary build or --check can reproduce the result from a clean archive.
+// The public asset URLs stay canonical. Fetch whole files when the installed
+// bytes cannot prove an exact optional edit, including every initial install.
+const reuseOption=process.argv.indexOf('--reuse-from');
+if(reuseOption>=0 && !process.argv[reuseOption+1])throw Error('Expected a prior release directory');
+const updates=await releaseEdits(root,files,startup,reuseOption<0?undefined:process.argv[reuseOption+1]);
 function serializeManifest(){
   return JSON.stringify({worker:'sha256-'+digest(workerTemplate),files:Object.fromEntries(Object.entries(files).sort(([a],[b])=>a<b?-1:a>b?1:0)),
-    startup:[...startup].sort()})+'\n';
+    startup:[...startup].sort(),updates})+'\n';
 }
 // Fingerprint the full release with blank identifiers, then hash the actual published bytes.
 stampTitles('000000000000');
