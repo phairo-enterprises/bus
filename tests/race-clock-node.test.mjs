@@ -59,3 +59,27 @@ test('the spiral and glob practice keep the same line through changes and clear 
   c.update({},false);
   assert.equal(c.output.textContent,'');
 });
+
+test('a compact countdown follows the actual simulation second and leaves the Go notice intact',()=>{
+  const c=clock(true);
+  const messages=[],toast={textContent:'',classList:{remove:()=>{toast.textContent='';}}};
+  const jungle={ticket:{kind:'race',number:1,phase:'reserved'},active:()=>true,countdown:30};
+  const env={world:{jungle},integrated:true,commandBoard:true,statusVisible:true,$:()=>toast,
+    toast:text=>{toast.textContent=text;messages.push(text);}};
+  const fn=name=>src.match(new RegExp('function '+name+'\\([^]*?\\n\\}'))[0];
+  const status=runInNewContext("let announcedStart='';\n"+fn('ticketLine')+'\n'+fn('ticketStatus')+'\nticketStatus',env);
+  const state={map:{worldFoundation:true},ratRaceActive:true,race:{elapsedTicks:0}};
+  for(let i=0;i<3600;i++){
+    jungle.countdown=Math.ceil((3600-i)/120);
+    c.update(state,false,status(state));
+  }
+  assert.equal(messages.length,30);
+  assert.equal(messages[0],'Level One · Block 1 · Go in 30 s');
+  assert.equal(messages.at(-1),'Level One · Block 1 · Go in 1 s');
+  assert.deepEqual(c.counts(),[1,29]);
+  jungle.ticket.phase='racing';
+  toast.textContent='Go';
+  c.update(state,false,status(state));
+  assert.equal(c.output.textContent,'0:00.00');
+  assert.equal(toast.textContent,'Go');
+});

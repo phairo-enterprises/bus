@@ -18,9 +18,10 @@ function recording(t,mount){
   return {game,history,expected};
 }
 
-test('the shared Jungle preserves exact native World inputs, collision windows and reload at the original court',t=>{
-  const bare=recording(t),registered=recording(t,sharedJungleWorld);
-  for(const {game} of [bare,registered]){
+for(const [name,mount] of [['original court',undefined],['registered stage',sharedJungleWorld]]){
+test('native World inputs, collision windows and reload at the '+name,t=>{
+  const first=recording(t,mount),second=recording(t,mount);
+  for(const {game} of [first,second]){
     game.step();
     game.press('left');game.step(54);
     game.press('jump');game.step();game.press('jump',false);game.step(46);
@@ -28,16 +29,17 @@ test('the shared Jungle preserves exact native World inputs, collision windows a
     game.press('forward');game.step(109);
     game.press('forward',false);game.step(41);
   }
-  const saved=registered.history.save();
+  const saved=first.history.save();
   assert.equal(saved.exact.steps[0].boundary,undefined);
-  assert.deepEqual(saved,bare.history.save());
+  assert.deepEqual(saved,second.history.save());
   const opened=nativeMovementHistory(JSON.parse(JSON.stringify(saved)));
-  for(const [tick,body] of registered.expected){
+  for(const [tick,body] of first.expected){
     const result=opened.replay(tick);
     assert.ok(result.body,result.dependency);
     assert.deepEqual(result.body,body);
   }
 });
+}
 
 test('native windows reject a Jungle branch and admit a fresh seed after returning to plain ground',t=>{
   const {game,history}=recording(t,sharedJungleWorld);

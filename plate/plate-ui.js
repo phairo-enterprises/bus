@@ -681,6 +681,7 @@ function discoverPlatformPages(){
   if(renderer)builders.push(buildCameraViewsPage,buildGraphicsSettingsPage);
   if(!isHollowSoul()&&!reviveActive()){
     builders.push(buildWorldMenuPage,buildLocalConnectionPage,present=>openOnline(false,present),present=>openHost(false,present));
+    if(canBookJungle(game.getState()))builders.push(buildJungleTickets);
     builders.push(buildBonusPage);
     const state=game.getState();
     if(localCourtyard(state,world.status()))builders.push(present=>openSpiralBoards(undefined,present));
@@ -765,7 +766,7 @@ function showDialogKeys(id, title) {
           })), description:control.selectedOptions[0]?.text || ''
         })};
       }
-      return {id:keyId, label, run:() => {
+      return {id:keyId,label,...(id==='jungle-tickets'?{code:control.dataset.ticketKey}:{}),run:() => {
         control.click();
         if (touchDeck.pageId === pageId && currentDialog === id && panelBody.contains(control)) render();
       }};
@@ -1004,7 +1005,7 @@ for (const device of PLATE_DEVICES) {
 }
 function selectDevice(id, travel=true) {
   if (!devices.has(id) || program || isHollowSoul()) return;
-  game.selectDevice(id,travel);
+  if(!game.selectDevice(id,travel))return;
   preferences.device = id;
   save('device');
   updateHud(game.getState());
@@ -1091,8 +1092,8 @@ function stopSpectating(){
 }
 function watchRatRace(){
   if(!world.canSpectate){toast('Finish the current World action before spectating.');return;}
-  const local=!!world.localRaceSample() || !currentWorldHost();
-  raceSpectator=raceSpectatorPanel({local,read:local?()=>localRaceSnapshot(world.localRaceSample()):world.spectate,leave:closeDialog});
+  const local=!!world.localRaceSample(true) || !currentWorldHost();
+  raceSpectator=raceSpectatorPanel({local,read:local?()=>localRaceSnapshot(world.localRaceSample(true)):world.spectate,leave:closeDialog});
   openDialog('race-spectator','Rat Race spectator',raceSpectator.root);
   game.setPaused(true);
   raceSpectator.start();
@@ -1658,7 +1659,72 @@ function buildWorldMenuPage(present) {
     closeDialog();
     game.setRaceExteriorVisible(!phase.raceExteriorVisible);
   }));
+  if(canBookJungle(phase))choices.push(button('Race tickets',()=>buildJungleTickets(openDialog)));
   present('world','World’s Fastest',...(world.summary?[tex('p',world.summary)]:[]),list(...choices));
+}
+function canBookJungle(state){
+  return state.mode==='play' && state.map.worldFoundation && state.mapId===hubId && world.jungle?.active();
+}
+function ticketLine(ticket){
+  if(!ticket)return '';
+  if(ticket.phase==='reserved'){
+    const place=ticket.kind==='race'?'Level One · Block '+ticket.number:
+      ticket.kind==='advance'?'Level Two · Peaks · Race':'Level Two · Peaks · Spectator';
+    return place+' · Go in '+world.jungle.countdown+' s';
+  }
+  if(ticket.phase==='forfeit')return 'False start · Entry void · Ticket forfeited';
+  if(ticket.phase==='finished')return 'Place '+ticket.place+' · '+(ticket.coins+ticket.extra)+' Globs'+
+    (ticket.full && ticket.place===1?' · Level Two pass':'');
+  return ticket.phase==='racing'?'Level One · Racing':'';
+}
+function buildJungleTickets(present){
+  const jungle=world.jungle;
+  if(!canBookJungle(game.getState()))return;
+  const {globs,banked,claims,ticket,holder,winner}=jungle.status;
+  const notes=[globs+(globs===1?' Glob':' Globs')+' · Banked '+banked+' · Level Two passes '+claims];
+  if(holder)notes.push('Jungle Skybox · '+holder+(winner?' · Winner '+winner:''));
+  const current=ticketLine(ticket);
+  if(current && !jungle.pendingResume)notes.push(current);
+  const choices=[];
+  let pending=false;
+  function reserve(kind,label,resuming=false){
+    const control=button(label,async()=>{
+      const mounted=()=>currentDialog==='jungle-tickets' && panelBody.contains(control) &&
+        (panel.open || touchDeck?.pageId==='plate-jungle-tickets');
+      if(pending || !mounted())return;
+      pending=true;
+      try{
+        await jungle.prepare(kind);
+        if(!mounted() || !canBookJungle(game.getState()))return;
+        const booked=resuming?(jungle.resume() && jungle.ticket):jungle.request(kind);
+        if(!booked){buildJungleTickets(openDialog);return;}
+        closeDialog();
+        toast(ticketLine(booked));
+      }catch{
+        if(mounted())toast(kind==='race'?'Race field unavailable.':'Peaks unavailable.');
+      }finally{pending=false;}
+    });
+    // Use fully visible keys on both default boards. keyLayout gives a
+    // saved binding precedence, even for a deliberately offscreen key.
+    control.dataset.ticketKey=({race:'KeyU',advance:'KeyI',spectator:'KeyO'})[kind];
+    control.dataset.bindingLabel=label;
+    if(!resuming)control.textContent=({race:'Race',advance:'Pass',spectator:'Watch'})[kind]+' · '+label;
+    choices.push(control);
+  }
+  if(jungle.blocked)notes.push('Saved race unavailable. The original file is unchanged.');
+  else if(jungle.pendingResume){
+    const place=ticket.kind==='race'?'Level One · Block '+ticket.number:
+      ticket.kind==='advance'?'Level Two · Peaks':'Level Two · Spectator';
+    reserve(ticket.kind,'Resume '+place,true);
+  }else if(ticket?.phase!=='reserved' && ticket?.phase!=='racing'){
+    if(globs)reserve('race','Level One · 1 Glob');
+    if(claims)reserve('advance','Level Two · Use pass');
+    reserve('spectator','Level Two · Spectator');
+  }
+  const back=button('Back to World destinations',openWorld),play=button('Back to play',closeDialog);
+  back.dataset.ticketKey='KeyP';play.dataset.ticketKey='KeyL';
+  choices.push(back,play);
+  present('jungle-tickets','Race tickets',...notes.map(note=>tex('p',note)),list(...choices));
 }
 function openLinkPlates(selectedId) {
   if (!world.canEditPlaces()) {closeDialog();openWorld();return;}
@@ -2349,7 +2415,9 @@ function loadCabinetScene(device,launch,destination=null) {
     return;
   }
   closeDialog();takeControl();releaseInputs();
-  const state=world.view(game.getState()),zone=cabinetExhibit(state,device,renderer.viewState().zoom,knownMaps.get(destination));
+  const state=world.view(game.getState());
+  if(state.map.worldFoundation===true)device=state.devices.find(d=>d.id===device.id)??device;
+  const zone=cabinetExhibit(state,device,renderer.viewState().zoom,knownMaps.get(destination));
   zone.cabinetExhibit.selected=state.selectedDeviceId;
   // Copy the outer frame while its camera still owns the renderer. Redrawing
   // the courtyard after entry would switch out of the loading room's camera.
@@ -3310,13 +3378,29 @@ function drawTurnControls(turn,state) {
   controls.addEventListener('keydown',event=>event.stopPropagation());
   turnNotice.append(controls);
 }
-function updateRaceLine(state,hub) {
-  let line='';
-  if(hub && spiralPortals.active){
+let announcedStart='';
+function ticketStatus(state){
+  const ticket=state.map.worldFoundation && world.jungle?.active()?world.jungle.ticket:null;
+  // The command board hides the location panel. Use the existing status
+  // output for the real simulation countdown, once per displayed second.
+  const countdown=ticket?.phase==='reserved'?ticketLine(ticket):'';
+  const shown=(integrated || commandBoard) && statusVisible?countdown:'';
+  if(shown!==announcedStart){
+    if(shown)toast(shown);
+    else if($('toast').textContent===announcedStart)$('toast').classList.remove('visible');
+    announcedStart=shown;
+  }
+  if(countdown)return countdown;
+  if(world.jungle?.watching)return 'Level Two · Spectator';
+  return state.ratRaceActive && !state.race && ticket?ticketLine(ticket):'';
+}
+function updateRaceLine(state,hub,status='') {
+  let line=status;
+  if(!line && hub && spiralPortals.active){
     const run=spiralPortals.active;
     line='Dev Spiral · '+run.from.level+' → '+run.to.level+
       (run.started===null?' · Reach start':' · '+raceTime(Math.max(0,state.tick-run.started)));
-  } else if (state.race && !hub) {
+  } else if (!line && state.race && !hub) {
     const race = state.race;
     const lines = [raceTime(race.elapsedTicks)];
     if (race.bestTicks) lines.push('Best ' + raceTime(race.bestTicks));
@@ -3324,7 +3408,7 @@ function updateRaceLine(state,hub) {
     if (race.coins) lines.push('Coins ' + race.coins);
     if(state.monkey?.equipped)lines.push(state.monkey.boosted?'Monkey Ball boost':'Monkey Ball');
     line = lines.join('   ·   ');
-  } else if (state.globRun) {
+  } else if (!line && state.globRun) {
     const gear=state.equipment;
     line=(globPracticeFile?'Practice · ':'')+'Gravy Globs '+state.globRun.found+'/'+state.globRun.total+
       ' · '+raceTime(state.globRun.elapsedTicks)+
@@ -3344,7 +3428,7 @@ function updateHud(state) {
   drawTurnControls(turn,state);
   if (currentDialog==='link-plates') refreshLinkOptions?.();
   const hub = state.mapId === hubId, demo = state.mode === 'demo', title = demo && hub && !world.watching;
-  updateRaceLine(state,hub && !state.ratRaceActive);
+  updateRaceLine(state,hub && !state.ratRaceActive,ticketStatus(state));
   // Rebuild controls on a visible state transition. Physics can tick 120 times a second.
   if (state.warpSequence !== lastWarpSequence) {
     lastWarpSequence = state.warpSequence;
@@ -3715,7 +3799,12 @@ try {
   try {service=navigator.serviceWorker;} catch {} // Storage can be blocked independently of the channel.
   broadcast=createProgramFeed(new BroadcastChannel('backup-strats.plate.program.v1'),{receive,service});
 } catch {}
-const startup = {mapId:hubId,mode:'demo',actorName:'Gravy Guy',deviceId:devices.has(preferences.device) ? preferences.device : integrated ? undefined : 'subgame-0',
+// Ordinary Immersion enters the registered stage. A saved cabinet is a
+// selector preference, not an instruction to leave the starting surface.
+const stageEntry=integrated && game.courtyardMap.worldFoundation===true &&
+  !['open','play','preview','view','store'].some(key=>params.has(key)) && !invitedWorldHost() && !isCommaLocalOrigin(location);
+const startup = {mapId:hubId,mode:stageEntry?'play':'demo',actorName:'Gravy Guy',
+  deviceId:stageEntry?undefined:devices.has(preferences.device)?preferences.device:integrated?undefined:'subgame-0',
   unlocked:preferences.unlocked === true, records:preferences.records, storyFile:preferences.files[preferences.file]};
 const pDeck=window.MAXTouchDeck;
 const controlsBlocked=()=>lessonOpen || Boolean(touchDeck?.blocking);
@@ -4138,7 +4227,17 @@ document.addEventListener('maxloadoutchange',syncDisplayLoadout);
 syncDisplayLoadout();
 root.dataset.observationView=ObservationMap.mode;
 await game.prepareCourt();
+// A playback asset failure must leave free traversal and the original save available.
+if(world.jungle)void world.jungle.prepare().catch(()=>{});
 game.start(startup);
+if(!program && world.jungle){
+  try{world.openJungleDevice(window.localStorage);}catch{toast('Local race storage unavailable.');}
+  const keepRace=()=>world.jungle.persist();
+  window.addEventListener('pagehide',keepRace);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)keepRace();});
+}
+if(stageEntry && world.jungle?.active())game.setRatRaceActive(true);
+if(stageEntry && preferences.device)game.selectDevice(preferences.device,false);
 function savedLocalPlayer(){
   try{return JSON.parse(window.localStorage.getItem(localPlayerKey));}catch{return null;}
 }
@@ -4147,7 +4246,12 @@ let rememberLocalPlayer=false;
 if(sandbox)demoSave.start(sandbox,()=>{
   // The title and cabinet joins must leave a previously parked save intact.
   if(!shellActive() || !world.canCapture() || game.archiveDependency || world.recorder.frozen || reviveActive() || isHollowSoul() || raceSpectator)return;
-  if(!rememberLocalPlayer && game.playerSavePositionKey()===entrancePosition)return;
+  if(world.jungle?.pendingResume || world.jungle?.blocked)return;
+  if(!rememberLocalPlayer){
+    if(game.playerSavePositionKey()===entrancePosition)return;
+    const prior=savedLocalPlayer()?.sharedPlate?.jungleSchedule?.ticket;
+    if(prior && ['reserved','racing'].includes(prior.phase) && !world.jungle?.ticket)return;
+  }
   rememberLocalPlayer=true;
   const snapshot=world.capture({portable:world.savedEnvironment,asText:true});
   if(snapshot)demoSave.retainPlayer(snapshot);

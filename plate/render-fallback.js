@@ -31,7 +31,7 @@ import {createHousingScene} from './housing-scene.js';
 import {mountCabinetExhibit,exhibitScreenMaterial} from './cabinet-exhibit.js';
 import {buildCourt} from './arcade-court.js?v=void-20261202-1';
 import {buildWorkshopMeshes} from './workshop-geometry.js';
-import {buildWorldLandmarks} from './world-landmarks.js?v=void-20261202-1';
+import {buildWorldLandmarks,isWorldFoundation,foundationCabinets} from './world-landmarks.js?v=void-20261202-1';
 import {buildAxiomWorld} from './axiom-world.js';
 import {buildTutorialScene,buildTutorialGate} from './tutorial-scene.js';
 import {buildWaitRoomScene} from './wait-room-scene.js';
@@ -346,11 +346,12 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     resources.clear();cabinets.clear();panorama.clear();all=[];surveyBodies=[];surveyByX=null;surveyMaxRadius=0;targets=[];
     sphereComparison.clear();comparisonSurface=null;
   }
-  let builtEdition,mountedJungle,trialVisible,exteriorVisible;
+  let builtFoundation=null,builtEdition,mountedJungle,trialVisible,exteriorVisible;
   const courtSpace=map=>map.jungleGround?.exterior??map.space;
   const world=state=>state.mapId==='backup-strats' || Boolean(state.map.sharedJungle);
   function build(state,stills) {
     builtEdition=graphicsEdition();
+    builtFoundation=isWorldFoundation(state.map)?foundationCabinets(state.devices):null;
     disposeMap();
     const stage=new T.Group(), box=own(new T.BoxGeometry(1,1,1));
     worldStage=stage;worldScene.add(stage);
@@ -369,13 +370,18 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     if(state.map.engineTutorial)updateTutorial=buildTutorialScene(T,stage,own,state.map,canvas.ownerDocument);
     else if(state.map.waitRoom)buildWaitRoomScene(T,stage,own,box,state.map);
     else if (world(state) || exhibit) {
-      buildCourt(T,stage,own,box,space);
-      updateArcade=buildArcadeDistrict(T,stage,own);
-      updateCities=buildWorldLandmarks(T,stage,own,exhibit ? {...exhibit.sourceLayout,space:{plates:exhibit.sourcePlates}} : state.map.worldLayout,paving?.fixed);
-      if(!exhibit)updateAxiom=buildAxiomWorld(T,stage,own,canvas.ownerDocument);
-      if(!exhibit)updateNewsroom=buildNewsroomTable(T,stage,own,canvas.ownerDocument,state.map);
-      if(!exhibit)buildTutorialGate(T,stage,own,canvas.ownerDocument);
-      if(!exhibit)buildBonusEntrance(T,stage,own,bonusEntrance);
+      if(!builtFoundation){
+        buildCourt(T,stage,own,box,space);
+        updateArcade=buildArcadeDistrict(T,stage,own);
+      }
+      updateCities=buildWorldLandmarks(T,stage,own,exhibit ? {...exhibit.sourceLayout,space:{plates:exhibit.sourcePlates}} : state.map.worldLayout,
+        paving?.fixed,builtFoundation?space:null);
+      if(!exhibit && !builtFoundation){
+        updateAxiom=buildAxiomWorld(T,stage,own,canvas.ownerDocument);
+        updateNewsroom=buildNewsroomTable(T,stage,own,canvas.ownerDocument,state.map);
+        buildTutorialGate(T,stage,own,canvas.ownerDocument);
+        buildBonusEntrance(T,stage,own,bonusEntrance);
+      }
       if(!exhibit)buildWorkshopMeshes(T,stage,own,state.map.worldLayout,state.devices,canvas.ownerDocument);
       const cabinetBody=cabinetBodies(T,own),edges=own(new T.EdgesGeometry(box));
       const cabinetMaterial=createPlateMaterials(T,own);
@@ -554,7 +560,8 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     if (mapId!==state.mapId || state.mapId!=='backup-strats')scope=null;
     mapId=state.mapId;roomSignature=state.map.room?.signature ?? state.map.worldLayout?.signature;
     plateLayout=space?.plates;
-    const panoramaKey=JSON.stringify([getArcadeLook(),mapId,roomSignature??null,builtEdition,...(exhibit?[exhibit.signature]:[])]);
+    const panoramaKey=JSON.stringify([getArcadeLook(),mapId,roomSignature??null,builtEdition,
+      ...(builtFoundation?['foundation',builtFoundation.slots,mountedJungle.surveyRevision]:[]),...(exhibit?[exhibit.signature]:[])]);
     panorama.activate(panoramaKey);
     dirty=true;
   }
@@ -916,7 +923,8 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     const space=courtSpace(state.map),residency=space?.courtyardResidency;
     const layout=state.map.room?.signature ?? state.map.worldLayout?.signature;
     const shared=state.map.sharedJungle;
-    if(mountedJungle!==shared || (!shared && mapId!==state.mapId) || builtEdition!==graphicsEdition())build(state,options.cabinetStills);
+    if(!!builtFoundation!==isWorldFoundation(state.map) || builtFoundation?.changed(state.devices) ||
+       mountedJungle!==shared || (!shared && mapId!==state.mapId) || builtEdition!==graphicsEdition())build(state,options.cabinetStills);
     else if(roomSignature!==layout || plateLayout!==space?.plates){
       if(!state.map.waitRoom && courtyardStage?.refresh(priorResidency,state.map.worldLayout,space,updateCities)){
         priorResidency=residency;roomSignature=layout;plateLayout=space.plates;dirty=true;

@@ -36,6 +36,9 @@ for(const campaign of new Set(PLATE_MAPS.map(map=>map.campaign))){
     const batch=maps.slice(i,i+16), payload=JSON.stringify(batch)+'\n';
     const url=data+campaign.toLowerCase().replace(/[^a-z0-9]+/g,'-')+'-'+Math.floor(i/16)+'.json';
     const ref={url,integrity:'sha256-'+digest(payload),bytes:Buffer.byteLength(payload)};
+    // The registered Jungle no longer loads the legacy opening chunk.
+    // Keep the authored Peaks course available for the first offline visit.
+    if(batch.some(map=>map.id==='rat-002'))ref.startup=true;
     const chunk=chunks.push(ref)-1;
     await output(url,payload);
     for(const {id,name,description,campaign,sourceScenario} of batch)catalog.push({id,name,description,campaign,chunk,sourceScenario});
@@ -203,8 +206,19 @@ for(const file of ['/index.html','/plate/index.html','/arcade.html','/world/inde
 // The shell mounts the game via its own fetch and module import. A retried
 // import changes the query string, while the manifest verifies its bytes.
 await visit('/plate/plate-ui.js');
+// Install the reachable application, including panels first opened offline.
+for(const url of Object.keys(files))startup.add(url);
+// Keep verified archive addresses without preloading unused survey artwork.
+// A release importing the textured mount still needs its images offline.
+const archive='/plate/survey-materials.js';
+await visit(archive);
+modulePaths.set(archive,archive);
 const {finishData}=await import('../plate/recovered-finishes.js');
-for(const image of finishData.images)await visit('/plate/'+image);
+for(const image of finishData.images){
+  const url='/plate/'+image;
+  await visit(url);
+  if(startup.has(archive))startup.add(url);
+}
 // Native imports with query strings are distinct module identities. Map each
 // authored spelling to one content address, including imports inside a cached
 // parent module. The same URLs also work through the pathname-based worker.
@@ -243,10 +257,13 @@ function stampTitles(build){
   }
   return documents;
 }
-// These are immutable application dependencies. Install them independently
-// of course data so a panel opened for the first time offline can still load.
-for(const url of Object.keys(files))startup.add(url);
-for(const chunk of chunks)files[chunk.url]={integrity:chunk.integrity,bytes:chunk.bytes,chunk:true};
+for(const chunk of chunks){
+  const file=files[chunk.url]={integrity:chunk.integrity,bytes:chunk.bytes,chunk:true};
+  if(chunk.startup){
+    file.startup=true;
+    startup.add(chunk.url);
+  }
+}
 // Ignore only the generated stamps when identifying the worker implementation.
 // A worker-only edit must produce a new release URL without a self-hash cycle.
 const workerFile='/map-stream-worker.js';

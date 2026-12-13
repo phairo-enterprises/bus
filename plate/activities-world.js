@@ -423,17 +423,36 @@ export function createActivityPractice() {
     }
     return app;
   }
+  function restoreHouse(record){
+    const {holder,residents}=record;
+    if(holder){
+      houseOwner=holder;
+      housing.residents=[...residents];
+      housing.away=record.away;
+      housing.offer=null;
+    }
+  }
+  function registerJungle(record,tick){
+    const {ticket}=record;
+    if(ticket.full)restoreHouse(record);
+    const outcome=(ticket.full?'Place ':'Practice place ')+ticket.place;
+    results.push({kind:'rat',tick,elapsedMs:Math.round(ticket.ticks*1000/120),outcome});
+    if(results.length>12)results.shift();
+    rep++;
+  }
   function restore(snapshot,now) {
     const app=snapshot?.app, room=app?.room;
     const pose=snapshot?.session?.actor;
     if (!['world','rat','house','cloud'].includes(room)||!['x','y','z'].every(axis=>Number.isSafeInteger(pose?.[axis]))) return null;
-    houseOwner=app.houseOwner===role?role:steward;
+    const resident=id=>id===role || id===steward ||
+      (typeof id==='string' && /^jungle-(?:[1-9][0-9]?|100)$/.test(id));
+    houseOwner=resident(app.houseOwner)?app.houseOwner:steward;
     housing={residents:[houseOwner],away:false,uses:0,offer:null,history:[],challengeTargetTicks:1680};
     if (Array.isArray(app.housing?.residents)) {
       if (Array.isArray(app.housing.history)) housing.history=app.housing.history.slice();
       if (Number.isSafeInteger(app.housing.challengeTargetTicks) && app.housing.challengeTargetTicks>=0)
         housing.challengeTargetTicks=app.housing.challengeTargetTicks;
-      housing.residents=[...new Set([houseOwner,...app.housing.residents.filter(x=>x===role||x===steward)])];
+      housing.residents=[...new Set([houseOwner,...app.housing.residents.filter(resident)])].slice(0,2);
       housing.away=app.housing.away===true;
       housing.uses=Math.max(0,Number.isSafeInteger(app.housing.uses)?app.housing.uses:0);
       housing.offer=app.housing.offer?.to===role?{from:houseOwner,to:role}:null;
@@ -463,5 +482,5 @@ export function createActivityPractice() {
     }
     return state;
   }
-  return {enter:enterActivity,action,input,update,admitCloudTurn,clearInput,restore,snapshotApp,state:()=>current};
+  return {enter:enterActivity,action,input,update,admitCloudTurn,clearInput,restore,snapshotApp,restoreHouse,registerJungle,state:()=>current};
 }

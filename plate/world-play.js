@@ -27,6 +27,7 @@ import {cityReceiptId} from './city-attention.js';
 import {canReachCityHelm,clearanceTarget,helmFootprint,validPlatePlay} from './city-steering.js';
 import {createNewsroomReaders} from './newsroom-readers.js';
 import {createSharedNewsReaders} from './shared-news-readers.js';
+import {localJungleSession} from './jungle-session.js';
 import {NEWSROOM_TABLE} from './starting-district.js';
 import {plateFloorAt} from './tectonic-plates.js?v=void-20261202-1';
 import {captureSceneDependencies,resolveSceneDependencies} from './scene-dependencies.js';
@@ -514,7 +515,11 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
   }
   game.setLocalStepAdmission(admitLocalStep);
   const activePlates=()=>live()?sharedPlates:localPlates;
-  const places=()=>activePlates()?.places ?? WORLD_PLACES;
+  function places(){
+    const map=game.courtyardMap;
+    if(map?.worldFoundation===true)return map.worldLayout?.places??[];
+    return activePlates()?.places??WORLD_PLACES;
+  }
   function setCommunityParts(parts){
     selectedCommunityParts=parts;
     if(savedEnvironment)return true;
@@ -537,6 +542,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     if(!plates)return false;
     if(plates===localPlates)awaitingNewsRoster=false;
     const outgoing=plates.places.filter(p=>p.exampleId),scene=state().map;
+    const original=game.cityArchiveSource??scene;
     rememberPlate();
     if(!plates.setExamples(rows))return false;
     const incoming=new Map(plates.places.filter(p=>p.exampleId).map(p=>[p.exampleId,p]));
@@ -545,7 +551,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
       const replacement=incoming.get(p.exampleId);
       if((!replacement || replacement.id!==p.id || replacement.exampleBasis!==p.exampleBasis ||
           JSON.stringify(replacement.exampleVisits)!==JSON.stringify(p.exampleVisits))&&scene.id===hub){
-        void cityArchive.remember(p,scene).catch(()=>{
+        void cityArchive.remember(p,original).catch(()=>{
           if(!archiveWarning){archiveWarning=true;notify('An outgoing example could not be archived on this device.');}
         });
       }
@@ -582,6 +588,10 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
   const canEditPlaces=()=>state().mapId===hub && !localRoom && (!frame?.portals?.realm||frame.portals.realm==='world') && seat.state().mode!=='joining' &&
     (!live() || Boolean(sharedPlates && frame?.app.room==='world'));
   const localPlateMode=()=>['idle','local','error'].includes(seat.state().mode);
+  const jungle=localJungleSession(game,()=>localPlateMode() && !seat.state().holdScene &&
+    !localRoom && !demo.active && !activePlate && !waitRooms.state().currentRoom,
+    notify,result=>practice.registerJungle(result,sceneTick()),practice.snapshotApp);
+  if(jungle)game.setLocalJungle(jungle);
   if(sandbox?.setAttractRecorder)sandbox.setAttractRecorder(demo);
   else {
     browser.addEventListener?.('pagehide',demo.checkpoint);
@@ -711,7 +721,8 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     if(mode!=='push'&&mode!=='teleport')throw Error('Choose a museum plate move.');
     if(live())return seat.editPlate({op:mode==='push'?'museumPush':'museumTeleport',id,x,z});
     if(mode==='teleport')throw Error('Join a shared World to spend mined Gravy Globs.');
-    const target=editLocalLayout(()=>localPlates.pushMuseum(id,x,z,state().actor,sceneTick()));
+    const target=editLocalLayout(()=>localPlates.pushMuseum(id,x,z,state().actor,sceneTick(),
+      game.courtyardMap?.worldLayout?.museumOrigins?.[id]));
     if(!snapshotSource)saveDeviceMuseumTarget(browser,id,target);
     return id;
   }
@@ -1012,6 +1023,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     if (room && !localRoom) outerPose=outerCoordinates(state().actor);
     const stamp=practiceNow();
     const next=room ? practice.enter(room,stamp) : practice.action(command,stamp);
+    if(command==='trade' || command==='mission')jungle?.updateHouse();
     if (next) localFrame(next,Boolean(room));
     else if (command==='leaveRoom') {
       localRoom=null;frame=null;lastNotice='';
@@ -1026,9 +1038,18 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     const outer=room==='world'?pose:snapshot.app.outer;
     if (!outer || ![outer.x,outer.y,outer.z].every(Number.isSafeInteger)) return false;
     const saved=snapshot.app.platePresences;
-    let restoredPlates, restoredHistory,restoredReaders,environment;
+    let restoredPlates, restoredHistory,restoredReaders,environment,resumedRace,resumedSchedule;
     const bodies=new Map();
     try {
+      if(snapshot.sharedPlate?.jungleSchedule!==undefined && !jungle)throw Error('Jungle schedule unavailable.');
+      resumedSchedule=jungle?.read(snapshot.sharedPlate?.jungleSchedule,snapshot.sharedPlate?.registeredRace);
+      if(snapshot.sharedPlate?.registeredRace!==undefined){
+        if(room!=='world' || saved?.activeId || !Number.isSafeInteger(snapshot.session.tick))
+          throw Error('Invalid saved race location.');
+        resumedRace=game.readRegisteredRace(snapshot.sharedPlate.registeredRace,snapshot.session.tick);
+        const point=outerCoordinates(resumedRace.position);
+        if(point.x!==pose.x || point.y!==pose.y || point.z!==pose.z)throw Error('Changed saved race position.');
+      }
       environment=resolveSceneDependencies(snapshot);
       environment?.checkMovement(game.getMovementSource());
       restoredHistory=nativeMovementHistory(snapshot.sharedPlate?.nativeRecording);
@@ -1080,11 +1101,14 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     game.setWorldLayout(localPlates.layout,true);
     game.takeControl();
     if (state().mapId!==hub) game.enterMap(hub);
+    // The wire cell can straddle the edge of a saved household. Include
+    // that slab before contact recovery, just as during ordinary play.
+    if(game.courtyardMap?.worldFoundation)sandbox?.housing?.attach(game.courtyardMap);
     environment?.restoreMovement(game);
     let resumedCut=null;
     const journal=snapshot.app.journal;
     const trip=Array.isArray(journal)?journal.at(-1):null;
-    if(snapshot.format==='wf-plate-scene-1' && room==='world' && !saved?.activeId &&
+    if(!resumedRace && snapshot.format==='wf-plate-scene-1' && room==='world' && !saved?.activeId &&
         pose.grounded!==false && !pose.inVoid && !pose.vy && trip?.kind==='visit plate' && trip.tick===snapshot.session.tick){
       const former=retiredWingArrival(trip.data?.id);
       if(former && former.z>TERRAIN_BOUNDS.maxZ){
@@ -1099,8 +1123,10 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     // Scene coordinates use the same integer millimetres as live poses.
     // Rebuild a supporting grade inside that cell after terrain is present.
     // An authored relocation already has exact plate coordinates.
-    const restored=resumedCut?.arrival??{...mapPose('world',outer),grounded:outer.grounded,inVoid:outer.inVoid};
-    game.placeActor(restored,{arrival:true,wireMillimetres:!resumedCut});
+    const restored=resumedCut?.arrival??{...(resumedRace?.position??mapPose('world',outer)),grounded:outer.grounded,inVoid:outer.inVoid};
+    game.placeActor(restored,{arrival:true,wireMillimetres:!resumedCut && !resumedRace});
+    resumedSchedule?.();
+    resumedRace?.apply();
     snapshotSource=snapshot;
     snapshotStart=activeTick();
     outerPose=room==='world'?null:{...outer};
@@ -1129,7 +1155,12 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     const view=basis(local.mapId,local.arrival);
     return view ? Math.atan2(view.rightZ,-view.rightX) : Math.atan2(local.actor.lookX,local.actor.lookZ);
   }
-  function capture({includePins=false,portable=true,asText=false}={}) {
+  function openJungleDevice(storage){
+    // Race checkpoints do not replace or duplicate the World's full
+    // movement archive. Explicit World saves retain the complete history.
+    jungle?.openDevice(storage,()=>capture({portable:false,raceOnly:true}),restore,practice.restoreHouse);
+  }
+  function capture({includePins=false,portable=true,asText=false,raceOnly=false}={}) {
     if (!canCapture()) return null;
     if(portable && game.archiveDependency)
       throw Error('Archive visit '+game.archiveDependency+' cannot be bundled. Return to the courtyard before saving.');
@@ -1163,8 +1194,14 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     movementHistory.expire(tick);
     const snapshot={...prior,format:prior?.format ?? 'wf-plate-scene-1',app,session,
       camera:{...prior?.camera,x:pose.x/1000,z:pose.z/1000,yawUnits,lookPitch:local.actor.lookPitch??0,lookRoll:local.actor.lookRoll??0},cameraYaw:yaw,
-      sharedPlate:{...prior?.sharedPlate,nativeRecording:asText?undefined:movementHistory.save(),recorderThroughTick:prior?.sharedPlate?.recorderThroughTick ?? (prior?.format==='wf-local-scene-1'?oldSession.tick:null),
+      sharedPlate:{...prior?.sharedPlate,nativeRecording:asText || raceOnly?undefined:movementHistory.save(),recorderThroughTick:prior?.sharedPlate?.recorderThroughTick ?? (prior?.format==='wf-local-scene-1'?oldSession.tick:null),
         ...(recorderEnd ? {recorderEnd} : {}),...(recorderRoom ? {recorderRoom} : {})}};
+    const registeredRace=room==='world' && !activePlate && game.captureRegisteredRace?.();
+    if(registeredRace)snapshot.sharedPlate.registeredRace=registeredRace;
+    else delete snapshot.sharedPlate.registeredRace;
+    const raceFile=jungle?.save();
+    if(raceFile)snapshot.sharedPlate.jungleSchedule=raceFile;
+    else delete snapshot.sharedPlate.jungleSchedule;
     delete snapshot.dependencyVersion;delete snapshot.dependencies;
     if(bundle){
       snapshot.dependencyVersion=1;
@@ -1303,7 +1340,14 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     }
     // Match actors come from the admitted race roster. The resident World
     // population and parked plate bodies belong to the exterior layer.
-    if(exteriorHidden)return {...base,housing:null,mobilePlates:null,markers:[]};
+    // Attach local replay bodies only after the confirmed population has
+    // been counted. Displaying a recorded runner never fills a human seat.
+    function withField(scene){
+      if(!jungle || !local.ratRaceActive || live())return scene;
+      const balls=jungle.actors(local);
+      return balls.length?{...scene,peers:[...(scene.peers??[]),...balls]}:scene;
+    }
+    if(exteriorHidden)return withField({...base,housing:null,mobilePlates:null,markers:[]});
     if (!demo.active && local.mode==='play' && local.mapId===hub && !live() && plateBodies.size) {
       const parked=parkedBodiesAt(base.actor);
       if (parked.length) base={...base,peers:base.peers?.length?[...base.peers,...parked]:parked};
@@ -1338,7 +1382,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
       base={...base,peers:[...visible,...approximations,...population.distant(base.actor)],markers:base.markers??[],
         ...(localScene?{housing,mobilePlates:sandbox.mobile.bodies}:{})};
     }
-    return base;
+    return withField(base);
   }
   function view(local){
     const scene=sceneView(local);
@@ -1355,7 +1399,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     newsReaders:()=>localPlateMode()&&!seat.state().holdScene?news.readers():readSharedNews(),
     speak,chatLog:()=>transcript.log(chatScope()),chatVersion:()=>chatScope()+'/'+transcript.version(),
     recorder,rehearsals,join,leave,waitRooms,disconnect:seat.leave,continueLocally:seat.continueLocally,restore,capture,canCapture,live,input,analog,clear,tick,drives,go,action,interact,nearby,beginDemo,takeOver,view,
-    configureLocalConnection,strawmanRoom,scopePeers,
+    configureLocalConnection,strawmanRoom,scopePeers,jungle,openJungleDevice,
     get localConnection(){
       const local=state();
       return {link,rate:requestedRate,load:destinationLoad,...sceneConditions(local.map,local.actor)};
@@ -1369,8 +1413,27 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     enterPlate,leavePlate,deletePlate,hasPlate:id=>localPlateMode() && plateBodies.has(presenceKey(cityPlace(localPlates.places,id))??id),
     get activePlateId(){return activePlate?.id??null;},
     reviveVisit:seat.reviveVisit,spectate:seat.spectate,get canSpectate(){return seat.canPark && (!live() || state().mapId===hub);},
-    localRaceSample(){
+    localRaceSample(includeEmpty=false){
       const local=state();
+      if(!live() && !demo.active && !localRoom && local.mode==='play' && local.map.worldFoundation &&
+          (includeEmpty || (local.ratRaceActive && local.race)) && !waitRooms.state().currentRoom){
+        const course=local.map.sharedJungle;
+        const [sx,sy,sz]=course.lineup.start;
+        const start=outerCoordinates({x:sx,y:sy,z:sz});
+        const [x,y,z]=course.exit;
+        const landmarks={start,finish:outerCoordinates({x,y,z}),gates:course.checkpoints.map(outerCoordinates)};
+        const racers=[];
+        if(local.ratRaceActive && local.race){
+          racers.push({...outerCoordinates(local.actor),id:'device-player',name:seat.state().name||'Local player',
+            band:'front',rank:1,gate:local.race.gateIndex,sampledTick:local.tick});
+          if(jungle?.reservedOrRacing)for(const p of jungle.actors(local)){
+            const rank=racers.length+1;
+            racers.push({...outerCoordinates(p),id:p.id,name:'',rank,gate:p.gate??0,sampledTick:local.tick,
+              band:rank<=25?'front':rank<=50?'middle':'back'});
+          }
+        }
+        return {registered:true,landmarks,racers};
+      }
       if(live() || demo.active || local.mode!=='play' || localRoom!=='rat' || local.map.worldActivity!=='rat' || frame?.app.matchKind!=='regular')return null;
       return {...activityCoordinates(local.actor),id:'device-player',name:seat.state().name||'Local player',
         band:'front',rank:1,gate:frame.app.gate,sampledTick:local.tick};

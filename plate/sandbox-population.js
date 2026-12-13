@@ -111,6 +111,22 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
     previousFrame=farAt=-Infinity;
   }
   let residents=new Map(),visitors=[],newsReaders=new Map();
+  // Saved households supply physical positions independently of legacy
+  // dining decks. Keep their identities out of the market route table.
+  const housed=new Map();
+  function householdEntries(map){
+    if(entries.length || !map.worldFoundation){
+      if(housed.size){housed.clear();farAt=-Infinity;}
+      return;
+    }
+    for(const id of housed.keys())if(!residents.has(id)){housed.delete(id);farAt=-Infinity;}
+    for(const {id,ordinal} of residents.values()){
+      if(housed.has(id) || !Number.isInteger(ordinal) || ordinal<0 || ordinal>=bots ||
+          id!=='sandbox-'+botName(ordinal))continue;
+      housed.set(id,{id,ordinal,isHuman:false,phase:mix(seed+humans-1+ordinal)%65536});
+      farAt=lastArrival=-Infinity;
+    }
+  }
   const readerOrdinal=id=>typeof id==='string'&&/^sandbox-B(0998|0999|1000)$/.test(id)?Number(id.slice(-4))-1:null;
   function newsReaderAvailable(id){
     const ordinal=readerOrdinal(id);
@@ -374,9 +390,10 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
     }
     onlineHumans=1+coveredHumans.size;knownBots=coveredBots.size;
   }
-  function position(e,ground=supportSpace?.residentSupport?.get(e.home.id)??e.home,clock=activeClock){
+  function position(e,ground=supportSpace?.residentSupport?.get(e.home?.id)??e.home,clock=activeClock){
     const resident=residents.get(e.id);
     if(resident)return {x:resident.x,y:resident.y,z:resident.z};
+    if(!e.home)return null;
     const reader=newsReaders.get(e.id);
     if(reader){
       const p={...reader.position};
@@ -397,6 +414,7 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
   function view(map,actor,peers=[]){
     supportSpace=map.space;
     if((map.space.populationSites??map.space.plates)!==source)arrange(map);
+    householdEntries(map);
     coveredSlots(peers);
     const key=cell(actor.x,actor.z);
     const travelled=Math.max(Math.abs(actor.x-previousX),Math.abs(actor.y-previousY),Math.abs(actor.z-previousZ));
@@ -454,7 +472,7 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
       // Household carriers can travel beyond their original indexed district.
       const candidates=nearest.filter(c=>!residents.has(c.e.id));
       for(const r of residents.values()){
-        const e=entries[humans-1+r.ordinal];
+        const e=entries[humans-1+r.ordinal]??housed.get(r.id);
         if(e?.id===r.id)candidates.push({e,distance:Math.hypot(r.x-actor.x,r.z-actor.z,r.y-actor.y)});
       }
       if(residents.size)candidates.sort((a,b)=>a.distance-b.distance);
@@ -472,7 +490,7 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
     if(activeClock-farAt>=120 || Math.hypot(actor.x-sampleX,actor.y-sampleY,actor.z-sampleZ)>=distantStart/2){
       const bodies=new Map();
       farAt=activeClock;sampleX=actor.x;sampleY=actor.y;sampleZ=actor.z;
-      for(const e of entries){
+      for(const e of entries.length?entries:housed.values()){
         if(e.isHuman?coveredHumans.has(e.ordinal):coveredBots.has(e.ordinal))continue;
         const p=position(e);
         if(!p)continue;
@@ -533,12 +551,12 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
   // Sample the same active routes without claiming seats, clearing witnesses,
   // or moving the player's encounter window.
   function scoped(eye,peers=[]){
-    if(!eye || !entries.length)return peers;
+    if(!eye || (!entries.length && !housed.size))return peers;
     const known=new Set(peers.map(p=>p.id)),candidates=[];
     const aperture=Math.tan(eye.fov*Math.PI/360);
     const bx=Math.floor(eye.x/regionSize),bz=Math.floor(eye.z/regionSize);
     const nearby=cellGroup(bx,bz,1,residents.size || newsReaders.size);
-    for(const r of residents.values())nearby.add(entries[humans-1+r.ordinal]);
+    for(const r of residents.values())nearby.add(entries[humans-1+r.ordinal]??housed.get(r.id));
     for(const id of newsReaders.keys())nearby.add(entries[humans-1+readerOrdinal(id)]);
     for(const e of nearby){
       if(!e || known.has(e.id) || (e.isHuman?coveredHumans:coveredBots).has(e.ordinal))continue;

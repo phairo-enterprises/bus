@@ -13,8 +13,9 @@ function section(start,end){
 
 // Deliver delayed clicks to the actual button that received the press, even
 // after returning and opening another visit to the very same cabinet.
-function fixture(){
-  const hubId='backup-strats',jobs=[],alerts=[];
+function fixture(registered=false){
+  const hubId='backup-strats',jobs=[],alerts=[],arrivals=[];
+  const device={id:'subgame-2',x:506,y:-319,z:-6531};
   let mapId=hubId;
   function element(){
     const events=new Map();
@@ -30,7 +31,7 @@ function fixture(){
     };
   }
   const noop=()=>{},game={
-    getState:()=>({mapId,actor:{name:'Player'}}),
+    getState:()=>({mapId,map:{id:mapId,worldFoundation:registered},devices:[device],actor:{name:'Player'}}),
     enterExhibit(){mapId='cabinet-exhibit';return true;},
     enterMap(id){mapId=id;},
     prepareMap(id){return new Promise((resolve,reject)=>jobs.push({id,resolve,reject}));}
@@ -43,12 +44,24 @@ function fixture(){
     game,hubId,root:element(),canvas:{focus:noop},document:{createElement:element},
     renderer:{viewState:()=>({zoom:1}),viewAngles:()=>[],draw:noop,frameSource:()=>({width:0,height:0})},
     screenFeeds:{},reducedMotion:{matches:true},program:false,world:{view:x=>x},knownMaps:new Map(),
-    cabinetExhibit:()=>({cabinetExhibit:{devices:[]}}),freezeCabinetScreens:noop,setExhibitDestination:noop,
+    cabinetExhibit:(state,source)=>{arrivals.push(source);return {cabinetExhibit:{devices:[]}};},
+    freezeCabinetScreens:noop,setExhibitDestination:noop,
     closeDialog:noop,takeControl:noop,releaseInputs:noop,stopRevive:noop,isLocalEdition:()=>false,toast:s=>alerts.push(s)
   });
   const button=name=>nav.children.find(b=>b.textContent===name);
-  return {open,active,jobs,alerts,nav,game,leave:()=>button('Return to cabinet'),retry:()=>button('Retry destination')};
+  return {open,active,jobs,alerts,nav,game,arrivals,device,leave:()=>button('Return to cabinet'),retry:()=>button('Retry destination')};
 }
+
+test('a transfer resolves the mounted device on the registered World and keeps a legacy caller intact',()=>{
+  for(const registered of [false,true]){
+    const f=fixture(registered);
+    f.open();
+    assert.equal(f.arrivals.length,1);
+    if(registered)assert.equal(f.arrivals[0],f.device);
+    else assert.deepEqual({...f.arrivals[0]},{id:'subgame-2'});
+    f.leave().click();
+  }
+});
 
 test('a queued cabinet return cannot close the replacement while its map is loading',async()=>{
   const f=fixture();f.open();

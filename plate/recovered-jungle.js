@@ -27,7 +27,7 @@ const object=([x,y,z])=>({x,y,z});
 function landscape(){
   if(shared)return shared;
   const {space}=terrain;
-  if(terrain.revision!==7)throw Error('Recheck the opening before enabling a new survey.');
+  if(terrain.revision!==8)throw Error('Recheck the opening before enabling a new survey.');
   const root=object(surface(70,-169,192,46));
   const tree={x:root.x,z:root.z,base:root.y,crown:root.y-160};
   // Carry over the original branch heights, widths and spacing.
@@ -40,9 +40,9 @@ function landscape(){
   const plates=space.plates;
   const platforms=plates.map(p=>[p.minX,p.floor,p.maxX-p.minX]);
   const depthCourse={style:'canopy',plates:branches,minZ:space.minZ,maxZ:space.maxZ};
-  registerSurvey(plates,mountSurvey);
+  registerSurvey(plates,mountSurvey,{survey,terrain});
   shared={platforms,space:{...space,plates},depthCourse,slopes:[],jungleTree:tree,
-    surveyRevision:terrain.revision,geometrySource:'Super S9 / R7'};
+    surveyRevision:terrain.revision,geometrySource:'Super S9 / R8'};
   return shared;
 }
 const lines=[
@@ -63,8 +63,8 @@ function race(base,ground){
   }
   const tree=ground.jungleTree;
   const [x,y,z]=anchor('stem');
-  return {...base,...ground,space:{...ground.space,spawnZ:z},coins,checkpoints,spawn:[x,y],exit:surface(58,-47,64,23),
-    monkey:[tree.x-12,tree.base,tree.z+144],raceRecordId:'rat-001/super-s9-r7-1'};
+  return {...base,...ground,lineup:survey.lineup,space:{...ground.space,spawnZ:z},coins,checkpoints,spawn:[x,y],exit:surface(58,-47,64,23),
+    monkey:[tree.x-12,tree.base,tree.z+144],raceRecordId:'rat-001/super-s9-r8-1'};
 }
 export function recoveredJungle(base){
   if(base.id!=='rat-001' || base.surveyRevision)return base;

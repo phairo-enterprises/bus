@@ -42,7 +42,7 @@ import {createNearFieldPass,authoredSurfaceProgram,depthPreservingHook,surfacePa
 import {PLATE_HZ, BASIS_SCALE} from './plate-movement.js?v=void-20261202-1';
 import {buildCourt} from './arcade-court.js?v=void-20261202-1';
 import {buildWorkshopMeshes} from './workshop-geometry.js';
-import {buildWorldLandmarks} from './world-landmarks.js?v=void-20261202-1';
+import {buildWorldLandmarks,isWorldFoundation,foundationCabinets} from './world-landmarks.js?v=void-20261202-1';
 import {buildAxiomWorld} from './axiom-world.js';
 import {buildTutorialScene,buildTutorialGate} from './tutorial-scene.js';
 import {buildWaitRoomScene} from './wait-room-scene.js';
@@ -518,6 +518,9 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       varying vec3 direction; void main(){
         vec4 mvPosition=modelViewMatrix*vec4(position,1.);
         direction=position;gl_Position=projectionMatrix*mvPosition;
+        // At full World scale the tip of this depthless sky can round one
+        // float past the far plane. Retain the near and sightline cuts.
+        gl_Position.z=min(gl_Position.z,gl_Position.w);
         #include <clipping_planes_vertex>
       }`,
     fragmentShader:`#include <clipping_planes_pars_fragment>
@@ -867,7 +870,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     resetFraming=true;
   }
 
-  let builtEdition,courtyardStage,priorResidency,jungle;
+  let builtFoundation=null,builtEdition,courtyardStage,priorResidency,jungle;
   // A visibility change keeps tile residency, actor poses, materials and the
   // camera intact. Restore only previously visible roots before animation so
   // streamed tiles and moving city objects can join or leave while hidden.
@@ -881,6 +884,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   }
   function build(state,stills) {
     builtEdition=graphicsEdition();
+    builtFoundation=isWorldFoundation(state.map)?foundationCabinets(state.devices):null;
     bounceLighting.clear();
     courtyardStage?.clear();courtyardStage=null;
     stage.clear();
@@ -947,13 +951,18 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     if(map.engineTutorial)updateTutorial=buildTutorialScene(T,stage,perMap,map,canvas.ownerDocument);
     else if(map.waitRoom)buildWaitRoomScene(T,stage,perMap,box,map);
     else if (hub || exhibit) {
-      buildCourt(T,stage,perMap,box,exterior);
-      updateArcade=buildArcadeDistrict(T,stage,perMap);
-      updateCities=buildWorldLandmarks(T,stage,perMap,exhibit ? {...exhibit.sourceLayout,space:{plates:exhibit.sourcePlates}} : map.worldLayout,paving?.fixed);
-      if(!exhibit)updateAxiom=buildAxiomWorld(T,stage,perMap,canvas.ownerDocument);
-      if(!exhibit)updateNewsroom=buildNewsroomTable(T,stage,perMap,canvas.ownerDocument,map);
-      if(!exhibit)buildTutorialGate(T,stage,perMap,canvas.ownerDocument);
-      if(!exhibit)buildBonusEntrance(T,stage,perMap,bonusEntrance);
+      if(!builtFoundation){
+        buildCourt(T,stage,perMap,box,exterior);
+        updateArcade=buildArcadeDistrict(T,stage,perMap);
+      }
+      updateCities=buildWorldLandmarks(T,stage,perMap,exhibit ? {...exhibit.sourceLayout,space:{plates:exhibit.sourcePlates}} : map.worldLayout,
+        paving?.fixed,builtFoundation?exterior:null);
+      if(!exhibit && !builtFoundation){
+        updateAxiom=buildAxiomWorld(T,stage,perMap,canvas.ownerDocument);
+        updateNewsroom=buildNewsroomTable(T,stage,perMap,canvas.ownerDocument,map);
+        buildTutorialGate(T,stage,perMap,canvas.ownerDocument);
+        buildBonusEntrance(T,stage,perMap,bonusEntrance);
+      }
       if(!exhibit)buildWorkshopMeshes(T,stage,perMap,map.worldLayout,state.devices,canvas.ownerDocument);
     }
     const authoredTerrain=new Set(stage.children);
@@ -983,7 +992,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
           .rotation.y=Math.atan2(-z,x);
       }
     } else if (!map.space) for(const [x,y,width] of map.platforms) addFloor(x,y,width,12,48,0,floorWindows);
-    if((jungle && !map.waitRoom) || course.surveyRevision)mountRegisteredSurvey(T,stage,perMap,course,true);
+    // The registered World uses the surveyed vertex colors in both displays.
+    if((jungle && !map.waitRoom) || course.surveyRevision)mountRegisteredSurvey(T,stage,perMap,course,!builtFoundation);
     for(const slope of course.slopes??[])addCourseSlope(T,stage,perMap,slope,material(stagePaint.slope,'platform'));
     addDepthCourse(T,stage,perMap,course.depthCourse);
     addJungleTree(T,stage,perMap,course);
@@ -1048,7 +1058,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     // Keep the established root order used by saved scenery LOD selections.
     for(const pane of floorWindows){stage.add(pane);authoredTerrain.add(pane);}
     const layoutKey=JSON.stringify([map.id,map.room?.signature,map.worldLayout?.signature,builtEdition,
-      skyLight.color.getHex(),sun.color.getHex(),...(map.cabinetExhibit?[map.cabinetExhibit.signature]:[])]);
+      skyLight.color.getHex(),sun.color.getHex(),...(builtFoundation?['foundation',builtFoundation.slots,course.surveyRevision]:[]),
+      ...(map.cabinetExhibit?[map.cabinetExhibit.signature]:[])]);
     fields.indexStage(layoutKey,authoredTerrain,map.id);
     batches?.clear();
     submitBase=batchMarks(perMap,priorResidency && batches?submitCourt:submissions.world);submitWorld=submitBase;
@@ -1286,7 +1297,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const residency=exterior?.courtyardResidency;
     const layout=map.room?.signature ?? map.worldLayout?.signature;
     const changedLayout=roomLayout!==layout || plateLayout!==exterior?.plates;
-    if(reset || jungle?.course!==(map.sharedJungle??undefined) || builtEdition!==graphicsEdition())build(state,options.cabinetStills);
+    if(reset || !!builtFoundation!==isWorldFoundation(map) || builtFoundation?.changed(state.devices) ||
+       jungle?.course!==(map.sharedJungle??undefined) || builtEdition!==graphicsEdition())build(state,options.cabinetStills);
     else if(changedLayout){
       if(!map.waitRoom && courtyardStage?.refresh(priorResidency,map.worldLayout,exterior,updateCities)){
         priorResidency=residency;roomLayout=layout;plateLayout=exterior.plates;

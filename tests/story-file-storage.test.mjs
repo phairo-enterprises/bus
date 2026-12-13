@@ -28,11 +28,11 @@ function store(){
     read:()=>JSON.parse(json)
   };
 }
-function mount(localStorage){
+function mount(localStorage,selectDevice=()=>true){
   const knownMaps=new Map(['doomland','dupeland','safeside-jungle'].map(id=>[id,{id,campaign:'Subgame Zero'}]));
   const context={localStorage,knownMaps,device:{},activeFile:null,globPracticeFile:null,toast:()=>{},
     isHollowSoul:()=>false,devices:new Set(['subgame-2']),program:false,updateHud:()=>{},
-    game:{selectDevice:()=>{},getState:()=>({})},
+    game:{selectDevice,getState:()=>({})},
     previousHud:'',loadCabinetScene:(_,go)=>go(),enter:(id,slot,keep,done)=>{context.arrived={id,slot};done();}};
   return runInNewContext([
     section('const slotColors =','function syncWorldPointer('),
@@ -88,6 +88,17 @@ for(const outage of ['blockRead','full','dropped'])test(outage+' keeps unsaved p
   assert.equal(saved.files.Blue.cast.pads.doomland,3);
   assert.equal(saved.files.Teal.map,'safeside-jungle');
   assert.equal(saved.device,'subgame-2');
+});
+
+test('a rejected device selection never replaces the saved cabinet or flushes pending changes',()=>{
+  const data=store(),a=mount(data,()=>false);
+  data.full=true;
+  a.story('Blue','doomland',3);
+  data.full=false;
+  a.device('subgame-2');
+  assert.deepEqual(data.read(),seed);
+  assert.equal(a.preferences.device,seed.device);
+  assert.equal(a.preferences.files.Blue.cast.pads.doomland,3);
 });
 
 test('a later setting cannot restore a previously flushed checkpoint',()=>{

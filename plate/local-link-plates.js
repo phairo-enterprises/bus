@@ -123,6 +123,7 @@ export function createLocalPlates(app={},shared=false) {
     for(const place of places){
       const route=museumRoutes[place.id];
       if(!route)continue;
+      place.museumPositioned=true;
       const position=museumPosition(place.id,route,at);
       place.arrival={...place.arrival,x:place.arrival.x+position.x-place.x,z:place.arrival.z+position.z-place.z};
       Object.assign(place,position);
@@ -203,8 +204,11 @@ export function createLocalPlates(app={},shared=false) {
     });
     journal.push({tick,kind:'plate support',data:{id,support:support[id],positions}});
   }
-  function pushMuseum(id,x,z,actor,tick){
-    museumRoutes[id]=museumMove(id,museumRoutes[id],tick,'push',x,z,actor);
+  function pushMuseum(id,x,z,actor,tick,origin){
+    // The first push begins at the registered slip. Saved routes always
+    // retain their absolute World positions, including the original berth.
+    const current=museumRoutes[id]??(origin && {x:origin.x,z:origin.z,target:origin,tick});
+    museumRoutes[id]=museumMove(id,current,tick,'push',x,z,actor);
     at=tick;arrange();return {...museumRoutes[id].target};
   }
   function visit(place,tick) {

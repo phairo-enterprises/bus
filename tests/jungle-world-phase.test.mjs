@@ -5,12 +5,18 @@ import {sharedJungleWorld} from '../plate/shared-jungle-world.js';
 import {jungleRace} from '../plate/shared-jungle.js';
 import {RAT_MAPS} from '../plate/rat-maps.js';
 import {cabinetExhibit,exhibitGate,setExhibitDestination} from '../plate/cabinet-exhibit.js';
+import {jungleKey} from '../plate/jungle-device.js';
 import {createWorldPlay} from '../plate/world-play.js';
+import {parseSceneSnapshot} from '../world/scene-snapshots.js';
+import {crossSection} from '../plate/survey-support.js';
+import {captureNativeWindow,nativeGeometry} from '../plate/native-replay-geometry.js';
+import {compileMovement,MOVEMENT_COMPONENTS,PLATE_SCALE,spawnPlateBody,stepPlateBody} from '../plate/plate-movement.js';
 
 const previous='rat-001/super-s9-r6-1';
-const record='rat-001/super-s9-r7-1';
+const interim='rat-001/super-s9-r7-1';
+const record='rat-001/super-s9-r8-1';
 function start(t){
-  const raceRecords=new Map([['rat-001',45],[jungleRace.raceRecordId,65],[previous,2746]]),finishes=[];
+  const raceRecords=new Map([['rat-001',45],[jungleRace.raceRecordId,65],[previous,2746],[interim,4976]]),finishes=[];
   const game=createPlateGame(null,{maps:[jungleRace,RAT_MAPS[1]],raceRecords,
     sharedJungleGround:sharedJungleWorld,onExit:(id,result)=>finishes.push({id,...result}),
     onDevice(device){
@@ -51,9 +57,12 @@ async function cabinet(game){
   assert.equal(state.actor.z,course.space.spawnZ);
   assert.equal(course.raceRecordId,record);
 }
+// Reconstructed digital controls from the registered T. Both routes reach
+// the first starting block under native physics, without placing the actor.
+const approach=[["as",15],["a",174],["ds",19],["s",164],["ds",12],["s",72],["ds",19],["s",89],["ds",38],["s",50],["ds",35],["s",76],["dsj",1],["ds",12],["s",58],["ds",21],["s",20],["",12]];
 const inputs={
-  direct:[["left",28],["backward jump",85],["backward jump",85],["backward jump",85],["backward jump",19],["left",115],["left jump",115],["left jump",67],["backward",561],["right",63],["backward",633],["left",401],["backward",489]],
-  optional:[["left",28],["backward jump",85],["backward jump",85],["backward jump",85],["backward jump",19],["left",115],["left jump",115],["left jump",67],["backward",314],["right",63],["forward",260],["backward",260],["left",63],["backward",247],["left",63],["backward",95],["forward",285],["backward",190],["right",126],["backward",633],["left",401],["forward",84],["right",360],["left",360],["backward",84],["backward",489]]
+  direct:[["ds",44],["as",501],["a",13],["as",112],["a",10],["as",204],["s",110],["as",727],["a",619],["as",418],["a",190],["s",3642],["ds",685],["s",4209],["as",458],["a",2022],["as",1030],["s",3076]],
+  optional:[["ds",44],["as",501],["a",13],["as",112],["a",10],["as",204],["s",110],["as",727],["a",619],["as",418],["a",190],["s",1943],["d",485],["w",1942],["as",686],["s",1618],["as",458],["a",162],["s",1700],["dw",686],["w",971],["s",970],["ds",686],["s",4209],["aw",456],["a",2185],["ds",914],["d",810],["a",1295],["as",1029],["s",3076]]
 };
 for(const [name,commands] of Object.entries(inputs)){
   test('World cabinet to measured Jungle Cliffside and Peaks · '+name,async t=>{
@@ -61,8 +70,8 @@ for(const [name,commands] of Object.entries(inputs)){
     await cabinet(game);
     const gates=[];
     let ticks=0;
-    for(const [chord,count] of commands){
-      const keys=chord.split(' ');
+    for(const [chord,count] of [...approach,...commands]){
+      const keys=[...chord].map(c=>({w:'forward',a:'left',s:'backward',d:'right',j:'jump'})[c]);
       for(const key of keys)game.press(key);
       for(let i=0;i<count;i++){
         game.step();ticks++;
@@ -87,16 +96,273 @@ for(const [name,commands] of Object.entries(inputs)){
       for(const key of keys)game.press(key,false);
     }
     assert.deepEqual(gates,name==='direct'?[25,50,75]:[250,600,1000]);
-    assert.equal(ticks,name==='direct'?2746:4976);
+    assert.equal(ticks,name==='direct'?18954:30113);
     assert.equal(game.getState().mapId,'rat-002');
     assert.equal(game.getState().ratRaceActive,false);
     assert.deepEqual(finishes,[{id:'rat-001',ticks,bestTicks:ticks,gateCount:3,ranked:true}]);
     assert.equal(raceRecords.get(record),ticks);
     assert.equal(raceRecords.get(previous),2746);
+    assert.equal(raceRecords.get(interim),4976);
     assert.equal(raceRecords.get('rat-001'),45);
     assert.equal(raceRecords.get(jungleRace.raceRecordId),65);
   });
 }
+
+test('a descending foot meets the higher measured strip with no snap across open gaps',t=>{
+  const map=start(t).game.courtyardMap,scale=PLATE_SCALE;
+  const b=spawnPlateBody(...map.spawn,map),limit=map.space.width*scale;
+  const plan=compileMovement(MOVEMENT_COMPONENTS.runner);
+  let frame=0;
+  for(const [chord,count] of approach){
+    for(let i=0;i<count;i++){
+      const input={left:chord.includes('a'),right:chord.includes('d'),backward:chord.includes('s'),
+        jump:i===0 && chord.includes('j')};
+      const before=frame===411?structuredClone(b):null;
+      stepPlateBody(b,input,plan,map,limit,false,null,frame++);
+      const surfaces=crossSection(map.space,b.x/scale,b.z/scale);
+      assert.equal(surfaces.some(h=>h.top*scale<b.y && h.bottom*scale>b.y-32*scale),false,'tick '+frame);
+      if(frame===42 || frame===80)assert.equal(b.grounded,false);
+      if(before){
+        assert.equal(surfaces.find(h=>h.top*scale===b.y).id,'s9-basin-04-001');
+        const layout=JSON.parse(captureNativeWindow(map,limit,before).layout);
+        assert.equal(layout.surveyRevision,8);
+        const replay=(data,reverse=false)=>{
+          const scene=nativeGeometry(data,map.id).map,actor=structuredClone(before);
+          if(reverse)scene.space.roundSolids.reverse();
+          stepPlateBody(actor,input,plan,scene,limit,false,null,frame-1);
+          return actor;
+        };
+        assert.deepEqual(replay(layout),b);
+        assert.deepEqual(replay(layout,true),b);
+        const legacy={...layout};
+        delete legacy.surveyRevision;
+        assert.ok(replay(legacy).y>b.y);
+        assert.throws(()=>nativeGeometry({...layout,surveyRevision:'8'},map.id),/geometry/);
+      }
+    }
+  }
+  assert.equal(frame,887);
+  assert.deepEqual([b.x,b.y,b.z].map(n=>n/scale),[321.01171875,275.384765625,-4741.82421875]);
+});
+function drive(game,sequence){
+  for(const [chord,count] of sequence){
+    const keys=[...chord].map(c=>({w:'forward',a:'left',s:'backward',d:'right',j:'jump'})[c]);
+    for(const key of keys)game.press(key);
+    game.step();
+    if(keys.includes('jump'))game.press('jump',false);
+    if(count>1)game.step(count-1);
+    for(const key of keys)game.press(key,false);
+  }
+}
+test('one step before landing on Block 1, a World save keeps the exact go-frame result',t=>{
+  const {game}=start(t),world=createWorldPlay(game,()=>null,()=>{});
+  assert.equal(world.jungle.request('race').number,1);
+  assert.equal(world.jungle.request('race'),false);
+  drive(game,[...approach,['',2643],['j',69]]);
+  const before=game.getState();
+  assert.equal(before.tick,3599);
+  assert.equal(before.actor.vy,6.3125);
+  assert.equal(before.actor.grounded,false);
+  const save=parseSceneSnapshot(world.capture({asText:true}));
+  const b=start(t),after=createWorldPlay(b.game,()=>null,()=>{});
+  const changed=structuredClone(save);
+  changed.sharedPlate.registeredRace.body.y++;
+  assert.equal(after.restore(changed),false);
+  assert.ok(after.restore(save));
+  assert.equal(b.game.getState().actor.vy,before.actor.vy);
+  assert.equal(after.jungle.ticket.remaining,1);
+  game.step();
+  b.game.step();
+  assert.equal(world.jungle.ticket.phase,'racing');
+  assert.deepEqual(after.jungle.ticket,world.jungle.ticket);
+  assert.equal(b.game.getState().actor.grounded,true);
+  assert.equal(b.game.getState().actor.y,game.getState().actor.y);
+  assert.equal(b.game.getState().race.elapsedTicks,0);
+  assert.equal(b.game.getState().race.ranked,false);
+  assert.equal(after.jungle.status.globs,0);
+  const again=parseSceneSnapshot(after.capture({asText:true}));
+  assert.ok(world.restore(again));
+  assert.equal(world.jungle.ticket.phase,'racing');
+});
+
+test('disconnect on the last airborne frame, land at Go and rejoin the same paid clock',async t=>{
+  const {game}=start(t),world=createWorldPlay(game,()=>null,()=>{});
+  await world.jungle.prepare();
+  assert.equal(world.jungle.request('race').number,1);
+  drive(game,[...approach,['',2643],['j',69]]);
+  assert.equal(game.getState().tick,3599);
+  assert.ok(game.setRatRaceActive(false));
+  const b=start(t),after=createWorldPlay(b.game,()=>null,()=>{});
+  await after.jungle.prepare();
+  const snapshot=()=>parseSceneSnapshot(world.capture({portable:false,asText:true}));
+  const saved=snapshot();
+  assert.equal(saved.sharedPlate.registeredRace.connected,false);
+  assert.ok(after.restore(saved));
+  assert.equal(b.game.getState().actor.vy,6.3125);
+  for(const trial of [game,b.game]){
+    trial.step(31);
+    assert.equal(trial.getState().ratRaceActive,false);
+    assert.equal(trial.captureRegisteredRace().ticket,1);
+  }
+  assert.equal(world.jungle.ticket.phase,'racing');
+  assert.deepEqual(after.jungle.ticket,world.jungle.ticket);
+  assert.equal(after.localRaceSample(true).racers.length,0);
+  const detached=snapshot();
+  assert.ok(after.restore(detached));
+  assert.ok(b.game.setRatRaceActive(true));
+  assert.equal(b.game.getState().race.elapsedTicks,30);
+  assert.equal(b.game.getState().race.ranked,false);
+  assert.equal(b.game.captureRegisteredRace().ticket,1);
+  assert.equal(after.localRaceSample().racers.length,100);
+  assert.ok(b.game.setRaceExteriorVisible(false));
+  assert.equal(after.view(b.game.getState()).peers.length,99);
+  assert.equal(after.jungle.status.globs,0);
+});
+
+for(const [name,ticks,place,coins] of [['direct',18067,1,75],['optional',29226,100,1000]]){
+  test('scheduled field from the T through the three paid gates · '+name,async t=>{
+    const {game,raceRecords,finishes}=start(t);
+    const world=createWorldPlay(game,()=>null,()=>{});
+    await world.jungle.prepare();
+    assert.equal(world.jungle.request('race').remaining,3600);
+    const rows=()=>world.view(game.getState()).peers.filter(p=>p.strawman);
+    const seated=rows();
+    assert.equal(seated.length,99);
+    assert.equal(new Set(seated.map(p=>p.id)).size,99);
+    assert.equal(world.peerCount,0);
+    assert.ok(seated.every(p=>!p.name && !p.badge && !p.vehicle && p.kind==='strawman'));
+    const {seats}=game.courtyardMap.sharedJungle.lineup;
+    for(const [i,p] of seated.entries()){
+      const seat=seats[i+1];
+      assert.deepEqual([p.x,p.y,p.z],[seat.x,seat.y,seat.z]);
+    }
+    drive(game,[...approach,['',2713]]);
+    assert.equal(world.jungle.ticket.phase,'racing');
+    assert.deepEqual(rows(),seated);
+    const watch=world.localRaceSample();
+    assert.equal(watch.racers.length,100);
+    assert.equal(watch.racers[1].id,'jungle-2');
+    drive(game,inputs[name].slice(0,1));
+    assert.notDeepEqual(rows(),seated);
+    drive(game,inputs[name].slice(1));
+    const {ticket,claims,holder,globs}=world.jungle.status;
+    assert.equal(ticket.phase,'finished');
+    assert.equal(ticket.ticks,ticks);
+    assert.equal(ticket.place,place);
+    assert.equal(ticket.coins,coins);
+    assert.equal(globs,coins);
+    assert.equal(ticket.full,true);
+    assert.equal(claims,place===1?1:0);
+    assert.equal(holder,place===1?'Local player':'jungle-2');
+    assert.equal(game.mapId,'backup-strats');
+    assert.equal(raceRecords.has(record),false);
+    assert.deepEqual(finishes,[]);
+    const save=parseSceneSnapshot(world.capture({asText:true}));
+    assert.equal(save.app.houseOwner,holder);
+    assert.equal(save.app.results.at(-1).outcome,'Place '+place);
+    assert.ok(world.restore(save));
+    assert.equal(world.jungle.status.holder,holder);
+    assert.equal(world.jungle.status.globs,coins);
+    if(place!==1){
+      assert.equal(world.jungle.request('advance'),false);
+      assert.equal(world.jungle.request('race').number,2);
+      return;
+    }
+    await world.jungle.prepare('advance');
+    assert.equal(world.jungle.request('advance').remaining,3600);
+    game.step(3599);
+    assert.equal(game.mapId,'backup-strats');
+    game.step();
+    assert.equal(game.mapId,'rat-002');
+    assert.equal(game.getState().actor.grounded,true);
+    assert.equal(world.jungle.status.banked,75);
+    assert.equal(world.jungle.status.claims,0);
+    assert.ok(game.getState().race);
+  });
+}
+
+function file(){
+  const data=new Map([['max.local-demo.player-scene.v1','parked scene']]);
+  return {getItem:key=>data.get(key)??null,setItem:(key,value)=>data.set(key,value),data};
+}
+function restoredCourt(t,storage){
+  const {game}=start(t),alerts=[];
+  const world=createWorldPlay(game,()=>null,value=>alerts.push(value));
+  world.openJungleDevice(storage);
+  assert.ok(game.setRatRaceActive(true));
+  return {game,world,alerts};
+}
+
+test('a paid local restart keeps the ticket and original file until explicit resume',async t=>{
+  const storage=file(),a=restoredCourt(t,storage);
+  assert.equal(storage.data.size,1);
+  await a.world.jungle.prepare();
+  a.world.jungle.request('race');
+  drive(a.game,[...approach,['',2643],['j',69]]);
+  assert.equal(a.world.jungle.persist(),true);
+  const b=restoredCourt(t,storage);
+  assert.equal(b.world.jungle.pendingResume,true);
+  assert.equal(b.world.jungle.status.globs,0);
+  b.game.step(140);
+  assert.equal(b.world.jungle.status.ticket.remaining,1);
+  assert.equal(b.game.getState().actor.z,b.game.courtyardMap.space.spawnZ);
+  assert.equal(b.world.jungle.request('spectator'),false);
+  await b.world.jungle.prepare();
+  assert.ok(b.world.jungle.resume());
+  assert.equal(b.world.jungle.pendingResume,false);
+  assert.equal(b.game.getState().actor.vy,6.3125);
+  b.game.step();
+  assert.equal(b.world.jungle.ticket.phase,'racing');
+  assert.equal(b.game.getState().race.elapsedTicks,0);
+  drive(b.game,inputs.direct.slice(0,6));
+  assert.ok(b.world.jungle.persist());
+  const c=restoredCourt(t,storage);
+  await c.world.jungle.prepare();
+  assert.ok(c.world.jungle.resume());
+  assert.deepEqual(c.game.getState().race,b.game.getState().race);
+  drive(c.game,inputs.direct.slice(6));
+  const win=c.world.jungle.status;
+  assert.equal(win.ticket.ticks,18067);
+  assert.equal(win.ticket.place,1);
+  const d=restoredCourt(t,storage);
+  assert.equal(d.world.jungle.pendingResume,false);
+  assert.deepEqual(d.world.jungle.status,win);
+  const current=d.world.capture({portable:false});
+  assert.equal(current.app.houseOwner,'Local player');
+  assert.deepEqual(current.app.housing.residents,['Local player']);
+  assert.equal(storage.getItem('max.local-demo.player-scene.v1'),'parked scene');
+  const final=storage.getItem(jungleKey);
+  assert.equal(JSON.parse(final).scene,undefined);
+  assert.equal(a.world.jungle.persist(),false);
+  assert.equal(storage.getItem(jungleKey),final);
+});
+
+test('no silent replacement of a malformed race, stale tab or refused write',t=>{
+  const blocked=file();
+  blocked.setItem(jungleKey,'unreadable');
+  const a=restoredCourt(t,blocked);
+  assert.equal(a.world.jungle.blocked,true);
+  assert.equal(a.world.jungle.request('race'),false);
+  assert.equal(blocked.getItem(jungleKey),'unreadable');
+  const tiny=file();
+  tiny.setItem=()=>{throw new DOMException('Full','QuotaExceededError');};
+  const b=restoredCourt(t,tiny);
+  assert.equal(b.world.jungle.request('race'),false);
+  assert.equal(b.world.jungle.status.globs,1);
+  assert.equal(b.world.jungle.ticket,null);
+  assert.ok(b.alerts.some(text=>text.includes('space')));
+  const both=file(),c=restoredCourt(t,both),d=restoredCourt(t,both);
+  assert.equal(c.world.jungle.request('race').id,1);
+  const used=both.getItem(jungleKey);
+  assert.equal(d.world.jungle.request('spectator'),false);
+  assert.equal(both.getItem(jungleKey),used);
+  c.game.step(3600);
+  const reopened=restoredCourt(t,both);
+  assert.equal(reopened.world.jungle.status.globs,0);
+  assert.equal(reopened.world.jungle.ticket.phase,'forfeit');
+  assert.equal(reopened.world.jungle.request('race'),false);
+  assert.equal(reopened.world.jungle.status.claims,0);
+});
 
 test('Free travel across the Spiral seam and in-place phase changes keep the body and ground',t=>{
   const {game}=start(t);
@@ -104,10 +370,10 @@ test('Free travel across the Spiral seam and in-place phase changes keep the bod
   assert.equal(jungleGround.measured,sharedJungle.space);
   assert.ok(hub.space.plates.includes(jungleGround.plates[0]));
   assert.ok(hub.space.plates.includes(jungleGround.exterior.plates[0]));
-  game.placeActor({x:6500,y:430,z:4000},{arrival:true});
+  game.placeActor({x:540,y:430,z:320},{arrival:true});
   walk(game,'right',240);
   const before=game.getState();
-  assert.ok(before.actor.grounded && before.actor.x>6560 && before.actor.vx>0);
+  assert.ok(before.actor.grounded && before.actor.x>600 && before.actor.vx>0);
   for(const enabled of [true,false]){
     assert.ok(game.setRatRaceActive(enabled));
     const state=game.getState();
@@ -123,13 +389,13 @@ test('Free travel across the Spiral seam and in-place phase changes keep the bod
   assert.equal(game.setRaceExteriorVisible(false),false);
   game.step(70);
   walk(game,'left',285);
-  assert.ok(game.getState().actor.x<6560 && game.getState().actor.grounded);
+  assert.ok(game.getState().actor.x<600 && game.getState().actor.grounded);
 });
 
 test('World actions switch the local phase in place and cannot rank a midcourse connection',t=>{
   const {game}=start(t);
   const world=createWorldPlay(game,()=>null,()=>{});
-  game.placeActor({x:6500,y:430,z:4000},{arrival:true});
+  game.placeActor({x:540,y:430,z:320},{arrival:true});
   walk(game,'right',240);
   const before=game.getState();
   assert.ok(world.actions.some(([,cmd])=>cmd==='enterRace'));

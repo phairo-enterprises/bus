@@ -18,19 +18,31 @@ const ink={sky:vanilla?'#263f4a':swatchCss(sceneColors.skyUpper),ground:vanilla?
 };
 
 export function localRaceSnapshot(racer) {
+  if(racer?.registered===true){
+    const {landmarks:course,racers}=racer;
+    const point=p=>Number.isSafeInteger(p?.x) && Number.isSafeInteger(p?.y) && Number.isSafeInteger(p?.z);
+    if(!point(course?.start) || !point(course?.finish) || !Array.isArray(course.gates) ||
+       course.gates.length!==RAT_RACE_GATES.length || !Array.isArray(racers))return null;
+    for(const gate of course.gates)if(!point(gate))return null;
+    return {version:1,room:'rat',pollAfterMs:1000,registered:true,landmarks:course,population:racers.length,racers};
+  }
   return {version:1,room:'rat',pollAfterMs:1000,landmarks,population:racer?1:0,racers:racer?[racer]:[]};
 }
 
 // Same start-side and elevated finish viewpoints as the original Jungle trial.
-function drawTrack(canvas,view) {
+function drawTrack(canvas,view,local) {
   const ctx=canvas.getContext('2d');
   if(!ctx)return;
   const width=Math.max(240,Math.round(canvas.clientWidth||480)),height=Math.round(width*.53);
   const ratio=Math.min(globalThis.devicePixelRatio||1,2);
   canvas.width=Math.round(width*ratio);canvas.height=Math.round(height*ratio);
   ctx.setTransform(ratio,0,0,ratio,0,0);
-  const far=view.camera==='finish', mark=(view.frame?.landmarks??landmarks)[view.camera];
-  const x=mark.x/1000+(far?5.25:-5.2), z=mark.z/1000+(far?9:-2.2), y=far?9:2.4;
+  const far=view.camera==='finish',course=view.frame?.landmarks??landmarks,mark=course[view.camera];
+  // Preserve the two existing lenses. The local course uses signed world
+  // millimetres, including height. Center the diagram before converting to metres.
+  const registered=local && view.frame?.registered===true;
+  const relative=p=>[(p.x-mark.x)/1000,(p.y-mark.y)/1000,(p.z-mark.z)/1000];
+  const x=(registered?0:mark.x/1000)+(far?5.25:-5.2), z=(registered?0:mark.z/1000)+(far?9:-2.2), y=far?9:2.4;
   const sin=far?-.35:.8,cos=far?-Math.sqrt(1-sin*sin):.6;
   const tiltC=far?.85:.95,tiltS=Math.sqrt(1-tiltC*tiltC);
   const f=Math.min(width*(far?.82:1.15),height*(far?.9:1.27)), cy=height*(far?.49:.51);
@@ -55,31 +67,36 @@ function drawTrack(canvas,view) {
   for(let i=-12;i<=24;i+=2){
     line([i,0,-10],[i,0,24],ink.grid);line([-12,0,i],[12,0,i],ink.grid);
   }
-  for(let pz=0;pz<14;pz+=1.7)for(const px of [-3.8,3.8])line([px,.035,pz],[px,.035,pz+.8],ink.lane,2);
+  // Only the original room has a straight, fourteen-metre lane.
+  if(!registered)for(let pz=0;pz<14;pz+=1.7)for(const px of [-3.8,3.8])line([px,.035,pz],[px,.035,pz+.8],ink.lane,2);
   const scene=[];
   function at(position,paint){const p=camera(position);if(p[2]>.3)scene.push({depth:p[2],paint:()=>paint(project(p),p[2])});}
   const gates=[[-1.15,0],[-1.15,2.1],[-.62,2.65],[.62,2.65],[1.15,2.1],[1.15,0]];
-  for(const [gx,gz] of RAT_RACE_GATES)at([gx,1,gz],()=>{
+  const positions=registered?course.gates.map(relative):RAT_RACE_GATES.map(([x,z])=>[x,0,z]);
+  for(const [gx,gy,gz] of positions)at([gx,gy+1,gz],()=>{
     for(let i=0;i<gates.length;i++){
-      const [dx,dy]=gates[i],point=[gx+dx,dy,gz];line(point,[gx+dx,dy,gz+.28],ink.rear);
+      const [dx,dy]=gates[i],point=[gx+dx,gy+dy,gz];line(point,[gx+dx,gy+dy,gz+.28],ink.rear);
       if(i===0)continue;
       const [ax,ay]=gates[i-1];
-      line([gx+ax,ay,gz+.28],[gx+dx,dy,gz+.28],ink.rear);line([gx+ax,ay,gz],point,ink.front,2);
+      line([gx+ax,gy+ay,gz+.28],[gx+dx,gy+dy,gz+.28],ink.rear);line([gx+ax,gy+ay,gz],point,ink.front,2);
     }
   });
   for(const [id,color] of [['start',ink.start],['finish',ink.finish]]){
-    const p=(view.frame?.landmarks??landmarks)[id];
-    line([p.x/1000-3.8,.035,p.z/1000],[p.x/1000+3.8,.035,p.z/1000],color,2);
+    const p=course[id],[mx,my,mz]=registered?relative(p):[p.x/1000,0,p.z/1000];
+    line([mx-3.8,my+.035,mz],[mx+3.8,my+.035,mz],color,2);
   }
-  for(const racer of view.frame?.racers??[])at([racer.x/1000,racer.y/1000+.46,racer.z/1000],([px,py],depth)=>{
-    const radius=Math.max(2,.46*f/depth),color=tints[racer.band];
-    ctx.beginPath();ctx.arc(px,py,radius,0,2*Math.PI);ctx.fillStyle=color;ctx.fill();ctx.strokeStyle=ink.outline;ctx.stroke();
-    ctx.fillStyle=ink.eye;ctx.fillRect(px-radius*.3,py-radius*.22,radius*.17,radius*.22);
-    ctx.fillRect(px+radius*.13,py-radius*.22,radius*.17,radius*.22);
-    const label='#'+racer.rank+' '+racer.name;
-    ctx.font='bold 12px monospace';ctx.textAlign='center';ctx.lineWidth=3;locusText.stroke(ctx,label,px,py-radius-4);
-    ctx.fillStyle=color;locusText.fill(ctx,label,px,py-radius-4);
-  });
+  for(const racer of view.frame?.racers??[]){
+    const [rx,ry,rz]=registered?relative(racer):[racer.x/1000,racer.y/1000,racer.z/1000];
+    at([rx,ry+.46,rz],([px,py],depth)=>{
+      const radius=Math.max(2,.46*f/depth),color=tints[racer.band];
+      ctx.beginPath();ctx.arc(px,py,radius,0,2*Math.PI);ctx.fillStyle=color;ctx.fill();ctx.strokeStyle=ink.outline;ctx.stroke();
+      ctx.fillStyle=ink.eye;ctx.fillRect(px-radius*.3,py-radius*.22,radius*.17,radius*.22);
+      ctx.fillRect(px+radius*.13,py-radius*.22,radius*.17,radius*.22);
+      const label='#'+racer.rank+' '+racer.name;
+      ctx.font='bold 12px monospace';ctx.textAlign='center';ctx.lineWidth=3;locusText.stroke(ctx,label,px,py-radius-4);
+      ctx.fillStyle=color;locusText.fill(ctx,label,px,py-radius-4);
+    });
+  }
   scene.sort((a,b)=>b.depth-a.depth).forEach(item=>item.paint());
 }
 
@@ -113,10 +130,10 @@ export function raceSpectatorPanel({read,local,leave,browser=globalThis}) {
       if(row.textContent!==text)row.textContent=text;
     }
     while(rows.children.length>racers.length)rows.lastElementChild.remove();
-    drawTrack(canvas,view);
+    drawTrack(canvas,view,local);
   }
   const visible=()=>viewer.visibilityChanged();
-  const resize=typeof ResizeObserver==='function'?new ResizeObserver(()=>{if(viewer.state)drawTrack(canvas,viewer.state)}):null;
+  const resize=typeof ResizeObserver==='function'?new ResizeObserver(()=>{if(viewer.state)drawTrack(canvas,viewer.state,local)}):null;
   return {root,start(){viewer.start();resize?.observe(root);doc.addEventListener('visibilitychange',visible);startButton.focus();},
     stop(){doc.removeEventListener('visibilitychange',visible);resize?.disconnect();viewer.stop();}};
 }

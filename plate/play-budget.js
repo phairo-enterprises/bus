@@ -32,16 +32,30 @@ let workerChannel;
 if(globalThis.document && globalThis.BroadcastChannel){
   try{
     workerChannel=new BroadcastChannel(workerChannelName);
-    workerChannel.onmessage=event=>{if(Number.isSafeInteger(event.data))chargePayload(event.data);};
+    workerChannel.onmessage=({data})=>{
+      // An older pinned worker sends just the byte count. New workers
+      // timestamp the receipt before a busy first draw can delay delivery.
+      if(Number.isSafeInteger(data))return chargePayload(data);
+      if(!Number.isSafeInteger(data?.bytes) || data.bytes<=0 || !Number.isFinite(data.at))return;
+      const now=performance.now(),at=data.at-performance.timeOrigin;
+      if(!Number.isFinite(at) || at<0 || Math.floor(now/100)-Math.floor(at/100)>=buckets.length)return;
+      // Different contexts can round their performance clocks differently.
+      chargePayload(data.bytes,Math.min(now,at));
+    };
   }catch{}
 }
 export function chargePayload(bytes,now=performance.now()){
-  if(!Number.isFinite(bytes) || bytes<=0)return;
-  const slot=Math.floor(now/100),bucket=buckets[slot%10];
+  if(!Number.isFinite(bytes) || bytes<=0 || !Number.isFinite(now) || now<0)return;
+  const slot=Math.floor(now/100),bucket=buckets[slot%buckets.length];
+  if(bucket.slot>slot)return;
   if(bucket.slot!==slot){bucket.slot=slot;bucket.bytes=0;}
   bucket.bytes+=bytes;
   if(globalThis.clients && globalThis.BroadcastChannel){
-    try{workerChannel??=new BroadcastChannel(workerChannelName);workerChannel.postMessage(bytes);}catch{}
+    try{
+      workerChannel??=new BroadcastChannel(workerChannelName);
+      const at=performance.timeOrigin+now;
+      workerChannel.postMessage(Number.isFinite(at)?{bytes,at}:bytes);
+    }catch{}
   }
 }
 export function canPrefetchBytes(bytes){
@@ -54,7 +68,7 @@ export function chargeFrame(count,opaqueFaces=0,transparentFaces=0,texturedFaces
 export function playBudget(now=performance.now()){
   const slot=Math.floor(now/100);
   let bytes=0;
-  for(const bucket of buckets)if(slot-bucket.slot>=0 && slot-bucket.slot<10)bytes+=bucket.bytes;
+  for(const bucket of buckets)if(slot-bucket.slot>=0 && slot-bucket.slot<buckets.length)bytes+=bucket.bytes;
   return {bytes,vertices,opaque,transparent,textured,network:bytes>limits.bytesPerSecond,
     rendering:now-lastPaint<=300 && (vertices>limits.verticesPerFrame ||
       opaque>limits.opaqueFaces || transparent>limits.transparentFaces || textured>limits.texturedFaces)};
