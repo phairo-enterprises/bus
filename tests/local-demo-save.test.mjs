@@ -21,6 +21,41 @@ function service(){
   },get current(){return current;},get reads(){return reads;}};
 }
 
+test('a terminal player retry remains bounded by the original writer and saved position',()=>{
+  for(const failure of ['once','persistent','other save','yield','online','held','lost readback']){
+    const browser=device(),storage=browser.localStorage;
+    Object.assign(browser,{setInterval(){return 1;},addEventListener(){},document:{addEventListener(){}}});
+    const save=createLocalDemoSave(browser,()=>assert.fail('No database request'));
+    const warnings=[];
+    let held=false,refresh,checkpoint,tick=1,attempts=0,unreadable=false;
+    const sandbox={online:false,housing:{canAdvance:true},onSavePlayer(fn){checkpoint=fn;}};
+    save.start(sandbox,prior=>{refresh=save.retainPlayer({tick},prior);},()=>!held,text=>warnings.push(text));
+    checkpoint();tick=2;
+    const set=storage.setItem,get=storage.getItem;
+    storage.getItem=key=>{
+      if(unreadable && key===localPlayerKey){unreadable=false;throw Error('Transient read failure');}
+      return get(key);
+    };
+    storage.setItem=(key,text)=>{
+      assert.equal(key,localPlayerKey);
+      attempts++;
+      if(failure==='persistent')throw new DOMException('Full','QuotaExceededError');
+      if(attempts>1)return set(key,text);
+      if(failure==='lost readback'){set(key,text);unreadable=true;}
+      if(failure==='other save')set(key,'{"tick":9}');
+      if(failure==='yield')sandbox.housing.canAdvance=false;
+      if(failure==='online')sandbox.online=true;
+      if(failure==='held')held=true;
+    };
+    refresh();
+    assert.equal(attempts,['once','persistent'].includes(failure)?2:1,failure);
+    const expected=failure==='other save'?9:['once','lost readback'].includes(failure)?2:1;
+    assert.equal(JSON.parse(storage.getItem(localPlayerKey)).tick,expected,failure);
+    if(expected===2)assert.equal(warnings.length,0);
+    if(failure==='persistent')assert.equal(warnings.length,1);
+  }
+});
+
 test('a terminal refresh requires the same saved bytes and the active local writer',()=>{
   const browser=device(),storage=browser.localStorage;
   Object.assign(browser,{setInterval(){return 1;},addEventListener(){},document:{addEventListener(){}}});

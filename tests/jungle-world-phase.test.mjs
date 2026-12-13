@@ -511,6 +511,45 @@ function playingWriter(t,storage){
   });
   return {game,world,j,save,timer,get writes(){return writes;}};
 }
+for(const interrupt of ['drop','quota','changed ticket'])test('a missed terminal player write after a forfeit · '+interrupt,t=>{
+  const storage=file(),a=playingWriter(t,storage);
+  const issued=a.j.request('race');
+  a.game.step(issued.remaining-1);
+  a.timer();
+  const original=storage.getItem(localPlayerKey);
+  const write=storage.setItem;
+  let attempts=0;
+  storage.setItem=(key,value)=>{
+    if(key===localPlayerKey && ++attempts===1){
+      if(interrupt==='quota')throw new DOMException('Full','QuotaExceededError');
+      if(interrupt==='changed ticket'){
+        const next=restoredCourt(t,storage);
+        assert.equal(next.world.jungle.request('race').id,issued.id+1);
+      }
+      return;
+    }
+    write(key,value);
+  };
+  a.game.step();
+  const saved=JSON.parse(storage.getItem(jungleKey)).schedule.ticket;
+  if(interrupt==='changed ticket'){
+    assert.equal(saved.id,issued.id+1);
+    assert.equal(attempts,1);
+    assert.equal(storage.getItem(localPlayerKey),original);
+    return;
+  }
+  assert.equal(attempts,2);
+  assert.equal(saved.phase,'forfeit');
+  assert.equal(saved.id,issued.id);
+  const player=parseSceneSnapshot(storage.getItem(localPlayerKey));
+  assert.deepEqual(player.sharedPlate.jungleSchedule.ticket,saved);
+  assert.equal(player.sharedPlate.registeredRace,undefined);
+  const b=restoredCourt(t,storage);
+  assert.ok(b.world.restore(player));
+  b.game.step();
+  assert.ok(!b.alerts.some(text=>text.includes('False start')));
+});
+
 test('automatic player position follows the confirmed forfeit before the next timer',async t=>{
   const storage=file(),a=playingWriter(t,storage);
   const ticket=a.j.request('race');

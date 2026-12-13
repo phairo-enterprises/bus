@@ -248,7 +248,7 @@ export function createLocalDemoSave(browser,request=(revision,checkpoint)=>callL
     playerIssue='';
     // A race can settle between the periodic saves. Only refresh the
     // checkpoint written here, while the same local writer is eligible.
-    return ()=>refreshPlayer?.(text);
+    return current=>refreshPlayer?.(text,current);
   }
   function racePlayer(parked){
     if(!refreshPlayer || blocked)return;
@@ -261,26 +261,31 @@ export function createLocalDemoSave(browser,request=(revision,checkpoint)=>callL
       const {nativeRecording,...sharedPlate}=scene.sharedPlate;
       if(JSON.stringify({...scene,sharedPlate})!==JSON.stringify(parked))return;
       if(nativeRecording!==undefined && nativeRecordingTick(nativeRecording)>scene.session.tick)return;
-      return {scene,refresh:()=>refreshPlayer(text)};
+      return {scene,refresh:current=>refreshPlayer(text,current)};
     }catch{} // A different or unreadable World stays parked.
   }
   function start(sandbox,savePlayer=()=>{},canSave=()=>true,report=()=>{}){
     if(!enabled && !continued){launchWriter=()=>start(sandbox,savePlayer,canSave,report);return;}
     if(started)return;
     started=true;
-    function checkpoint(prior){
+    function checkpoint(prior,canRetry){
       try{
         if(prior===undefined || storage.getItem(localPlayerKey)===prior)savePlayer(prior);
       }
       catch(error){
+        // A confirmed finish or forfeit can otherwise leave the last
+        // automatic World one signal behind until the next five-second save.
+        // Retry once, checking the writer, ticket and original bytes again.
+        if(canRetry?.())return checkpoint(prior);
         const message=error?.name==='QuotaExceededError'?
           'Player checkpoint could not be saved. Device storage needs more space.':
           'Player checkpoint could not be confirmed. Automatic saving will retry.';
         if(playerIssue!==message){playerIssue=message;report(message);}
       }
     }
-    refreshPlayer=prior=>{
-      if(!blocked && canSave() && !sandbox.online && sandbox.housing.canAdvance)checkpoint(prior);
+    refreshPlayer=(prior,current)=>{
+      const eligible=()=>!blocked && canSave() && !sandbox.online && sandbox.housing.canAdvance;
+      if(eligible())checkpoint(prior,()=>eligible() && (!current || current()));
     };
     sandbox.onSavePlayer(()=>{if(canSave())checkpoint();});
     const save=()=>{
