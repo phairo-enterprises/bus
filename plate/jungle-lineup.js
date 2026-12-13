@@ -1,14 +1,16 @@
 import {standingOn} from './survey-support.js';
 import {PLATE_SCALE} from './plate-movement.js';
 
-// The lower recovery chamber changes the ranked course. The registered
-// stage, 100 places, coin positions and ordered gates still match R8.
+// Changes below the original stage have separate ranked identities.
+// The stage, 100 starting places, coins and gates match across R8–R10.
 // Limit compatibility to local saves. New entries and times use the
 // mounted revision, and an existing ticket keeps the original source.
 export function acceptsJungleCheckpoint(course,source){
-  return source===course.raceRecordId || (
-    course.surveyRevision===9 && course.raceRecordId==='rat-001/super-s9-r9-1' &&
-    source==='rat-001/super-s9-r8-1');
+  if(source===course.raceRecordId)return true;
+  const r8='rat-001/super-s9-r8-1',r9='rat-001/super-s9-r9-1';
+  if(course.surveyRevision===9 && course.raceRecordId===r9)return source===r8;
+  return course.surveyRevision===10 && course.raceRecordId==='rat-001/super-s9-r10-1' &&
+    (source===r8 || source===r9);
 }
 
 // Use the same basis as the permanent ground mark. A foot on a steep
