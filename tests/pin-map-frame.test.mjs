@@ -18,6 +18,35 @@ function surface(x,z){
   return mesh;
 }
 
+test('Demo reach changes the live point sample without replacing a directed pin or its sight test',()=>{
+  const prepare=createPinMapFrame(T);
+  const basis={eye:{x:0,y:16,z:-45},right:{x:1,y:0,z:0},up:{x:0,y:1,z:0},forward:{x:0,y:0,z:1},
+    projection:{x:1,y:1,offsetX:0,offsetY:0}};
+  const here=surface(0,70),edge=surface(40,330),beyond=surface(-60,415),directed=surface(400,40);
+  const read=box=>[here,edge,beyond,directed].filter(m=>{
+    m.updateMatrixWorld();
+    return new T.Box3().setFromObject(m).intersectsBox(box);
+  }).map(model=>({model}));
+  const pins=[],view=pointScale=>prepare(map,primary,pins,read,{basis,actorColor:0xffffff,pointScale,compact:true});
+  const visible=(image,model)=>image.geometry.some(f=>f.mesh===model);
+  const regular=view(),near=view(3),far=view(5);
+  assert.deepEqual([near.localReach,regular.localReach,far.localReach],[288,384,480]);
+  assert.equal(visible(near,here),true);
+  assert.equal(visible(near,edge),false);
+  assert.equal(visible(regular,edge),true);
+  assert.equal(visible(regular,beyond),false);
+  assert.equal(visible(far,beyond),true);
+  assert.equal(view(99).localReach,480);
+  assert.equal(view(0).localReach,288);
+  const locked=[Object.freeze({...farPin})];
+  const place=pointScale=>prepare(map,primary,locked,read,{basis,actorColor:0xffffff,pointScale,compact:true});
+  const before=place(3),after=place(5);
+  assert.equal(after.localReach,undefined);
+  assert.equal(before.geometry,after.geometry);
+  assert.ok(after.geometry.some(f=>f.layer==='pin'&&f.mesh===directed));
+  assert.equal(locked[0].reach,90);
+});
+
 test('bounded map queries prepare only the faint neighborhood and active pin, and invalidate stationary occlusion',()=>{
   const near=surface(0,12),target=surface(400,40),wall=surface(800,20),distant=surface(3000,3000);
   wall.scale.set(3,3,1);

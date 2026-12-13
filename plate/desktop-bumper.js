@@ -51,7 +51,9 @@
   }
   function restore(){
     if(bar.hidden)return;
-    const [x,y]=placement || savedPosition() || [.035,.84];
+    // Opening the World keyboard first must not strand QWERTY outside
+    // the viewport. An explicit placement, even offscreen, still wins.
+    const [x,y]=placement || savedPosition() || [expanded&&scope==='arcade'?.5:.035,.84];
     // A loadout owns its saved center. The shared edge position supplies only missing axes.
     const entry=entryOrientation===orientation()?bumperEntry:{};
     const width=barWidth(),height=barHeight();
@@ -348,7 +350,10 @@
   let wakePointer=null;
   doc.addEventListener('pointerdown',event=>{
     wakePointer=null;
-    if(event.button!==0 || doc.pointerLockElement || event.target.closest('.cb-layout-editor,.cb-widgets'))return;
+    // Start and the touch tour have direct tap targets. The first contact
+    // must reach the scene even with a mouse and no previously awake bar.
+    if(event.button!==0 || doc.pointerLockElement || event.target.closest('.cb-layout-editor,.cb-widgets') ||
+        event.target.closest('#immersion-prompt,#plate[data-demo]'))return;
     let panel=event.target.closest('.command-board');
     const control=event.target.closest('button,a,input,textarea,select,label,[contenteditable=true]');
     const lookTouch=event.pointerType==='touch' && (event.target.id==='scene' || event.target.id==='map-look');

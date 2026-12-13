@@ -257,6 +257,76 @@ test('a keyboard paint measures its mount once and takes fresh dimensions on the
   }
 });
 
+test('keyboard history follows the single live board, search, remap, and nested Back',()=>{
+  const f=fixture(),b=f.board;
+  const trail=f.panel.querySelector('.cb-history');
+  const labels=()=>trail.querySelectorAll('.cb-step').map(e=>e.textContent);
+  assert.equal(trail.hidden,true);
+  b.openMenu();
+  assert.deepEqual(labels(),['Keyboard','Menu']);
+  f.panel.emit('click',{target:f.command('board.reformat')});
+  assert.deepEqual(labels(),['Keyboard','Menu','Reformat']);
+  b.back();b.openRemap();
+  assert.deepEqual(labels(),['Keyboard','Menu','Remap keys']);
+  b.back();
+  assert.deepEqual(labels(),['Keyboard','Menu']);
+  const parent=()=>b.openPage({id:'places',title:'Places',items:[],back:()=>b.openMenu()});
+  parent();b.openPage({id:'street',title:'Street',back:parent,items:[],refreshKey:3});
+  b.openPage({id:'street',title:'Street',back:parent,items:[],refreshKey:3});
+  assert.deepEqual(labels(),['Keyboard','Menu','Places','Street']);
+  b.openSearch();
+  assert.deepEqual(labels(),['Keyboard','Menu','Places','Street','Search']);
+  b.back();b.back();
+  assert.deepEqual(labels(),['Keyboard','Menu','Places']);
+  assert.equal(trail.querySelector('[aria-current="page"]').textContent,'Places');
+  assert.equal(f.root.querySelectorAll('.cb-grid').length,1);
+  assert.equal(f.command('board.back'),f.cap('Escape'));
+  b.close();
+  assert.equal(trail.hidden,true);
+  assert.deepEqual(labels(),[]);
+});
+
+test('keyboard history explains a discarded branch without replaying stale actions or fields',()=>{
+  const f=fixture(),b=f.board,trail=f.panel.querySelector('.cb-history');
+  let calls=0;
+  b.openPage({id:'first',title:'Slot',back:()=>calls++,items:[]});
+  b.openPage({id:'second',title:'Review',items:[]});
+  assert.match(trail.querySelector('.cb-expired').textContent,/Slot closed · no return action/);
+  assert.equal(trail.querySelectorAll('button').length,0);
+  b.back();assert.equal(calls,0);
+  f.reformat();
+  f.context({inputContext:'another cabinet'});
+  assert.match(trail.querySelector('.cb-expired').textContent,/activity changed/);
+  f.active(false);
+  assert.equal(trail.hidden,true);
+  assert.equal(trail.children.length,0);
+  assert.equal(f.memory.size,0);
+});
+
+test('a keyboard-first World menu fits the screen and a saved offscreen bumper still wins',()=>{
+  const first=bumperFixture();
+  first.board.openMenu();
+  assert.equal(parseFloat(first.bar.style.left)+first.bar.offsetWidth/2,first.win.innerWidth/2);
+  const memory=new Map([['backup-strats.desktop-bumper.v1',JSON.stringify({positions:{portrait:[-1,.3]}})]]);
+  const saved=bumperFixture(memory);
+  saved.board.openMenu();
+  assert.equal(parseFloat(saved.bar.style.left),-(saved.win.innerWidth-saved.bar.offsetWidth));
+});
+
+test('the menu strip shows the full held label and restores the live path on cancellation',()=>{
+  const f=fixture(),trail=f.panel.querySelector('.cb-history');
+  let taps=0;
+  f.board.openPage({id:'test',title:'Commands',items:[
+    {id:'test.long',label:'World destinations',code:'KeyT',run:()=>taps++}
+  ]});
+  f.panel.emit('pointerdown',{pointerId:31,button:0,target:f.command('test.long')});
+  assert.equal(trail.dataset.legend,'T · World destinations');
+  f.win.emit('pointercancel',{pointerId:31});
+  assert.equal(trail.dataset.legend,undefined);
+  assert.equal(trail.querySelector('[aria-current="page"]').textContent,'Commands');
+  assert.equal(taps,0);
+});
+
 function bumperFixture(memory=new Map()){
   const f=fixture(memory),{doc,win,root}=f;
   const classes=new Set(),timers=new Map();

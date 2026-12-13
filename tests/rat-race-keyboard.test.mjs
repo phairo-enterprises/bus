@@ -15,7 +15,7 @@ function section(start,end){
 // The default board owns WASD. Unassigned arrows and Right Shift reach the
 // plate's alternate-key handler, including its real hold and release logic.
 function runner(t,groundDash,commandBoard=true){
-  const game=createPlateGame(null,{maps:[jungleRace]}),inputs=[];
+  const game=createPlateGame(null,{maps:[jungleRace]}),inputs=[],touchDemo={active:false};
   t.after(()=>game.destroy());
   const start=game.start({mode:'play',mapId:jungleRace.id,storyFile:{abilities:{groundDash}}});
   assert.equal(start.hasDash,groundDash);
@@ -25,14 +25,28 @@ function runner(t,groundDash,commandBoard=true){
     'keyboard'
   ].join('\n'),{
     game,hubId:'backup-strats',world:{input:(id,down)=>inputs.push([id,down])},
-    integrated:true,commandBoard,touchDeck:{ownsCode:()=>false},panel:{open:false},program:false,
+    integrated:true,commandBoard,touchDemo,touchDeck:{ownsCode:()=>false},panel:{open:false},program:false,
     shellActive:()=>true,controlsBlocked:()=>false,freeFlight:()=>false,
     isHollowSoul:()=>false,reviveActive:()=>false,enterMovementView(){}
   });
   const key=(code,down=true,repeat=false)=>keyboard({code,repeat,preventDefault(){}},down);
   const x=()=>game.getState().actor.x;
-  return {key,inputs,x,step:()=>game.step()};
+  return {key,inputs,x,touchDemo,step:()=>game.step()};
 }
+
+test('Demo cannot drive a parked player with held arrows, WASD or a movement trigger',t=>{
+  const {key,inputs,x,step,touchDemo}=runner(t,true,false);
+  const start=x();
+  touchDemo.active=true;
+  for(const code of ['ArrowLeft','KeyW','KeyA','KeyS','KeyD','ShiftRight']){
+    key(code);key(code,true,true);step();key(code,false);
+  }
+  assert.equal(inputs.length,0);
+  assert.equal(x(),start);
+  touchDemo.active=false;
+  key('ArrowRight');step();key('ArrowRight',false);
+  assert.ok(x()>start);
+});
 
 test('Jungle Cliffside ignores unavailable Right Shift when reversing before the next tick',t=>{
   const {key,inputs,x,step}=runner(t,false);

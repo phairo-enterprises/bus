@@ -4,14 +4,31 @@ html, body { width: 100%; height: 100%; }
 .single-shell #shell-overlay { z-index: 105; pointer-events: none; }
 .single-shell:not(.playing) #immersion-prompt, .single-shell.paused #immersion-prompt {
     z-index: 1;
-    top: 68%;
-    width: max-content;
+    top: 73%;
+    min-width: min(230px, 75vw);
+    padding: 15px 36px;
     max-width: calc(100% - 24px);
-    font-size: clamp(16px, 5.3vw, 24px);
+    color: #d9ffff;
+    border: 2px solid #58f2e9;
+    letter-spacing: .045em;
+    font-weight: bold;
+    font-size: clamp(24px, 6vw, 32px);
     touch-action: manipulation;
     pointer-events: auto;
     opacity: 1;
-    background: #030817c9;
+    background: #050c1ef2;
+    box-shadow: 0 3px 0 #186569;
+}
+.single-shell #immersion-prompt::before {
+    content: "";
+    display: inline-block;
+    margin-right: .65em;
+    border-block: .31em solid transparent;
+    border-left: .48em solid #58f2e9;
+    vertical-align: .035em;
+}
+.single-shell #immersion-prompt:is(:focus-visible,:hover) {
+    background: #0a303c;
 }
 .single-shell #entry-status {
     position: absolute;

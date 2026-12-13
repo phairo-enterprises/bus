@@ -997,7 +997,8 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     trialVisible=trial;exteriorVisible=exteriorOn;mapId=state.mapId;
     const inspecting=Boolean(options.newsroomExpanded);
     if(!inspecting)lensState.setCinematic(!options.scoped && (state.actor.eyeManeuver || options.openingCamera),options.openingCamera);
-    const {view,zoom}=options.newsroomExpanded?{view:'first',zoom:1}:lensState;
+    const {view,zoom}=options.newsroomExpanded?{view:'first',zoom:1}:state.demoCamera??lensState;
+    const sightline=state.demoCamera?.sightline??followHeight.sightline;
     const optic=options.opticalEye;
     const dock=optic?.dock===true;
     const source=optic && !optic.fromLens?optic:state.actor;
@@ -1025,12 +1026,15 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       yaw=eyeHeading(a)+Math.PI;
       pitch=-(a.lookPitch??0);
     }
+    if(state.demoCamera && view!=='director' && !inspecting){
+      yaw=state.demoCamera.yaw;pitch=state.demoCamera.pitch;
+    }
     center.set(a.x,-a.y+31,a.z||0);
     const frameYaw=inspecting?eyeHeading(a)+Math.PI:yaw,framePitch=inspecting?-(a.lookPitch??0):pitch;
     const dist=view==='close'?205:view==='wide'?490:325;
     const followLift=defaultFollowLift(dist,52,zoom,31);
     camera.userData.levelFollowDepth=dist;
-    const levelFollow=!optic && hasFollowHeight(view) && followHeight.sightline!=='elevated';
+    const levelFollow=!optic && hasFollowHeight(view) && sightline!=='elevated';
     const orbitPitch=optic || levelFollow?framePitch:followHeight.orbitPitch(view,zoom,framePitch,dist,followLift);
     const cp=Math.cos(orbitPitch), sy=Math.sin(frameYaw), cy=Math.cos(frameYaw);
     const tracking=!optic && view==='director';
@@ -1065,7 +1069,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       if(view==='director')zoomAbout(camera,center,shot.adjustable?zoom:1);
       else if(hasFollowHeight(view)){
         const frame=!inspecting && !options.program?{zoom,arm:dist,advance:0,lift:center.y-zoomAnchor.y,
-          neutralPitch:levelFollow?0:followHeight.orbitPitch(view,zoom,0,dist,followLift),sightline:followHeight.sightline}:null;
+          neutralPitch:levelFollow?0:followHeight.orbitPitch(view,zoom,0,dist,followLift),sightline}:null;
         if(frame && zoom<.25)stabilizeFollowFrame(camera,zoomAnchor,{...frame,zoom:1});
         if(frame?.sightline==='shoulder' && zoom<=1)shoulderZoomPivot(camera,zoomAnchor);
         else if(zoom>1 || levelFollow)zoomAnchor.y=avatarCrownHeight-a.y;
@@ -1078,9 +1082,9 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       applyNearEndpoint(camera,zoom,followHeight.nearEndpoint,state.equipment?.barrel);
     if(smooth && !courseCamera.framing)applyCameraFraction(camera,source,a,view,tracking);
     const closeRail=!optic && options.drawMap && zoom>secondViewZoom && (view==='first' || hasFollowHeight(view))?
-      {arm:dist,advance:0,lift:followHeight.sightline==='elevated'?31:16,
-        neutralPitch:followHeight.sightline==='elevated'?followHeight.orbitPitch('follow',secondViewZoom,0,dist,31):0,
-        sightline:followHeight.sightline}:null;
+      {arm:dist,advance:0,lift:sightline==='elevated'?31:16,
+        neutralPitch:sightline==='elevated'?followHeight.orbitPitch('follow',secondViewZoom,0,dist,31):0,
+        sightline}:null;
     setSecondViewEye(camera,zoomAnchor,closeRail,followHeight.nearEndpoint,state.equipment?.barrel);
     const opticalEye=optic || (!inspecting && atAvatarEye(view,zoom))?camera.position:null;
     if(optic && !optic.fromLens)volume.update(a,state.map,null,Math.asin(optic.lookY));

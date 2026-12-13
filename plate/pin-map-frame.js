@@ -49,14 +49,15 @@ export function createPinMapFrame(T){
     const unpinned=display?.compact && !pins.some(pin=>pin.enabled!==false);
     // The ordinary local point light covers the courtyard and the next aisle.
     // Placed pins retain their chosen reach, direction and sight blockers.
-    const localReach=unpinned?Math.min(pinReachLimit(map),4*PIN_REACH_DEFAULT):undefined;
+    const multiplier=Number.isInteger(display?.pointScale)?Math.max(3,Math.min(5,display.pointScale)):4;
+    const localReach=unpinned?Math.min(pinReachLimit(map),multiplier*PIN_REACH_DEFAULT):undefined;
     const extent=display?.compact?16:18;
     const own=display && portrait(localPortraitId,{...local.position,hw:extent,hh:extent,character:true,color:display.actorColor,opacity:1});
     const ownBounds=own && new T.Box3().setFromPoints(own.vertices);
     const support=[map.space?.terrainRevision,map.space?.plates,map.space?.housingPlates,map.space?.movingPlates,
       map.room?.signature,map.room?.floorMesh,map.room?.floor,map.room?.width,map.room?.depth];
     const source=[map,...support,
-      local.position.x,local.position.y,local.position.z,pins,own,unpinned];
+      local.position.x,local.position.y,local.position.z,pins,own,unpinned,localReach];
     function read(box,planes){
       if(queryByBox.has(box))return queryByBox.get(box);
       const key=keyOf(box,planes);
