@@ -7,7 +7,8 @@ const source=readFileSync(new URL('../plate/plate-ui.js',import.meta.url),'utf8'
 const begin=source.indexOf('const film='), end=source.indexOf('const dockChanged=',begin);
 assert.ok(begin>0 && end>begin);
 const draw=runInNewContext(`({renderer,root,panel,commandsBlocked,lessonOpen,scoped,program,hollow,
-    openingCamera,state,newsroom,extraViewVisible,ObservationMap})=>{
+    openingCamera,state,newsroom,extraViewVisible,ObservationMap,observationMap})=>{
+  const regularCourt=!program && state.mapId==='backup-strats' && state.mode==='play';
   const obscured=panel.open || commandsBlocked;
   const mapAvailable=!program && !hollow.visible && state.mode==='play';
   let lastPinSample=100,loadoutRepaint=false;
@@ -17,7 +18,8 @@ const draw=runInNewContext(`({renderer,root,panel,commandsBlocked,lessonOpen,sco
 
 function fixture(){
   const c={root:{dataset:{}},panel:{open:false},commandsBlocked:true,lessonOpen:false,scoped:false,
-    program:false,hollow:{visible:false},openingCamera:true,state:{mode:'demo'},newsroom:{expanded:false},
+    program:false,hollow:{visible:false},openingCamera:true,state:{mode:'demo',mapId:'backup-strats',actor:{}},newsroom:{expanded:false},
+    observationMap:{parentElement:{hasAttribute:()=>false}},
     extraViewVisible:true,renderer:{viewState:()=>({view:'director'})},
     ObservationMap:{mode:'second',size:'small',layers:[{normal:1,hologram:.74}],layer:{normal:1,hologram:.32}}};
   return c;
@@ -40,7 +42,7 @@ test('the opening keyboard blocks input without removing the full-window directo
   }
   c.state.mode='play';
   c.openingCamera=false;
-  c.renderer.viewState=()=>({view:'follow'});
+  c.renderer.viewState=()=>({view:'follow',zoom:1,sightline:'elevated',cameraHeight:0});
   const start=draw(c);
   assert.equal(start.showMap,false);
   assert.equal(start.lastPinSample,null);
@@ -48,8 +50,10 @@ test('the opening keyboard blocks input without removing the full-window directo
   assert.equal(c.root.dataset.cinematicProjection,'false');
   c.commandsBlocked=false;
   assert.equal(draw(c).showMap,false);
+  assert.equal(c.root.dataset.dockInside,undefined);
   c.ObservationMap.size='small';c.extraViewVisible=true;
   assert.equal(draw(c).layout,'second');
+  assert.equal(c.root.dataset.dockInside,'true');
   c.commandsBlocked=true;
   assert.equal(draw(c).showMap,false);
 });
