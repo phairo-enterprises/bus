@@ -1,0 +1,80 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {createPlateGame} from '../plate/plate-runtime.js';
+import {sharedJungleWorld} from '../plate/shared-jungle-world.js';
+import {createWorldPlay} from '../plate/world-play.js';
+import {createWorldDemo} from '../plate/world-demo.js';
+import {jungleBotKey} from '../plate/attract-bot-state.js';
+import {jungleKey} from '../plate/jungle-device.js';
+import {crossSection} from '../plate/survey-support.js';
+
+const oldBot='max.local-demo.attract.v1';
+function local(){
+  const disk=new Map([[oldBot,'preserved bot'],[jungleKey,'preserved ticket']]);
+  return {disk,localStorage:{getItem:k=>disk.get(k)??null,setItem:(k,v)=>disk.set(k,v)},performance,clearTimeout};
+}
+function session(t,browser,connected){
+  let world;
+  const game=createPlateGame(null,{sharedJungleGround:sharedJungleWorld,externalDriver:m=>world?.drives(m)});
+  t.after(()=>game.destroy());
+  game.start({mode:'play'});
+  if(connected)assert.ok(game.setRatRaceActive(true));
+  world=createWorldPlay(game,()=>null,()=>{},browser);
+  return {game,world,state:game.getState()};
+}
+const point=b=>[b.x,b.y,b.z,b.vx,b.vy,b.vz,b.grounded];
+for(const connected of [true,false])test('T descent, Spiral and Rat Race viewing stop · '+(connected?'Runner':'Gravy'),t=>{
+  const browser=local(),{state}=session(t,browser,connected);
+  const demo=createWorldDemo(browser);
+  demo.start(state);
+  const spiral=state.map.worldLayout.places.find(p=>p.id==='spiral');
+  const rat=state.map.devices.find(d=>d.id==='subgame-2');
+  const watch={x:rat.x+90*rat.normalX,z:rat.z+90*rat.normalZ};
+  const goals=[spiral,watch,spiral,{x:390,z:116}];
+  let prior=state.actor,first=0,arrivals=0,stopped=0;
+  for(let tick=1;tick<=9200 && arrivals<goals.length;tick++){
+    const b=demo.view({...state,tick:state.tick+tick}).actor;
+    assert.ok(Math.hypot(b.x-prior.x,b.z-prior.z)<10 && Math.abs(b.y-prior.y)<36,'continuous native movement at '+tick);
+    if(!first && b.grounded && b.y===spiral.y)first=tick;
+    if(!first){
+      const hits=crossSection(state.map.space,b.x,b.z);
+      assert.ok(!hits.some(h=>h.top<b.y && h.bottom>b.y-32),'body clearance at '+tick);
+    }
+    const goal=goals[arrivals];
+    if(b.grounded && b.y===spiral.y && Math.hypot(b.x-goal.x,b.z-goal.z)<12)arrivals++;
+    if(arrivals===2 && !b.vx && !b.vz && Math.hypot(b.x-watch.x,b.z-watch.z)<12)stopped++;
+    prior=b;
+  }
+  assert.equal(first,connected?1982:2401);
+  assert.equal(arrivals,4);
+  assert.ok(stopped>=60);
+  assert.equal(browser.disk.get(oldBot),'preserved bot');
+  assert.equal(browser.disk.get(jungleKey),'preserved ticket');
+  assert.equal(JSON.parse(browser.disk.get(jungleBotKey)).course,state.map.sharedJungle.raceRecordId);
+});
+test('an interrupted Demo resumes midjump and takeover keeps the observed position',t=>{
+  const browser=local(),a=session(t,browser,true);
+  const watch=(s,n)=>{s.game.step(n);return s.world.view(s.game.getState());};
+  a.world.beginDemo();
+  for(let i=0;i<10;i++)watch(a,100);
+  const airborne=watch(a,15);
+  assert.equal(airborne.demoSource,'bot');
+  assert.equal(airborne.actor.grounded,false);
+  a.world.takeOver();
+  const position=b=>point(b).slice(0,3);
+  assert.deepEqual(position(a.game.getState().actor),position(airborne.actor));
+  const b=session(t,browser,true);
+  b.world.beginDemo();
+  const resumed=watch(b,0);
+  assert.deepEqual(point(resumed.actor),point(airborne.actor));
+  const reference=createWorldDemo(local());
+  reference.start(a.state);
+  for(let i=1;i<=10;i++)reference.view({...a.state,tick:a.state.tick+i*100});
+  reference.view({...a.state,tick:a.state.tick+1015});
+  for(let i=1;i<=12;i++){
+    const expected=reference.view({...a.state,tick:a.state.tick+1015+i*100});
+    assert.deepEqual(point(watch(b,100).actor),point(expected.actor));
+  }
+  assert.equal(browser.disk.get(oldBot),'preserved bot');
+  assert.equal(browser.disk.get(jungleKey),'preserved ticket');
+});

@@ -4,6 +4,7 @@ import {readAttractBot,writeAttractBot} from './attract-bot-state.js';
 import {createResidentNavigation,residentPathBlocked} from './resident-navigation.js';
 import {WORLD_PLACES,plateToWorld} from './world-landmarks.js?v=void-20261202-1';
 import {createDemoAscent,leaveBasinShelf} from './demo-ascent.js';
+import {jungleTour} from './jungle-tour.js';
 import {restaurantCounter,restaurantServicePoint} from './restaurant-sections.js';
 import {nookMouthAt} from './nook-ride.js';
 import {plateFloorAt,plateFloorAtFixed,platesAtFixed} from './tectonic-plates.js?v=void-20261202-1';
@@ -24,7 +25,7 @@ function makeBot(state,browser,local,canWrite) {
   body.grounded=current.grounded;
   // Use the plate's actual radius and safe aisle, including the amber road
   // from the arcade to Rat Race when the landscape is present.
-  let targets=[];
+  let targets=[],tour;
   if(map.space) {
     const {minZ,maxZ,radius}=map.space;
     const bound=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
@@ -37,7 +38,8 @@ function makeBot(state,browser,local,canWrite) {
       ...aisles.map(d=>[d.x+90*d.normalX,d.z+90*d.normalZ,'backup-strats'])]:
       map.worldActivity==='course'?PROOF_COURSE.gates.map(g=>{const p=proofPosition(g.x,g.z);return [p.x,p.z];}):
       [[midX,midZ+48],[midX+80,midZ],[midX,midZ-48],[midX-80,midZ]];
-    targets=route.map(([x,z,plate])=>[bound(x,radius+3,maxX/scale-radius-3),bound(z,minZ+radius+3,maxZ-radius-3),plate]);
+    if(map.worldFoundation && map.id==='backup-strats' && map.sharedJungle)tour=jungleTour(map,aisles);
+    targets=tour?.targets??route.map(([x,z,plate])=>[bound(x,radius+3,maxX/scale-radius-3),bound(z,minZ+radius+3,maxZ-radius-3),plate]);
   }
   const localRun=local();
   const court=map.id==='backup-strats' && map.space?.plates;
@@ -134,7 +136,7 @@ function makeBot(state,browser,local,canWrite) {
     return next;
   }
   let ownedLastTurn=canWrite();
-  let index=0, blocked=0, elapsedTicks=0, nextTick=state.tick, dirty=false;
+  let index=tour?.start(body)??0, blocked=0, elapsedTicks=0, nextTick=state.tick, dirty=false;
   function restore(){
     if(!localRun || !local())return;
     const saved=readAttractBot(browser,map,plans,targets.length);
@@ -148,6 +150,17 @@ function makeBot(state,browser,local,canWrite) {
     dirty=false;
   }
   function tourInput(x,z){
+    if(tour){
+      if(!body.grounded && body.tourJump)return {left:body.lookX<0,right:body.lookX>0,forward:body.lookZ<0,backward:body.lookZ>0};
+      const next=tour.advance(body,index,blocked,elapsedTicks);
+      if(next===null)return {};
+      if(next!==index){index=next;blocked=0;}
+      const goal=tour.turns[index];
+      const p=goal.direct || tour.onBoard(body)?goal:approach(x,z,index);
+      if(!p)return {};
+      // Runner has a native ground jump independent of the story pickups.
+      return steerBot(map,body,p,blocked,plan,plan.id==='runner'?{groundJump:true}:abilities);
+    }
     const exit=leaveCounter(x,z);
     if(exit)return exit;
     const uphill=ascend(body,x,z,blocked,plan.leap && abilities?.groundJump);
@@ -192,10 +205,14 @@ function makeBot(state,browser,local,canWrite) {
       const edge=map.platforms.some(([left,top,w])=>body.y===top*scale && x>=left && x<=left+w && x+34>=left+w);
       input={right:true,jump:body.grounded && edge};
     }
-    blocked=stepBot(body,input,plan,map,maxX,abilities,nextTick++,blocked);
+    // Match the Runner step contract in plate-runtime. Passing a story
+    // ability object here would disable the ordinary Runner jump.
+    const skills=tour && plan.id==='runner'?Boolean(abilities?.groundDash || abilities?.airDash):abilities;
+    blocked=stepBot(body,input,plan,map,maxX,skills,nextTick++,blocked);
     elapsedTicks++;dirty=true;
     if(lostBelowCourt() || (!map.space && (body.x>=maxX || blocked>PLATE_HZ*2))) {
       body=spawnPlateBody(...map.spawn,map);blocked=0;
+      if(tour)index=tour.start(body);
     }
     if(index!==previousIndex || elapsedTicks%PLATE_HZ===0)checkpoint();
   }
