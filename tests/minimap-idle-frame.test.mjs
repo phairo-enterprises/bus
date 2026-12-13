@@ -384,7 +384,7 @@ test('a restored minimap paints current peers even when the new selector repeats
 });
 
 test('the first regular title handoff measures the same full scene as the settled dock',()=>{
-  function open(w,h,{view='follow',sightline='elevated',placed=false,measured,direct=false}={}){
+  function open(w,h,{view='follow',sightline='elevated',placed=false,measured,direct=false,hidden=false,menu=false}={}){
     const {runtime:r,renderer,lens,frame,mapCanvas}=displayFixture();
     const scene=r.game.getState(),dock=mapCanvas.parentElement,root=r.root;
     Object.assign(root,{clientWidth:w,clientHeight:h,getBoundingClientRect:()=>({width:w,height:h,bottom:h})});
@@ -409,10 +409,15 @@ test('the first regular title handoff measures the same full scene as the settle
     const seen=[];
     renderer.draw=(_state,options)=>{
       const before=height();
-      options.drawMap();
+      options.drawMap?.();
       seen.push([before,height(),band]);
     };
-    if(!direct){scene.mode='demo';frame(0);}
+    if(hidden || menu){
+      r.extraViewVisible=!hidden;r.panel.open=menu;frame(0);
+      assert.equal(root.dataset.viewLayout,'cinematic');
+      assert.equal(root.dataset.dockInside,undefined);
+      r.extraViewVisible=true;r.panel.open=false;
+    }else if(!direct){scene.mode='demo';frame(0);}
     scene.mode='play';frame(16);frame(240);
     return seen;
   }
@@ -420,6 +425,8 @@ test('the first regular title handoff measures the same full scene as the settle
     const rows=open(w,h);
     assert.deepEqual(rows,[[h,h,''],[h,h,Math.floor(h/4)+'px'],[h,h,Math.floor(h/4)+'px']]);
     assert.deepEqual(open(w,h,{direct:true}),rows.slice(1),'Initiate Immersion can enter play without a demo frame');
+    assert.deepEqual(open(w,h,{hidden:true}),rows,'an initially hidden pane measures on first display');
+    assert.deepEqual(open(w,h,{menu:true}),rows,'closing an opening menu uses the same first measurement');
   }
   for(const saved of [{view:'first'},{sightline:'level'},{placed:true},{measured:'false'}]){
     assert.equal(open(411,849,saved)[1][0],761,'an existing layout or different lens retains the current measurement path');

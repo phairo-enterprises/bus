@@ -4492,10 +4492,8 @@ function frame(time) {
     // Preserve the full title viewport for the first ordinary follow sample.
     // Both renderers read the scene aspect before drawMap measures the rear deck.
     // A saved box or an already measured dock keeps the existing sizing path.
-    const priorLayout=root.dataset.viewLayout;
-    if(layout==='second' && (priorLayout===undefined || priorLayout==='projection') &&
-        root.dataset.dockInside===undefined && regularCourt && !scoped && normal>0 &&
-        !state.actor.lookPitch && !state.actor.lookRoll){
+    if(layout==='second' && root.dataset.dockInside===undefined && regularCourt &&
+        !scoped && normal>0 && !state.actor.lookPitch && !state.actor.lookRoll){
       const {view,zoom,sightline,cameraHeight}=renderer.viewState(),dock=observationMap.parentElement;
       if(view==='follow' && zoom===1 && sightline==='elevated' && cameraHeight===0 &&
           !dock.hasAttribute('data-loadout-placed') && !dock.hasAttribute('data-loadout-height')){
