@@ -1,7 +1,7 @@
 import {PLATE_SCALE as scale,restsOnSurface,wireSlopeContact} from './plate-movement.js';
 import {unitsPerMetre} from './community-geometry.js';
 import {plateToWorld} from './world-coordinates.js';
-import {solidsInBounds} from './tectonic-plates.js';
+import {solidsInBounds,plateContains,boardEdges} from './tectonic-plates.js';
 import {crossSection} from './survey-support.js';
 
 const pitch=unitsPerMetre/1000;
@@ -43,12 +43,18 @@ export function registeredSaveContact(map,pose,wire){
   const {space}=map,reach=space.radius+pitch/2;
   const bounds=[pose.x-reach,pose.x+reach,pose.z-reach,pose.z+reach];
   const nearby=[...solidsInBounds(map,...bounds,ground.roundSolids)];
-  const owners=new Set(nearby.map(f=>f.owner));
   const [low,high]=range(pose,wire,'y');
   const [lx,hx]=range(pose,wire,'x'),[lz,hz]=range(pose,wire,'z');
   if(low>high||lx>hx||lz>hz)return;
   const cx=Math.round(pose.x*scale),cy=Math.round(pose.y*scale),cz=Math.round(pose.z*scale);
-  if(!nearby.some(f=>f.top*scale<high+1&&f.bottom*scale>=low))return;
+  // Horizontal survey boxes use the native centre test, including turned rims.
+  const boards=new Map();
+  for(const p of ground.plates){
+    if(p.maxX*scale<lx||p.minX*scale>hx||p.maxZ*scale<lz||p.minZ*scale>hz)continue;
+    if((p.floor+p.thickness+height)*scale>low&&p.floor*scale<=high)boards.set(p.id,p);
+  }
+  if(!boards.size&&!nearby.some(f=>f.top*scale<high+1&&f.bottom*scale>=low))return;
+  const owners=new Set([...boards.keys(),...nearby.map(f=>f.owner)]);
 
   const old=wireSlopeContact(map,pose,pitch)??{x:cx,y:cy,z:cz};
   const clear=(face,y)=>face.top>=y||face.bottom<=y-height;
@@ -68,6 +74,18 @@ export function registeredSaveContact(map,pose,wire){
       if(restsOnSurface(map,{x:x*scale,y:y*scale,z:z*scale}))return {x,y,z};
     }
   }
+  function boardFloor(x0,x1,z0,z1){
+    for(const p of boards.values()){
+      if(p.floor*scale<low||p.minZ*scale>z1||p.maxZ*scale<z0)continue;
+      const from=Math.max(x0,p.minX*scale),to=Math.min(x1,p.maxX*scale);
+      if(!p.corners&&from<=to)return true;
+      for(let x=from;x<=to;x++){
+        const span=boardEdges(p,x,'Z',scale);
+        if(span&&span[0]<=z1&&span[1]>=z0)return true;
+      }
+    }
+    return false;
+  }
   // Bound a region of centres by two square footprints. A box through the
   // shared inner footprint blocks every centre. A floor outside the outer
   // footprint cannot support any centre. Only exact lattice contacts count.
@@ -77,10 +95,12 @@ export function registeredSaveContact(map,pose,wire){
     if(d){
       const core=section(space,owners,x/scale,z/scale,space.radius-d);
       for(const f of core.measured.values()){
-        if(f.top*scale<low&&(f.bottom+height)*scale>high)return;
+        if(f.top*scale>=low||(f.bottom+height)*scale<=high)continue;
+        const p=boards.get(f.id);
+        if(!p||[x0,x1].every(a=>[z0,z1].every(b=>plateContains(p,a,b,scale))))return;
       }
       const outer=section(space,owners,x/scale,z/scale,space.radius+d);
-      if(![...outer.measured.values()].some(f=>f.top*scale<=high&&f.bottom*scale>=low))return;
+      if(!boardFloor(x0,x1,z0,z1)&&![...outer.measured.values()].some(f=>f.top*scale<=high&&f.bottom*scale>=low))return;
     }
     const hit=candidate(x/scale,z/scale);
     if(hit||!d)return hit;

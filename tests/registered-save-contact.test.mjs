@@ -27,7 +27,7 @@ function supported(game,id){
   assert.deepEqual(faces.filter(f=>f.top<a.y&&f.bottom>a.y-32),[]);
 }
 
-// Fixed feet from free World controls. The plank is a separate edge fixture.
+// Fixed feet from free World controls, plus measured plank and truss edges.
 // Exercise the ordinary millimetre file without relying on recorded motion.
 const samples=[
   ['T diagonal', [2072576,-1376493,-27169781],'s9-tee-01-005'],
@@ -36,7 +36,8 @@ const samples=[
   ['crossing', [14826487,30763769,-22432569],'s9-wrap-04-013'],
   ['T edge', [2070523,-1318009,-26818842],'s9-tee-01-005'],
   ['basin', [-1680788,106678,-12166228],'s9-basin-05-004'],
-  ['plank', [-92160,301365,-20088149],'s9-plank-01-001']
+  ['plank', [-92160,301365,-20088149],'s9-plank-01-001'],
+  ['flat truss', [49102336,-30552064,69524992],'s9-truss-07-101']
 ];
 for(const [name,[x,y,z],support] of samples){
   test('grounded World save keeps clear feet in the same millimetre at the '+name,t=>{
