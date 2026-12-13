@@ -281,7 +281,7 @@ export function localJungleSession(game,available,notify,onResult,house,sceneTic
     get blocked(){return blocked;},
     // A confirmed World write is a recovery point for a previously refused
     // race record. Never infer a result from an imported or older scene.
-    afterPlayerSave(){if(lastWriteError)persist();},
+    afterPlayerSave(){if(lastWriteError || device?.pendingResult)persist();},
     beforeLeave(){
       if(!held && ['reserved','racing'].includes(ticket?.phase))persist(true);
     },

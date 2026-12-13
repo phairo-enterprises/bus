@@ -1,16 +1,30 @@
 // This local record is separate from the World position. Opening the stage
 // must never overwrite an older parked scene or reissue a paid starter.
 export const jungleKey='max.local-demo.jungle.v1';
+// Retain the original receipt address for existing device and portable
+// saves. Only one issued ticket can have a pending result at a time.
 export const peaksReceiptKey='max.local-demo.peaks-result.v1';
 
 function sameEntry(before,after){
   const origin=before?.schedule,result=after?.schedule;
   const a=origin?.ticket,b=result?.ticket;
-  return a?.kind==='advance' && ['admitted','reserved'].includes(a.phase) &&
-    b?.kind===a.kind && b.id===a.id && b.source===a.source && b.destination===a.destination &&
-    b.phase==='finished' && b.full===true && !after.scene && before.version===1 && after.version===1 &&
-    a.id===origin.issued && result.issued===a.id && result.claims===origin.claims && result.globs===0 &&
-    result.banked===origin.banked+origin.globs;
+  if(!a || !b || before.version!==1 || after.version!==1 || after.scene || b.remaining!==0 ||
+     a.id!==origin.issued || result.issued!==a.id || b.kind!==a.kind || b.id!==a.id ||
+     b.source!==a.source || b.destination!==a.destination)return false;
+  if(a.kind==='advance')return ['admitted','reserved'].includes(a.phase) &&
+    b.phase==='finished' && b.full===true && result.claims===origin.claims &&
+    result.globs===0 && result.banked===origin.banked+origin.globs;
+  // A registration can still be the last durable frame when both the
+  // signal and the finish writes failed. Preserve the issued seat and
+  // payment, including the defender fixed at the original reservation.
+  if(a.kind!=='race' || !['reserved','racing'].includes(a.phase) ||
+     ['number','owner','free','defender','absent'].some(key=>a[key]!==b[key]) ||
+     result.banked!==origin.banked || JSON.stringify(result.peaks)!==JSON.stringify(origin.peaks))return false;
+  if(b.phase==='forfeit')return a.phase==='reserved' && result.claims===origin.claims &&
+    result.globs===origin.globs && result.winner===origin.winner;
+  return b.phase==='finished' && b.full===true && (result.winner===b.owner)===(b.place===1) &&
+    Number.isSafeInteger(b.coins) && b.coins>=0 && Number.isSafeInteger(b.extra) && b.extra>=0 &&
+    result.globs===origin.globs+b.coins+b.extra && result.claims===origin.claims+(b.place===1?1:0);
 }
 
 export function jungleDevice(storage){
@@ -26,7 +40,7 @@ export function jungleDevice(storage){
     receipt=JSON.parse(pending);
     if(receipt?.version!==1 || !prior || (receipt.before!==prior && receipt.after!==prior) ||
         !sameEntry(JSON.parse(receipt.before),JSON.parse(receipt.after)))
-      throw Error('The saved Peaks result does not match the device ticket.');
+      throw Error('The saved race result does not match the device ticket.');
     saved=JSON.parse(receipt.after);
   }
   function current(){
@@ -57,7 +71,7 @@ export function jungleDevice(storage){
     if(text===prior)return;
     try{store(jungleKey,text);}
     catch(error){
-      // Only a completed paid visit can close a previously issued entry.
+      // Only the terminal outcome can close a previously issued entry.
       // A denied reservation must never fall back to another payment path.
       current();
       if(!prior || !sameEntry(JSON.parse(prior),next))throw error;
@@ -70,5 +84,5 @@ export function jungleDevice(storage){
     }
     prior=text;
   }
-  return {saved,write,current};
+  return {saved,write,current,get pendingResult(){return Boolean(receipt);}};
 }
