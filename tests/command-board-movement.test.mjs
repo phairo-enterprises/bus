@@ -1138,6 +1138,95 @@ test('Q-Star command search resumes the covered page once on Back or a result',(
   }
 });
 
+// Use the menu's actual DOM, command dispatcher and HUD clock. A live
+// countdown must not open a new page on every animation frame.
+function ticketBoard(kind,modal=false){
+  const f=fixture(),panelBody=f.doc.createElement('div'),title=f.doc.createElement('h2');
+  const ui=readFileSync(new URL('../plate/plate-ui.js',import.meta.url),'utf8');
+  const section=(a,b)=>ui.slice(ui.indexOf(a),ui.indexOf(b,ui.indexOf(a)+1));
+  const ticket={id:4,number:1,phase:'reserved',kind};
+  const state={map:{worldFoundation:true},mapId:'backup-strats',mode:'play',ratRaceActive:true};
+  const jungle={active:()=>true,ticket,countdown:30,status:{ticket,globs:0,banked:0,claims:0}};
+  const calls=[],notices=[],toast=f.doc.createElement('span');
+  toast.classList.remove=()=>{};
+  const create=f.doc.createElement;
+  f.doc.createElement=tag=>{
+    const n=create(tag);n.click=()=>n.emit('click');return n;
+  };
+  panelBody.contains=node=>panelBody.querySelectorAll('button').includes(node);
+  const env={panelBody,document:f.doc,touchDeck:modal?null:f.board,panel:{open:modal},
+    game:{getState:()=>state},world:{jungle},hubId:state.mapId,currentDialog:'jungle-tickets',
+    openWorld:()=>calls.push('world'),closeDialog:()=>calls.push('play'),$:id=>id==='toast'?toast:title,
+    integrated:!modal,commandBoard:!modal,statusVisible:true,toast:text=>{notices.push(text);toast.textContent=text;}};
+  const tick=runInNewContext([
+    section('const tex =','function makeSelect('),section('const labelOf =','function focusDialogCommand('),
+    section('function showDialogKeys(', 'let drivingSession='),section('function canBookJungle(', 'function openLinkPlates('),
+    section("let announcedStart='';",'function updateRaceLine('),
+    `buildJungleTickets((id,name,...nodes)=>{
+       panelBody.replaceChildren(...nodes);$('panel-title').textContent=name;
+       if(commandBoard)showDialogKeys(id,name);
+     });
+     state=>{`,section('  const ticket=ticketStatus(state);','  updateRaceLine(state,'),'}'
+  ].join('\n'),env);
+  return {...f,calls,env,notices,jungle,ticket,state,tick:()=>tick(state),panelBody,
+    description:()=>f.panel.getAttribute('aria-description')};
+}
+
+test('the active ticket description changes once a second without canceling a held Back key',()=>{
+  const f=ticketBoard('spectator'),target=f.cap('KeyL');
+  assert.match(f.description(),/Peaks · Spectator · Go in 30 s$/);
+  let descriptions=0;
+  const write=f.panel.setAttribute.bind(f.panel);
+  f.panel.setAttribute=(name,value)=>{if(name==='aria-description')descriptions++;write(name,value);};
+  f.panel.emit('pointerdown',{target,pointerId:9});
+  for(let i=0;i<120;i++)f.tick();
+  assert.equal(descriptions,0);
+  f.jungle.countdown=29;f.tick();f.tick();
+  assert.equal(descriptions,1);
+  assert.match(f.description(),/Peaks · Spectator · Go in 29 s$/);
+  f.doc.hit=target;f.win.emit('pointerup',{pointerId:9});
+  assert.deepEqual(f.calls,['play']);
+  assert.equal(f.notices.length,2);
+});
+
+test('an open ticket page drops expired time on a missed start, successful start and Peaks admission',()=>{
+  for(const event of ['forfeit','racing','spectator','advance']){
+    const peaks=['spectator','advance'].includes(event);
+    const f=ticketBoard(peaks?event:'race');
+    f.env.statusVisible=false;f.jungle.countdown=1;f.tick();
+    assert.match(f.description(),/Go in 1 s$/);
+    f.jungle.countdown=null;f.ticket.phase=peaks?'admitted':event;
+    if(peaks){f.state.mapId='rat-002';f.state.map={};f.jungle.watching=event==='spectator';}
+    f.tick();f.tick();
+    assert.doesNotMatch(f.description(),/Go in /);
+    assert.deepEqual(f.notices,[]);
+    if(event==='forfeit'){
+      assert.match(f.description(),/Ticket forfeited$/);
+      assert.match(f.cap('KeyU').getAttribute('aria-label'),/Free ticket/);
+    }else{
+      assert.equal(f.cap('KeyU').dataset.command,undefined);
+      if(event==='racing')assert.match(f.description(),/Level One · Racing$/);
+      if(event==='spectator')assert.match(f.description(),/Level Two · Spectator$/);
+    }
+  }
+});
+
+test('ticket refresh preserves modal focus and leaves other keyboard pages alone',()=>{
+  const f=ticketBoard('race',true),selector='[data-ticket-key="KeyP"]';
+  const active=f.panelBody.querySelector(selector);active.focus();
+  f.jungle.countdown=1;f.tick();
+  assert.equal(f.doc.activeElement,active);
+  assert.match(f.panelBody.querySelector('.ticket-clock').textContent,/1 s$/);
+  f.jungle.countdown=null;f.ticket.phase='forfeit';f.tick();
+  assert.equal(f.doc.activeElement,f.panelBody.querySelector(selector));
+  assert.notEqual(f.doc.activeElement,active);
+  const g=ticketBoard('race');
+  g.board.openPage({id:'other',title:'Other',description:'Unrelated',items:[]});
+  g.jungle.countdown=1;g.tick();
+  assert.equal(g.description(),'Unrelated');
+  assert.equal(g.board.pageId,'other');
+});
+
 test('Q-Star command refresh keeps only a continuous press on the same live target',()=>{
   for(const change of ['stable','moved','new owner','retargeted','canceled']){
     const f=fixture(),calls=[];

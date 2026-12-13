@@ -789,6 +789,7 @@ function showDialogKeys(id, title) {
     }
     const description = descriptions.join(' ');
     touchDeck.openPage({id:pageId, title, items, description,
+      refreshKey:id==='jungle-tickets'?world.jungle.ticket?.id:undefined,
         back:id==='graphics'?openCameraViews:['camera','minimap','screens','cabinet','instruments'].includes(id) ? openMenu : closeDialog});
   }
   render();
@@ -1689,6 +1690,7 @@ function buildJungleTickets(present){
   if(holder)notes.push('Jungle Skybox · '+holder+(winner?' · Winner '+winner:''));
   if(peaks)notes.push('Peaks · Winner '+peaks.winner);
   const current=ticketLine(ticket);
+  const clock=ticket?.phase==='reserved' && !jungle.pendingResume?notes.length:-1;
   if(current && !jungle.pendingResume)notes.push(current);
   const choices=[];
   let pending=false;
@@ -1730,7 +1732,27 @@ function buildJungleTickets(present){
   const back=button('Back to World destinations',openWorld),play=button('Back to play',closeDialog);
   back.dataset.ticketKey='KeyP';play.dataset.ticketKey='KeyL';
   choices.push(back,play);
-  present('jungle-tickets','Race tickets',...notes.map(note=>tex('p',note)),list(...choices));
+  present('jungle-tickets','Race tickets',...notes.map((note,i)=>tex('p',note,i===clock?'ticket-clock':'')),list(...choices));
+}
+function refreshTicketPage(state,line){
+  const keys=touchDeck?.pageId==='plate-jungle-tickets';
+  if(!keys && !panel.open)return;
+  const note=panelBody.querySelector('.ticket-clock');
+  if(!note)return;
+  // A missed start enables a new entry. Rebuild the available commands
+  // at the signal, without opening a new dialog or clearing held inputs.
+  if(world.jungle.countdown==null && canBookJungle(state)){
+    const focus=panel.open && panelBody.contains(document.activeElement) && document.activeElement.dataset.ticketKey;
+    buildJungleTickets((id,title,...children)=>{
+      panelBody.replaceChildren(...children);
+      if(keys)showDialogKeys(id,title);
+      if(focus)panelBody.querySelector('[data-ticket-key="'+focus+'"]')?.focus();
+    });
+    return;
+  }
+  if(note.textContent===line)return;
+  note.textContent=line;
+  if(keys)showDialogKeys('jungle-tickets',$('panel-title').textContent);
 }
 function openLinkPlates(selectedId) {
   if (!world.canEditPlaces()) {closeDialog();openWorld();return;}
@@ -3437,7 +3459,9 @@ function updateHud(state) {
   drawTurnControls(turn,state);
   if (currentDialog==='link-plates') refreshLinkOptions?.();
   const hub = state.mapId === hubId, demo = state.mode === 'demo', title = demo && hub && !world.watching;
-  updateRaceLine(state,hub && !state.ratRaceActive,ticketStatus(state),world.jungle?.peaksStart!=null);
+  const ticket=ticketStatus(state);
+  if(currentDialog==='jungle-tickets')refreshTicketPage(state,ticket);
+  updateRaceLine(state,hub && !state.ratRaceActive,ticket,world.jungle?.peaksStart!=null);
   // Rebuild controls on a visible state transition. Physics can tick 120 times a second.
   if (state.warpSequence !== lastWarpSequence) {
     lastWarpSequence = state.warpSequence;
