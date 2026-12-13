@@ -206,3 +206,23 @@ test('the verified replacement carries only one in-flight Play across the exact 
     assert.equal(prompt(),undefined);
   }
 });
+
+test('an uncontrolled hard refresh reloads after replacing the active worker and preserves one pending Play',async()=>{
+  const location=new URL('https://example.org/?play=online#max-desktop=2160');
+  const previous={scriptURL:location.origin+'/map-stream-worker.js?release='+'b'.repeat(64)};
+  const next={scriptURL:location.origin+'/map-stream-worker.js?release='+marker,postMessage(){}};
+  const registration={active:previous};
+  const service={controller:null,getRegistration:async()=>registration,async register(){
+    registration.active=next;
+    service.controller=next;
+    return registration;
+  }};
+  const state=new Map(),sessionStorage={setItem:(key,value)=>state.set(key,value),getItem:key=>state.get(key)};
+  let done;
+  const reloaded=new Promise(ok=>{done=ok;});
+  location.reload=done;
+  const document={documentElement:{dataset:{}},getElementById:()=>({dataset:{playRequested:'true'}})};
+  const {ready}=boot(service,{pageOverrides:{document,location,sessionStorage}});
+  await Promise.race([ready.then(()=>assert.fail('Pinned previous release must reload')),reloaded]);
+  assert.equal(state.get('map-stream:pending-play'),location.href+' '+next.scriptURL);
+});

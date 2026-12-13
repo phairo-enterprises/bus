@@ -4,6 +4,7 @@
 export const observationTicks=30;
 const cell=16,runPerTick=4,reconcileTicks=24;
 const grid=value=>cell*Math.round(value/cell);
+const finitePosition=(x,y,z)=>Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z);
 const position=p=>({x:p.x,y:p.y,z:p.z});
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
 
@@ -17,8 +18,8 @@ function observedPose(sample,tick){
   const elapsed=sample.status==='standing'?0:Math.min(1,Math.max(0,(tick-sample.tick)/Math.max(1,sample.duration)));
   return {x:sample.x+elapsed*sample.dx,y:sample.y+elapsed*sample.dy,z:sample.z+elapsed*sample.dz};
 }
-function runTo(from,to,ticks){
-  const length=distance(from,to),step=Math.max(0,ticks)*runPerTick;
+function runTo(from,to,ticks,length=distance(from,to)){
+  const step=Math.max(0,ticks)*runPerTick;
   if(length<=step)return to;
   const t=step/length;
   return {x:from.x+(to.x-from.x)*t,y:from.y+(to.y-from.y)*t,z:from.z+(to.z-from.z)*t};
@@ -43,7 +44,7 @@ export function createDistantActorView(){
       // A local simulation already knows the full-resolution pose. The scope
       // can use that pose immediately, including the first sampled frame.
       if(peer.ghost || peer.id==null || peer.kind==='approximation' && (fromWorld || peer.vehicle || !peer.farMotion) ||
-         ![peer.x,peer.y,peer.z].every(Number.isFinite)){
+         !finitePosition(peer.x,peer.y,peer.z)){
         result.push(peer);continue;
       }
       const old=visible(tracks.get(peer.id));
@@ -75,11 +76,11 @@ export function createDistantActorView(){
       }
       // A scope starts at the same visible point as the outer view. A
       // changed world or an explicit long-distance relocation starts anew.
-      let correction,display=target;
+      let correction,span,display=target;
       const parking=previous && previous.peer.parkedIn!==peer.parkedIn;
-      if(previous && (far || !previous.resolved || parking) && distance(previous.pose,target)<=cell*8){
+      if(previous && (far || !previous.resolved || parking) && (span=distance(previous.pose,target))<=cell*8){
         if(far){
-          display=runTo(previous.pose,target,elapsed);
+          display=runTo(previous.pose,target,elapsed,span);
         }else{
           correction=(!parking && old?.correction)||{tick,x:previous.pose.x-peer.x,y:previous.pose.y-peer.y,z:previous.pose.z-peer.z};
           const remaining=Math.max(0,1-(tick-correction.tick)/reconcileTicks);
@@ -89,10 +90,12 @@ export function createDistantActorView(){
         }
       }
       if(far || display!==target || fromWorld || peer.liveSeat){
-        next.set(peer.id,{pose:position(display),sample,receipt,correction,resolved:!far && display===target,
+        // Sampled and corrected poses are already independent. A direct
+        // seat still needs a snapshot before a later receipt can move the peer.
+        next.set(peer.id,{pose:display===peer?position(peer):display,sample,receipt,correction,resolved:!far && display===target,
           exit:far?sample.exit:display===target?null:previous?.exit,peer});
       }
-      result.push(display===peer?peer:{...peer,...position(display)});
+      result.push(display===peer?peer:{...peer,x:display.x,y:display.y,z:display.z});
     }
     // A known doorway can finish the visible exit after the authoritative
     // resident has entered its next space. Missing network seats without a
@@ -102,13 +105,13 @@ export function createDistantActorView(){
       const prior=tracks.get(exit.id)??(fromWorld?.map===map && fromWorld.tracks?.get(exit.id));
       if(visible(prior) && distance(prior.pose,exit)<=cell*8)tracks.set(exit.id,{...prior,exit});
     }
-    for(const [id,old] of tracks){
-      if(!old.exit || next.has(id) || !visible(old) || poses.some(p=>p.id===id))continue;
+    tracks.forEach((old,id)=>{
+      if(!old.exit || next.has(id) || !visible(old) || poses.some(p=>p.id===id))return;
       const pose=runTo(old.pose,old.exit,elapsed);
-      if(pose===old.exit)continue;
+      if(pose===old.exit)return;
       next.set(id,{...old,pose});
       result.push({...old.peer,...pose});
-    }
+    });
     tracks=next;lastMap=map;lastTick=tick;
     return result;
   }

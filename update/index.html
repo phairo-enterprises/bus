@@ -3,26 +3,60 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Update World’s Fastest</title>
-<p role="status">Checking the installed game…</p>
+<p role="status"></p>
 <script type="module">
 const status=document.querySelector('[role="status"]');
+const fresh=(path,key='release-check')=>fetch(path+'?'+key+'='+crypto.randomUUID(),{
+  mode:'same-origin',credentials:'same-origin',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10000)
+});
+async function publishedRelease(){
+  let marker;
+  try{marker=await fresh('/map-stream-version.js');}
+  catch{
+    // An older controller missing its own manifest can reject every script
+    // request. The JSON route bypasses that handler. Hash the published bytes
+    // exactly. The release-pinned worker must still match and verify installation.
+    const response=await fresh('/map-stream-manifest.json');
+    if(response.status!==200 || response.redirected)return;
+    const bytes=await response.arrayBuffer();
+    let manifest;
+    try{manifest=JSON.parse(new TextDecoder().decode(bytes));}catch{return;}
+    const digest=/^sha256-[A-Za-z0-9+/]{43}=$/;
+    if(!digest.test(manifest?.worker) || !digest.test(manifest.files?.['/index.html']?.integrity) ||
+      !Array.isArray(manifest.startup) || !manifest.startup.includes('/index.html'))return;
+    const hash=await crypto.subtle.digest('SHA-256',bytes);
+    return Array.from(new Uint8Array(hash),byte=>byte.toString(16).padStart(2,'0')).join('');
+  }
+  return marker.ok && /export const version="([0-9a-f]{64})";/.exec(await marker.text())?.[1];
+}
+// The worker can serve this same document at an unavailable original title.
+// Reload that address in place. A direct /update/ visit returns to the root.
+const entries=['/','/index.html','/plate','/plate/','/plate/index.html','/world','/world/','/world/index.html'];
+const entryPath=entries.includes(location.pathname)?location.pathname:null;
+function returnToGame(){
+  if(entryPath)location.reload();
+  else location.replace('/');
+}
 async function update(){
   let service;
   try{service=navigator.serviceWorker;}catch(error){
-    if(error.name==='SecurityError'){location.replace('/');return;}
+    if(error.name==='SecurityError'){returnToGame();return;}
     throw error;
   }
   const previous=service?.controller;
-  if(!previous){ location.replace('/');return; }
+  if(!previous){ returnToGame();return; }
   if(navigator.onLine===false)throw Error('Reconnect to check for a game update.');
-  const marker=await fetch('/map-stream-version.js?release-check='+crypto.randomUUID(),
-    {cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10000)});
-  const release=marker.ok && /export const version="([0-9a-f]{64})";/.exec(await marker.text())?.[1];
+  const release=await publishedRelease();
   if(!release)throw Error('The published game version is unavailable.');
   const workerURL=new URL('/map-stream-worker.js',location.origin);
-  const installed=new URL(previous.scriptURL);
+  const installed=new URL(previous.scriptURL),legacy=installed.href===workerURL.href;
   if(installed.pathname===workerURL.pathname && installed.searchParams.get('release')===release){
-    location.replace('/');return;
+    // A failed navigation can reach recovery even at the current version.
+    // Probe the controlled document before returning to the same root.
+    const title=await fresh(entryPath||'/index.html','installed-check');
+    if(title.status!==200 || title.redirected || !(await title.arrayBuffer()).byteLength)
+      throw Error('An installed game file is unavailable.');
+    returnToGame();return;
   }
   workerURL.searchParams.set('release',release);
   // Recovery can encounter a stale CDN response under the canonical registration URL.
@@ -36,7 +70,9 @@ async function update(){
     next.addEventListener('statechange',check);check();
   });
   if(next.state==='redundant')throw Error('The new game could not be verified.');
-  if(next.state==='installed' && service.controller===previous){
+  // A versioned predecessor is already pinned during installation. Only
+  // the original bare worker needs the five-file recovery proof.
+  if(legacy && next.state==='installed' && service.controller===previous){
     const paths=['/index.html','/map-bootstrap.js','/main.js','/plate/plate-ui.js','/plate/map-catalog.js'];
     const hashes=Object.fromEntries(await Promise.all(paths.map(async path=>{
       const response=await fetch(path+'?installed-check='+crypto.randomUUID(),
@@ -61,7 +97,7 @@ async function update(){
     function check(){if(service.controller===next){clearTimeout(timer);service.removeEventListener('controllerchange',check);resolve();}}
     service.addEventListener('controllerchange',check);check();
   });
-  location.replace('/');
+  returnToGame();
 }
 update().catch(error=>{status.textContent=error.message+' Reload this page to retry.';});
 </script>

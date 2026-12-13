@@ -110,3 +110,41 @@ test('an admitted seat reusing an exterior ID starts at the admitted position',(
     assert.equal(view.snapshot().tracks.get('guest').peer,admitted);
   }
 });
+
+test('sampled and reconciled seats keep independent poses and the original source identity',()=>{
+  const view=createDistantActorView();
+  const sample={tick:0,duration:30,x:1,y:2,z:3,dx:30,dy:0,dz:0,status:'walking'};
+  const peer={id:'live',kind:'player',liveSeat:true,wireCoarse:true,farMotion:sample,x:1,y:2,z:3,mask:9};
+  const at=tick=>view.update([peer],map,tick,eye,range)[0];
+  const first=at(0),start=view.snapshot().tracks.get(peer.id);
+  assert.notEqual(first,peer);
+  assert.equal(start.peer,peer);assert.equal(start.sample,sample);
+  first.x=999;peer.x=15;
+  assert.deepEqual(start.pose,{x:1,y:2,z:3});
+  const second=at(6),advance=view.snapshot().tracks.get(peer.id);
+  assert.equal(second.x,7);assert.equal(second.mask,9);
+  second.x=-99;
+  assert.equal(advance.pose.x,7);assert.equal(start.pose.x,1);
+  peer.wireCoarse=false;
+  const correction=at(7),held=view.snapshot().tracks.get(peer.id);
+  assert.equal(correction.x,7);assert.notEqual(correction,peer);
+  correction.x=101;
+  assert.equal(held.pose.x,7);
+  assert.equal(at(31),peer);
+  const direct=view.snapshot().tracks.get(peer.id);
+  peer.x=99;
+  assert.equal(direct.pose.x,15);assert.equal(held.pose.x,7);
+});
+
+test('simultaneous exits retain actor insertion order and omit hidden exterior bodies',()=>{
+  const view=createDistantActorView();
+  const actors=['later','earlier','parked'].map((id,i)=>({
+    id,kind:i===2?'parked':'player',x:i,y:0,z:5,liveSeat:true,mask:1<<i
+  }));
+  view.update(actors,map,0,eye,range);
+  const exits=actors.map(({id,x,y,z})=>({id,x:x+12,y,z})).reverse();
+  const departing=view.update([],map,1,eye,range,null,null,exits,false);
+  assert.deepEqual(departing.map(p=>[p.id,p.x,p.mask]),[['later',4,1],['earlier',5,2]]);
+  assert.deepEqual([...view.snapshot().tracks.keys()],['later','earlier']);
+  assert.deepEqual(view.update([],map,3,eye,range),[]);
+});
