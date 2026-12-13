@@ -160,12 +160,16 @@ const knownMaps = new Map(maps.map(map => [map.id, map]));
 const devices = new Map(PLATE_DEVICES.map(device => [device.id, device]));
 const slotColors = {Blue:'#8cb7ff', Teal:'#71dbcf', Magenta:'#f893d6'};
 const preferenceKey = 'max-level-madness.plate.v1';
-function readPreferences(){
+function readPreferences(forSave=false){
   const raw=localStorage.getItem(preferenceKey);
-  let saved;
-  try { saved=JSON.parse(raw); } catch {}
-  if(!saved || typeof saved!=='object' || Array.isArray(saved))return {files:{}};
-  if(!saved.files || typeof saved.files!=='object' || Array.isArray(saved.files))saved.files={};
+  if(raw===null)return {files:{}};
+  const saved=JSON.parse(raw);
+  if(!saved || typeof saved!=='object' || Array.isArray(saved))
+    throw Error('Unreadable story preferences.');
+  if(!saved.files || typeof saved.files!=='object' || Array.isArray(saved.files)){
+    if(forSave && 'files' in saved)throw Error('Unreadable story files.');
+    saved.files={};
+  }
   return saved;
 }
 let preferences,refreshFileOptions;
@@ -173,21 +177,46 @@ try { preferences=readPreferences(); } catch { preferences={files:{}}; }
 
 // Other open windows share the key. Overlay only unsaved local changes,
 // leaving unrelated files, preferences and unknown fields in storage intact.
-const pendingFields=new Set(),pendingFiles=new Set();
+const pendingFields=new Set(),pendingFiles=new Map();
 function mergedPreferences(){
-  const latest=readPreferences();
+  const latest=readPreferences(true);
   for(const key of pendingFields)latest[key]=preferences[key];
-  for(const file of pendingFiles)latest.files[file]=preferences.files[file];
+  for(const [file,edit] of pendingFiles){
+    // Local play can start while reads fail. Only advance the checkpoint
+    // actually opened, or an unconfirmed write from the same play session.
+    if(preferences.files[file]!==edit.slot)continue;
+    const saved=latest.files[file],text=JSON.stringify(saved);
+    if(saved!==undefined && (!saved || typeof saved!=='object' || Array.isArray(saved)))continue;
+    if(text!==edit.before && text!==edit.written)continue;
+    edit.before=text;
+    latest.files[file]=edit.slot;
+  }
   return latest;
 }
-function save(key,file){
-  if(key==='files')pendingFiles.add(file);
-  else pendingFields.add(key);
+function save(key,file,previous){
+  if(key==='files'){
+    let edit=pendingFiles.get(file);
+    if(!edit || edit.slot!==previous){
+      edit={before:JSON.stringify(previous),written:null};
+      pendingFiles.set(file,edit);
+    }
+    edit.slot=preferences.files[file];
+    // A second window can return to the exact same map, cast and equipment
+    // after accepting a pending change. Distinguish that later checkpoint
+    // per color, without rewriting old files on selection or device changes.
+    const revision=previous?.checkpointRevision??0;
+    if(Number.isSafeInteger(revision) && revision>=0 && revision<Number.MAX_SAFE_INTEGER)
+      edit.slot.checkpointRevision=revision+1;
+  }else pendingFields.add(key);
   let latest;
   try {
     latest=mergedPreferences();
     const raw=JSON.stringify(latest);
     localStorage.setItem(preferenceKey,raw);
+    // Readback can fail even after a successful write.
+    for(const [file,edit] of pendingFiles){
+      if(latest.files[file]===edit.slot)edit.written=JSON.stringify(edit.slot);
+    }
     if(localStorage.getItem(preferenceKey)===raw){
       pendingFields.clear();
       pendingFiles.clear();
@@ -477,8 +506,9 @@ const game = createPlateGame(canvas, {
   onStoryCast(map,cast,abilities){if(activeFile)saveStory(map,abilities,cast);},
   onEquipment(equipment){
     if(!activeFile)return;
-    preferences.files[activeFile]={...preferences.files[activeFile],equipment};
-    save('files',activeFile);
+    const slot=preferences.files[activeFile];
+    preferences.files[activeFile]={...slot,equipment};
+    save('files',activeFile,slot);
   },
   onAbility(map, abilities) {
     if (activeFile) saveStory(map, abilities);
@@ -642,9 +672,9 @@ function openChat(roomId=null){
 }
 backgroundWorkshopRead();
 function saveStory(map, abilities,cast=game.storyCast()) {
-  const slot = preferences.files[activeFile] || {};
+  const slot = preferences.files[activeFile];
   preferences.files[activeFile] = {...slot, map, abilities, cast, hasDash:abilities.groundDash};
-  save('files',activeFile);
+  save('files',activeFile,slot);
 }
 root.classList.toggle('program', program);
 
@@ -2574,7 +2604,7 @@ function zeroFiles(device,initial=preferences.file,present=openDialog) {
     // Remember the preference now. Only an actual arrival can retarget saves.
     const selected=file;
     preferences.file=selected;
-    const latest=save('file')?.files ?? preferences.files;
+    const latest=save('file')?.files ?? displayed;
     const slot=latest[selected] || {};
     const savedMap = knownMaps.get(slot.map);
     previousHud = '';

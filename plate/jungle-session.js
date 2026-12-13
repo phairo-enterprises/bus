@@ -95,11 +95,11 @@ export function localJungleSession(game,available,notify,onResult,house,sceneTic
         refreshPlayer=null;
         // Wait until the fixed step has cleared the old race body. Loading
         // another scene, rebooking or losing the device cancels this save.
-        const save=()=>{
-          if(ticket!==closed || detached || !active() || game.mapId!==hub.id)return;
-          try{device.current();}catch{return;}
-          refresh();
+        const current=()=>{
+          if(ticket!==closed || detached || !active() || game.mapId!==hub.id)return false;
+          try{device.current();return true;}catch{return false;}
         };
+        const save=()=>{if(current())refresh(current);};
         if(closed.phase==='forfeit')save();
         else queueMicrotask(save);
       }
