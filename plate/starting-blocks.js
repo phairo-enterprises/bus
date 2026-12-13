@@ -5,7 +5,7 @@ import {locusNumberGeometry} from './locus-number-geometry.js';
 // on a slope. Only the measured face under the center locates the mark.
 export function mountStartingBlocks(T,stage,own,seats){
   if(!seats?.length)return;
-  const positions=[],colors=[],indices=[];
+  const positions=[],colors=[],indices=[],ends=[];
   const ink=new T.Color(arcadeColors.wire);
   const center=new T.Vector3(),up=new T.Vector3(),ahead=new T.Vector3(),right=new T.Vector3();
   const point=new T.Vector3();
@@ -51,6 +51,7 @@ export function mountStartingBlocks(T,stage,own,seats){
       vertex((number.positions[i]-halfInk)*7*cell,(number.positions[i+1]-.5)*7*cell,rise,1);
     }
     for(const i of number.indices)indices.push(offset+i);
+    ends.push(indices.length/3);
   }
   const shape=own(new T.BufferGeometry());
   shape.setAttribute('position',new T.Float32BufferAttribute(positions,3));
@@ -61,6 +62,7 @@ export function mountStartingBlocks(T,stage,own,seats){
     opacity:tesseractLook?enclosureOpacity:1,depthWrite:!tesseractLook})));
   mesh.name='Starting blocks';
   mesh.userData.staticGround=true;
+  mesh.userData.startingEnds=ends;
   stage.add(mesh);
   return mesh;
 }

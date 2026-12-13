@@ -1,4 +1,5 @@
 import {renderingResources} from './rendering-resources.js';
+import {indexStartingFaces,orderStartingFaces} from './canvas-starting-order.js';
 import {createAvatarHud} from './avatar-hud.js';
 import {createEnvironmentProxies} from './environment-proxy.js';
 import {createDistantActorView} from './distant-actor-view.js';
@@ -158,6 +159,25 @@ function fingerprint(buffers) {
     for(const byte of bytes){first=Math.imul(first^byte,16777619);second=Math.imul(second,33)^byte;}
   }
   return (first>>>0).toString(36)+'.'+(second>>>0).toString(36);
+}
+
+// Unindexed survey facets repeat the eight corners of a measured block.
+// Share only the projection input. Keep original face paint, depth and order.
+function surveyProjection(source,faces){
+  const points=[],indices=new Uint32Array(source.length);
+  for(let i=0;i<source.length;i++){
+    const p=source[i],start=Math.max(0,points.length-8);
+    let j=points.length-1;
+    for(;j>=start;j--){
+      // Never merge two corners of the same triangle.
+      if(i%3 && indices[i-1]===j || i%3===2 && indices[i-2]===j)continue;
+      const q=points[j];
+      if(Object.is(p.x,q.x) && Object.is(p.y,q.y) && Object.is(p.z,q.z))break;
+    }
+    if(j<start)j=points.push(p)-1;
+    indices[i]=j;
+  }
+  return points.length<source.length?{source,faces,points,indices}:null;
 }
 
 function geometryKey(geometry) {
@@ -462,7 +482,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         const [x,y,z]=course.exit;
         course={...course,checkpoints:[...(course.checkpoints??[]),{x,y,z,label:'Finish'}],exit:null};
       }
-      buildCourseTerrain(T,stage,own,course,trialBlock,material,checkpointFaces(T,canvas.ownerDocument,own),false);
+      buildCourseTerrain(T,stage,own,course,trialBlock,material,checkpointFaces(T,canvas.ownerDocument,own),false,!!builtFoundation);
       for(const root of stage.children.slice(first))if(!jungleRoots.has(root))jungleRoots.set(root,'ground');
     }
     stage.updateMatrixWorld(true);
@@ -515,6 +535,11 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
             v.fromBufferAttribute(position,i).applyMatrix4(object.matrixWorld).clone())};
         }
         item.facePaint=facePaint(object,item.indices);
+        if(stable && item.jungleLayer==='ground' && object.userData.staticGround && object.userData.surveySurface &&
+           object.isMesh && !object.workshopLod && positions.count%3===0 &&
+           !geo.index && !geo.attributes.uv && !object.previewRange && positions.usage===T.StaticDrawUsage){
+          item.surveyProjection=surveyProjection(item.points,item.indices);
+        }
         if(object.environmentLod)item.sourceShape={points:item.points,indices:item.indices,facePaint:item.facePaint};
         if(object.userData.cabinetScreen) {
           object.userData.hologramSource=()=>item.screenOptions?.screenFeed?.(id)?.image??item.screenOptions?.screenSource;
@@ -546,6 +571,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       environmentProxies.removeTerrain(key);
     }
     stage.traverse(indexObject);
+    if(mountedJungle?.lineup?.seats?.length)indexStartingFaces(T,all,mountedJungle);
     courtyardStage?.sync(paving,space);
     drawHousing=world(state) && !state.map.waitRoom ? createHousingScene(T,stage,own,mesh=>{
       borders.add(mesh);indexObject(mesh);
@@ -596,7 +622,9 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   }
   let drawContours=false;
   function enqueue(item,project,focal,w,h,queue,panoramaFace=false) {
-    const {object}=item,{points,indices}=item.useWorkshopDetail?item.renderDetail:item;
+    const {object,surveyProjection:survey}=item;
+    const {points,indices}=item.useWorkshopDetail?item.renderDetail:
+      survey && survey.source===item.points && survey.faces===item.indices && !object.previewRange?survey:item;
     if(item.screenRight || object?.userData.frozenCabinetScreen || object?.userData.newsroomChart || object?.userData.androidBillboard ||
        object?.userData.checkpointLabel ||
        (object?.userData.cityDisplayParcel && object.material.map?.image && !object.material.map.image.data && object.geometry.attributes.uv)) {
@@ -706,7 +734,9 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         if(material.side===T.BackSide?area<=0:area>=0)return;
       }
       const edges=outline?outlineEdges(next??=outlineNeighbors(points,indices),indices,verts,i,p,q,r):0;
-      queue.push({d:r?(p.d+q.d+r.d)/3:(p.d+q.d)/2,p,q,r,color,opacity,item,masks,edges});
+      const face={d:r?(p.d+q.d+r.d)/3:(p.d+q.d)/2,p,q,r,color,opacity,item,masks,edges};
+      if(item.startingFaces)face.startingFace=item.startingFaces[i/3];
+      queue.push(face);
     };
     for(i=start;i<end;i+=stride) {
       if(!line && volume && !eyeFaceVisible(points[indices[i]],points[indices[i+1]],points[indices[i+2]],
@@ -903,10 +933,13 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       batch.outlined ||= Boolean(outlined(f));
       batch.items.push({f,area});
     }
-    for(const f of queue){
+    const paintOrder=mountedJungle?.lineup?.seats?.length?orderStartingFaces(queue,w,h):queue;
+    let painted=0;
+    for(const target of queue){
       // A mixed-resolution face still has exactly one position in picking
       // and painter order. Its disjoint masks apply at destination resolution.
-      if((!f.point && f.r) || (f.picture && f.item.id) || (inspecting && f.point && f.r))targets.push(f);
+      if((!target.point && target.r) || (target.picture && target.item.id) || (inspecting && target.point && target.r))targets.push(target);
+      const f=paintOrder[painted++];
       if(f.surfaceBands){
         for(const band of f.surfaceBands)paintAtPitch(f,band.pitch,band.clip,f.surfacePlane);
       }else paintAtPitch(f,f.surfacePitch??(f.item?.centerField ? f.item.centerPitch??corePitch : 1));

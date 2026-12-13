@@ -30,15 +30,55 @@ function network(t,path,replies) {
 globalThis.location=new URL(origin);
 
 function chunks(t,cache){storage(t,chunkCache,cache);}
-function storage(t,expected,cache){
+function storage(t,expected,cache,previousChunk){
   const previous=Object.getOwnPropertyDescriptor(globalThis,'caches');
   Object.defineProperty(globalThis,'caches',{value:{match:async (key,options)=>{
+    if(previousChunk){assert.equal(options.cacheName,chunkCache);return previousChunk(key);}
     assert.equal(options.cacheName,expected);return cache.match(key);
   },open:async name=>{
     assert.equal(name,expected);return cache;
   }},configurable:true});
   t.after(()=>previous?Object.defineProperty(globalThis,'caches',previous):delete globalThis.caches);
 }
+
+test('an opening course reuses only verified previous chunk bytes and leaves that copy intact',async t=>{
+  const path='/opening.json',calls=network(t,path,[]),ref={...asset,chunk:true,startup:true};
+  const address=cacheAddress(integrity),previous=new Response(body,{headers:{
+    'content-type':'application/json','x-map-content-bytes':String(asset.bytes)}});
+  const lookups=[],writes=[];
+  let current;
+  storage(t,assetCache,{
+    async match(){return current?.clone();},
+    async put(key,response){writes.push(key);current=response;}
+  },key=>{lookups.push(key);return previous.clone();});
+  const pair=await Promise.all([readMapResource(path,ref),readMapResource(path,ref)]);
+  for(const response of pair){
+    assert.equal(response.headers.get('content-type'),'application/json');
+    assert.equal(response.headers.has('x-map-content-bytes'),false);
+    assert.equal(await response.text(),body);
+  }
+  assert.equal(await (await readMapResource(path,ref)).text(),body);
+  assert.deepEqual(lookups,[address]);
+  assert.deepEqual(writes,[address]);
+  assert.equal(await previous.text(),body);
+  assert.equal(previous.headers.get('x-map-content-bytes'),String(asset.bytes));
+  assert.equal(calls.length,0);
+});
+
+test('a damaged previous opening chunk falls back to the ordinary verified request',async t=>{
+  const path='/old-opening.json',calls=network(t,path,[body]),ref={...asset,chunk:true,startup:true};
+  const bad='x'.repeat(asset.bytes),previous=new Response(bad),lookups=[];
+  let current;
+  storage(t,assetCache,{
+    async match(){},
+    async put(key,response){current=response;}
+  },key=>{lookups.push(key);return previous.clone();});
+  assert.equal(await (await readMapResource(path,ref)).text(),body);
+  assert.deepEqual(lookups,[cacheAddress(integrity)]);
+  assert.equal(await current.text(),body);
+  assert.equal(await previous.text(),bad);
+  assert.equal(calls.length,1);
+});
 
 test('a verified chunk is decoded without reading back a newly stored body, then reused offline',async t=>{
   const path='/incoming-tile.json',calls=network(t,path,[body]),ref={...asset,chunk:true};

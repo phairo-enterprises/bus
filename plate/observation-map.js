@@ -464,7 +464,7 @@ globalThis.ObservationMap=(()=>{
       // sign sampled into the underlay collapses to a dark bar of pixels.
       if(cinematic && solid.model?.isSprite && solid.model.userData?.hitUv &&
           solid.model.material.map?.isCanvasTexture)continue;
-      if(solid.terrainSurface && physicalPlates.has(solid.plateId))continue;
+      if(solid.model?.userData?.surveyWalkGlass || (solid.terrainSurface && physicalPlates.has(solid.plateId)))continue;
       // Track cells batch many disconnected rails. The authored track slabs
       // above carry the route; filling a cell's box makes a wall across empty air.
       if(survey?.hasTrack && solid.model?.userData?.nookTrackCell)continue;

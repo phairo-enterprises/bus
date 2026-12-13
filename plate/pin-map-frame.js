@@ -88,7 +88,7 @@ export function createPinMapFrame(T){
         if(solid.bounds && !intersectsField(solid.bounds,box,planes))continue;
         const root=solid.model??solid.cabinetRoot;
         if(display && (root?.isSprite || solid.round)){addPortrait(solid,root);continue;}
-        if(!root)continue;
+        if(!root || root.userData?.surveyWalkGlass)continue;
         admittedRoots.add(root);
         root.userData.prepareHologram?.();
         root.updateWorldMatrix(true,true);

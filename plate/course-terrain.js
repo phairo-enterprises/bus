@@ -3,13 +3,13 @@ import {addCourseSlope,addDepthCourse,finishCoursePlatform} from './course-slope
 import {stageColors} from './arcade-palette.js';
 import {addJungleTree} from './jungle-monkey.js';
 
-export function buildCourseTerrain(T,stage,own,map,block,material,checkpointFace,showMaterials=false) {
+export function buildCourseTerrain(T,stage,own,map,block,material,checkpointFace,showMaterials=false,foundation=false) {
   const colors=stageColors(map.depthCourse?.style);
   for(const slope of map.slopes??[])addCourseSlope(T,stage,own,slope,material(colors.slope));
   addDepthCourse(T,stage,own,map.depthCourse);
   addJungleTree(T,stage,own,map);
   const profiles=new Map();
-  if(!mountRegisteredSurvey(T,stage,own,map,showMaterials))for(const [x,y,w] of map.platforms){
+  if(!mountRegisteredSurvey(T,stage,own,map,showMaterials,foundation))for(const [x,y,w] of map.platforms){
     const tile=block(stage,x+w/2,-y-6,0,w,12,48,colors.platform);
     const glass=finishCoursePlatform(T,tile,own,profiles,3,colors.slope);
     if(glass){

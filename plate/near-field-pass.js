@@ -57,7 +57,7 @@ const partitionShader=precision=>`
       depth=texture2D(depths,location).r;
       if(depth>=1.)return 1.;
     }
-    vec4 view=centerInverse*vec4(location*2.-1.,depth*2.-1.,1.);
+    vec4 view=centerInverse*vec4(location*2.-1.,depth-1.,1.);
     vec3 p=view.xyz/view.w;
     vec2 r=vec2(distance(p,centerEyes[0]),distance(p,centerEyes[1]))/centerRadius;
     vec2 pitch=centerPitch/(1.+(centerPitch-1.)*clamp(r,0.,1.));
@@ -531,7 +531,14 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
     const sampling=quad.material.uniforms;
     sampling.softEdges.value=centerSoftEdges();
     sampling.sourceSize.value.set(width,height);
-    partition.centerInverse.value.copy(crop.projectionMatrixInverse);
+    // Rebase the depth coordinate at the far plane before float32 upload.
+    // C2*(2*d-1)+C3 = (2*C2)*(d-1)+(C3+C2). A cancellation in view.w
+    // can otherwise give the rim and composite different cell counts.
+    const inverse=partition.centerInverse.value.copy(crop.projectionMatrixInverse).elements;
+    for(let i=8;i<12;i++){
+      inverse[i+4]+=inverse[i];
+      inverse[i]*=2;
+    }
     partition.centerRadius.value=field.radius;
     partition.centerScreenScale.value.set(width/(previousTarget?.width??size.x),height/(previousTarget?.height??size.y));
     const previousBackground = scene.background, previousAutoClear = renderer.autoClear;
