@@ -819,6 +819,7 @@ function showDialogKeys(id, title) {
     }
     const description = descriptions.join(' ');
     touchDeck.openPage({id:pageId, title, items, description,
+      searchPrefix:id==='zero-file'?'app.page.zero-file.':undefined,
       refreshKey:id==='jungle-tickets'?world.jungle.ticket?.id:undefined,
         back:id==='graphics'?openCameraViews:['camera','minimap','screens','cabinet','instruments'].includes(id) ? openMenu : closeDialog});
   }

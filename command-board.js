@@ -462,6 +462,20 @@
       if(scopedSearch)return rankedMatches(scopedSearch.items());
       const menu=menuItems(context,true);
       const commands=new Map([...menu,...reformatItems(),tool('apps','Menu',openApps)].map(item=>[item.id,item]));
+      // A covered picker owns the current selection. Its global shortcuts
+      // must locate the same controls without reopening the saved default.
+      if(page?.searchPrefix){
+        const owner=page;
+        for(const [id,command] of commands){
+          if(!id.startsWith(owner.searchPrefix))continue;
+          const key=id.slice(owner.searchPrefix.length);
+          const enabled=owner.items.some(item=>item.id===key && !item.disabled);
+          commands.set(id,{...command,disabled:!enabled,run:()=>{
+            openPage(owner);
+            locateCommand(owner.id,key);
+          }});
+        }
+      }
       for(const [scope,id] of [['apps','menu'],['play.'+context.id,'play']]){
         const entry=commands.get('board.'+id+'-layouts');
         entry.keywords=['Page 1',...(prefs.keyPages?.[scope]?.copies||[]).map(copy=>copy.name)].join(' ');

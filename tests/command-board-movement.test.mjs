@@ -2075,6 +2075,47 @@ test('reformat alphabetizes the menu, persists changed keys and opens position c
   assert.equal(f.keys.length,0);
 });
 
+for(const shown of [true,false])test('story Search follows the mounted file picker · Return '+(shown?'available':'hidden'),()=>{
+  const actions=[],title='Select a file',scope='app.page.zero-file.';
+  const play='play-selected-file',back='return-to-safeside-jungle';
+  const action=(id,label)=>({id,label,run:()=>actions.push('Teal '+id)});
+  const items=[action(play,'Play selected file'),action(back,'Return to Safeside Jungle')];
+  // Initial discovery only knows the startup preference. The real picker
+  // has subsequently opened another file or recovered a failed read.
+  const discover=()=>items.map(({id,label})=>({id:'page.zero-file.'+id,label:label+' · '+title,
+    searchOnly:true,disabled:id===back && shown,run:()=>actions.push('reopened Blue')}));
+  const f=fixture(new Map(),undefined,[],discover);
+  const page={id:'plate-zero-file',title,searchPrefix:scope,items:shown?items:items.slice(0,1)};
+  function results(label){
+    f.board.openSearch();
+    const field=f.root.querySelector('.cb-search');
+    field.value=label;field.emit('input');
+    f.win.emit('keydown',{code:'Enter',target:field});
+  }
+  f.board.openPage(page);
+  results(items[0].label);
+  assert.equal(f.cap('KeyQ').dataset.command,scope+play);
+  assert.equal(f.cap('KeyW').dataset.command,'page.plate-zero-file.'+play);
+  f.win.emit('keydown',{target:f.panel,code:'KeyQ'});
+  assert.deepEqual(actions,[]);
+  assert.equal(f.board.pageId,page.id);
+  assert.equal(f.doc.activeElement,f.command(play));
+  results(items[1].label);
+  assert.equal(f.cap('KeyQ').dataset.command,scope+back);
+  assert.equal(f.cap('KeyQ').disabled,!shown);
+  f.win.emit('keydown',{target:f.panel,code:'KeyQ'});
+  assert.deepEqual(actions,[]);
+  if(shown){
+    assert.equal(f.doc.activeElement,f.command(back));
+    f.win.emit('keydown',{code:f.command(back).dataset.code});
+    assert.deepEqual(actions,['Teal '+back]);
+  }else assert.equal(f.panel.dataset.view,'search');
+  f.board.openFull();
+  results(items[0].label);
+  f.win.emit('keydown',{target:f.panel,code:'KeyQ'});
+  assert.equal(actions.at(-1),'reopened Blue');
+});
+
 test('first-visit discovery indexes option names without activating a setting and resolves saved commands on fresh play',()=>{
   let builds=0,opens=0,changes=0;
   const memory=new Map([['max.command-board.v1',JSON.stringify({layouts:{'play.arcade':{'app.page.camera.turn':'KeyI'}}})]]);
