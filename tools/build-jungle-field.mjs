@@ -1,15 +1,16 @@
 // Reconstruct the local R10 field from measured starts and accepted inputs.
-// Run from the repository root. The output contains no human records.
+// Pass --peaks to rebuild the second field. Run from the repository root. The output contains no human records.
 import {readFile,writeFile} from 'node:fs/promises';
 import {gzipSync,gunzipSync} from 'node:zlib';
 import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {createCourtyardMap} from '../plate/plate-runtime.js';
 import {sharedJungleWorld} from '../plate/shared-jungle-world.js';
-import {PLATE_SCALE as scale,spawnPlateBody,compileMovement,MOVEMENT_COMPONENTS} from '../plate/plate-movement.js';
+import {PLATE_SCALE as scale,spawnPlateBody,compileMovement,stepPlateBody,MOVEMENT_COMPONENTS} from '../plate/plate-movement.js';
 import {acceptedInput} from '../plate/native-movement-history.js';
 import {stepBot,steerBot} from '../plate/native-bot-controller.js';
 import {occupiesStartingBlock} from '../plate/jungle-lineup.js';
+import {RAT_MAPS} from '../plate/rat-maps.js';
 import {crossSection} from '../plate/survey-support.js';
 
 const map=sharedJungleWorld(createCourtyardMap(null,true));
@@ -54,7 +55,7 @@ function pack(number,steps,commands,events){
   return {number,start:steps.slice(0,3),commands,legs,events,finish:steps.length/3-1};
 }
 
-function simulate(seat){
+function simulate(seat,collection){
   const {number,x,y,z}=seat;
   const b=spawnPlateBody(x,y,{...map,space:{...map.space,spawnZ:z}});
   assert.ok(occupiesStartingBlock(map.space,seat,{x,y,z,grounded:b.grounded}));
@@ -83,7 +84,8 @@ function simulate(seat){
   function hold(plan){
     for(const [m,duration] of plan)for(let i=0;i<duration && !finished;i++)step(m);
   }
-  if(number<=3)hold(openings[number-1]);
+  if(collection)hold(collection);
+  else if(number<=3)hold(openings[number-1]);
   else{
     const side=number===65 || number===67;
     if((number>=33 && number<=49) || (number>=50 && number<=61 && number%2) || crossFirst.has(number)){
@@ -98,20 +100,66 @@ function simulate(seat){
     }
     assert.ok(Math.hypot(b.x/scale-corner.x,b.z/scale-corner.z)<=2.3,'Missed turn '+number);
   }
-  hold(route);
-  assert.ok(finished && coins===75 && gate===3,'Unfinished route '+number);
+  if(!collection)hold(route);
+  assert.ok(finished && coins===(collection?1000:75) && gate===3,'Unfinished route '+number);
   return pack(number,positions,commands,events);
 }
 
+// Separate synthetic qualifying heats reuse the original 100 Jungle
+// starts. The defending runner takes the recorded full collection route.
+// Keep the native entrance, pickups, gate checks and contact order.
+const collection=[...openings[0],...route.slice(0,10),
+  [8,1943],[2,485],[4,1942],[9,686],[8,1618],[9,458],[1,162],[8,1700],[6,686],
+  [4,971],[8,970],[10,686],[8,4209],[5,456],[1,2185],[10,914],[2,810],[1,1295],[9,1029],[8,3076]];
+const peaks=RAT_MAPS.find(m=>m.id===course.next);
+function crossPeaks({segments,finish},index){
+  const body=spawnPlateBody(...peaks.spawn,peaks);
+  const limit=scale*Math.max(peaks.exit[0],...peaks.platforms.map(([x,,w])=>x+w));
+  const positions=[body.x,body.y,body.z],commands=[];
+  let tick=0,shelf=0;
+  assert.ok(Number.isSafeInteger(finish)&&finish>0);
+  for(const [keys,n] of segments){
+    assert.ok(['d','dj',''].includes(keys)&&Number.isSafeInteger(n)&&n>0);
+    for(let i=0;i<n;i++){
+      const m=keys==='dj' && !i?50:keys?2:0;
+      const last=commands.at(-1);
+      if(last?.[0]===m)last[1]++;
+      else commands.push([m,1]);
+      stepPlateBody(body,inputs[m],runner,peaks,limit,false,null,tick,tick+1);
+      tick++;
+      positions.push(body.x,body.y,body.z);
+      const p=peaks.platforms[shelf+1];
+      if(p && body.grounded && body.y===p[1]*scale && body.x>=p[0]*scale && body.x<=(p[0]+p[2])*scale)shelf++;
+      const arrived=Math.abs(body.x/scale-peaks.exit[0])<=32 && Math.abs(body.y/scale-peaks.exit[1])<=60;
+      assert.equal(arrived,tick===finish,'Wrong exit at step '+tick+' for run '+(index+1));
+      assert.ok(tick<=finish && body.y<=650*scale);
+    }
+  }
+  assert.equal(tick,finish);
+  assert.equal(shelf,peaks.platforms.length-1);
+  return pack(index+1,positions,commands,[]);
+}
+
+const second=process.argv.includes('--peaks');
 const runs=[];
-for(const seat of seats){
-  runs.push(simulate(seat));
-  if(seat.number%10===0)console.log('Checked '+seat.number+' registered starts.');
+let qualifier;
+if(second){
+  const bank=JSON.parse(await readFile(new URL('./peaks-runs.json',import.meta.url)));
+  assert.equal(bank.length,seats.length);
+  qualifier=simulate(line,collection);
+  for(const [index,row] of bank.entries())runs.push(crossPeaks(row,index));
+  assert.equal(new Set(runs.map(r=>JSON.stringify(r.commands))).size,runs.length);
+}else{
+  for(const seat of seats){
+    runs.push(simulate(seat));
+    if(seat.number%10===0)console.log('Checked '+seat.number+' registered starts.');
+  }
 }
 const record=JSON.stringify({course:course.raceRecordId,terrain:map.space.terrainRevision,
-  component:runner.id,origin:'synthetic',vectors,runs});
+  component:runner.id,origin:'synthetic',vectors,runs,...(second?{destination:peaks.id,
+    courseShape:[peaks.spawn,peaks.platforms,peaks.exit,peaks.next],qualifier}:null)});
 const digest=createHash('sha256').update(record).digest('hex');
-const file=new URL('../plate/jungle-field-data.js',import.meta.url);
+const file=new URL(second?'../plate/peaks-field-data.js':'../plate/jungle-field-data.js',import.meta.url);
 if(process.argv.includes('--check')){
   const stored=(await readFile(file,'utf8')).match(/export const data='([A-Za-z0-9+/=]+)'/);
   assert.ok(stored);
@@ -122,4 +170,4 @@ if(process.argv.includes('--check')){
   await writeFile(file,'// Generated by tools/build-jungle-field.mjs from synthetic native inputs.\n'+
     '// Unpacked SHA-256 '+digest+'\n'+"export const data='"+bytes+"';\n");
 }
-console.log(runs.length,'starts ·',runs.reduce((n,r)=>n+r.finish,0),'native steps ·',vectors.length,'distinct leg values ·',digest);
+console.log(runs.length,'runs ·',runs.reduce((n,r)=>n+r.finish,0),'native steps ·',vectors.length,'distinct leg values ·',digest);
