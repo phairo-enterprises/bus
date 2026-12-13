@@ -14,13 +14,32 @@ export function outlineNeighbors(points,indices){
     if(!positions.has(key))positions.set(key,positions.size);
     ids[i]=positions.get(key);
   }
+  let junctions;
   for(let i=0;i<indices.length;i+=3)for(let j=0;j<3;j++){
     const a=ids[indices[i+j]],b=ids[indices[i+(j+1)%3]];
     const key=Math.min(a,b)*points.length+Math.max(a,b),other=edges.get(key);
     if(other===undefined)edges.set(key,i+j);
     else{
+      if(next[other]>=0){
+        junctions??=new Map();
+        if(!junctions.has(key))junctions.set(key,[]);
+      }
       next[other]=indices[i+(j+2)%3];
       next[i+j]=indices[other%3?other-1:other+2];
+    }
+  }
+  // A shared rim can join two top panels and both side walls.
+  // Only meshes with such junctions need a second scan. A shared list keeps
+  // one opposite corner per incidence, regardless of triangle order.
+  if(junctions){
+    const shared=next.shared=new Map();
+    for(let i=0;i<indices.length;i+=3)for(let j=0;j<3;j++){
+      const a=ids[indices[i+j]],b=ids[indices[i+(j+1)%3]];
+      const key=Math.min(a,b)*points.length+Math.max(a,b);
+      const corners=junctions.get(key);
+      if(!corners)continue;
+      corners.push(indices[i+(j+2)%3]);
+      shared.set(i+j,corners);
     }
   }
   topology.set(points,{indices,next});return next;
@@ -33,6 +52,11 @@ function silhouette(a,b,c,d){
   const x=a.hy*b.d-a.d*b.hy,y=a.d*b.hx-a.hx*b.d,z=a.hx*b.hy-a.hy*b.hx;
   return (x*c.hx+y*c.hy+z*c.d)*(x*d.hx+y*d.hy+z*d.d)>=0;
 }
+function spansEdge(shared,key,verts,a,b,c){
+  const corners=shared.get(key);
+  if(corners)for(const index of corners)if(!silhouette(a,b,c,verts[index]))return true;
+  return false;
+}
 function along(p,a,b){
   const x=b.wx-a.wx,y=b.wy-a.wy,z=b.wz-a.wz;
   const dx=p.wx-a.wx,dy=p.wy-a.wy,dz=p.wz-a.wz;
@@ -41,9 +65,15 @@ function along(p,a,b){
 }
 export function outlineEdges(next,indices,verts,i,p,q,r){
   const a=verts[indices[i]],b=verts[indices[i+1]],c=verts[indices[i+2]];
-  const mask=Number(next[i]<0 || silhouette(a,b,c,verts[next[i]])) |
+  let mask=Number(next[i]<0 || silhouette(a,b,c,verts[next[i]])) |
     (next[i+1]<0 || silhouette(b,c,a,verts[next[i+1]])?2:0) |
     (next[i+2]<0 || silhouette(c,a,b,verts[next[i+2]])?4:0);
+  // Any opposite face across the projected edge makes the surface continuous.
+  if(mask && next.shared){
+    if((mask&1) && spansEdge(next.shared,i,verts,a,b,c))mask&=~1;
+    if((mask&2) && spansEdge(next.shared,i+1,verts,b,c,a))mask&=~2;
+    if((mask&4) && spansEdge(next.shared,i+2,verts,c,a,b))mask&=~4;
+  }
   if(!mask || (p===a && q===b && r===c))return mask;
   // A clipped polygon can become several triangles. A segment receives
   // ink only when both endpoints still lie on the same original edge.
