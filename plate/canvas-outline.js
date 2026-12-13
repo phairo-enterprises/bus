@@ -1,8 +1,8 @@
 import {outlineWidth} from './geometry-outline.js';
 
 // Join duplicate positions along UV/normal seams as well as indexed edges.
-// Cache the opposite vertex, not a projected edge. The silhouette changes as
-// the display lens moves. The mesh's connectivity survives rigid movement.
+// A shared edge can have several opposite vertices. Cache the topology
+// across rigid movement and evaluate silhouette coverage in the current view.
 const topology=new WeakMap();
 export function outlineNeighbors(points,indices){
   const known=topology.get(points);

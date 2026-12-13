@@ -106,7 +106,8 @@ export function readTerrainChunk(ref) {
 
 async function verifiedBytes(response,asset) {
   const bytes=await response.arrayBuffer();
-  // A release marker supplies only the manifest digest. Keep every declared size check.
+  // Only a release manifest can omit the size. SHA-256 remains mandatory
+  // before accepting any cached body as evidence for retaining a release.
   if(bytes.byteLength!==asset.bytes && !(asset.releaseManifest===true && asset.bytes===undefined))return;
   const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
   if('sha256-'+btoa(String.fromCharCode(...hash))===asset.integrity)return bytes;
