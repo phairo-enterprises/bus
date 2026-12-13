@@ -184,6 +184,102 @@ test('one step before landing on Block 1, a World save keeps the exact go-frame 
   assert.equal(world.jungle.ticket.phase,'racing');
 });
 
+test('disconnect on the last airborne frame, land at Go and rejoin the same paid clock',async t=>{
+  const {game}=start(t),world=createWorldPlay(game,()=>null,()=>{});
+  await world.jungle.prepare();
+  assert.equal(world.jungle.request('race').number,1);
+  drive(game,[...approach,['',2643],['j',69]]);
+  assert.equal(game.getState().tick,3599);
+  assert.ok(game.setRatRaceActive(false));
+  const b=start(t),after=createWorldPlay(b.game,()=>null,()=>{});
+  await after.jungle.prepare();
+  const snapshot=()=>parseSceneSnapshot(world.capture({portable:false,asText:true}));
+  const saved=snapshot();
+  assert.equal(saved.sharedPlate.registeredRace.connected,false);
+  assert.ok(after.restore(saved));
+  assert.equal(b.game.getState().actor.vy,6.3125);
+  for(const trial of [game,b.game]){
+    trial.step(31);
+    assert.equal(trial.getState().ratRaceActive,false);
+    assert.equal(trial.captureRegisteredRace().ticket,1);
+  }
+  assert.equal(world.jungle.ticket.phase,'racing');
+  assert.deepEqual(after.jungle.ticket,world.jungle.ticket);
+  assert.equal(after.localRaceSample(true).racers.length,0);
+  const detached=snapshot();
+  assert.ok(after.restore(detached));
+  assert.ok(b.game.setRatRaceActive(true));
+  assert.equal(b.game.getState().race.elapsedTicks,30);
+  assert.equal(b.game.getState().race.ranked,false);
+  assert.equal(b.game.captureRegisteredRace().ticket,1);
+  assert.equal(after.localRaceSample().racers.length,100);
+  assert.ok(b.game.setRaceExteriorVisible(false));
+  assert.equal(after.view(b.game.getState()).peers.length,99);
+  assert.equal(after.jungle.status.globs,0);
+});
+
+for(const [name,ticks,place,coins] of [['direct',18067,1,75],['optional',29226,100,1000]]){
+  test('scheduled field from the T through the three paid gates · '+name,async t=>{
+    const {game,raceRecords,finishes}=start(t);
+    const world=createWorldPlay(game,()=>null,()=>{});
+    await world.jungle.prepare();
+    assert.equal(world.jungle.request('race').remaining,3600);
+    const rows=()=>world.view(game.getState()).peers.filter(p=>p.strawman);
+    const seated=rows();
+    assert.equal(seated.length,99);
+    assert.equal(new Set(seated.map(p=>p.id)).size,99);
+    assert.equal(world.peerCount,0);
+    assert.ok(seated.every(p=>!p.name && !p.badge && !p.vehicle && p.kind==='strawman'));
+    const {seats}=game.courtyardMap.sharedJungle.lineup;
+    for(const [i,p] of seated.entries()){
+      const seat=seats[i+1];
+      assert.deepEqual([p.x,p.y,p.z],[seat.x,seat.y,seat.z]);
+    }
+    drive(game,[...approach,['',2713]]);
+    assert.equal(world.jungle.ticket.phase,'racing');
+    assert.deepEqual(rows(),seated);
+    const watch=world.localRaceSample();
+    assert.equal(watch.racers.length,100);
+    assert.equal(watch.racers[1].id,'jungle-2');
+    drive(game,inputs[name].slice(0,1));
+    assert.notDeepEqual(rows(),seated);
+    drive(game,inputs[name].slice(1));
+    const {ticket,claims,holder,globs}=world.jungle.status;
+    assert.equal(ticket.phase,'finished');
+    assert.equal(ticket.ticks,ticks);
+    assert.equal(ticket.place,place);
+    assert.equal(ticket.coins,coins);
+    assert.equal(globs,coins);
+    assert.equal(ticket.full,true);
+    assert.equal(claims,place===1?1:0);
+    assert.equal(holder,place===1?'Local player':'jungle-2');
+    assert.equal(game.mapId,'backup-strats');
+    assert.equal(raceRecords.has(record),false);
+    assert.deepEqual(finishes,[]);
+    const save=parseSceneSnapshot(world.capture({asText:true}));
+    assert.equal(save.app.houseOwner,holder);
+    assert.equal(save.app.results.at(-1).outcome,'Place '+place);
+    assert.ok(world.restore(save));
+    assert.equal(world.jungle.status.holder,holder);
+    assert.equal(world.jungle.status.globs,coins);
+    if(place!==1){
+      assert.equal(world.jungle.request('advance'),false);
+      assert.equal(world.jungle.request('race').number,2);
+      return;
+    }
+    await world.jungle.prepare('advance');
+    assert.equal(world.jungle.request('advance').remaining,3600);
+    game.step(3599);
+    assert.equal(game.mapId,'backup-strats');
+    game.step();
+    assert.equal(game.mapId,'rat-002');
+    assert.equal(game.getState().actor.grounded,true);
+    assert.equal(world.jungle.status.banked,75);
+    assert.equal(world.jungle.status.claims,0);
+    assert.ok(game.getState().race);
+  });
+}
+
 test('Free travel across the Spiral seam and in-place phase changes keep the body and ground',t=>{
   const {game}=start(t);
   const hub=game.courtyardMap,{jungleGround,sharedJungle}=hub;

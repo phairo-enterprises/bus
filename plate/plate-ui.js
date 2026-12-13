@@ -681,6 +681,7 @@ function discoverPlatformPages(){
   if(renderer)builders.push(buildCameraViewsPage,buildGraphicsSettingsPage);
   if(!isHollowSoul()&&!reviveActive()){
     builders.push(buildWorldMenuPage,buildLocalConnectionPage,present=>openOnline(false,present),present=>openHost(false,present));
+    if(canBookJungle(game.getState()))builders.push(buildJungleTickets);
     builders.push(buildBonusPage);
     const state=game.getState();
     if(localCourtyard(state,world.status()))builders.push(present=>openSpiralBoards(undefined,present));
@@ -1091,8 +1092,8 @@ function stopSpectating(){
 }
 function watchRatRace(){
   if(!world.canSpectate){toast('Finish the current World action before spectating.');return;}
-  const local=!!world.localRaceSample() || !currentWorldHost();
-  raceSpectator=raceSpectatorPanel({local,read:local?()=>localRaceSnapshot(world.localRaceSample()):world.spectate,leave:closeDialog});
+  const local=!!world.localRaceSample(true) || !currentWorldHost();
+  raceSpectator=raceSpectatorPanel({local,read:local?()=>localRaceSnapshot(world.localRaceSample(true)):world.spectate,leave:closeDialog});
   openDialog('race-spectator','Rat Race spectator',raceSpectator.root);
   game.setPaused(true);
   raceSpectator.start();
@@ -1658,7 +1659,60 @@ function buildWorldMenuPage(present) {
     closeDialog();
     game.setRaceExteriorVisible(!phase.raceExteriorVisible);
   }));
+  if(canBookJungle(phase))choices.push(button('Race tickets',()=>buildJungleTickets(openDialog)));
   present('world','World’s Fastest',...(world.summary?[tex('p',world.summary)]:[]),list(...choices));
+}
+function canBookJungle(state){
+  return state.mode==='play' && state.map.worldFoundation && state.mapId===hubId && world.jungle?.active();
+}
+function ticketLine(ticket){
+  if(!ticket)return '';
+  if(ticket.phase==='reserved'){
+    const place=ticket.kind==='race'?'Level One · Block '+ticket.number:
+      ticket.kind==='advance'?'Level Two · Peaks · Race':'Level Two · Peaks · Spectator';
+    return place+' · Go in '+world.jungle.countdown+' s';
+  }
+  if(ticket.phase==='forfeit')return 'False start · Entry void · Ticket forfeited';
+  if(ticket.phase==='finished')return 'Place '+ticket.place+' · '+(ticket.coins+ticket.extra)+' Globs'+
+    (ticket.full && ticket.place===1?' · Level Two pass':'');
+  return ticket.phase==='racing'?'Level One · Racing':'';
+}
+function buildJungleTickets(present){
+  const jungle=world.jungle;
+  if(!canBookJungle(game.getState()))return;
+  const {globs,banked,claims,ticket,holder,winner}=jungle.status;
+  const notes=[globs+(globs===1?' Glob':' Globs')+' · Banked '+banked+' · Level Two passes '+claims];
+  if(holder)notes.push('Jungle Skybox · '+holder+' · Winner '+winner);
+  const current=ticketLine(ticket);
+  if(current)notes.push(current);
+  const choices=[];
+  let pending=false;
+  function reserve(kind,label){
+    const control=button(label,async()=>{
+      const mounted=()=>currentDialog==='jungle-tickets' && panelBody.contains(control) &&
+        (panel.open || touchDeck?.pageId==='plate-jungle-tickets');
+      if(pending || !mounted())return;
+      pending=true;
+      try{
+        await jungle.prepare(kind);
+        if(!mounted() || !canBookJungle(game.getState()))return;
+        const booked=jungle.request(kind);
+        if(!booked){buildJungleTickets(openDialog);return;}
+        closeDialog();
+        toast(ticketLine(booked));
+      }catch{
+        if(mounted())toast(kind==='race'?'Race field unavailable.':'Peaks unavailable.');
+      }finally{pending=false;}
+    });
+    choices.push(control);
+  }
+  if(ticket?.phase!=='reserved' && ticket?.phase!=='racing'){
+    if(globs)reserve('race','Level One · 1 Glob');
+    if(claims)reserve('advance','Level Two · Use pass');
+    reserve('spectator','Level Two · Spectator');
+  }
+  choices.push(button('Back to World destinations',openWorld),button('Back to play',closeDialog));
+  present('jungle-tickets','Race tickets',...notes.map(note=>tex('p',note)),list(...choices));
 }
 function openLinkPlates(selectedId) {
   if (!world.canEditPlaces()) {closeDialog();openWorld();return;}
@@ -3314,7 +3368,11 @@ function drawTurnControls(turn,state) {
 }
 function updateRaceLine(state,hub) {
   let line='';
-  if(hub && spiralPortals.active){
+  const ticket=state.map.worldFoundation && world.jungle?.active()?world.jungle.ticket:null;
+  if(ticket?.phase==='reserved')line=ticketLine(ticket);
+  else if(world.jungle?.watching)line='Level Two · Spectator';
+  else if(state.ratRaceActive && !state.race && ticket)line=ticketLine(ticket);
+  else if(hub && spiralPortals.active){
     const run=spiralPortals.active;
     line='Dev Spiral · '+run.from.level+' → '+run.to.level+
       (run.started===null?' · Reach start':' · '+raceTime(Math.max(0,state.tick-run.started)));
@@ -4145,6 +4203,8 @@ document.addEventListener('maxloadoutchange',syncDisplayLoadout);
 syncDisplayLoadout();
 root.dataset.observationView=ObservationMap.mode;
 await game.prepareCourt();
+// A playback asset failure must leave free traversal and the original save available.
+if(world.jungle)void world.jungle.prepare().catch(()=>{});
 game.start(startup);
 if(stageEntry && world.jungle?.active())game.setRatRaceActive(true);
 if(stageEntry && preferences.device)game.selectDevice(preferences.device,false);

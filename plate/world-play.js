@@ -590,7 +590,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
   const localPlateMode=()=>['idle','local','error'].includes(seat.state().mode);
   const jungle=localJungleSession(game,()=>localPlateMode() && !seat.state().holdScene &&
     !localRoom && !demo.active && !activePlate && !waitRooms.state().currentRoom,
-    notify,result=>practice.registerJungle(result,sceneTick()));
+    notify,result=>practice.registerJungle(result,sceneTick()),practice.snapshotApp);
   if(jungle)game.setLocalJungle(jungle);
   if(sandbox?.setAttractRecorder)sandbox.setAttractRecorder(demo);
   else {
@@ -1023,6 +1023,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     if (room && !localRoom) outerPose=outerCoordinates(state().actor);
     const stamp=practiceNow();
     const next=room ? practice.enter(room,stamp) : practice.action(command,stamp);
+    if(command==='trade' || command==='mission')jungle?.updateHouse();
     if (next) localFrame(next,Boolean(room));
     else if (command==='leaveRoom') {
       localRoom=null;frame=null;lastNotice='';
@@ -1334,11 +1335,14 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     }
     // Match actors come from the admitted race roster. The resident World
     // population and parked plate bodies belong to the exterior layer.
-    if(jungle && local.ratRaceActive && !live()){
+    // Attach local replay bodies only after the confirmed population has
+    // been counted. Displaying a recorded runner never fills a human seat.
+    function withField(scene){
+      if(!jungle || !local.ratRaceActive || live())return scene;
       const balls=jungle.actors(local);
-      if(balls.length)base={...base,peers:[...(base.peers??[]),...balls]};
+      return balls.length?{...scene,peers:[...(scene.peers??[]),...balls]}:scene;
     }
-    if(exteriorHidden)return {...base,housing:null,mobilePlates:null,markers:[]};
+    if(exteriorHidden)return withField({...base,housing:null,mobilePlates:null,markers:[]});
     if (!demo.active && local.mode==='play' && local.mapId===hub && !live() && plateBodies.size) {
       const parked=parkedBodiesAt(base.actor);
       if (parked.length) base={...base,peers:base.peers?.length?[...base.peers,...parked]:parked};
@@ -1373,7 +1377,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
       base={...base,peers:[...visible,...approximations,...population.distant(base.actor)],markers:base.markers??[],
         ...(localScene?{housing,mobilePlates:sandbox.mobile.bodies}:{})};
     }
-    return base;
+    return withField(base);
   }
   function view(local){
     const scene=sceneView(local);
@@ -1404,17 +1408,26 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     enterPlate,leavePlate,deletePlate,hasPlate:id=>localPlateMode() && plateBodies.has(presenceKey(cityPlace(localPlates.places,id))??id),
     get activePlateId(){return activePlate?.id??null;},
     reviveVisit:seat.reviveVisit,spectate:seat.spectate,get canSpectate(){return seat.canPark && (!live() || state().mapId===hub);},
-    localRaceSample(){
+    localRaceSample(includeEmpty=false){
       const local=state();
-      if(!live() && !demo.active && !localRoom && local.mode==='play' && local.ratRaceActive &&
-          local.map.worldFoundation && local.race && !waitRooms.state().currentRoom){
+      if(!live() && !demo.active && !localRoom && local.mode==='play' && local.map.worldFoundation &&
+          (includeEmpty || (local.ratRaceActive && local.race)) && !waitRooms.state().currentRoom){
         const course=local.map.sharedJungle;
-        const start=outerCoordinates({x:course.spawn[0],y:course.spawn[1],z:course.space.spawnZ});
+        const [sx,sy,sz]=course.lineup.start;
+        const start=outerCoordinates({x:sx,y:sy,z:sz});
         const [x,y,z]=course.exit;
         const landmarks={start,finish:outerCoordinates({x,y,z}),gates:course.checkpoints.map(outerCoordinates)};
-        const racer={...outerCoordinates(local.actor),id:'device-player',name:seat.state().name||'Local player',
-          band:'front',rank:1,gate:local.race.gateIndex,sampledTick:local.tick};
-        return {registered:true,landmarks,racers:[racer]};
+        const racers=[];
+        if(local.ratRaceActive && local.race){
+          racers.push({...outerCoordinates(local.actor),id:'device-player',name:seat.state().name||'Local player',
+            band:'front',rank:1,gate:local.race.gateIndex,sampledTick:local.tick});
+          if(jungle?.reservedOrRacing)for(const p of jungle.actors(local)){
+            const rank=racers.length+1;
+            racers.push({...outerCoordinates(p),id:p.id,name:'',rank,gate:p.gate??0,sampledTick:local.tick,
+              band:rank<=25?'front':rank<=50?'middle':'back'});
+          }
+        }
+        return {registered:true,landmarks,racers};
       }
       if(live() || demo.active || local.mode!=='play' || localRoom!=='rat' || local.map.worldActivity!=='rat' || frame?.app.matchKind!=='regular')return null;
       return {...activityCoordinates(local.actor),id:'device-player',name:seat.state().name||'Local player',

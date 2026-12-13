@@ -423,14 +423,18 @@ export function createActivityPractice() {
     }
     return app;
   }
-  function registerJungle(record,tick){
-    const {holder,residents,ticket}=record;
-    if(ticket.full){
+  function restoreHouse(record){
+    const {holder,residents}=record;
+    if(holder){
       houseOwner=holder;
       housing.residents=[...residents];
       housing.away=record.away;
       housing.offer=null;
     }
+  }
+  function registerJungle(record,tick){
+    const {ticket}=record;
+    if(ticket.full)restoreHouse(record);
     const outcome=(ticket.full?'Place ':'Practice place ')+ticket.place;
     results.push({kind:'rat',tick,elapsedMs:Math.round(ticket.ticks*1000/120),outcome});
     if(results.length>12)results.shift();
@@ -478,5 +482,5 @@ export function createActivityPractice() {
     }
     return state;
   }
-  return {enter:enterActivity,action,input,update,admitCloudTurn,clearInput,restore,snapshotApp,registerJungle,state:()=>current};
+  return {enter:enterActivity,action,input,update,admitCloudTurn,clearInput,restore,snapshotApp,restoreHouse,registerJungle,state:()=>current};
 }

@@ -26,7 +26,8 @@ function read(saved,course){
       t.destination!==(t.kind==='race'?first:second) || !['reserved','racing','forfeit','finished','admitted'].includes(t.phase) ||
       (t.remaining>0)!==(t.phase==='reserved') || !whole(t.number) || t.number>100 ||
       (t.kind==='race' ? !t.number || t.number>2 || t.owner!==junglePlayer || t.phase==='admitted' ||
-        (t.phase!=='finished' && t.number!==(s.holder && s.holder!==junglePlayer?2:1)) : t.number!==0 || t.owner!==null ||
+        (t.defender!==null && !actorId(t.defender)) || typeof t.absent!=='boolean' ||
+        t.number!==(t.defender && t.defender!==junglePlayer?2:1) : t.number!==0 || t.owner!==null ||
         !['reserved','admitted'].includes(t.phase)))invalid();
     if(t.phase==='finished' && (!whole(t.place) || t.place<1 || t.place>100 || !whole(t.ticks) || !t.ticks))invalid();
   }
@@ -54,6 +55,12 @@ export function createJungleSchedule(course,saved){
     throw Error('Unregistered Jungle starting grid.');
   const state=read(saved,course);
   const snapshot=()=>structuredClone(state);
+  function updateHouse({houseOwner,housing}){
+    if(!actorId(houseOwner) || !Array.isArray(housing?.residents) || housing.residents[0]!==houseOwner)return;
+    state.holder=houseOwner;
+    state.away=housing.away===true;
+    state.residents=[...new Set(housing.residents.filter(actorId))].slice(0,2);
+  }
   function request(kind){
     if(!['race','advance','spectator'].includes(kind) || ['reserved','racing'].includes(state.ticket?.phase) ||
        !whole(state.issued+1))return false;
@@ -68,6 +75,7 @@ export function createJungleSchedule(course,saved){
       state.claims--;
     }
     state.ticket={id:++state.issued,source:course.raceRecordId,kind,number,owner,
+      ...(kind==='race'?{defender:state.holder,absent:state.away}:{}),
       destination:kind==='race'?first:second,remaining:lineupTicks,phase:'reserved'};
     return {...state.ticket};
   }
@@ -102,8 +110,8 @@ export function createJungleSchedule(course,saved){
       awardJungleHouse(state,order[0]);
       if(order[0]===junglePlayer)state.claims++;
     }
-    Object.assign(t,{phase:'finished',place,ticks,full});
+    Object.assign(t,{phase:'finished',place,ticks,full,coins,extra});
     return {...t};
   }
-  return {snapshot,request,advance,finish,get ticket(){return state.ticket?{...state.ticket}:null;}};
+  return {snapshot,request,advance,finish,updateHouse,get ticket(){return state.ticket?{...state.ticket}:null;}};
 }
