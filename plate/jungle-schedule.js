@@ -19,6 +19,12 @@ function read(saved,course){
     typeof s.away!=='boolean' || !Array.isArray(s.residents) || s.residents.length>2 ||
     !s.residents.every(actorId) || new Set(s.residents).size!==s.residents.length ||
     (s.holder===null ? s.residents.length || s.away : s.residents[0]!==s.holder))invalid();
+  if(s.peaks!==undefined){
+    const p=s.peaks;
+    if(!p || !actorId(p.winner) || !actorId(p.holder) || typeof p.away!=='boolean' ||
+        !Array.isArray(p.residents) || p.residents.length>2 || p.residents[0]!==p.holder ||
+        !p.residents.every(actorId) || new Set(p.residents).size!==p.residents.length)invalid();
+  }
   const t=s.ticket;
   if(t!==null){
     if(!t || t.id!==s.issued || !t.id || !whole(t.remaining) || t.remaining>lineupTicks ||
@@ -29,7 +35,9 @@ function read(saved,course){
       (t.kind==='race' ? !t.number || t.number>2 || t.owner!==junglePlayer || t.phase==='admitted' ||
         (t.defender!==null && !actorId(t.defender)) || typeof t.absent!=='boolean' ||
         t.number!==(t.defender && t.defender!==junglePlayer?2:1) : t.number!==0 || t.owner!==null ||
-        !['reserved','admitted'].includes(t.phase)))invalid();
+        !['reserved','admitted'].includes(t.phase) && !(t.kind==='advance' && t.phase==='finished')))invalid();
+    if(t.kind==='advance' && t.phase==='finished' && (!s.peaks || t.full!==true ||
+        (s.peaks.winner===junglePlayer)!==(t.place===1)))invalid();
     if(t.phase==='finished' && (!whole(t.place) || t.place<1 || t.place>100 || !whole(t.ticks) || !t.ticks))invalid();
   }
   return s;
@@ -116,5 +124,17 @@ export function createJungleSchedule(course,saved){
     Object.assign(t,{phase:'finished',place,ticks,full,coins,extra});
     return {...t};
   }
-  return {snapshot,request,advance,finish,updateHouse,get ticket(){return state.ticket?{...state.ticket}:null;}};
+  function finishPeaks({ticks,entries,order}){
+    const t=state.ticket;
+    if(t?.kind!=='advance' || t.phase!=='admitted' || entries!==100 || !whole(ticks) || !ticks ||
+       !Array.isArray(order) || order.length>entries || order.at(-1)!==junglePlayer ||
+       !order.every(actorId) || new Set(order).size!==order.length)return false;
+    // Separate titles. Banking happened once, at admission. A Peaks
+    // finish cannot spend another claim or award a second Jungle payout.
+    state.peaks??={holder:null,winner:null,residents:[],away:false};
+    awardJungleHouse(state.peaks,order[0]);
+    Object.assign(t,{phase:'finished',place:order.length,ticks,full:true});
+    return {...t};
+  }
+  return {snapshot,request,advance,finish,finishPeaks,updateHouse,get ticket(){return state.ticket?{...state.ticket}:null;}};
 }

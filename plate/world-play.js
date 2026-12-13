@@ -1345,7 +1345,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     // Attach local replay bodies only after the confirmed population has
     // been counted. Displaying a recorded runner never fills a human seat.
     function withField(scene){
-      if(!jungle || !local.ratRaceActive || live())return scene;
+      if(!jungle || (!local.ratRaceActive && jungle.peaksStart==null) || live())return scene;
       const balls=jungle.actors(local);
       return balls.length?{...scene,peers:[...(scene.peers??[]),...balls]}:scene;
     }

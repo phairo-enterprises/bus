@@ -2,6 +2,7 @@ import {jungleDevice} from './jungle-device.js';
 import {createJungleSchedule} from './jungle-schedule.js';
 import {stageRunners} from './jungle-field.js';
 import {prepareJungleField,competingField} from './jungle-competition.js';
+import {preparePeaksField,peaksField} from './peaks-competition.js';
 import {PLATE_HZ,PLATE_SCALE as scale} from './plate-movement.js';
 
 // Local schedules use the mounted game's fixed steps. No browser timer,
@@ -12,6 +13,7 @@ export function localJungleSession(game,available,notify,onResult,house){
   let schedule=createJungleSchedule(course),ticket=null;
   const active=()=>available() && game.courtyardMap.sharedJungle===course;
   let runners,runs,field,watching=false,arrival=null;
+  let peaks,visit,preparing,unavailable;
   const underway=()=>ticket?.kind==='race' && ['reserved','racing'].includes(ticket.phase);
   let device,checkpoint,resumeScene,held=null,excursion=null,blocked=false,detached=false,lastWriteError='';
   function openDevice(storage,capture,restore,restoreHouse){
@@ -94,21 +96,28 @@ export function localJungleSession(game,available,notify,onResult,house){
   function assemble(){
     field=runs && underway()?competingField(runs,ticket,ticket.defender,ticket.absent):null;
   }
+  async function preparePeaks(level){
+    if(level.id!==course.next || !level.platforms || level.campaign!=='Rat Race')
+      throw Error('Level Two is unavailable.');
+    const profile=await preparePeaksField(game.courtyardMap,level);
+    peaks={level,profile};
+    unavailable=null;
+  }
   async function prepare(kind='race'){
     if(kind==='race'){
       runs=await prepareJungleField(game.courtyardMap);
       assemble();
     }else{
-      const level=await game.prepareMap(course.next);
-      if(level.id!==course.next || !level.platforms || level.campaign!=='Rat Race')
-        throw Error('Level Two is unavailable.');
+      await preparePeaks(await game.prepareMap(course.next));
     }
   }
   function stage(){
     return runners??=stageRunners(game.courtyardMap);
   }
   function actors(local){
-    if(!local.ratRaceActive || local.mode!=='play' || local.mapId!==hub.id || !active())return [];
+    if(local.mode!=='play' || !active())return [];
+    if(visit && local.mapId===course.next)return visit.field.view(local.tick-visit.start);
+    if(!local.ratRaceActive || local.mapId!==hub.id)return [];
     if(field)return field.view(ticket.phase==='racing'?local.race?.elapsedTicks??0:0);
     return stage().map(r=>r.view());
   }
@@ -136,13 +145,25 @@ export function localJungleSession(game,available,notify,onResult,house){
   function hold(map){
     if(!ticket || !active())return false;
     if(map===course)return ticket.phase==='reserved';
-    return map.id===course.next && watching;
+    return map.id===course.next && (watching || (visit && ticket.phase==='finished' && ticket.place!==1));
   }
   function admit(){
     // A queued stream read is not an arrival. Keep the final frame, pass
     // and carried balance together until the actual map has been entered.
     const pending=ticket;
-    if(arrival===pending && game.getState().courseLoading)return;
+    if(preparing || unavailable===pending || (arrival===pending && game.getState().courseLoading))return;
+    function ready(target){
+      if(ticket!==pending || arrival!==pending || !active() || game.mapId!==hub.id ||
+          game.getState().mode!=='play')return false;
+      // A restored reservation may reach the signal before opening the
+      // ticket board. Finish checking the field against the loaded map
+      // before admitting the player or changing the bank.
+      if(!target?.platforms || target===peaks?.level)return true;
+      preparing=preparePeaks(target).catch(()=>{
+        if(ticket===pending){unavailable=pending;notify('Peaks unavailable.');}
+      }).finally(()=>{preparing=null;});
+      return false;
+    }
     arrival=pending;
     const entered=game.enterMap(pending.destination,null,()=>{
       if(ticket!==pending || arrival!==pending || game.mapId!==pending.destination ||
@@ -150,10 +171,10 @@ export function localJungleSession(game,available,notify,onResult,house){
       ticket=schedule.advance(null,null);
       arrival=null;
       watching=ticket.kind==='spectator';
+      visit={start:game.getState().tick,field:peaksField(peaks.profile,ticket,schedule.snapshot().peaks?.holder)};
       persist();
       notify(watching?'Level Two · Spectator':'Level Two · Race entry');
-    },true,()=>ticket===pending && arrival===pending && active() &&
-      game.mapId===hub.id && game.getState().mode==='play');
+    },true,ready);
     if(!entered)arrival=null;
   }
   function step(map,connected,body,tick){
@@ -193,6 +214,21 @@ export function localJungleSession(game,available,notify,onResult,house){
       (ticket.place===1 && ticket.full?' · Level Two pass':''));
     return true;
   }
+  function finishPeaks(tick,ranked){
+    if(!visit || !active() || watching || game.mapId!==course.next || ticket.phase!=='admitted')return false;
+    if(!ranked){
+      if(!visit.unranked)notify('Peaks · Unranked finish');
+      visit.unranked=true;
+      return false;
+    }
+    const ticks=tick-visit.start;
+    const finished=schedule.finishPeaks({ticks,...visit.field.order(ticks)});
+    if(!finished)return false;
+    ticket=finished;
+    onResult(schedule.snapshot());
+    persist();
+    return {...ticket};
+  }
   function read(file,checkpoint,fromDevice=false){
     const next=createJungleSchedule(course,file);
     const current=next.ticket;
@@ -206,10 +242,10 @@ export function localJungleSession(game,available,notify,onResult,house){
       if(!fromDevice && device && !(held && file===held.sharedPlate.jungleSchedule) &&
           (ticket || held || file) && JSON.stringify(file)!==JSON.stringify(schedule.snapshot()))detached=true;
       held=excursion=null;
-      schedule=next;ticket=current;watching=false;arrival=null;assemble();
+      schedule=next;ticket=current;watching=false;arrival=visit=null;assemble();
     };
   }
-  return {step,request,hold,finish,read,active,actors,prepare,openDevice,persist,resume,
+  return {step,request,hold,finish,finishPeaks,read,active,actors,prepare,openDevice,persist,resume,
     get pendingResume(){return Boolean(held);},
     get blocked(){return blocked;},
     // A confirmed World write is a recovery point for a previously refused
@@ -218,7 +254,9 @@ export function localJungleSession(game,available,notify,onResult,house){
     beforeLeave(){
       if(!held && ['reserved','racing'].includes(ticket?.phase))persist(true);
     },
-    depart(){watching=false;},
+    depart(){watching=false;visit=null;},
+    get peaksStart(){return visit?.start;},
+    get peaksResult(){return visit && ticket.phase==='finished'?ticket:null;},
     get watching(){return watching;},
     updateHouse(){schedule.updateHouse(house());persist();},
     get racingId(){return ticket?.phase==='racing'?ticket.id:null;},

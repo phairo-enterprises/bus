@@ -383,14 +383,14 @@ test('a paid local restart keeps the ticket and original file until explicit res
 
   // Keep one device from the win through both kinds of Level Two entry.
   const j=d.world.jungle;
-  function peaks(spectating){
+  function crossAsSpectator(){
     const platforms=d.game.getState().map.platforms;
     assert.equal(platforms.length,10);
     for(let i=0;i<platforms.length;i++){
       if(i)drive(d.game,[['dj',1],['d',47],['',33]]);
       const {actor,race}=d.game.getState(),[left,top,width]=platforms[i];
       assert.ok(actor.grounded && actor.y===top && actor.x>=left && actor.x<=left+width);
-      assert.equal(race?.elapsedTicks??null,spectating?null:i*81);
+      assert.equal(race,null);
     }
     walk(d.game,'right',10);
   }
@@ -400,6 +400,9 @@ test('a paid local restart keeps the ticket and original file until explicit res
   d.game.step(watching.remaining);
   assert.equal(d.game.mapId,'rat-002');
   assert.equal(j.watching,true);
+  const visible=()=>d.world.view(d.game.getState()).peers.filter(p=>p.strawman);
+  assert.equal(visible().length,100);
+  assert.ok(visible().every(p=>p.x===49 && p.y===454 && p.z===0));
   const seated=storage.getItem(jungleKey);
   walk(d.game,'right',76); // Walk off the first shelf into the gap.
   assert.deepEqual([d.game.getState().actor.x,d.game.getState().actor.y],[49,454]);
@@ -410,7 +413,8 @@ test('a paid local restart keeps the ticket and original file until explicit res
   assert.equal(j.watching,true);
   assert.equal(d.game.getState().race,null);
   assert.equal(storage.getItem(jungleKey),seated);
-  peaks(true);
+  assert.ok(visible().every(p=>p.x!==49));
+  crossAsSpectator();
   assert.equal(d.game.getState().race,null);
   assert.equal(d.game.mapId,'rat-002');
   assert.equal(d.raceRecords.has('rat-002'),false);
@@ -428,10 +432,16 @@ test('a paid local restart keeps the ticket and original file until explicit res
   assert.equal(d.game.mapId,'rat-002');
   assert.equal(j.watching,false);
   assert.equal(d.game.getState().race.elapsedTicks,0);
-  peaks(false);
+  assert.equal(visible().length,99);
+  drive(d.game,[['dj',63],['dj',54],['dj',55],['',8],['d',70],['dj',63],['dj',54],['d',75],['',2],['d',8]]);
   assert.equal(d.game.mapId,'rat-003');
-  assert.equal(d.raceRecords.get('rat-002'),739);
-  assert.deepEqual(d.finishes,[{id:'rat-002',ticks:739,bestTicks:739,gateCount:0,ranked:true}]);
+  assert.equal(d.raceRecords.get('rat-002'),452);
+  assert.deepEqual(d.finishes,[{id:'rat-002',ticks:452,bestTicks:452,gateCount:0,ranked:true,place:1}]);
+  assert.equal(j.status.peaks.holder,'Local player');
+  assert.equal(j.status.peaks.winner,'Local player');
+  assert.equal(j.ticket.phase,'finished');
+  assert.equal(j.ticket.place,1);
+  assert.equal(j.ticket.full,true);
   assert.deepEqual([j.status.globs,j.status.banked,j.status.claims],[0,75,0]);
   const e=restoredCourt(t,storage);
   assert.deepEqual(e.world.jungle.status,j.status);

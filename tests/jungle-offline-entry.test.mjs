@@ -136,6 +136,11 @@ for(const kind of ['advance','spectator'])test('late Peaks bytes during Demo kee
   assert.ok(j.persist());
   game.step(20);
   assert.equal(files.get(key),checkpoint);
+  // Complete the local field read against the late chunk before takeover.
+  // Preparing the roster cannot admit the bearer during Demo.
+  await j.prepare(kind);
+  assert.equal(j.ticket.remaining,1);
+  assert.equal(files.get(key),checkpoint);
   world.takeOver();
   game.step();
   assert.equal(game.mapId,'rat-002');

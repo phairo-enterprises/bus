@@ -434,11 +434,12 @@ export function createActivityPractice() {
   }
   function registerJungle(record,tick){
     const {ticket}=record;
-    if(ticket.full)restoreHouse(record);
-    const outcome=(ticket.full?'Place ':'Practice place ')+ticket.place;
+    const peaks=ticket.kind==='advance';
+    if(ticket.full && !peaks)restoreHouse(record);
+    const outcome=(peaks?'Peaks · ':'')+(ticket.full?'Place ':'Practice place ')+ticket.place;
     results.push({kind:'rat',tick,elapsedMs:Math.round(ticket.ticks*1000/120),outcome});
     if(results.length>12)results.shift();
-    rep++;
+    if(!peaks)rep++;
   }
   function restore(snapshot,now) {
     const app=snapshot?.app, room=app?.room;
