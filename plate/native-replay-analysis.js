@@ -54,7 +54,7 @@ export function inspectNativeReplay(scene) {
     const data=environment(step?.collision),space=data?.space;
     const previous=steps.get(tick-1);
     return {tick,status,dependency,differences,fields,
-      component:structuredClone(step?.boundary && step.component?step.component:exact?.identity?.component),
+      component:structuredClone(step?.component??exact?.identity?.component),
       admitted:row?.length===13?{mask:row[9],buttons:nativeInputNames(row),stick:row.slice(10,13)}:null,
       events:structuredClone({seed:Boolean(step?.seed),frame:step?.frame,worldTick:step?.worldTick,
         basis:step?.basis,nookEngage:step?.nookEngage,view:step?.view,boundary:step?.boundary,

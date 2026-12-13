@@ -397,6 +397,16 @@ test('a paid local restart keeps the ticket and original file until explicit res
   d.game.step(watching.remaining);
   assert.equal(d.game.mapId,'rat-002');
   assert.equal(j.watching,true);
+  const seated=storage.getItem(jungleKey);
+  walk(d.game,'right',76); // Walk off the first shelf into the gap.
+  assert.deepEqual([d.game.getState().actor.x,d.game.getState().actor.y],[49,454]);
+  assert.equal(j.watching,true);
+  assert.equal(d.game.getState().race,null);
+  walk(d.game,'right',5);
+  assert.ok(d.game.enterMap('rat-002'));
+  assert.equal(j.watching,true);
+  assert.equal(d.game.getState().race,null);
+  assert.equal(storage.getItem(jungleKey),seated);
   peaks(true);
   assert.equal(d.game.getState().race,null);
   assert.equal(d.game.mapId,'rat-002');
@@ -404,6 +414,7 @@ test('a paid local restart keeps the ticket and original file until explicit res
   assert.deepEqual(d.finishes,[]);
   assert.deepEqual([j.status.globs,j.status.banked,j.status.claims],[75,0,1]);
   assert.ok(d.game.enterMap(d.game.courtyardMap.id));
+  assert.equal(j.watching,false);
   await j.prepare('advance');
   const entry=j.request('advance');
   assert.equal(entry.id,watching.id+1);
@@ -461,6 +472,55 @@ test('no silent replacement of a malformed race, stale tab or refused write',t=>
   assert.ok(again.world.jungle.resume());
   assert.deepEqual(again.world.jungle.ticket,replacement);
   assert.equal(again.world.jungle.request('race'),false);
+});
+
+for(const interruption of ['once','ongoing','concurrent'])test('confirmed World save after a refused forfeit · '+interruption,t=>{
+  const storage=file(),set=storage.setItem;
+  const {game,world,alerts}=restoredCourt(t,storage);
+  const j=world.jungle;
+  j.request('race');
+  const booked=storage.getItem(jungleKey);
+  let attempts=0;
+  storage.setItem=(key,text)=>{
+    if(key===jungleKey && (++attempts===1 || interruption==='ongoing'))
+      throw new DOMException('No room','QuotaExceededError');
+    set(key,text);
+  };
+  game.step(3600);
+  assert.equal(j.ticket.phase,'forfeit');
+  assert.equal(storage.getItem(jungleKey),booked);
+  const confirmed=world.capture({portable:false,asText:true});
+  assert.equal(parseSceneSnapshot(confirmed).sharedPlate.jungleSchedule.ticket.phase,'forfeit');
+  storage.setItem('max.local-demo.player-scene.v1',confirmed);
+  if(interruption==='concurrent'){
+    const b=restoredCourt(t,storage);
+    assert.ok(b.world.jungle.resume());
+    b.game.step(120);
+    assert.ok(b.world.jungle.persist());
+  }
+  const prior=storage.getItem(jungleKey);
+  j.afterPlayerSave();
+  if(interruption==='once'){
+    assert.equal(attempts,2);
+    j.afterPlayerSave();
+    assert.equal(attempts,2);
+    const b=restoredCourt(t,storage);
+    assert.equal(b.world.jungle.pendingResume,false);
+    assert.deepEqual(b.world.jungle.status,j.status);
+    assert.equal(b.world.jungle.request('race').id,2);
+    assert.equal(b.world.jungle.status.globs,0);
+  }else{
+    assert.equal(storage.getItem(jungleKey),prior);
+    assert.equal(JSON.parse(prior).schedule.ticket.remaining,interruption==='concurrent'?3480:3600);
+    assert.equal(attempts,2);
+    if(interruption==='ongoing'){
+      assert.equal(alerts.filter(s=>s.includes('device space')).length,1);
+      storage.setItem=set;
+      j.afterPlayerSave();
+      assert.deepEqual(JSON.parse(storage.getItem(jungleKey)).schedule,j.status);
+    }
+  }
+  assert.equal(storage.getItem('max.local-demo.player-scene.v1'),confirmed);
 });
 
 test('a new ticket after a false start uses the same stage and an independent signal',async t=>{

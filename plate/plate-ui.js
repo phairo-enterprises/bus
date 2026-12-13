@@ -4254,7 +4254,10 @@ if(sandbox)demoSave.start(sandbox,()=>{
   }
   rememberLocalPlayer=true;
   const snapshot=world.capture({portable:world.savedEnvironment,asText:true});
-  if(snapshot)demoSave.retainPlayer(snapshot);
+  if(snapshot){
+    demoSave.retainPlayer(snapshot);
+    world.jungle?.afterPlayerSave();
+  }
 },()=>savedSceneHolds.size===0,toast);
 function frame(time) {
   displayFrame=null;

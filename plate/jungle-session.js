@@ -58,18 +58,24 @@ export function localJungleSession(game,available,notify,onResult,house){
         // Keep the parked body, race clock, issued seat and defender.
         const previous=parked.sharedPlate.jungleSchedule;
         if(JSON.stringify(previous.ticket)!==JSON.stringify(file.ticket))return false;
-        if(JSON.stringify(previous)===JSON.stringify(file)){device.current();return true;}
-        const housing={...parked.app.housing,residents:file.residents,away:file.away,offer:null};
-        scene={...parked,app:{...parked.app,houseOwner:file.holder,housing},
-          sharedPlate:{...parked.sharedPlate,jungleSchedule:file}};
+        if(JSON.stringify(previous)===JSON.stringify(file)){
+          if(!lastWriteError){device.current();return true;}
+          scene=parked;
+        }else{
+          const housing={...parked.app.housing,residents:file.residents,away:file.away,offer:null};
+          scene={...parked,app:{...parked.app,houseOwner:file.holder,housing},
+            sharedPlate:{...parked.sharedPlate,jungleSchedule:file}};
+        }
       }else if(['reserved','racing'].includes(ticket.phase)){
         if(!active() || game.mapId!==hub.id)return false;
         scene=checkpoint();
         if(!scene || (ticket.kind==='race' && !scene.sharedPlate?.registeredRace))return false;
       }
+      // A failed departure write can be retried only from the last playable
+      // frame. A house or a Demo already has a different body and clock.
+      if(!held)excursion=(leaving || parked)?scene:null;
       device.write(file,scene);
       if(held)held=scene;
-      else excursion=(leaving || parked)?scene:null;
       lastWriteError='';
       return true;
     }catch(error){
@@ -146,7 +152,8 @@ export function localJungleSession(game,available,notify,onResult,house){
       watching=ticket.kind==='spectator';
       persist();
       notify(watching?'Level Two · Spectator':'Level Two · Race entry');
-    },true);
+    },true,()=>ticket===pending && arrival===pending && active() &&
+      game.mapId===hub.id && game.getState().mode==='play');
     if(!entered)arrival=null;
   }
   function step(map,connected,body,tick){
@@ -205,7 +212,10 @@ export function localJungleSession(game,available,notify,onResult,house){
   return {step,request,hold,finish,read,active,actors,prepare,openDevice,persist,resume,
     get pendingResume(){return Boolean(held);},
     get blocked(){return blocked;},
-    beforeRoom(){
+    // A confirmed World write is a recovery point for a previously refused
+    // race record. Never infer a result from an imported or older scene.
+    afterPlayerSave(){if(lastWriteError)persist();},
+    beforeLeave(){
       if(!held && ['reserved','racing'].includes(ticket?.phase))persist(true);
     },
     depart(){watching=false;},

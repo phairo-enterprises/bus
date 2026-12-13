@@ -878,6 +878,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     if (!demo.active && local.mode==='play') demo.record(local);
   }
   function beginDemo() {
+    jungle?.beforeLeave();
     parkPlate();
     clear();
     if (localRoom && pausedAt===null) pausedAt=state().tick;
@@ -1020,7 +1021,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     }
     const room={enterCourse:'course',enterRace:'rat',enterHouse:'house',enterCloud:'cloud'}[command];
     if (room && !localRoom && state().mapId!==hub) game.enterMap(hub);
-    if (room && !localRoom) jungle?.beforeRoom();
+    if (room && !localRoom) jungle?.beforeLeave();
     if (room && !localRoom) outerPose=outerCoordinates(state().actor);
     const stamp=practiceNow();
     const next=room ? practice.enter(room,stamp) : practice.action(command,stamp);

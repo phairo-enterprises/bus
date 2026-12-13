@@ -5,7 +5,7 @@ import {sceneEnvironment} from './scene-environment.js';
 import {resolvePinSet} from './minimap-pins.js';
 import {MOVEMENT_COMPONENTS,compileMovement} from './plate-movement.js';
 import {nativeRecordingTick} from './native-movement-history.js';
-import {nativeReplayIdentity} from './native-exact-replay.js';
+import {nativeReplayIdentity,runnerReplayComponent} from './native-exact-replay.js';
 import {readClassicRecorder} from '../world/classic-recorder.js?v=local-world-20261202-2';
 
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -46,6 +46,7 @@ function recordingReferences(scene,rows){
   }
   const inputs=new Set(list(native.details).map(row=>row?.[0])),steps=new Set(),used=new Map();
   const collisions=new Map(),ambiguous=new Set(),boundaries=new Map(),layouts=nativeLayouts(exact);
+  const programs=new Set();
   for(const item of exact.collisions){
     if(collisions.has(item?.digest))ambiguous.add(item?.digest);
     collisions.set(item?.digest,item?.data);
@@ -57,6 +58,15 @@ function recordingReferences(scene,rows){
     if(step?.boundary){
       if(!boundaries.has(step.boundary))boundaries.set(step.boundary,tick);
       continue;
+    }
+    if(step && Object.hasOwn(step,'component')){
+      const ref=step.component,key=JSON.stringify(ref);
+      if(!programs.has(key)){
+        programs.add(key);
+        const supported=runnerReplayComponent(ref?.abilities);
+        rows.push({kind:'historical',tick,id:'component · '+(ref?.id??'unknown'),revision:ref?.revision,
+          detail:'Recorded '+key,error:!supported || !equal(ref,supported)?'Unavailable historical component':undefined});
+      }
     }
     const digest=step?.collision;
     if(!used.has(digest))used.set(digest,tick);
