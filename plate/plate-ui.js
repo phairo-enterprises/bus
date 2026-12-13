@@ -102,7 +102,7 @@ import {ARCHITECT_GATES} from './digital-portals.js';
 import {createPortalOverlay,createLocalPortalWalk,portalPanel} from './portal-panel.js';
 import {createSharedReviveScene} from './revive-shared.js';
 import {createReviveScene} from './revive-scene.js?v=void-20261202-1';
-import {createSnapshotPanel} from '../world/scene-snapshots.js?v=local-world-20261202-2';
+import {createSnapshotPanel,selectedScene} from '../world/scene-snapshots.js?v=local-world-20261202-2';
 import {FAR_RESOLUTIONS,WORLD_RASTER_MODES,worldRasterMode,CENTER_RESOLUTIONS,centerRasterMode,OUTLINE_MODES,outlineMode} from './plate-display.js';
 import {changeRendering,refreshRendering,renderingSaveControls} from './rendering-preferences.js';
 import {renderingProfileControls,effectiveRenderingLabel} from './rendering-profiles.js';
@@ -1923,9 +1923,26 @@ function openSnapshots() {
     openDevelopmentCommands({...startFeature('Saved work'),movementLibrary,workshop});
     return;
   }
-  openDialog('snapshots','Scene snapshots',createSnapshotPanel(snapshot=>{
-    if (world.restore(snapshot)) { closeDialog(); takeControl(); }
-  },world.capture,world.canCapture(),world.recorder));
+  const view=createSnapshotPanel(snapshot=>{
+    const file=selectedScene();
+    return resumeAfterField(snapshot,()=>panel.open && panelBody.contains(view) && selectedScene()===file,()=>{
+      if (world.restore(snapshot)) { closeDialog(); takeControl(); }
+    });
+  },world.capture,world.canCapture(),world.recorder);
+  openDialog('snapshots','Scene snapshots',view);
+}
+function resumeAfterField(snapshot,current,apply){
+  // Restore the body and clock together. A finish on the first step needs
+  // the same recorded opponents as an explicit Race tickets resume.
+  const ticket=snapshot?.sharedPlate?.jungleSchedule?.ticket;
+  const jungle=world.jungle;
+  if(!jungle || jungle.fieldReady || ticket?.kind!=='race' ||
+      !['reserved','racing'].includes(ticket.phase))return apply();
+  return jungle.prepare().then(()=>{
+    if(current())return apply();
+  },()=>{
+    if(current())toast('Race field unavailable.');
+  });
 }
 function openLocalPopulation(){
   openDialog('sandbox','Local world',sandboxPanel(sandbox),button('Back to destinations',openWorld));
@@ -1976,9 +1993,19 @@ function openLocalPlay(commandId){
     runCourse,snapshot,
     resume:metadata.resume || (demoSave?.pendingCheckpoint && savedLocalPlayer())?()=>{
       if(!demoSave?.canCheckpoint)return;
-      const resumed=world.jungle?.resumePlayer(demoSave.racePlayer);
-      const snapshot=!resumed && savedLocalPlayer();
-      if(resumed || (snapshot && world.restore(snapshot))){closeDialog();takeControl();rememberLocalPlayer=true;}
+      function restore(snapshot){
+        const resumed=world.jungle?.resumePlayer(demoSave.racePlayer);
+        if(!resumed)snapshot??=savedLocalPlayer();
+        if(resumed || (snapshot && world.restore(snapshot))){
+          closeDialog();takeControl();rememberLocalPlayer=true;
+        }
+      }
+      if(!world.jungle || world.jungle.fieldReady)return restore();
+      const snapshot=savedLocalPlayer();
+      if(!snapshot)return;
+      const current=()=>panel.open && panelBody.contains(view) && demoSave.canCheckpoint &&
+        localCourtyard(game.getState(),world.status()) && JSON.stringify(savedLocalPlayer())===JSON.stringify(snapshot);
+      return resumeAfterField(snapshot,current,()=>restore(snapshot));
     }:null,
     campaign:()=>{closeDialog();openDevice(devices.get('subgame-0'));},
     bonus:openBonus,
@@ -3964,9 +3991,12 @@ function startFeature(title){
     },
     openPins:back=>openPinControls(back,ctx.show),openConnection:back=>openSharedConnection(ctx,back),
     resumeSnapshot(snapshot){
-      if(!world.restore(snapshot))throw Error('The saved scene could not be restored.');
-      closeDialog();
-      takeControl();
+      const active=ctx.currentVisit(),file=selectedScene();
+      return resumeAfterField(snapshot,()=>active() && selectedScene()===file,()=>{
+        if(!world.restore(snapshot))throw Error('The saved scene could not be restored.');
+        closeDialog();
+        takeControl();
+      });
     }
   });
 }
