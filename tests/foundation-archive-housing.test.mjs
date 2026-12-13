@@ -82,3 +82,30 @@ test('a saved household retains visible bodies even without eligible legacy dini
   assert.deepEqual(pop.scoped(sight),[]);
   assert.deepEqual(pop.distant(actor),[]);
 });
+
+test('a stored household edge is present before millimetre recovery on a fresh World instance',t=>{
+  // At the original house rim, encoding 616 ticks rounds east of the
+  // support. The old floor stops at 600 and cannot catch the sphere.
+  const create=()=>{
+    const sandbox=createWorldSandbox({});
+    const household={id:'home-local-player',minX:540,maxX:616,minZ:110,maxZ:180,floor:430,thickness:2,hp:1};
+    sandbox.housing.attach=map=>Object.defineProperty(map.space,'housingPlates',{value:[household],configurable:true});
+    const game=createPlateGame(null,{sharedJungleGround:sharedJungleWorld,stepSandbox:sandbox.step});
+    game.start({mode:'play'});
+    const world=createWorldPlay(game,()=>null,()=>{},globalThis,sandbox);
+    t.after(()=>{sandbox.housing.destroy();game.destroy();});
+    return {world,game,sandbox};
+  };
+  const a=create(),b=create();
+  a.sandbox.housing.attach(a.game.courtyardMap);
+  assert.ok(a.game.placeActor({x:616,y:430,z:143},{arrival:true}));
+  assert.equal(a.game.getState().actor.grounded,true);
+  const saved=a.world.capture({portable:false,asText:false});
+  assert.ok(b.world.restore(saved));
+  const after=b.game.getState().actor;
+  assert.equal(after.x,616);
+  assert.equal(after.grounded,true);
+  b.game.step(20);
+  assert.equal(b.game.getState().actor.y,430);
+  assert.equal(b.game.getState().actor.grounded,true);
+});

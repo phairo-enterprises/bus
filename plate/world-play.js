@@ -1092,6 +1092,9 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     game.setWorldLayout(localPlates.layout,true);
     game.takeControl();
     if (state().mapId!==hub) game.enterMap(hub);
+    // The wire cell can straddle the edge of a saved household. Include
+    // that slab before contact recovery, just as during ordinary play.
+    if(game.courtyardMap?.worldFoundation)sandbox?.housing?.attach(game.courtyardMap);
     environment?.restoreMovement(game);
     let resumedCut=null;
     const journal=snapshot.app.journal;
