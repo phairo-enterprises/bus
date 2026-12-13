@@ -48,9 +48,13 @@ A barrier report records an observed occupied rectangle and the side on which th
 
 ## Car and browser
 
-MAX reads live motion from an already joined, dedicated World Trails Wi-Fi network. For parked setup, use the Wi-Fi code displayed by the Comma. Grant Android Wi-Fi access when requested. Android can also require precise location access and enabled location services to identify the connected network. A fresh reading adds **View Car** to the normal title. A single tap follows the existing vehicle on the MAX map. **Control second avatar** restores manual play.
+While parked, scan the **Join trail Wi-Fi** code on the Comma and return to MAX for Android. The second code opens the browser connection. Grant Wi-Fi access through **Allow Comma Wi-Fi** when requested. Android can also require precise location permission and enabled location services to identify the connected network.
 
-**Local origin** marks relative coordinates within a drive segment. The last measured pose stays fixed through a signal gap. **Stale** and **Comma disconnected** distinguish missing measurements from a live feed. Recordings remain on the device. The paired browser transfer can carry fresh hints alongside saved points. An ordinary public page never polls private Wi-Fi addresses.
+A fresh measurement adds **View Car** to the normal title. The camera frames the car as a sphere on the World map. **Follow car** and **Cinematic car** change the shot. The resident retains movement controls and determines visibility. **Avatar view** returns to the resident. In an active Demo, **Back to Demo** restores the selected bot, pending order and camera.
+
+**Teleport near car** moves the resident to supported ground. **Ride** attaches the in-game viewpoint to the seat. **Dismount** restores movement on foot, including during a signal gap. The controls apply only to MAX.
+
+**Local origin** marks relative coordinates within a drive segment. The last measured pose stays fixed through a signal gap. **Stale** indicates an expired measurement. **Offline** indicates a disconnected Comma. Recordings remain on the device. The paired browser transfer can carry fresh hints alongside saved points. An ordinary public page never polls private Wi-Fi addresses.
 
 The Android reader uses only the dedicated Wi-Fi network socket factory and the World Trails service on port 12783. On supported devices, a local-only Wi-Fi request retains a matching approved association. WebView loads the public site through Android’s normal internet connection. MAX leaves system routing unchanged. The Comma requires no internet access. No driving or monitoring commands enter the service.
 
