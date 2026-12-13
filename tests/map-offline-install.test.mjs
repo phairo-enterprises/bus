@@ -215,6 +215,24 @@ test('HTTP title reuse cannot bypass offline quota checks or change replacement 
   assert.equal(upgrade.activations,1);
 });
 
+test('the title launcher and SRI retry verify the shared cached body once per request',async()=>{
+  const path='/main.js',source=await readFile(new URL('..'+path,import.meta.url));
+  const digest=createHash('sha256').update(source).digest();
+  const asset={integrity:'sha256-'+digest.toString('base64'),bytes:source.length};
+  const url=path+'?asset='+digest.toString('hex');
+  const html=await readFile(new URL('../index.html',import.meta.url),'utf8');
+  assert.ok(html.includes('src="'+url+'" integrity="'+asset.integrity+'"'));
+  const tab=release({path,asset,missing:false,fetch:assert.fail});
+  await tab.request(url,{integrity:asset.integrity});
+  await tab.request(url+'&retry=nonce',{integrity:asset.integrity});
+  await tab.request('/kept.js');
+  assert.equal(tab.request('https://other.invalid'+url),undefined);
+  for(const headers of [{range:'bytes=0-1'},{authorization:'fixture'}])
+    assert.equal(tab.request(url,{headers}),undefined);
+  assert.deepEqual(tab.reads,[path,path,'/kept.js']);
+  assert.deepEqual(tab.verified,[path,path]);
+});
+
 test('the offline worker verifies the four cached card tour JSON imports and leaves unrelated requests alone',async()=>{
   const engine=await readFile(new URL('../plate/card-tour-engine.js',import.meta.url),'utf8');
   const paths=[...engine.matchAll(/^import \w+ from ['"]([^'"]+\.json)['"]/gm)]

@@ -295,7 +295,8 @@ self.addEventListener('fetch',event=>{
         files[boot] && readMapResource(boot,files[boot],true)]);
       return page;
     }
-    return readMapResource(route,file,tourModules.has(route));
+    // Launcher retries share a content address across nonces and releases.
+    return readMapResource(route,file,route==='/main.js' || tourModules.has(route));
   })();
   event.respondWith(entrance?reply.catch(recoverEntrance):reply);
 });
