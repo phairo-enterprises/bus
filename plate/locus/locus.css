@@ -2,7 +2,7 @@
    locus-win32-reference/src/locus_render.c. The monitor comes from
    locus-console/LocusWidget.c (render_keyboard). Colors are the seven
    assigned entries in state/locus-palette.txt. */
-@import url('./display-fonts.css');
+@import url('./display-fonts.css?asset=a51d05b575c37f2b6286f803a01cf488c68c4d5630fd9a15eefb91f5e5621e6a');
 
 :root {
   --locus-font: 'Locus Bitmap', ui-monospace, monospace;

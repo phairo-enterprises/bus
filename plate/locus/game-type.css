@@ -1,6 +1,6 @@
 /* Locus supplies the arcade display lettering. The original entrance monospace
    carries reading, player input, and numerical feedback. */
-@import url('./text-font.css');
+@import url('./text-font.css?asset=ad4966098fd46ea67d1b2e71647e821247514e342406f2e8db1cb60298f5151f');
 
 :root {
   --immersion-reading: monospace;
