@@ -376,34 +376,60 @@ test('only exact cached title stamps can replace the two verified HTML requests'
   const current=JSON.parse(await load('/map-stream-manifest.json'));
   const source=await Promise.all(pages.map(load));
   const vendor='/vendor/three-r128.min.js',site='https://example.test/map-stream-worker.js?release=';
-  for(const mode of ['match','renamed','evicted','corrupt','manifest','mime','quota']){
+  const map=source[0].toString().match(/<script type="importmap" id="release-imports">([^<]+)<\/script>/)[1];
+  const original=JSON.parse(map).imports;
+  const bare=Object.keys(original).filter(name=>name.endsWith('.js') && !name.includes('?') && current.startup.includes(name));
+  for(const mode of ['match','renamed','evicted','corrupt','manifest','mime','quota','added','multiple','retired','mixed',
+    'same length','alias','damaged','divergent','edited','csp','charset','read denied','over limit','added quota',
+    'partial root','partial plate','partial marker','partial read','partial edited','partial manifest']){
+    const retained=mode.startsWith('partial')?pages[mode==='partial root'?1:0]:null;
+    const quota=mode==='quota' || mode==='added quota';
     const files=structuredClone(current.files),originals=new Map(),writes=new Map(),requests=[];
     const old=tag('earlier script');
     files[vendor].integrity=old;
+    const imports={...original},removed=[];
+    const added=mode==='multiple'?2:['added','mixed','same length','damaged','divergent','edited','csp','charset','read denied','added quota'].includes(mode)?1:0;
+    for(const name of bare.slice(0,added)){delete files[name];delete imports[name];}
+    const retired=mode==='over limit'?97:mode==='retired'?2:['alias','mixed','same length'].includes(mode)?1:0;
+    for(let i=0;i<retired;i++){
+      const name=mode==='same length'?'/z'+bare[0].slice(2):'/prior/script-'+i+'.mjs';
+      imports[name+(mode==='alias'?'?version=old':'')]=name+'?asset='+hex(old);
+      files[name]={integrity:old,bytes:14};removed.push(name);
+    }
+    const earlier=JSON.stringify({imports:Object.fromEntries(Object.keys(imports).sort().map(k=>[k,imports[k]]))});
     for(const [i,path] of pages.entries()){
-      let text=source[i].toString().replace(/\bdata-title-build="[\w]+"/,'data-title-build="000000000000"')
+      let text=source[i].toString().replace(map,()=>earlier).replace(/\bdata-title-build="[\w]+"/,'data-title-build="000000000000"')
         .replace(/data-screen-id="[a-f0-9]+"/,'data-screen-id="000000000000"')
         .replaceAll(current.files[vendor].integrity,old).replaceAll(hex(current.files[vendor].integrity),hex(old))
         .replaceAll(hex(current.files[pages[0]].integrity),hex(files[pages[0]].integrity));
       if(mode==='renamed')text=text.replace('"/plate/plate-ui.js":','"/plate/plate-ux.js":');
+      if(mode==='damaged' || (mode==='divergent' && i))text=text.replace('{"imports":','{"imports";');
+      if(mode==='edited' || (mode==='partial edited' && path===retained))text=text.replace('<head>','<heap>');
       files[path]={integrity:tag(text),bytes:Buffer.byteLength(text)};
       originals.set(files[path].integrity,text);
     }
-    const metadata=JSON.stringify({...current,files}),id=tag(metadata),events={};
+    const startup=current.startup.filter(path=>files[path]).concat(removed).sort();
+    const metadata=JSON.stringify({...current,files,startup}),id=tag(metadata),events={};
     originals.set(id,metadata);
     const stored=new Set([manifestKey,...originals.keys(),...current.startup.filter(p=>!pages.includes(p)).map(p=>current.files[p].integrity)]);
+    if(retained)stored.add(current.files[retained].integrity);
+    if(mode==='partial marker')stored.add(manifestKey+'?offline');
     if(mode==='evicted')stored.delete(files[pages[0]].integrity);
     const headers={'content-type':'text/html; charset=utf-8','content-encoding':'gzip','content-length':'3',etag:'old'};
+    if(mode==='charset')headers['content-type']='text/html; charset=utf-16le';
+    if(mode==='csp')headers['content-security-policy']="script-src 'self'";
     const assets={
       async match(key){
         if(!originals.has(key) || !stored.has(key))return;
-        if(key===id)return new Response(mode==='manifest'?'{}':metadata);
+        if(key===id)return new Response(mode==='manifest' || mode==='partial manifest'?'{}':metadata);
+        if(mode==='partial read' && key===files[retained].integrity)throw Error('Interrupted sibling read');
+        if(mode==='read denied')throw Error('Interrupted title read');
         return new Response(mode==='corrupt'?'damaged':originals.get(key),{headers:mode==='mime'?{'content-type':'text/plain'}:headers});
       },
       async keys(){return Array.from(stored,url=>({url}));},
       async put(key,response){
         assert.ok(!originals.has(key));
-        if(mode==='quota' && key===current.files[pages[0]].integrity)throw Error('No space');
+        if(quota && key===current.files[pages[0]].integrity)throw Error('No space');
         writes.set(key,response);stored.add(key);
       }
     };
@@ -419,11 +445,12 @@ test('only exact cached title stamps can replace the two verified HTML requests'
       }});
     let done;
     events.install({waitUntil:task=>{done=task;}});await done;
-    const expected=mode==='match'?[]:mode==='quota'?[pages[0]]:pages;
+    const reuse=['match','added','multiple','retired','mixed','partial root','partial plate','partial marker'].includes(mode);
+    const expected=reuse?[]:quota?[pages[0]]:pages.filter(path=>path!==retained);
     assert.deepEqual(requests.sort(),expected.slice().sort(),mode);
     for(const [i,path] of pages.entries()){
       const response=writes.get(current.files[path].integrity);
-      if(expected.includes(path)){assert.equal(response,undefined);continue;}
+      if(path===retained || expected.includes(path)){assert.equal(response,undefined);continue;}
       assert.deepEqual(Buffer.from(await response.arrayBuffer()),source[i]);
       assert.equal(response.headers.get('content-type'),headers['content-type']);
       for(const name of ['etag','content-encoding','content-length'])assert.equal(response.headers.get(name),null);

@@ -148,9 +148,12 @@ test('an archive retains valid hints without build history and drops stale targe
   const args=await prepare(root,modified);
   const hints=await releaseEdits(...args,prior);
   assert.deepEqual(hints,{'/stage.js':recipe});
+  assert.deepEqual((await releaseInputs(...args,prior)).defer,{url:'/stage.js',body:modified});
   assert.equal(await releaseEdits(...args),undefined);
   await prepare(root,modified,hints);
   assert.deepEqual(await releaseEdits(...args),hints);
+  assert.equal((await releaseInputs(...args)).defer,undefined);
+  assert.equal((await releaseInputs(...args,root)).defer,undefined);
   await writeFile(join(root,'stage.js'),bytes);
   assert.equal(await releaseEdits(root,{'/stage.js':record(bytes)},['/stage.js']),undefined);
   await prepare(root,modified,hints);
@@ -190,6 +193,7 @@ test('an archive retains valid hints without build history and drops stale targe
   const regular=await releaseEdits(root,newFiles,large,prior);
   const combined=await releaseInputs(root,newFiles,[...small,...large],prior);
   assert.deepEqual(combined.extra.standard,regular);
+  assert.equal(combined.defer.url,Object.keys(regular).at(-1));
   assert.equal(Object.keys(regular).length,large.length);
   assert.ok(!combined.updates[small[0]] && combined.updates[small[1]]);
   assert.ok(Object.keys(combined.updates).length<large.length+small.length-1);
@@ -255,4 +259,97 @@ test('a reversible manifest trims only the lowest density changed short rows in 
   assert.deepEqual(choose(8),all);
   assert.equal(calls.length,2);
   assert.deepEqual(Object.keys(updates),all);
+});
+
+test('nearby short edits retain the unchanged middle and archived larger spans still replay',async()=>{
+  for(const length of [3072,12287,12288]){
+    const body=fill=>Buffer.concat([Buffer.alloc(length-64,46),Buffer.alloc(16,fill),
+      Buffer.alloc(32,45),Buffer.alloc(16,fill)]);
+    const before=body(65),after=body(66);
+    const archived={from:tag(before),bytes:length,edits:[[length-64,64,after.subarray(-64).toString('base64')]]};
+    assert.deepEqual(currentEdits(archived,after),archived);
+    const edit=editsFor(before,after);
+    if(length<12288){
+      assert.deepEqual(edit.edits.map(([at,n])=>[at,n]),[[length-64,16],[length-16,16]]);
+      assert.ok(JSON.stringify(edit).length<JSON.stringify(archived).length);
+    }else assert.deepEqual(edit,archived);
+    assert.deepEqual(currentEdits(edit,after),edit);
+    for(const hint of [archived,edit]){
+      assert.deepEqual((await install({before,after,edit:hint})).reads,[]);
+      assert.deepEqual((await install({before,after,edit:hint,source:before.subarray(1)})).reads,['/stage.js']);
+    }
+  }
+});
+
+test('one full script can recover a reversible manifest only for a cheaper verified update',()=>{
+  const standard={'/first.js':{},'/last.js':{}},updates={...standard,'/kept.css':{}};
+  const defer={url:'/last.js',body:Buffer.alloc(13000,65)};
+  const extra={standard,bytes:0,gzip:0,changed:[]};
+  const inputs={priorBytes:Buffer.from('prior'),updates,defer,extra};
+  const ordinary={worker:'a',marker:'m',manifest:'x'.repeat(50000),change:null};
+  const expanded={...ordinary,manifest:ordinary.manifest+'kept'};
+  const repair={worker:'b',marker:'m',manifest:'new',change:{}};
+  const seen=[];
+  const choose=(trial,source=inputs)=>{
+    seen.length=0;
+    return selectRelease(source,rows=>{
+      seen.push(rows);
+      return rows===updates?expanded:rows===standard?ordinary:trial;
+    });
+  };
+  assert.equal(choose(repair),repair);
+  assert.deepEqual(seen,[updates,standard,{'/first.js':{},'/kept.css':{}}]);
+  assert.deepEqual(Object.keys(updates),['/first.js','/last.js','/kept.css']);
+  assert.equal(choose({...repair,change:null}),ordinary);
+  for(const body of [Buffer.alloc(60000),bytes.subarray(0,13000)]){
+    assert.equal(choose(repair,{...inputs,defer:{...defer,body}}),ordinary);
+  }
+  assert.equal(choose(repair,{...inputs,extra:{...extra,changed:[{url:'/kept.css'}]}}),ordinary);
+  assert.equal(seen.length,2);
+  ordinary.change={};
+  assert.equal(choose(repair),ordinary);
+  assert.equal(seen.length,2);
+  const single={updates:{'/last.js':{}},defer};
+  assert.equal(selectRelease(single,rows=>rows===undefined?repair:expanded),repair);
+});
+
+test('an oversized list can retain printable spans through a clean build and ordinary worker checks',()=>{
+  const edge=Buffer.alloc(52000,46);
+  const body=value=>Buffer.concat([edge,Buffer.from(value),edge]);
+  const before=body('B'.repeat(2400));
+  const inserted='C'.repeat(4400)+' "$$ $& $1 $\' `\"\\';
+  const after=body(inserted);
+  const edit=manifestEdit(before,after,null,true);
+  assert.equal(edit.ascii,1);
+  assert.equal(edit.edits[0][2],inserted);
+  assert.equal(edit.undo,'B'.repeat(2400));
+  assert.ok(Buffer.byteLength(JSON.stringify(edit))<=8192);
+  assert.equal(manifestEdit(before,after),null);
+  assert.equal(manifestEdit(undefined,after,edit),null);
+  assert.deepEqual(manifestEdit(undefined,after,edit,true),edit);
+  assert.deepEqual(manifestEdit(after,after,edit,true),edit);
+  const unpack=runInNewContext(worker+'\nmanifestProof',{URL,btoa,self:{location:new URL(site),addEventListener(){}}});
+  const base=editsFor(before,after),decoded={...base,target:after.length,undo:before.subarray(edge.length,-edge.length).toString('base64')};
+  assert.deepEqual(JSON.parse(JSON.stringify(unpack(edit))),decoded);
+  assert.equal(unpack(decoded),decoded);
+  assert.equal(unpack(null),null);
+  const smaller=body('short');
+  assert.deepEqual(manifestEdit(before,smaller,null,true),manifestEdit(before,smaller));
+  for(const text of ['\n','\r','\0','\x7f','é','☀','-import-source.js','-export-entry.mjs']){
+    assert.equal(manifestEdit(before,body(inserted+text),null,true),null);
+    assert.equal(manifestEdit(body('B'.repeat(2400)+text),after,null,true),null);
+  }
+  assert.equal(manifestEdit(body('B'.repeat(300)),body('A'.repeat(6145)),null,true),null);
+  assert.equal(manifestEdit(body('B'.repeat(6145)),body('A'.repeat(300)),null,true),null);
+  assert.equal(manifestEdit(before,body('A'.repeat(5900)),null,true),null);
+  for(const changes of [{ascii:2},{ascii:null},{undo:null},{undo:edit.undo.slice(1)},
+    {undo:'\x00'+edit.undo.slice(1)},{undo:'Z'.repeat(6145)},{target:edit.target-3},
+    {edits:null},{edits:[null]},{edits:[[0,0]]},{edits:[[0,0,42]]},
+    {edits:[[0,0,'A'.repeat(6145)]]},{edits:Array(97).fill([0,0,'a'])}]){
+    const bad={...edit,...changes};
+    assert.equal(manifestEdit(undefined,after,bad,true),null);
+    assert.equal(unpack(bad),null);
+  }
+  assert.equal(manifestEdit(undefined,after,{...edit,undo:'Z'+edit.undo.slice(1)},true),null);
+  assert.equal(manifestEdit(undefined,body(inserted+'!'),edit,true),null);
 });

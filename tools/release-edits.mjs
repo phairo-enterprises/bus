@@ -5,7 +5,7 @@ import {readFile} from 'node:fs/promises';
 import path from 'node:path';
 import {gzipSync} from 'node:zlib';
 
-const budget=8192, maxSource=2*1024*1024, windowBytes=48;
+const budget=8192, maxSource=2*1024*1024;
 const tag=bytes=>'sha256-'+createHash('sha256').update(bytes).digest('base64');
 const eligible=(url,file)=>file && !file.chunk && file.bytes>=3072 && file.bytes<=maxSource &&
   /^\/(?:[\w-]+\/)*[\w.-]+\.(?:m?js|css)$/.test(url);
@@ -13,6 +13,9 @@ const eligible=(url,file)=>file && !file.chunk && file.bytes>=3072 && file.bytes
 export function editsFor(before,after){
   if(!before.length || !after.length || Math.max(before.length,after.length)>maxSource ||
     after.length-before.length>budget)return;
+  // Keep shorter unchanged runs between nearby edits in small scripts and
+  // styles. Large bodies and reversible manifests retain the original search.
+  const windowBytes=after.length>=3072 && after.length<12288?20:48;
   let left=0,right=0,stop=before.length,end=after.length,bytes=0;
   const edits=[];
   // Keep nonoverlapping prefix and suffix in the old file. For the middle,
@@ -105,12 +108,12 @@ export async function releaseInputs(root,files,startup,reference){
     if(!row)continue;
     const cost=Buffer.byteLength(JSON.stringify({[url]:row}));
     if(cost*12<=file.bytes && cost<budget)candidates.push({url,row,cost,density:file.bytes/cost,
-      small,body:small && changed?target:null});
+      small,body:changed?target:null});
   }
   const updates={};
   // Keep every previously eligible row in the same order. Only the space
   // left over can pay for smaller scripts and styles.
-  let size=16,extra;
+  let size=16,extra,defer;
   const compare=(a,b)=>a.small-b.small || b.density-a.density || (a.url<b.url?-1:1);
   for(const {url,row,cost,small,body} of candidates.sort(compare)){
     if(size+cost>budget)continue;
@@ -122,20 +125,36 @@ export async function releaseInputs(root,files,startup,reference){
         extra.changed.push({url,bytes,gzip});
       }
     }
+    if(!small && body)defer={url,body};
     size+=cost;updates[url]=row;
   }
-  return {updates:Object.keys(updates).length?updates:undefined,priorBytes:explicit?prior.raw:undefined,extra};
+  return {updates:Object.keys(updates).length?updates:undefined,priorBytes:explicit?prior.raw:undefined,extra,defer};
 }
 
 // Compare the final stamped bytes before committing either release. Never
 // trade an available manifest edit for an additional full request.
-export function selectRelease({updates,priorBytes,extra},render){
+const cost=({worker,marker,manifest,change},size)=>size(worker)+size(marker)+(change?0:size(manifest));
+const gzip=data=>gzipSync(data).length;
+
+export function selectRelease(inputs,render){
+  const selected=shortEdits(inputs,render);
+  const {defer,updates,extra}=inputs;
+  if(selected.change || !defer || extra?.changed?.length)return selected;
+  // When both choices require the full list, try one full script instead.
+  // Omit only the lowest-density new large row. Retain the old short rows
+  // to avoid paying for their removal in the reversible manifest.
+  const subset={...updates};
+  delete subset[defer.url];
+  const trial=render(Object.keys(subset).length?subset:undefined);
+  return trial.change && [Buffer.byteLength,gzip].every(size=>
+    cost(trial,size)+size(defer.body)<cost(selected,size))?trial:selected;
+}
+
+function shortEdits({updates,priorBytes,extra},render){
   const expanded=render(updates);
   if(!extra || priorBytes.equals(Buffer.from(expanded.manifest)))return expanded;
   const standard=render(extra.standard);
   if(priorBytes.equals(Buffer.from(standard.manifest)))return standard;
-  const cost=({worker,marker,manifest,change},size)=>size(worker)+size(marker)+(change?0:size(manifest));
-  const gzip=data=>gzipSync(data).length;
   let {bytes,gzip:compressed,changed=[]}=extra;
   const saves=trial=>cost(trial,Buffer.byteLength)<cost(standard,Buffer.byteLength)+bytes &&
     cost(trial,gzip)<cost(standard,gzip)+compressed;
@@ -157,9 +176,19 @@ export function selectRelease({updates,priorBytes,extra},render){
 // The worker carries only the changed spans of the public file list. Keeping
 // their previous bytes lets a pinned tab recover its own missing manifest.
 // A clean archive can prove the source digest without access to the old site.
-export function manifestEdit(prior,target,saved){
+export function manifestEdit(prior,target,saved,printable=false){
   if(target.length<12288 || target.length>maxSource)return null;
   const fresh=prior && !prior.equals(target);
+  const archived=!fresh && saved?.ascii!==undefined;
+  const fits=text=>text.length<=budget && 12*text.length<=target.length && !/\b(?:import|export)\b/.test(text);
+  const recorded=archived && JSON.stringify(saved);
+  if(archived){
+    if(!printable || saved.ascii!==1 || !fits(recorded) ||
+      !Array.isArray(saved.edits) || saved.edits.length>96)return null;
+    const encode=s=>typeof s==='string' && !/[^ -~]/.test(s)?btoa(s):null;
+    if(saved.edits.some(row=>!Array.isArray(row) || row.length!==3))return null;
+    saved={...saved,edits:saved.edits.map(([a,n,s])=>[a,n,encode(s)]),undo:encode(saved.undo)};
+  }
   const row=fresh?editsFor(prior,target):currentEdits(saved,target);
   if(!row || row.bytes<12288 || row.from===tag(target))return null;
   let undo;
@@ -180,6 +209,14 @@ export function manifestEdit(prior,target,saved){
     if(offset!==deleted.length || tag(Buffer.concat([...parts,target.subarray(cursor)]))!==row.from)return null;
   }
   const item={...row,target:target.length,undo};
-  const cost=Buffer.byteLength(JSON.stringify(item));
-  return cost<=budget && 12*cost<=target.length?item:null;
+  // Keep the original representation whenever possible. For an oversized
+  // list, try printable JSON spans instead of a second layer of base64.
+  if(fits(JSON.stringify(item)))return archived?null:item;
+  if(!printable || (!fresh && !archived))return null;
+  const decode=s=>Buffer.from(s,'base64').toString('latin1');
+  const edits=row.edits.map(([a,n,s])=>[a,n,decode(s)]);
+  const compact={...item,edits,undo:decode(undo),ascii:1};
+  if([compact.undo,...edits.map(r=>r[2])].some(s=>s.length>6144 || /[^ -~]/.test(s)))return null;
+  const text=JSON.stringify(compact);
+  return fits(text) && (!archived || recorded===text)?compact:null;
 }

@@ -194,3 +194,31 @@ test('a completed backup from an earlier installation of the same release cannot
   assert.equal(await response.text(),after.body);
   assert.deepEqual(current.network,[]);
 });
+
+for(const failure of ['read','write']){
+  test('a duplicate installation leaves live pins intact after a double '+failure+' failure',async()=>{
+    const r=await install(before);
+    const active=r.start();
+    r.windows.push({id:'late',type:'window',url:origin+'/'});
+    if(failure==='read')await active('activate');
+    const pins=r.pins.get(r.state),backup=r.assets.get(r.backup);
+    for(const [store,key] of [[r.pins,r.state],[r.assets,r.backup]]){
+      const method=failure==='read'?'has':'set',original=store[method].bind(store);
+      store[method]=(k,...args)=>{
+        if(k===key){store[method]=original;throw new DOMException('fixture','SecurityError');}
+        return original(k,...args);
+      };
+    }
+    if(failure==='write')await active('activate');
+    await assert.rejects(r.start()('install'),/Document list unavailable/);
+    assert.equal(r.pins.get(r.state),pins);
+    assert.equal(r.assets.get(r.backup),backup);
+    const request=new Request(origin+'/stage.js?asset='+hash(before.body));
+    assert.equal(await (await active('fetch',{clientId:'late',request})).text(),before.body);
+    const restarted=await r.start()('fetch',{clientId:'late',request});
+    if(failure==='write')assert.equal(restarted.status,409);
+    else assert.equal(await restarted.text(),before.body);
+    assert.equal(r.assets.get(key(before.raw)),before.raw);
+    assert.deepEqual(r.network,[]);
+  });
+}

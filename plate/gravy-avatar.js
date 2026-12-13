@@ -355,13 +355,24 @@ export function preloadResidentArt(T,own,renderer){
   }
 }
 
+// Avoid building the same constant suffix for ordinary numeric colors.
+// Non-numeric callers keep the previous key, including decimal aliases.
+function materialKey(tint,ghost,pattern,art){
+  if(typeof tint==='number' && ghost===false && !pattern && !art)return tint;
+  const key=tint+'/'+ghost+'/'+(pattern??'')+(art?'/near':'');
+  const suffix='/false/';
+  if(!key.endsWith(suffix))return key;
+  const value=Number(key.slice(0,-suffix.length));
+  return value+suffix===key?value:key;
+}
+
 export function avatarMaterial(T,own,tint,ghost=false,finish,view){
   let inks=castMaterials.get(own);
   if(!inks){inks=new Map();castMaterials.set(own,inks);}
   const pattern=ghost?undefined:marblePattern(finish);
   const art=view && !ghost && tint!==ZERO_CAST.tangy.color?
     residentPortrait(globalThis.document,tint,avatarFrameRatio,pattern,view,own):null;
-  const key=tint+'/'+ghost+'/'+(pattern??'')+(art?'/near':'');
+  const key=materialKey(tint,ghost,pattern,art);
   if(!inks.has(key)){
     const texture=own(new T.CanvasTexture(art?.canvas??avatarArt(T,globalThis.document,tint,false,pattern).detail));
     texture.magFilter=T.NearestFilter;

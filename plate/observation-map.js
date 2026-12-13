@@ -405,7 +405,7 @@ globalThis.ObservationMap=(()=>{
     const queue=[],candidates=[],coverage=localGlass?clearGlass:coverageBuffer(record,w,h,compact);
     const portraitMasks=new Map();
     const ink=compact && palette?value=>retroSwatch(value,palette):swatch;
-    let skippedModels=0,skippedFaces=0,sourceOrder=0,recording;
+    let skippedModels=0,skippedFaces=0,sourceOrder=0,recording,glassOrder=false,faceNear;
     // Cache the screen-space faces for a stationary shot. Re-run coverage
     // against the current neighbours, so moving an occluder exposes the
     // correctly clipped faces immediately, including previously hidden ones.
@@ -433,14 +433,18 @@ globalThis.ObservationMap=(()=>{
       const clipped=lens.clip(points,line);
       if(clipped.length<(line?2:3))return;
       const projected=clipped.map(lens.screen);
-      let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity,z0=Infinity,z1=-Infinity;
-      for(let i=0;i<projected.length;i++){
-        const {x,y}=projected[i],z=clipped[i].z;
-        x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);
-        z0=Math.min(z0,z);z1=Math.max(z1,z);
+      // Local glass has no depth grid. The normal cut and area tests still apply.
+      let box,z0=Infinity,z1=-Infinity;
+      if(!localGlass){
+        let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity;
+        for(let i=0;i<projected.length;i++){
+          const {x,y}=projected[i],z=clipped[i].z;
+          x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);
+          z0=Math.min(z0,z);z1=Math.max(z1,z);
+        }
+        box=[x0,y0,x1,y1];
+        if(!recording && coverage.hidden(box,z0)){skippedFaces++;return;}
       }
-      const box=[x0,y0,x1,y1];
-      if(!recording && coverage.hidden(box,z0)){skippedFaces++;return;}
       if(!line){
         let area=0;
         for(let i=0,j=projected.length-1;i<projected.length;j=i++)area+=projected[j].x*projected[i].y-projected[i].x*projected[j].y;
@@ -464,6 +468,7 @@ globalThis.ObservationMap=(()=>{
         item.clips.push(projected);
       }else{
         const item={z:clipped.reduce((sum,p)=>sum+p.z,0)/clipped.length,points:projected,color,line,edge,sourceOrder,opacity};
+        if(glassOrder)item.near=faceNear;
         if(recording){item.box=box;item.near=z0;item.far=z1;recording.push(item);}
         else queue.push(item);
       }
@@ -473,13 +478,30 @@ globalThis.ObservationMap=(()=>{
         const vertices=fragment.points.map(lens.worldPoint);
         return {fragment,vertices,near:Math.min(vertices[0].z,vertices[1].z,vertices[2]?.z??Infinity)};
       });
-      visible.sort((a,b)=>a.near-b.near);
       const orders=new Map();
-      for(const {fragment,vertices} of visible){
+      // Clear glass has no front-to-back coverage writes. A source ranks by
+      // the nearest original face, then its first such occurrence, even when
+      // fully clipped. Portrait masks still collect clips in near order.
+      if(localGlass && visible.every(face=>Number.isFinite(face.near))){
+        glassOrder=true;
+        const portraits=[];
+        let count=0;
+        for(let i=0;i<visible.length;i++){
+          const face=visible[i],mesh=face.fragment.mesh;
+          const rank=orders.get(mesh);
+          if(!rank)orders.set(mesh,{near:face.near,index:i});
+          else if(face.near<rank.near){rank.near=face.near;rank.index=i;}
+          if(mesh?.portrait)portraits.push(face);
+          else visible[count++]=face;
+        }
+        portraits.sort((a,b)=>a.near-b.near);
+        for(const face of portraits)visible[count++]=face;
+      }else visible.sort((a,b)=>a.near-b.near);
+      for(const {fragment,vertices,near} of visible){
         const portrait=fragment.mesh?.portrait;
         if(portrait?.character && hidePortrait)continue;
         if(!orders.has(fragment.mesh))orders.set(fragment.mesh,orders.size);
-        sourceOrder=orders.get(fragment.mesh);
+        sourceOrder=orders.get(fragment.mesh);faceNear=near;
         const {material,opacityScale}=fragment;
         const occludes=!portrait && opacityScale===1 && material.opacity===1 && !material.transparent &&
           material.depthWrite!==false && !material.alphaMap && !material.alphaTest;
@@ -584,7 +606,11 @@ globalThis.ObservationMap=(()=>{
     if(!selection && !hidePortrait && actor.z>.035){
       queue.push({z:actor.z,character:true,where:lens.screen(actor),radius:lens.fy*(16/unit)/actor.z,sourceOrder:candidates.length});
     }
-    queue.sort((a,b)=>b.z-a.z || a.sourceOrder-b.sourceOrder);
+    // Within one mesh, equal painted depths keep the original near order,
+    // with exact ties resolved by the stable source sequence.
+    if(glassOrder)queue.sort((a,b)=>b.z-a.z || a.sourceOrder.near-b.sourceOrder.near ||
+      a.sourceOrder.index-b.sourceOrder.index || (a.near??0)-(b.near??0));
+    else queue.sort((a,b)=>b.z-a.z || a.sourceOrder-b.sourceOrder);
     ctx.lineWidth=.7;ctx.lineJoin='round';
     let batch=null;
     function flush(){
