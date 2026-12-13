@@ -30,7 +30,20 @@ if (window === window.top && location.origin === 'https://backupstrats.com' && l
           key:'Escape',code:'Escape',bubbles:true,cancelable:true
         }));
       }
-      document.querySelector('#start').click();
+      // Current Start opens the touch Demo. Leave through the same visible
+      // key as a player before measuring the established World controls.
+      let demoEntry;
+      if (document.querySelector('#plate[data-demo]')) {
+        const first = await until(() => lastFrame?.mode === 'demo' && lastFrame.activity, 30, 'Demo entrance');
+        const next = await until(() => lastFrame?.activity?.id === first.id &&
+          lastFrame.activity.tick > first.tick && lastFrame.activity, 10, 'Demo clock');
+        const exit = document.querySelector('.command-board[data-tour] [data-command="demo.exit"]');
+        if (!exit || exit.disabled || !exit.getClientRects().length) throw Error('Exit Demo is unavailable.');
+        demoEntry = {actor:first.id, from:first.tick, to:next.tick};
+        exit.click();
+      } else {
+        document.querySelector('#start').click();
+      }
       canvas = document.querySelector('#scene');
       canvas.focus();
       await until(() => lastFrame?.mode === 'play', 30, 'courtyard play');
@@ -71,7 +84,7 @@ if (window === window.top && location.origin === 'https://backupstrats.com' && l
       }
       const startScreen = document.querySelector('#plate')?.dataset.titleBuild;
       send({success:distance>0 && heldFrames>0 && frames.length>heldFrames && minimapPixels>0 && Boolean(title) && title===startScreen,
-        title, startScreen, minimapPixels,
+        title, startScreen, demoEntry, minimapPixels,
         map:last.mapId, adapter:last.adapter, viewport:[innerWidth,innerHeight], pixelRatio:devicePixelRatio,
         sceneBuffer:[canvas.width,canvas.height], minimapCss:mapBounds && [mapBounds.width,mapBounds.height],
         route:'Courtyard spawn, W for seven seconds, coast for five seconds after four seconds of warmup',

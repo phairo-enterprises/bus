@@ -321,6 +321,7 @@ export function createCinematicCamera(){
     const {actor}=state,previous=subject;
     observe(actor,opening);
     map=state.map;
+    if(state.demoCamera?.shot)return current=state.demoCamera.shot;
     if(!opening && id && id!=='auto'){
       const shot=current?.id===id?current:lookup(id);
       if(shot)return current=shot.frames?atTick(shot,state.mapTick??0):shot;

@@ -82,7 +82,7 @@ function displayFixture(){
     createTurnRendering:()=>({prepare:()=>({hold,paint:false}),painted:idle,reset:idle}),
     extraViewVisible:true,statusVisible:true,commandBoard:{loadoutVisible:id=>allowed[id]},
     turnPanelKey:'old',turnNotice:{hidden:false,replaceChildren:()=>cleared++},$:()=>toast,toastTimer:null,clearTimeout,
-    touchDeck:{pageId:'minimap-pin-position-1'},releaseInputs:()=>releases++,closeDialog:()=>closed++,
+    touchDemo:null,touchDeck:{pageId:'minimap-pin-position-1'},releaseInputs:()=>releases++,closeDialog:()=>closed++,
     preparePinMap:()=>{},lastPinSample:{},observationMap:mapCanvas,minimapPins:{revision:0},courtyardCadence,hubId:scene.mapId,originalCourtyard:true,terrainPaint:idle,
     shellActive:on,savedSceneHolds:new Set(),document:{},currentDialog:'settings',controlsBlocked:off,commandsBlocked:false,pollPad:idle,
     isMapWalk:off,freeFlight:off,courtyardTour:null,program:false,raceSpectator:null,spiralPortals:{},transfer:null,
@@ -103,6 +103,24 @@ function displayFixture(){
   return {frame,sync,runtime,renderer,lens,mapCanvas,panel,panes,allowed,toast,submissions,ticks,activePaints,
     hold:()=>{hold=true;},get releases(){return releases;},get closed(){return closed;},get cleared(){return cleared;}};
 }
+
+test('Demo owns only the displayed frames while the local World and live player stay parked',()=>{
+  const {frame,runtime,submissions,ticks}=displayFixture();
+  const painted=[];
+  runtime.touchDemo={active:true,draw:time=>painted.push(time)};
+  frame(0);
+  runtime.savedSceneHolds.add('replay');frame(10);
+  runtime.savedSceneHolds.clear();frame(20);
+  runtime.document.hidden=true;frame(30);
+  assert.deepEqual(painted,[0,20]);
+  assert.equal(submissions.length,0);
+  assert.equal(ticks.length,0);
+  runtime.touchDemo.active=false;
+  runtime.document.hidden=false;
+  frame(40);
+  assert.ok(submissions.length);
+  assert.deepEqual(painted,[0,20]);
+});
 
 test('holographic view coasts at courtyard cadence, survives first person and pauses behind menus',()=>{
   const f=displayFixture(),{frame,sync,runtime,lens,mapCanvas,panel,panes,allowed,toast,submissions,ticks,activePaints}=f;

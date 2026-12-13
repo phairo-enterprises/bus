@@ -51,7 +51,8 @@ function createTitle(search = '', origin = 'https://backupstrats.com', beforeLau
   for (const type of ['max-text-world', 'max-plate-entry']) {
     document.addEventListener(type, () => intents.push({type, game: elements.get('plate'), inert: player.inert}));
   }
-  const window = new Function('document', bootstrap + '\nreturn {rememberTitlePlay, retryTitleLauncher};')(document);
+  const window = Object.assign(new EventTarget(),new Function('document', bootstrap + '\nreturn {rememberTitlePlay, retryTitleLauncher};')(document));
+  elements.get('immersion-prompt').click=()=>click('immersion-prompt');
   beforeLauncher?.(click, () => {
     document.createElement = () => ({});
     window.retryTitleLauncher({src: origin + '/main.js', attributes: [], replaceWith() {}});
@@ -65,17 +66,18 @@ function createTitle(search = '', origin = 'https://backupstrats.com', beforeLau
   }
   return {ready() { document.readyState = 'interactive'; document.dispatchEvent(new Event('DOMContentLoaded')); },
     click, intents, menus, gameThemes, status,
+    key(code){return window.dispatchEvent(Object.assign(new Event('keydown',{cancelable:true}),{code}));},
     pause: () => { classes.add('paused'); document.dispatchEvent(new Event('shellstatechange')); },
     exitFullscreen: () => document.dispatchEvent(new Event('fullscreenchange')),
     get game() { return elements.get('plate'); }, get fetches() { return fetches; },
     get playing() { return classes.has('playing'); }};
 }
 
-test('the title and Initiate button stay available before first bumper contact', () => {
+test('the title and Start button stay available before first bumper contact', () => {
   assert.doesNotMatch(entryStyles, /\.bumper-(?:shell-ready|awake)\b[^{}]*(?:#nexus-canvas|#immersion-prompt)[^{}]*\{[^}]*(?:opacity:\s*0|pointer-events:\s*none|display:\s*none)/);
 });
 
-test('one Initiate press survives a slow launcher download and a launcher retry', async t => {
+test('one Start press survives a slow launcher download and a launcher retry', async t => {
   for (const phase of ['first download', 'before retry', 'during retry']) {
     const entry = createTitle('', undefined, (click, retry) => {
       if (phase === 'during retry') retry();
@@ -103,8 +105,20 @@ test('the public text URL opens the text view only after the courtyard has mount
   assert.deepEqual(entry.menus,[]);
 });
 
-test('the cave keeps its original prompt and only the active game receives its lettering and shell styles', async t => {
-  assert.match(title, /<div id="shell-overlay">\s*<button id="immersion-prompt" type="button">\/\/ INITIATE IMMERSION \/\/<\/button>/);
+test('Start consumes title Space and Enter once and releases both at the mounted scene',async t=>{
+  for(const code of ['Space','Enter']){
+    const entry=createTitle();
+    entry.ready();
+    assert.equal(entry.key(code),false);
+    await t.waitFor(()=>assert.ok(entry.playing));
+    assert.equal(entry.key(code),true);
+    assert.equal(entry.fetches,1);
+    assert.deepEqual(entry.menus,[{game:entry.game,inert:false}]);
+  }
+});
+
+test('the cave presents Start and only the active game receives the game lettering and shell styles', async t => {
+  assert.match(title, /<div id="shell-overlay">\s*<button id="immersion-prompt" type="button">Start<\/button>/);
   assert.doesNotMatch(title, /id="open-game"|class="locus-entry"|src="\/plate\/plate-logo\.png"/);
   const themeLinks = [...title.matchAll(/<link\b[^>]*href="([^"]*locus[^"]*)"[^>]*>/g)];
   assert.equal(themeLinks.length, 3);

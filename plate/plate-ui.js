@@ -2,6 +2,7 @@ import {renderingResources} from './rendering-resources.js';
 import {createTraversalScene} from './traversal-scene.js';
 import {EngineLessons} from '../tutorial-catalog.js';
 import {createPinMapFrame} from './pin-map-frame.js';
+import {createTouchDemo} from './touch-demo.js';
 import {createDockViews,rearDeckHeight} from './dock-views.js';
 import {eyeHeading,eyeManeuvers} from './avatar-eye.js';
 import {hasAvatarHudProjection} from './avatar-hud.js';
@@ -139,7 +140,7 @@ import {globPersonalBest,keepGlobSet,latestGlobSets} from './gravy-history.js';
 
 const $ = id => document.getElementById(id);
 const root = $('plate'), canvas = $('scene'), panel = $('panel'), panelBody = $('panel-body');
-let touchDeck=null;
+let touchDeck=null,touchDemo=null;
 const hubId = 'backup-strats';
 const integrated = document.body.classList.contains('single-shell');
 const shellActive = () => !integrated || (!root.hidden && document.body.classList.contains('playing') &&
@@ -302,11 +303,11 @@ const rendererOptions = {
   cameraSmoothing:()=>preferences.cameraSmoothing===true,
   mouseTurn:()=>[2,3].includes(preferences.mouseTurn)?preferences.mouseTurn:1,
   eyeBasis:()=>game.eyeBasis(),
-  turnAvatar:(dx,dy,bank)=>!program && !raceSpectator && !isHollowSoul() && !reviveActive() && game.turnAvatar(dx,dy,bank),
+  turnAvatar:(dx,dy,bank)=>!touchDemo?.active && !program && !raceSpectator && !isHollowSoul() && !reviveActive() && game.turnAvatar(dx,dy,bank),
   onCabinet:pickCabinet,
   onLandmark:pickLandmark,
   onScreen:openScreens,
-  canControl:() => shellActive() && !panel.open && !controlsBlocked()
+  canControl:() => !touchDemo?.active && shellActive() && !panel.open && !controlsBlocked()
 };
 const gpuRenderer=createPlateRenderer(canvas,rendererOptions);
 const renderer = gpuRenderer ?? createFallbackRenderer(canvas, rendererOptions);
@@ -1075,6 +1076,16 @@ function startSelectedGame() {
 }
 function switchToDemo() {
   if (isHollowSoul() || reviveActive()) return;
+  const local=game.getState();
+  if(touchDemo && local.mapId===hubId && local.map.worldFoundation && !world.live() &&
+      world.jungle?.active() && !['reserved','racing'].includes(world.jungle.ticket?.phase) &&
+      !game.archiveDependency && !local.map.worldActivity && !world.recorder.running){
+    closeDialog();releaseInputs();
+    touchDeck.close();
+    touchDemo.start();
+    syncShell();
+    return;
+  }
   if(!world.live())void demoSave?.enterDemo();
   closeDialog();
   releaseInputs();
@@ -2712,6 +2723,7 @@ function switchPlateView(mode,slot){
   touchDeck?.refresh();
 }
 function nextPlateCamera() {
+  if(touchDemo?.active){touchDemo.nextLens();return;}
   if (!renderer || panel.open || program || !shellActive()) return;
   const {view,modes}=renderer.viewState();
   const i=modes.findIndex(([id])=>id===view);
@@ -2720,6 +2732,7 @@ function nextPlateCamera() {
 }
 window.addEventListener('max-camera-next',nextPlateCamera);
 window.addEventListener('max-camera-orbit',e=>{
+  if(touchDemo?.active){touchDemo.rotate((Number(e.detail?.x)||0)*22,(Number(e.detail?.y)||0)*16);return;}
   if (shellActive() && !program && !panel.open) renderer?.orbit((Number(e.detail?.x)||0)*22,(Number(e.detail?.y)||0)*16);
 });
 function stepZoom(ratio) {
@@ -3683,7 +3696,7 @@ function releaseInputs() {
 const startOrUse = () => game.getState().mode === 'demo' ? startSelectedGame() : interact();
 const maneuverKeys={ArrowUp:'front',ArrowDown:'back',ArrowLeft:'left',ArrowRight:'right'};
 window.addEventListener('keydown',event=>{
-  if(!event.altKey || event.ctrlKey || event.metaKey || !shellActive() || program || panel.open || controlsBlocked() ||
+  if(touchDemo?.active || !event.altKey || event.ctrlKey || event.metaKey || !shellActive() || program || panel.open || controlsBlocked() ||
       event.target?.closest?.('input,textarea,select,[contenteditable="true"]'))return;
   if(event.code==='KeyO' && !event.shiftKey && game.getState().mode==='play'){
     event.preventDefault();event.stopImmediatePropagation();
@@ -3701,6 +3714,7 @@ window.addEventListener('keydown',event=>{
   if(!event.repeat)performEyeManeuver(move);
 },true);
 function keyboard(event, down) {
+  if(touchDemo?.active)return;
   if (!down && pressedKeys.has(event.code)) {
     hold(pressedKeys.get(event.code),event.code,false);
     pressedKeys.delete(event.code);
@@ -4104,6 +4118,7 @@ if (commandBoard) {
     },
     onKeyboardChange:visible => document.body.classList.toggle('game-keyboard-visible',visible),
     readContext:() => {
+      if(touchDemo?.active)return touchDemo.context();
       if (isHollowSoul()) return hollowControlContext();
       if (reviveActive()) return {id:'revive',inputContext:'revive',keys:['up','down','left','right','fire','grab'],blocked:!shellActive()};
       if(freeFlight())return {id:'arcade',inputContext:'free-camera',keys:['up','down','left','right','jump','dive','camera','zoomIn','zoomOut',...(extraViewVisible?['mapFocus','mapVisibility']:[])],blocked:!shellActive()};
@@ -4354,7 +4369,7 @@ const entrancePosition=game.playerSavePositionKey();
 let rememberLocalPlayer=false;
 if(sandbox)demoSave.start(sandbox,priorPlayer=>{
   // The title and cabinet joins must leave a previously parked save intact.
-  if(!shellActive() || !world.canCapture() || game.archiveDependency || world.recorder.frozen || reviveActive() || isHollowSoul() || raceSpectator)return;
+  if(touchDemo?.active || !shellActive() || !world.canCapture() || game.archiveDependency || world.recorder.frozen || reviveActive() || isHollowSoul() || raceSpectator)return;
   if(world.jungle?.pendingResume || world.jungle?.blocked)return;
   if(!rememberLocalPlayer && priorPlayer===undefined){
     if(game.playerSavePositionKey()===entrancePosition)return;
@@ -4371,6 +4386,11 @@ if(sandbox)demoSave.start(sandbox,priorPlayer=>{
 function frame(time) {
   displayFrame=null;
   if(savedSceneHolds.size || !shellActive() || document.hidden) return;
+  if(touchDemo?.active){
+    touchDemo.draw(time);
+    displayFrame=requestAnimationFrame(frame);
+    return;
+  }
   advanceCabinetTurn(time);
   if(currentDialog==='comma' && panel.open){
     const watching=drivingSession.draw(time,renderer,canvas);
@@ -4709,7 +4729,8 @@ function syncShell() {
   if (!shellActive() && lessonOpen)EngineLessonPanel.close();
   if (!shellActive() && isHollowSoul()) hollowScene.close();
   const active=shellActive() && !document.hidden;
-  game.setPaused(!active || savedSceneHolds.size>0 || (isHollowSoul() && !isMapWalk()) || reviveActive() || !!raceSpectator || !!cardTable || !!courtyardTour?.active);
+  touchDemo?.resumeClock();
+  game.setPaused(!active || !!touchDemo?.active || savedSceneHolds.size>0 || (isHollowSoul() && !isMapWalk()) || reviveActive() || !!raceSpectator || !!cardTable || !!courtyardTour?.active);
   if(!active) {
     turnRendering?.reset();
     reviveOptics?.hide();
@@ -4736,6 +4757,7 @@ function syncShell() {
 }
 function openEntry() {
   if (program) return;
+  if(touchDemo?.active)touchDemo.exit();
   const url=new URL(location.href), entry=url.searchParams;
   if(entry.has('store') && commandBoard){
     openCarStoreCommands(startFeature('Car Store'),entry.get('store'));
@@ -4788,13 +4810,30 @@ if(!program){
   attachCommaInput(window,config);
   updateDrivingControls();
 }
+// Keep the normal entrance and installed game. A demo borrows the lens
+// and shared keyboard only while the resident World is parked.
+if(stageEntry && commandBoard && renderer){
+  touchDemo=createTouchDemo({root,canvas,renderer,local:()=>game.getState(),deck:touchDeck,
+    observationMap,paintObservationPanes,palette:arcadeColors,reducedMotion,
+    canPlay:()=>shellActive() && !panel.open && !document.hidden,
+    leave(){
+      releaseInputs();
+      ObservationMap.moved();
+      lastDisplayTime=null;
+      refreshMapPresentation();
+      syncShell();
+      canvas.focus({preventScroll:true});
+      updateHud(game.getState());
+    }});
+  touchDemo.start();
+}
 document.addEventListener('max-plate-entry',openEntry);
-document.addEventListener('max-text-world',()=>{if(!program)openTextWorld();});
+document.addEventListener('max-text-world',()=>{if(touchDemo?.active)touchDemo.exit();if(!program)openTextWorld();});
 document.addEventListener('max-plate-clutch',event=>{
   if(!program && shellActive() && !isHollowSoul() && !reviveActive())game.setClutchForced(event.detail?.forced);
 });
 window.addEventListener('hashchange',()=>{
-  if(!program && shellActive() && invitedWorldHost())openOnline(textViewActive());
+  if(!program && shellActive() && invitedWorldHost()){if(touchDemo?.active)touchDemo.exit();openOnline(textViewActive());}
 });
 if (!integrated && !program) openEntry();
 document.addEventListener('shellstatechange',syncShell);

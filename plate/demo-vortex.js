@@ -1,0 +1,144 @@
+import {demoNetwork} from './demo-network.js';
+import {decodeRoutes,registration,startBody,exactStep} from './demo-paths.js';
+import {feet,registeredFooting} from './runner-forecast.js';
+import {PLATE_HZ} from './plate-movement.js';
+import {replayDigest} from './replay-digest.js';
+
+export const signature=value=>replayDigest(JSON.stringify(value));
+export const networkKey=signature(demoNetwork);
+export const openNetwork=map=>decodeRoutes(map,demoNetwork);
+export const watchTicks=PLATE_HZ/2;
+
+// A draw belongs to an actor and a junction visit. View changes, frame
+// drops and different iteration orders consume no random numbers.
+export function drawFor(seed,id,visit){
+  let x=(seed^Math.imul(visit+1,0x9e3779b9))>>>0;
+  for(let i=0;i<id.length;i++)x=Math.imul(x^id.charCodeAt(i),16777619);
+  x=Math.imul(x^(x>>>16),0x7feb352d);
+  x=Math.imul(x^(x>>>15),0x846ca68b);
+  return (x^(x>>>16))>>>0;
+}
+
+// A direction can have short and long runs along the same row. The
+// magnitude is an input duration, never a velocity multiplier.
+const openStops=new Set(['cross','middle','west','finish','front','blue','tipT','rim','top','stripe']);
+const preferred=new Set(['landing:gallery','north:short','ramp:link','seam:center','lower:stone','lane:link']);
+export function compileVortex(graph){
+  const cells=new Map();
+  for(const point of graph.values()){
+    const options=[];
+    let total=0;
+    for(const edge of point.edges){
+      const target=graph.get(edge.to);
+      const dx=target.x-point.x,dz=target.z-point.z;
+      const weight=preferred.has(point.id+':'+edge.to)?3:1;
+      for(const hold of openStops.has(point.id)?[0,watchTicks]:[0]){
+        total+=weight;
+        options.push({edge,dx,dz,magnitude:edge.steps.length,hold,weight,limit:total});
+      }
+    }
+    cells.set(point.id,{total,options});
+  }
+  return cells;
+}
+export function choose(cell,seed,id,visit){
+  const slot=drawFor(seed,id,visit)/4294967296*cell.total;
+  return cell.options.find(option=>option.limit>slot);
+}
+
+// Four actual legs: east, downhill with a lookout, west with a lookout,
+// then uphill. Each choice is shared with unrelated walks. On R11 the four
+// conditional probabilities are 1/4, 1/8, 1/8 and 1/4.
+export const circuit=Object.freeze(['gallery','cross','middle','number','gallery']);
+const rests=[0,watchTicks,watchTicks,0];
+export const matchesLeg=(i,from,to,hold)=>from===circuit[i]&&to===circuit[i+1]&&hold===rests[i];
+export function circuitDraw(cells,seed,id,visit=0){
+  for(let i=0;i<4;i++){
+    const action=choose(cells.get(circuit[i]),seed,id,visit+i);
+    if(!matchesLeg(i,circuit[i],action.edge.to,action.hold))return false;
+  }
+  return true;
+}
+
+const fail=reason=>({ok:false,official:false,reason});
+const same=(a,b)=>signature(a)===signature(b);
+const counted=n=>Number.isSafeInteger(n)&&n>=0;
+
+// Replay is deliberately independent of cached proxy deltas. Every input,
+// including a stop during a forecast interval, goes through the real CMC.
+// The seal is retained by the witnessing session, never supplied by a peer.
+export function auditCycle(map,record,seal){
+  if(!record||!seal||!record.witness||record.witness!==seal.witness||
+      record.bot!==seal.bot||record.name!==seal.name||record.seed!==seal.seed||
+      record.start!==seal.start||record.visit!==seal.visit||record.version!==1||
+      !counted(record.visit)||!counted(record.start)||!counted(record.end))return fail('Unwitnessed start');
+  if(!same(record.source,registration(map))||record.network!==networkKey)return fail('Different map or CMC');
+  if(!Array.isArray(record.legs)||record.legs.length!==4)return fail('Incomplete circuit');
+  const graph=openNetwork(map),cells=compileVortex(graph);
+  const spawn=graph.get(circuit[0]);
+  if(signature(record.origin)!==seal.origin||!record.origin.grounded||
+      registeredFooting(map.space,feet(record.origin))!==spawn.support||
+      !same(feet(record.origin),feet(startBody(map,spawn)))||
+      (record.origin.logicTick??0)!==record.start)return fail('Different checkpoint');
+  const b={...record.origin};
+  let clock=record.start,native=0,recovered=0,contacts=0;
+  for(let i=0;i<4;i++){
+    const leg=record.legs[i],picked=choose(cells.get(circuit[i]),record.seed,record.bot,record.visit+i);
+    if(!leg||leg.visit!==record.visit+i||!matchesLeg(i,leg.from,leg.to,leg.hold)||
+        picked.edge.to!==leg.to||picked.hold!==leg.hold||leg.start!==clock||leg.teleport!==false||
+        !Array.isArray(leg.runs))return fail('Broken intent or discontinuity');
+    const planned=picked.edge.steps;
+    let index=0;
+    for(const run of leg.runs){
+      if(!run||run.tick!==clock+1||!['exact','strawman'].includes(run.mode)||
+          !counted(run.count)||!run.count||run.count>planned.length+leg.hold-index)return fail('Missing input span');
+      for(let j=0;j<run.count;j++,index++){
+        const row=planned[index];
+        if(run.mask!==(row?.[0]??0)||run.contact!==(row?.[8]??false))return fail('Different command');
+        const hit=exactStep(map,b,run.mask,++clock);
+        if(hit!==run.contact||!b.grounded||b.inVoid||b.nookRide||
+            registeredFooting(map.space,feet(b))!==(row?.[7]??graph.get(leg.to).support))return fail('Contact mismatch');
+        if(hit)contacts++;
+        if(run.mode==='exact')native++;else recovered++;
+      }
+    }
+    if(index!==planned.length+leg.hold||clock!==leg.end||signature(b)!==leg.state||
+        !same(feet(b),feet(startBody(map,graph.get(leg.to)))))return fail('Incomplete native leg');
+  }
+  if(clock!==record.end||record.end!==seal.end||signature(record)!==seal.digest)return fail('Different witness record');
+  return {ok:true,official:false,clock,native,recovered,contacts,digest:seal.digest};
+}
+
+export function cycleLedger(map,seed,{reviewCost}={}){
+  const seals=new Map(),recent=new Map(),proved=new Set();
+  let serial=0;
+  function witness(actor,attempt){
+    const {id:bot,name,clock:end}=actor;
+    const witness='local-'+(++serial);
+    const record={version:1,bot,name,seed,witness,end,source:registration(map),network:networkKey,...attempt};
+    const {start,visit}=attempt;
+    const seal={witness,bot,name,seed,start,end,visit,origin:signature(record.origin),digest:signature(record)};
+    // Keep the most recent unclaimed capture per actor. An evicted or
+    // replaced request cannot be used to claim another attempt.
+    const old=recent.get(bot);
+    if(old)seals.delete(old.record.witness);
+    recent.set(bot,{record,seal});seals.set(witness,seal);
+    return witness;
+  }
+  function request(id,submitted){
+    const seal=seals.get(id);
+    if(!seal)return fail('Capture expired');
+    if(proved.has(id))return fail('Already counted');
+    const record=submitted??recent.get(seal.bot).record;
+    const result=auditCycle(map,record,seal);
+    if(!result.ok)return result;
+    // The demo only estimates work. No wallet, purchase or online rank API.
+    const estimate=reviewCost?.({inputs:result.native+result.recovered,synthetic:true})??null;
+    proved.add(id);
+    return {...result,bot:seal.bot,name:seal.name,estimate,count:proved.size,charged:0};
+  }
+  return {witness,request,inspect(id){
+    const r=recent.get(id);
+    return r?{witness:r.record.witness,end:r.record.end,proved:proved.has(r.record.witness)}:null;
+  },archive(id){const r=recent.get(id);return r&&structuredClone(r.record);},get count(){return proved.size;}};
+}

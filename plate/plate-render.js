@@ -1346,7 +1346,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     courseCamera.selectMap(map);
     const inspecting=Boolean(options.newsroomExpanded);
     if(!inspecting)lensState.setCinematic(!options.scoped && (actor.eyeManeuver || options.openingCamera),options.openingCamera);
-    const {view,zoom}=options.newsroomExpanded?{view:'first',zoom:1}:lensState;
+    const {view,zoom}=options.newsroomExpanded?{view:'first',zoom:1}:state.demoCamera??lensState;
+    const sightline=state.demoCamera?.sightline??followHeight.sightline;
     webLine.visible=state.web?.mode==='swing' || state.web?.mode==='zip';
     if(webLine.visible){
       const anchor=state.web.anchor;
@@ -1417,6 +1418,9 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       yaw=eyeHeading(actor)+Math.PI;
       pitch=-(actor.lookPitch??0);
     }
+    if(state.demoCamera && view!=='director' && !inspecting){
+      yaw=state.demoCamera.yaw;pitch=state.demoCamera.pitch;
+    }
     const followHub=spatialStage && ['follow','close','wide'].includes(view);
     const portrait=w/h<.85;
     const advance=followHub?(portrait?84:64):0;
@@ -1438,7 +1442,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     camera.setViewOffset(w,h,0,0,w,h);
     camera.userData.levelFollowDepth=distance-advance;
     const framePitch=inspecting?-(actor.lookPitch??0):pitch;
-    const levelFollow=hasFollowHeight(view) && followHeight.sightline!=='elevated';
+    const levelFollow=hasFollowHeight(view) && sightline!=='elevated';
     const orbitPitch=levelFollow?framePitch:followHeight.orbitPitch(view,zoom,framePitch,distance,followLift);
     const cp=Math.cos(orbitPitch);
     center.set(targetX,targetY,targetZ);
@@ -1469,7 +1473,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       const frame=!inspecting && !options.program?{zoom,arm:levelFollow?distance-advance:distance,
         advance:levelFollow?0:advance,lift:center.y-avatarCenter,
         neutralPitch:levelFollow?0:followHeight.orbitPitch(view,zoom,0,distance,followLift),
-        sightline:followHeight.sightline}:null;
+        sightline}:null;
       if(frame && zoom<.25)stabilizeFollowFrame(camera,zoomAnchor,{...frame,zoom:1});
       if(frame?.sightline==='shoulder' && zoom<=1)shoulderZoomPivot(camera,zoomAnchor);
       else if(zoom>1 || levelFollow)zoomAnchor.y=avatarCrownHeight-actor.y;
@@ -1483,11 +1487,11 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     let closeRail=null;
     if(options.drawMap && zoom>secondViewZoom && (view==='first' || hasFollowHeight(view))){
       const follow=spatialStage,arm=view==='first' && follow?Math.max(376,255/Math.max(.34,w/h)):distance;
-      const ahead=follow?(portrait?84:64):0,level=followHeight.sightline!=='elevated';
+      const ahead=follow?(portrait?84:64):0,level=sightline!=='elevated';
       closeRail={arm:level?arm-ahead:arm,advance:level?0:ahead,
         lift:level?16:follow?44:16,
         neutralPitch:level?0:followHeight.orbitPitch('follow',secondViewZoom,0,arm,follow?44:16),
-        sightline:followHeight.sightline};
+        sightline};
     }
     setSecondViewEye(camera,zoomAnchor,closeRail,followHeight.nearEndpoint,state.equipment?.barrel);
     const opticalEye=!inspecting && atAvatarEye(view,zoom)?camera.position:null;

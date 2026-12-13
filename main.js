@@ -5,7 +5,7 @@ function setShellLaunched(launched) {
     document.body.classList.toggle('paused', !launched);
     const prompt = document.getElementById('immersion-prompt');
     if (prompt) {
-        prompt.textContent = launched ? '// INITIATE IMMERSION //' : '// RESUME //';
+        prompt.textContent = launched ? 'Start' : 'Resume';
         if (!launched) prompt.focus({ preventScroll: true });
     }
     document.dispatchEvent(new Event('shellstatechange'));
@@ -129,7 +129,7 @@ function setShellLaunched(launched) {
             gameModule = null;
             player.replaceChildren();
             setEntryStatus((/WebGL|3D rendering/i.test(error?.message) ? '3D rendering is unavailable. ' : '') +
-                'World’s Fastest could not open. Select Initiate to retry.');
+                'World’s Fastest could not open. Select Start to retry.');
         } finally {
             document.body.classList.remove('loading-game');
         }
@@ -158,6 +158,19 @@ function setShellLaunched(launched) {
             if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); immersionPrompt.click(); }
         });
         immersionPrompt.addEventListener('click', enter);
+        // Title Space and Enter belong to Start before the cave can consume
+        // either key. Leave focused links, forms and the open keyboard alone.
+        window.addEventListener('keydown', event => {
+            const mode = document.body.classList;
+            if (!player || (mode.contains('playing') && !mode.contains('paused')) ||
+                mode.contains('qwerty-visible') || mode.contains('cave-debug') ||
+                event.ctrlKey || event.metaKey || event.altKey || event.isComposing ||
+                !['Space', 'Enter'].includes(event.code) ||
+                event.target !== immersionPrompt && event.target?.closest?.('button,input,textarea,select,a[href],[contenteditable]')) return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            if (!event.repeat) immersionPrompt.click();
+        }, true);
     }
     closeGame?.addEventListener('click', () => {
         document.body.classList.remove('playing');
