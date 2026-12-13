@@ -3,7 +3,8 @@ import {test} from 'node:test';
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {runInNewContext} from 'node:vm';
-import {currentEdits,editsFor,releaseEdits} from '../tools/release-edits.mjs';
+import {currentEdits,editsFor,releaseInputs,manifestEdit} from '../tools/release-edits.mjs';
+const releaseEdits=async(...args)=>(await releaseInputs(...args)).updates;
 
 const tag=data=>'sha256-'+createHash('sha256').update(data).digest('base64');
 const record=data=>({integrity:tag(data),bytes:data.length});
@@ -94,6 +95,33 @@ test('no-op, oversized and invalid instructions cannot enter the next release',(
   const inserted=Buffer.concat([bytes,Buffer.from('extra')]),hint=editsFor(bytes,inserted);
   assert.deepEqual(currentEdits(hint,inserted),hint);
   assert.equal(currentEdits({...hint,from:tag(modified)},inserted),undefined);
+});
+
+test('a reversible manifest edit proves the prior bytes from a clean archive',()=>{
+  const change=manifestEdit(bytes,modified);
+  assert.equal(change.from,tag(bytes));
+  assert.equal(change.bytes,bytes.length);
+  assert.equal(change.target,modified.length);
+  assert.ok(change.undo);
+  assert.deepEqual(manifestEdit(undefined,modified,JSON.parse(JSON.stringify(change))),change);
+  assert.equal(manifestEdit(bytes,bytes),null);
+  assert.equal(manifestEdit(bytes,modified.subarray(0,1024)),null);
+  assert.equal(manifestEdit(bytes,Buffer.alloc(2097153)),null);
+  assert.equal(manifestEdit(bytes,bytes.subarray(0,15000)),null);
+  const wrong=Buffer.from(change.undo,'base64');
+  wrong[0]^=1;
+  for(const patch of [
+    {target:change.target-1},{from:tag(Buffer.from('other'))},{undo:undefined},{undo:'!'},
+    {undo:wrong.toString('base64')},{undo:change.undo.slice(4)},{undo:'a'.repeat(8200)},
+    {edits:[...change.edits].reverse()},{bytes:change.bytes-1}
+  ])assert.equal(manifestEdit(undefined,modified,{...change,...patch}),null);
+  const stale=Buffer.from(modified);
+  stale[900]^=1;
+  assert.equal(manifestEdit(undefined,stale,change),null);
+  const longer=Buffer.concat([bytes,Buffer.from('tail')]);
+  const insert=manifestEdit(bytes,longer);
+  assert.equal(insert.undo,'');
+  assert.deepEqual(manifestEdit(undefined,longer,insert),insert);
 });
 
 test('an archive retains valid hints without build history and drops stale targets',async t=>{
