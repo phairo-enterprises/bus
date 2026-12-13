@@ -1161,10 +1161,10 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     const view=basis(local.mapId,local.arrival);
     return view ? Math.atan2(view.rightZ,-view.rightX) : Math.atan2(local.actor.lookX,local.actor.lookZ);
   }
-  function openJungleDevice(storage){
+  function openJungleDevice(storage,records){
     // Race checkpoints do not replace or duplicate the World's full
     // movement archive. Explicit World saves retain the complete history.
-    jungle?.openDevice(storage,()=>capture({portable:false,raceOnly:true}),restore,practice.restoreHouse);
+    jungle?.openDevice(storage,()=>capture({portable:false,raceOnly:true}),restore,practice.restoreHouse,records);
   }
   function capture({includePins=false,portable=true,asText=false,raceOnly=false}={}) {
     if (!canCapture()) return null;

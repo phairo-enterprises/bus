@@ -16,11 +16,13 @@ export function localJungleSession(game,available,notify,onResult,house,sceneTic
   let peaks,visit,preparing,unavailable,settlement,refreshPlayer;
   const underway=()=>ticket?.kind==='race' && ['reserved','racing'].includes(ticket.phase);
   let device,checkpoint,resumeScene,held=null,excursion=null,blocked=false,detached=false,lastWriteError='';
-  function openDevice(storage,capture,restore,restoreHouse){
+  let records;
+  function openDevice(storage,capture,restore,restoreHouse,bests){
     if(device || ticket || blocked)return;
     try{
       // Access to the storage object can fail before getItem runs.
       device=jungleDevice(typeof storage==='function'?storage():storage);
+      records=bests;
       checkpoint=capture;
       resumeScene=restore;
       const saved=device.saved;
@@ -43,6 +45,7 @@ export function localJungleSession(game,available,notify,onResult,house,sceneTic
         field=null;
       }
       restoreHouse(schedule.snapshot());
+      device.recoverTime(records,ticket);
     }catch{
       blocked=true;
       notify('The saved race could not be opened. The original file is unchanged.');
@@ -57,7 +60,7 @@ export function localJungleSession(game,available,notify,onResult,house,sceneTic
         // A real finish has a single time and order. Publish the title and
         // World record only after confirming the result on this device.
         const file=settlement.next.snapshot();
-        device.write(file);
+        device.settlePeaks(file,records,!visit || visit.finishing);
         const stamp=settlement.stamp;
         schedule=settlement.next;ticket=schedule.ticket;
         settlement=null;
@@ -65,6 +68,7 @@ export function localJungleSession(game,available,notify,onResult,house,sceneTic
         onResult(file,stamp);
         return true;
       }
+      if(ticket?.kind==='advance' && ticket.phase==='finished')records?.retry?.(course.next);
       const file=schedule.snapshot();
       const parked=held || (!active() && excursion);
       if(parked){
@@ -171,6 +175,7 @@ export function localJungleSession(game,available,notify,onResult,house,sceneTic
     if(before.ticket?.phase==='racing' || before.ticket?.phase==='reserved' ||
         (kind==='advance' && !before.claims))return false;
     if(kind==='race' && !game.setRatRaceActive(true))return false;
+    if(before.ticket?.kind==='advance' && before.ticket.phase==='finished')records?.retry?.(course.next);
     ticket=schedule.request(kind);
     if(!ticket)return false;
     assemble();

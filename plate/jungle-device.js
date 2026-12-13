@@ -4,6 +4,9 @@ export const jungleKey='max.local-demo.jungle.v1';
 // Retain the original receipt address for existing device and portable
 // saves. Only one issued ticket can have a pending result at a time.
 export const peaksReceiptKey='max.local-demo.peaks-result.v1';
+// Local retry only. A World save or portable ticket must never supply
+// evidence of an observed ranked crossing.
+const timeRetryKey='max.local-demo.peaks-time-retry.v1';
 
 function sameEntry(before,after){
   const origin=before?.schedule,result=after?.schedule;
@@ -43,7 +46,7 @@ export function jungleDevice(storage){
       throw Error('The saved race result does not match the device ticket.');
     saved=JSON.parse(receipt.after);
   }
-  let unconfirmed;
+  let unconfirmed,retryTime;
   function matches(main,raw){
     return storage.getItem(jungleKey)===main && storage.getItem(peaksReceiptKey)===raw;
   }
@@ -79,6 +82,14 @@ export function jungleDevice(storage){
     const text=JSON.stringify(next);
     const confirmingReceipt=unconfirmed?.raw && unconfirmed.raw!==pending;
     current();
+    // Recheck an unavailable local time before a new booking replaces
+    // the verified result. A promoted receipt keeps the same final file.
+    if(retryTime){
+      const retry=retryTime;
+      retryTime=null;
+      if(retry.after===(receipt?.after??prior))recoverTime(retry.records,retry.ticket);
+      current();
+    }
     // A verified receipt completes the interrupted result write even while
     // the main file is full. Further changes still require promotion.
     if(confirmingReceipt && receipt.after===text)return;
@@ -100,6 +111,49 @@ export function jungleDevice(storage){
       store(peaksReceiptKey,JSON.stringify(result),result);
     }
   }
-  return {saved,write,current,get pendingResult(){return Boolean(receipt);},
+  function settlePeaks(file,records,delayed){
+    const previous=unconfirmed;
+    try{write(file);}
+    catch(error){
+      // Only the original write can leave a local time retry. A stale
+      // window failing current() cannot overwrite a newer one.
+      if(records && unconfirmed && unconfirmed!==previous &&
+          (unconfirmed.result?.after??unconfirmed.main)===JSON.stringify({version:1,schedule:file})){
+        try{storage.setItem(timeRetryKey,unconfirmed.raw??unconfirmed.main);}catch{}
+      }
+      throw error;
+    }
+    // Page hide or departure can confirm the live crossing without
+    // another frame to call the normal finish writer.
+    if(delayed)recoverTime(records,file.ticket,true);
+  }
+  function matchesTime(raw){
+    if(!raw)return false;
+    if(pending!==null)return raw===pending;
+    if(raw===prior)return true;
+    // A receipt can be promoted while personal records are unavailable.
+    // The validated transition must end at the exact current main file.
+    const result=JSON.parse(raw);
+    return result?.version===1 && result.after===prior &&
+      sameEntry(JSON.parse(result.before),JSON.parse(prior));
+  }
+  function recoverTime(records,ticket,observed=false){
+    if(!records || ticket?.kind!=='advance' || ticket.phase!=='finished')return;
+    try{
+      if(observed)records.set(ticket.destination,ticket.ticks);
+      const raw=storage.getItem(timeRetryKey);
+      if(!matchesTime(raw))return;
+      if(!observed){
+        current();
+        records.set(ticket.destination,ticket.ticks);
+      }
+      if(records.retained(ticket.destination)){
+        if(storage.getItem(timeRetryKey)===raw)storage.removeItem(timeRetryKey);
+        return;
+      }
+    }catch{} // A time write cannot reopen an already settled race.
+    retryTime={after:receipt?.after??prior,records,ticket};
+  }
+  return {saved,write,current,settlePeaks,recoverTime,get pendingResult(){return Boolean(receipt);},
     get unconfirmedScene(){return unconfirmed?.scene;}};
 }
