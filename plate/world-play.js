@@ -1390,6 +1390,16 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     reviveVisit:seat.reviveVisit,spectate:seat.spectate,get canSpectate(){return seat.canPark && (!live() || state().mapId===hub);},
     localRaceSample(){
       const local=state();
+      if(!live() && !demo.active && !localRoom && local.mode==='play' && local.ratRaceActive &&
+          local.map.worldFoundation && local.race && !waitRooms.state().currentRoom){
+        const course=local.map.sharedJungle;
+        const start=outerCoordinates({x:course.spawn[0],y:course.spawn[1],z:course.space.spawnZ});
+        const [x,y,z]=course.exit;
+        const landmarks={start,finish:outerCoordinates({x,y,z}),gates:course.checkpoints.map(outerCoordinates)};
+        const racer={...outerCoordinates(local.actor),id:'device-player',name:seat.state().name||'Local player',
+          band:'front',rank:1,gate:local.race.gateIndex,sampledTick:local.tick};
+        return {registered:true,landmarks,racers:[racer]};
+      }
       if(live() || demo.active || local.mode!=='play' || localRoom!=='rat' || local.map.worldActivity!=='rat' || frame?.app.matchKind!=='regular')return null;
       return {...activityCoordinates(local.actor),id:'device-player',name:seat.state().name||'Local player',
         band:'front',rank:1,gate:frame.app.gate,sampledTick:local.tick};
