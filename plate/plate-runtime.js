@@ -1,5 +1,6 @@
 import {createCourtyardActivities} from './courtyard-activities.js';
 import {createMovementQueue} from './movement-queue.js';
+import {readBotBody,writeBotBody} from './attract-bot-state.js';
 import {PLATE_DEVICES} from './plate-devices.js';
 export {PLATE_DEVICES} from './plate-devices.js';
 import {createDrivingAvatars} from './driving-avatars.js';
@@ -194,7 +195,7 @@ export function createPlateGame(canvas, options={}) {
       driving.manual && !options.externalDriver?.(map);
   }
   function clearDirections(){directions.clear();admittedChord=null;}
-  let race=null;
+  let race=null,localJungle=null;
   const monkey=createJungleMonkey(options.monkeyUnlocked===true,options.onMonkeyUnlock);
   const bestTimes=options.raceRecords??new Map();
   let limitX=2200*scale;
@@ -348,7 +349,12 @@ export function createPlateGame(canvas, options={}) {
   }
   function captureRegisteredRace(){
     if(!ratRaceActive || map!==hub || !race || finishReported)return null;
+    // A registered Runner can be one step from landing on the signal. Keep
+    // native motion in the existing body format, discarding held buttons.
+    const body=movement===runnerPlan && readBotBody(writeBotBody(actor),movement,map);
     return {version:1,course:raceKey(),position:[actor.x,actor.y,actor.z],
+      ...(body?{body:structuredClone(writeBotBody(body))}:{}),
+      ...(race.ticket?{ticket:race.ticket}:{}),
       elapsedTicks:tick-race.start,gateIndex:race.gateIndex,found:[...race.found],
       exterior:raceExteriorVisible,movement:structuredClone(sources.get(movement)),
       freeMovement:structuredClone(sources.get(worldMovement))};
@@ -364,6 +370,8 @@ export function createPlateGame(canvas, options={}) {
         !Number.isSafeInteger(saved.gateIndex) || saved.gateIndex<0 || saved.gateIndex>course.checkpoints.length ||
         !Array.isArray(saved.found) || saved.found.length>course.coins.length)throw Error('Invalid saved race.');
     const {gateIndex,elapsedTicks,exterior}=saved,found=new Set();
+    if(saved.ticket!==undefined && (!Number.isSafeInteger(saved.ticket) || saved.ticket<=0))
+      throw Error('Invalid saved race ticket.');
     let coins=0;
     for(const i of saved.found){
       if(!Number.isSafeInteger(i) || i<0 || i>=course.coins.length || found.has(i))throw Error('Invalid saved pickup.');
@@ -373,11 +381,26 @@ export function createPlateGame(canvas, options={}) {
     for(let i=0;i<gateIndex;i++)if(coins<course.checkpoints[i].requiredCoins)throw Error('Invalid saved gate.');
     const plan=plateMovementPlan(saved.movement),free=plateMovementPlan(saved.freeMovement);
     const [x,y,z]=saved.position;
+    let body;
+    if(saved.body!==undefined){
+      body=plan===runnerPlan && readBotBody(saved.body,plan,hub);
+      if(!body || body.x!==x || body.y!==y || body.z!==z || body.motion ||
+          body.dashTicks<0 || body.dashTicks>12 || body.coyote<0 || body.coyote>5 ||
+          [body.vx,body.vy,body.vz].some(v=>!Number.isSafeInteger(v*scale)))
+        throw Error('Invalid saved runner motion.');
+    }
     return {position:{x:x/scale,y:y/scale,z:z/scale},apply(){
       switchRacePhase(true);
       movement=plan;worldMovement=free;
+      if(body){
+        Object.assign(actor,body,{logicTick:movementTick});
+        if(body.voidTrail){
+          const {first,count,samples}=body.voidTrail;
+          for(let i=0;i<count;i++)samples[((first+i)%(PLATE_HZ+1))*4]+=tick-clock;
+        }
+      }
       raceExteriorVisible=exterior;
-      race={start:tick-elapsedTicks,gateIndex,coins,found,ranked:false};
+      race={start:tick-elapsedTicks,gateIndex,coins,found,ranked:false,ticket:saved.ticket};
       emit();
     }};
   }
@@ -397,7 +420,7 @@ export function createPlateGame(canvas, options={}) {
   }
   function checkRace() {
     const map=raceScene();
-    if (!race) return;
+    if (!race || localJungle?.hold(map)) return;
     for (const [index,coin] of (map.coins??[]).entries()) {
       if (!race.found.has(index) && near(coin.x,coin.y,22,22,coin.z??0)) {
         race.coins+=coin.value;
@@ -1036,6 +1059,7 @@ export function createPlateGame(canvas, options={}) {
   function nearPoint([x,y,z=0],radiusX,radiusY){return near(x,y,radiusX,radiusY,z);}
   function finish() {
     const map=raceScene();
+    if(localJungle?.hold(map))return false;
     if(finishReported && map.next && failedMap?.id===map.next && Date.now()>=failedMap.retry &&
       nearPoint(map.exit,32,60))return enterSuccessor();
     if (!map.exit || finishReported || !nearPoint(map.exit,32,60)) return false;
@@ -1044,6 +1068,13 @@ export function createPlateGame(canvas, options={}) {
     if (race && race.gateIndex<(map.checkpoints?.length??0)) {
       notice='Clear gate '+(race.gateIndex+1)+' before the finish';
       return false;
+    }
+    if(race?.ticket && map===hub.sharedJungle){
+      const settled=localJungle?.finish(race.ticket,{ticks:tick-race.start,gateIndex:race.gateIndex,coins:race.coins});
+      if(!settled)return false;
+      finishReported=true;
+      race=null;
+      return true;
     }
     const oldMap=map;
     finishReported=true;
@@ -1286,6 +1317,20 @@ export function createPlateGame(canvas, options={}) {
   }
   function playTurn(){return (usesPressureTurns(raceScene()) && options.peerTurns?.()?.state) || playClock.state;}
   function oneTick(turnInput=false) {
+    const previous=tick;
+    moveOneTick(turnInput);
+    // The signal reads the occupied position after the agreed simulation
+    // frame. Never advance a reservation on a paused or speculative step.
+    if(!localJungle || tick===previous || controller!=='play' || parkedMovement ||
+        steppingBranch || runningBranch)return;
+    const event=localJungle.step(map,ratRaceActive,actor,tick);
+    if(event?.phase==='racing'){
+      prepareRace();
+      race.ticket=event.id;
+      race.ranked=false;
+    }else if(event?.phase==='forfeit' && ratRaceActive)race=null;
+  }
+  function moveOneTick(turnInput=false) {
     if(loadingMap || (parkedMovement && !steppingBranch && !runningBranch))return;
     if(stream && map.id===hubId) {
       if(deferredPose) {
@@ -1655,6 +1700,7 @@ export function createPlateGame(canvas, options={}) {
     get courtyardMap(){return hub;},
     get cityArchiveSource(){return archiveSource;},
     setRatRaceActive,setRaceExteriorVisible,captureRegisteredRace,readRegisteredRace,
+    setLocalJungle(session){localJungle=session;},
     get archiveDependency(){return archiveDeck?.key;},
     playerSavePositionKey,setArchiveVisit,get mapId(){return map.id;},get playTurn(){return playTurn();},
     get networkTurn(){return usesPressureTurns(raceScene())?playTurn():null;},turnPredictions,

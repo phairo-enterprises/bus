@@ -102,7 +102,7 @@ test('corrupt saved tickets cannot be turned into fresh paid seats',t=>{
   const {course,s}=court(t);
   s.request('race');
   const saved=s.snapshot();
-  for(const patch of [{remaining:-1},{phase:'racing'},{id:0},{number:101},{destination:'rat-002'},{source:'different'}])
+  for(const patch of [{remaining:-1},{phase:'racing'},{id:0},{number:101},{number:2},{owner:'jungle-2'},{destination:'rat-002'},{source:'different'}])
     assert.throws(()=>createJungleSchedule(course,{...saved,ticket:{...saved.ticket,...patch}}),/Invalid/);
   assert.throws(()=>createJungleSchedule(course,{...saved,claims:2}),/Invalid/);
   assert.throws(()=>createJungleSchedule(course,{...saved,globs:-1}),/Invalid/);

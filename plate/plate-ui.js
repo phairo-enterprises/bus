@@ -4146,6 +4146,7 @@ syncDisplayLoadout();
 root.dataset.observationView=ObservationMap.mode;
 await game.prepareCourt();
 game.start(startup);
+if(stageEntry && world.jungle?.active())game.setRatRaceActive(true);
 if(stageEntry && preferences.device)game.selectDevice(preferences.device,false);
 function savedLocalPlayer(){
   try{return JSON.parse(window.localStorage.getItem(localPlayerKey));}catch{return null;}

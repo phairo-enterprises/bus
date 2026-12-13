@@ -6,6 +6,7 @@ import {jungleRace} from '../plate/shared-jungle.js';
 import {RAT_MAPS} from '../plate/rat-maps.js';
 import {cabinetExhibit,exhibitGate,setExhibitDestination} from '../plate/cabinet-exhibit.js';
 import {createWorldPlay} from '../plate/world-play.js';
+import {parseSceneSnapshot} from '../world/scene-snapshots.js';
 
 const previous='rat-001/super-s9-r6-1';
 const interim='rat-001/super-s9-r7-1';
@@ -102,6 +103,47 @@ for(const [name,commands] of Object.entries(inputs)){
     assert.equal(raceRecords.get(jungleRace.raceRecordId),65);
   });
 }
+
+function drive(game,sequence){
+  for(const [chord,count] of sequence){
+    const keys=[...chord].map(c=>({w:'forward',a:'left',s:'backward',d:'right',j:'jump'})[c]);
+    for(const key of keys)game.press(key);
+    game.step();
+    if(keys.includes('jump'))game.press('jump',false);
+    if(count>1)game.step(count-1);
+    for(const key of keys)game.press(key,false);
+  }
+}
+test('one step before landing on Block 1, a World save keeps the exact go-frame result',t=>{
+  const {game}=start(t),world=createWorldPlay(game,()=>null,()=>{});
+  assert.equal(world.jungle.request('race').number,1);
+  assert.equal(world.jungle.request('race'),false);
+  drive(game,[...approach,['',2643],['j',69]]);
+  const before=game.getState();
+  assert.equal(before.tick,3599);
+  assert.equal(before.actor.vy,6.3125);
+  assert.equal(before.actor.grounded,false);
+  const save=parseSceneSnapshot(world.capture({asText:true}));
+  const b=start(t),after=createWorldPlay(b.game,()=>null,()=>{});
+  const changed=structuredClone(save);
+  changed.sharedPlate.registeredRace.body.y++;
+  assert.equal(after.restore(changed),false);
+  assert.ok(after.restore(save));
+  assert.equal(b.game.getState().actor.vy,before.actor.vy);
+  assert.equal(after.jungle.ticket.remaining,1);
+  game.step();
+  b.game.step();
+  assert.equal(world.jungle.ticket.phase,'racing');
+  assert.deepEqual(after.jungle.ticket,world.jungle.ticket);
+  assert.equal(b.game.getState().actor.grounded,true);
+  assert.equal(b.game.getState().actor.y,game.getState().actor.y);
+  assert.equal(b.game.getState().race.elapsedTicks,0);
+  assert.equal(b.game.getState().race.ranked,false);
+  assert.equal(after.jungle.status.globs,0);
+  const again=parseSceneSnapshot(after.capture({asText:true}));
+  assert.ok(world.restore(again));
+  assert.equal(world.jungle.ticket.phase,'racing');
+});
 
 test('Free travel across the Spiral seam and in-place phase changes keep the body and ground',t=>{
   const {game}=start(t);

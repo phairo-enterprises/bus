@@ -27,6 +27,7 @@ import {cityReceiptId} from './city-attention.js';
 import {canReachCityHelm,clearanceTarget,helmFootprint,validPlatePlay} from './city-steering.js';
 import {createNewsroomReaders} from './newsroom-readers.js';
 import {createSharedNewsReaders} from './shared-news-readers.js';
+import {localJungleSession} from './jungle-session.js';
 import {NEWSROOM_TABLE} from './starting-district.js';
 import {plateFloorAt} from './tectonic-plates.js?v=void-20261202-1';
 import {captureSceneDependencies,resolveSceneDependencies} from './scene-dependencies.js';
@@ -587,6 +588,10 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
   const canEditPlaces=()=>state().mapId===hub && !localRoom && (!frame?.portals?.realm||frame.portals.realm==='world') && seat.state().mode!=='joining' &&
     (!live() || Boolean(sharedPlates && frame?.app.room==='world'));
   const localPlateMode=()=>['idle','local','error'].includes(seat.state().mode);
+  const jungle=localJungleSession(game,()=>localPlateMode() && !seat.state().holdScene &&
+    !localRoom && !demo.active && !activePlate && !waitRooms.state().currentRoom,
+    notify,result=>practice.registerJungle(result,sceneTick()));
+  if(jungle)game.setLocalJungle(jungle);
   if(sandbox?.setAttractRecorder)sandbox.setAttractRecorder(demo);
   else {
     browser.addEventListener?.('pagehide',demo.checkpoint);
@@ -1032,9 +1037,11 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     const outer=room==='world'?pose:snapshot.app.outer;
     if (!outer || ![outer.x,outer.y,outer.z].every(Number.isSafeInteger)) return false;
     const saved=snapshot.app.platePresences;
-    let restoredPlates, restoredHistory,restoredReaders,environment,resumedRace;
+    let restoredPlates, restoredHistory,restoredReaders,environment,resumedRace,resumedSchedule;
     const bodies=new Map();
     try {
+      if(snapshot.sharedPlate?.jungleSchedule!==undefined && !jungle)throw Error('Jungle schedule unavailable.');
+      resumedSchedule=jungle?.read(snapshot.sharedPlate?.jungleSchedule,snapshot.sharedPlate?.registeredRace);
       if(snapshot.sharedPlate?.registeredRace!==undefined){
         if(room!=='world' || saved?.activeId || !Number.isSafeInteger(snapshot.session.tick))
           throw Error('Invalid saved race location.');
@@ -1117,6 +1124,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     // An authored relocation already has exact plate coordinates.
     const restored=resumedCut?.arrival??{...(resumedRace?.position??mapPose('world',outer)),grounded:outer.grounded,inVoid:outer.inVoid};
     game.placeActor(restored,{arrival:true,wireMillimetres:!resumedCut && !resumedRace});
+    resumedSchedule?.();
     resumedRace?.apply();
     snapshotSource=snapshot;
     snapshotStart=activeTick();
@@ -1185,6 +1193,9 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     const registeredRace=room==='world' && !activePlate && game.captureRegisteredRace?.();
     if(registeredRace)snapshot.sharedPlate.registeredRace=registeredRace;
     else delete snapshot.sharedPlate.registeredRace;
+    const raceFile=jungle?.save();
+    if(raceFile)snapshot.sharedPlate.jungleSchedule=raceFile;
+    else delete snapshot.sharedPlate.jungleSchedule;
     delete snapshot.dependencyVersion;delete snapshot.dependencies;
     if(bundle){
       snapshot.dependencyVersion=1;
@@ -1323,6 +1334,10 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     }
     // Match actors come from the admitted race roster. The resident World
     // population and parked plate bodies belong to the exterior layer.
+    if(jungle && local.ratRaceActive && !live()){
+      const balls=jungle.actors(local);
+      if(balls.length)base={...base,peers:[...(base.peers??[]),...balls]};
+    }
     if(exteriorHidden)return {...base,housing:null,mobilePlates:null,markers:[]};
     if (!demo.active && local.mode==='play' && local.mapId===hub && !live() && plateBodies.size) {
       const parked=parkedBodiesAt(base.actor);
@@ -1375,7 +1390,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     newsReaders:()=>localPlateMode()&&!seat.state().holdScene?news.readers():readSharedNews(),
     speak,chatLog:()=>transcript.log(chatScope()),chatVersion:()=>chatScope()+'/'+transcript.version(),
     recorder,rehearsals,join,leave,waitRooms,disconnect:seat.leave,continueLocally:seat.continueLocally,restore,capture,canCapture,live,input,analog,clear,tick,drives,go,action,interact,nearby,beginDemo,takeOver,view,
-    configureLocalConnection,strawmanRoom,scopePeers,
+    configureLocalConnection,strawmanRoom,scopePeers,jungle,
     get localConnection(){
       const local=state();
       return {link,rate:requestedRate,load:destinationLoad,...sceneConditions(local.map,local.actor)};

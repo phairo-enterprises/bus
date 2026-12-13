@@ -25,7 +25,8 @@ function read(saved,course){
       !['race','advance','spectator'].includes(t.kind) || t.source!==course.raceRecordId ||
       t.destination!==(t.kind==='race'?first:second) || !['reserved','racing','forfeit','finished','admitted'].includes(t.phase) ||
       (t.remaining>0)!==(t.phase==='reserved') || !whole(t.number) || t.number>100 ||
-      (t.kind==='race' ? !t.number || !actorId(t.owner) || t.phase==='admitted' : t.number!==0 || t.owner!==null ||
+      (t.kind==='race' ? !t.number || t.number>2 || t.owner!==junglePlayer || t.phase==='admitted' ||
+        (t.phase!=='finished' && t.number!==(s.holder && s.holder!==junglePlayer?2:1)) : t.number!==0 || t.owner!==null ||
         !['reserved','admitted'].includes(t.phase)))invalid();
     if(t.phase==='finished' && (!whole(t.place) || t.place<1 || t.place>100 || !whole(t.ticks) || !t.ticks))invalid();
   }

@@ -16,6 +16,36 @@ function mm({x,y,z}){
   const p=plateToWorld(x,y,z);
   return [p.x,p.y,p.z].map(n=>Math.round(n*1000));
 }
+test('two synthetic runners move on the T only in the local race phase',t=>{
+  const {game,world}=scene(t);
+  const runners=()=>(world.view(game.getState()).peers??[]).filter(p=>p.id.startsWith('stage-runner-'));
+  assert.deepEqual(runners(),[]);
+  const original=game.getState().actor;
+  assert.ok(game.setRatRaceActive(true));
+  const pair=runners();
+  assert.equal(pair.length,2);
+  assert.ok(pair.every(p=>p.strawman && !p.name && !p.badge && p.kind==='strawman'));
+  const previous=structuredClone(pair);
+  for(let tick=1;tick<=288;tick++){
+    if(tick===34)assert.ok(game.setRaceExteriorVisible(false));
+    game.step();
+    const now=runners();
+    for(let i=0;i<2;i++){
+      const p=now[i];
+      assert.equal(p.id,pair[i].id);
+      assert.ok(Math.hypot(p.x-previous[i].x,p.z-previous[i].z)>0);
+      assert.equal(Math.hypot(p.x-previous[i].x,p.z-previous[i].z),2.75);
+      assert.ok(!p.name && !p.vehicle);
+      previous[i]=p;
+    }
+  }
+  assert.deepEqual(previous,pair);
+  const end=game.getState().actor;
+  for(const key of ['x','y','z'])assert.equal(end[key],original[key]);
+  assert.ok(game.setRatRaceActive(false));
+  assert.deepEqual(runners(),[]);
+  assert.equal(world.jungle.save(),undefined);
+});
 test('local Watch Rat Race samples the actual registered racer and active gates',t=>{
   const {game,world}=scene(t);
   assert.equal(world.localRaceSample(),null);
