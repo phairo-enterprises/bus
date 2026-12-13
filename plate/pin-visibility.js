@@ -35,6 +35,64 @@ function outsideBox(box, a, b, c=b, d=c) {
     (a.z>box.max.z && b.z>box.max.z && c.z>box.max.z && d.z>box.max.z);
 }
 
+// Registered ground batches contain separated supports in source order.
+// Reject a contiguous range only when every point is outside the same side
+// of the pin box. Matching the original strict inequalities keeps edge hits.
+const rangeIndices = 24 * 3;
+function staticRanges(cache, part, start, end) {
+  const data=part.mesh?.userData;
+  if (end-start<=rangeIndices || part.step!==3 || !data?.staticGround ||
+      !(data.surveySurface || data.startingEnds) || !part.matrix?.clone) return;
+  const {vertices,indices,positionVersion,indexVersion,matrix}=part;
+  let entry=cache.get(part);
+  if (entry && entry.start===start && entry.end===end && entry.vertices===vertices &&
+      entry.indices===indices && entry.positionVersion===positionVersion &&
+      entry.indexVersion===indexVersion && entry.matrix.equals(matrix)) return entry.ranges;
+  const ranges=new Float64Array(6*Math.ceil((end-start)/rangeIndices));
+  for (let i=start,k=0;i<end;i+=rangeIndices,k+=6) {
+    let x0=Infinity,y0=Infinity,z0=Infinity,x1=-Infinity,y1=-Infinity,z1=-Infinity;
+    const stop=Math.min(i+rangeIndices,end);
+    for (let j=i;j<stop;j++) {
+      const p=vertices[indices[j]];
+      x0=Math.min(x0,p.x); x1=Math.max(x1,p.x);
+      y0=Math.min(y0,p.y); y1=Math.max(y1,p.y);
+      z0=Math.min(z0,p.z); z1=Math.max(z1,p.z);
+    }
+    ranges[k]=x0; ranges[k+1]=x1; ranges[k+2]=y0;
+    ranges[k+3]=y1; ranges[k+4]=z0; ranges[k+5]=z1;
+  }
+  cache.set(part,{start,end,vertices,indices,positionVersion,indexVersion,matrix:matrix.clone(),ranges});
+  return ranges;
+}
+
+function outsideRange(bounds, ranges, offset) {
+  return ranges[offset+1]<bounds.min.x || ranges[offset]>bounds.max.x ||
+    ranges[offset+3]<bounds.min.y || ranges[offset+2]>bounds.max.y ||
+    ranges[offset+5]<bounds.min.z || ranges[offset+4]>bounds.max.z;
+}
+
+// Consecutive triangles can form one indivisible shadow quad. Share
+// bounds only if no quad crosses a range boundary, otherwise retain the
+// complete ordered shadow scan for this part.
+function shadowOffsets(topology) {
+  if (topology.offsets!==undefined) return topology.offsets;
+  const {start,end,faces}=topology;
+  const offsets=new Uint32Array(Math.ceil((end-start)/rangeIndices)+1);
+  let source=start, face=0;
+  for (let i=1; i<offsets.length-1; i++) {
+    const stop=start+i*rangeIndices;
+    while (source<stop) source+=faces[face++].length===4 ? 6 : 3;
+    if (source!==stop) {
+      topology.offsets=null;
+      return null;
+    }
+    offsets[i]=face;
+  }
+  offsets[offsets.length-1]=faces.length;
+  topology.offsets=offsets;
+  return offsets;
+}
+
 function combine(bearings, layer, pins, portraits, pointEye=null,localOpacity=LOCAL_PIN_OPACITY) {
   const geometry = pins ? pins.geometry.slice() : [];
   if (portraits) for (const triangle of portraits.geometry) geometry.push(triangle);
@@ -96,7 +154,7 @@ function combine(bearings, layer, pins, portraits, pointEye=null,localOpacity=LO
 export function createPinVisibilitySelector(T) {
   const localSight = createVisionVolume(T);
   const localDepth = createCanvasEyeOcclusion();
-  const faceTopology = new WeakMap();
+  const faceTopology = new WeakMap(), rangeCache = new WeakMap();
   let bearings = new Map();
   let pinBearings, pinUnion, portraitBearings, portraitUnion;
 
@@ -114,11 +172,20 @@ export function createPinVisibilitySelector(T) {
           faces:canvasOccludingFaces(part.vertices,part.indices.slice(start,end))};
         faceTopology.set(part,cachedFaces);
       }
-      for (const face of cachedFaces.faces) {
-        const a=part.vertices[face[0]], b=part.vertices[face[1]], c=part.vertices[face[2]], d=part.vertices[face[3]];
-        if (outsideBox(bounds,a,b,c,d)) continue;
-        if (face.every(i => sight.planes[0].distanceToPoint(part.vertices[i]) < 0)) continue;
-        depth.add(a, b, c, part.material.side, part.mirrored, d);
+      const ranges=staticRanges(rangeCache,part,start,end);
+      const offsets=ranges && shadowOffsets(cachedFaces);
+      const {faces}=cachedFaces;
+      const count=offsets ? offsets.length-1 : 1;
+      for (let k=0; k<count; k++) {
+        if (offsets && outsideRange(bounds,ranges,k*6)) continue;
+        const stop=offsets ? offsets[k+1] : faces.length;
+        for (let i=offsets ? offsets[k] : 0; i<stop; i++) {
+          const face=faces[i];
+          const a=part.vertices[face[0]], b=part.vertices[face[1]], c=part.vertices[face[2]], d=part.vertices[face[3]];
+          if (outsideBox(bounds,a,b,c,d)) continue;
+          if (face.every(i => sight.planes[0].distanceToPoint(part.vertices[i]) < 0)) continue;
+          depth.add(a, b, c, part.material.side, part.mirrored, d);
+        }
       }
     }
   }
@@ -139,17 +206,23 @@ export function createPinVisibilitySelector(T) {
         }
         return v;
       }
-      for (let i = start; i < end; i += step) {
-        const a = indices[i], b = indices[i + 1], c = indices[i + 2];
-        if (outsideBox(bounds,vertices[a],vertices[b],step===3?vertices[c]:undefined)) continue;
-        if (metrics) metrics.preparedPrimitives++;
-        if (step === 3 && !eyeFaceVisible(vertices[a], vertices[b], vertices[c],
-          eye, eye, part.material.side, part.mirrored)) continue;
-        visibleWorldPrimitive(vertex(a), vertex(b), step === 3 ? vertex(c) : null, (p, q, r) => {
-          const points = r ? [p, q, r] : [p, q];
-          const primitive = Math.floor(i / step);
-          fragments.push({part, primitive, points});
-        });
+      const ranges=staticRanges(rangeCache,part,start,end);
+      const stride=ranges ? rangeIndices : end-start;
+      for (let first=start,k=0;first<end;first+=stride,k+=6) {
+        if (ranges && outsideRange(bounds,ranges,k)) continue;
+        const stop=Math.min(first+stride,end);
+        for (let i = first; i < stop; i += step) {
+          const a = indices[i], b = indices[i + 1], c = indices[i + 2];
+          if (outsideBox(bounds,vertices[a],vertices[b],step===3?vertices[c]:undefined)) continue;
+          if (metrics) metrics.preparedPrimitives++;
+          if (step === 3 && !eyeFaceVisible(vertices[a], vertices[b], vertices[c],
+            eye, eye, part.material.side, part.mirrored)) continue;
+          visibleWorldPrimitive(vertex(a), vertex(b), step === 3 ? vertex(c) : null, (p, q, r) => {
+            const points = r ? [p, q, r] : [p, q];
+            const primitive = Math.floor(i / step);
+            fragments.push({part, primitive, points});
+          });
+        }
       }
     }
     return fragments;

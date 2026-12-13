@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {Script} from 'node:vm';
@@ -74,5 +75,31 @@ test('both game titles load the bitmap painter before classic text consumers',()
     for(const path of scripts){
       new Script(readFileSync(new URL(path.slice(1),root),'utf8'),{filename:path});
     }
+  }
+});
+
+test('cold keyboard face imports use one content address per original font and preserve the archived binaries',()=>{
+  const root=new URL('../',import.meta.url),read=name=>readFileSync(new URL(name,root));
+  const manifest=JSON.parse(read('map-stream-manifest.json'));
+  const styles=new Set();
+  for(const entry of ['command-board.css','plate/locus/locus.css','plate/locus/game-type.css','plate/locus/keycaps.css']){
+    const css=read(entry).toString('utf8');
+    for(const [,path] of css.matchAll(/^@import\s+url\(['"]([^'"]+)['"]\);/gm)){
+      const url=new URL(path,new URL(entry,root));
+      const hash=createHash('sha256').update(readFileSync(url)).digest('hex');
+      assert.equal(url.search,'?asset='+hash);
+      styles.add(url.href);
+    }
+  }
+  assert.equal(styles.size,3);
+  for(const [name,sheet] of [['locus.woff','display-fonts.css'],['locus-text.woff','text-font.css']]){
+    const css=read('plate/locus/'+sheet).toString('utf8');
+    const primary=css.match(/src:\s*url\(['"]data:font\/woff;base64,([A-Za-z0-9+/=]+)['"]\)\s*format\(['"]woff['"]\),/);
+    assert.ok(primary,name);
+    assert.deepEqual(Buffer.from(primary[1],'base64'),read('plate/locus/'+name));
+    assert.ok(css.includes("url('./"+name+"') format('woff');"));
+    const file='plate/locus/'+name;
+    assert.equal(manifest.files['/'+file].integrity,'sha256-'+createHash('sha256').update(read(file)).digest('base64'));
+    assert.equal(manifest.startup.includes('/'+file),true);
   }
 });

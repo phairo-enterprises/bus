@@ -13,13 +13,13 @@ export function createPeerSpriteBatch(T,renderer,admitted){
   if(T.REVISION!=='128' || !deviceReady())return;
   const view=new T.Matrix4(),projection=new T.Matrix4(),point=new T.Vector3(),hidden={visible:false};
   const base=T.Object3D.prototype,groups=new Map();
-  function supported(scene,camera){
+  function supported(scene,camera,layer,replay){
     return !scene.overrideMaterial && scene.autoUpdate===false && scene.onBeforeRender===base.onBeforeRender &&
       scene.onAfterRender===base.onAfterRender && !renderer.shadowMap?.enabled && !renderer.xr?.isPresenting &&
-      renderer.sortObjects && camera.isPerspectiveCamera && !camera.isArrayCamera && camera.layers.mask===1 &&
-      deviceReady();
+      renderer.sortObjects && camera.isPerspectiveCamera && !camera.isArrayCamera &&
+      (camera.layers.mask===layer || (replay && camera.layers.mask===replay)) && deviceReady();
   }
-  let mesh,sourceGeometry,origins,run,material,active=false,retiring=false;
+  let mesh,sourceGeometry,origins,run,material,primary=1,rim=0,active=false,retiring=false;
   function eligible(o,m){
     const body=o.parent;
     return o.isSprite && o.constructor===T.Sprite && !o.isInstancedMesh && !o.children.length && body?.visible && body.userData?.plateOccupant &&
@@ -46,13 +46,22 @@ export function createPeerSpriteBatch(T,renderer,admitted){
     g.setIndex(null);g.deleteAttribute('position');g.deleteAttribute('uv');
     g.dispose();
   }
-  function plan(opaque,scene,camera,minimumRun=2){
-    if(active || opaque.length<2 || !supported(scene,camera))return;
+  function plan(opaque,scene,camera,minimumRun=2,field){
+    const layer=field?camera.layers.mask:1;
+    // A partial rim can only follow a live near plan. Never resurrect a
+    // released carrier when a callback disposed the pass during the crop.
+    if(field && layer!==field.near && (layer!==field.rim || !mesh || !run || primary!==field.near))return;
+    if(active || opaque.length<2 || !supported(scene,camera,layer))return;
+    primary=layer;rim=field && layer===field.near?field.rim:0;
     run=material=null;groups.clear();
     projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
     for(const item of opaque){
       const {object:o,material:m}=item;
-      if(item.near || item.layers!==1 || !eligible(o,m))continue;
+      if(field){
+        const layers=item.spanning?field.near|field.rim:field.near;
+        if(!item.near || item.original!==field.near || item.layers!==layers || !(layers&layer))continue;
+      }else if(item.near || item.layers!==1)continue;
+      if(!eligible(o,m))continue;
       let list=groups.get(m);
       if(list===undefined)groups.set(m,list=standard(m,o.geometry)?[]:null);
       if(!list)continue;
@@ -79,6 +88,9 @@ export function createPeerSpriteBatch(T,renderer,admitted){
       mesh.matrixAutoUpdate=false;mesh.center=first.center;
     }
     mesh.geometry.instanceCount=run.length;
+    // Only a complete run crossing the near boundary can repeat on the rim.
+    if(rim && !run.every(item=>item.spanning))rim=0;
+    mesh.layers.mask=primary|rim;
     const buffer=origins.array;
     let changed=false;
     for(let i=0;i<run.length;i++){
@@ -109,8 +121,10 @@ export function createPeerSpriteBatch(T,renderer,admitted){
     const scale=first.matrixWorld.elements,buffer=origins.array;
     for(let i=0;i<run.length;i++){
       const slot=list[start+i],o=run[i].object;
+      const layers=primary===1?1:run[i].layers;
       if(slot?.object!==o || slot.id!==undefined && slot.id!==o.id || slot.group || slot.material!==material ||
-        slot.geometry!==sourceGeometry || o.geometry!==sourceGeometry || o.layers.mask!==1 || !eligible(o,material))return false;
+        slot.geometry!==sourceGeometry || o.geometry!==sourceGeometry || o.layers.mask!==layers ||
+        !(layers&camera.layers.mask) || !eligible(o,material))return false;
       const e=o.matrixWorld.elements;
       for(let j=0;j<12;j++)if(!Object.is(e[j],scale[j]))return false;
       view.multiplyMatrices(camera.matrixWorldInverse,o.matrixWorld);
@@ -120,7 +134,8 @@ export function createPeerSpriteBatch(T,renderer,admitted){
     return true;
   }
   function draw(scene,camera,submit){
-    if(active || !mesh || !run || !material || mesh.geometry.instanceCount!==run.length || !supported(scene,camera))return submit(scene,camera);
+    if(active || !mesh || !run || !material || mesh.geometry.instanceCount!==run.length ||
+       !supported(scene,camera,primary,rim))return submit(scene,camera);
     const emit=renderer.renderBufferDirect;
     const first=run[0].object,roots=scene.children;
     let next=0;

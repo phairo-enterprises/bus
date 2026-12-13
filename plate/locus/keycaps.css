@@ -1,5 +1,5 @@
-@import url('./display-fonts.css');
-@import url('./text-font.css');
+@import url('./display-fonts.css?asset=a51d05b575c37f2b6286f803a01cf488c68c4d5630fd9a15eefb91f5e5621e6a');
+@import url('./text-font.css?asset=ad4966098fd46ea67d1b2e71647e821247514e342406f2e8db1cb60298f5151f');
 
 /* The shared nine-slice images keep the keytop and front lip together at every key width. */
 :root {

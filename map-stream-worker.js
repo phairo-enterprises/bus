@@ -1,7 +1,7 @@
 import {assetCache,cacheAddress,readMapResource,removeObsolete} from './plate/worker/map-storage.js?asset=S68quIDM274us3GPuvoYHNpNqF_s501lh2GQzWnaz4c';
 
 // The build stamps this worker and its storage dependency after hashing the shell.
-const version="9c0dddc930716a1850c27667e86e91024e98c837bd523d89344074428a82fb53";
+const version="c99de5d4b0c58bef855216d8c7639a3e60676dc3fc0b2c00609fbd690ffd6755";
 const requested=new URL(self.location.href).searchParams.get('release');
 if(requested && requested!==version)throw Error('The release worker has changed.');
 const digestOf=release=>'sha256-'+btoa(String.fromCharCode(...release.match(/../g).map(pair=>parseInt(pair,16))));
@@ -295,7 +295,8 @@ self.addEventListener('fetch',event=>{
         files[boot] && readMapResource(boot,files[boot],true)]);
       return page;
     }
-    return readMapResource(route,file,tourModules.has(route));
+    // Launcher retries share a content address across nonces and releases.
+    return readMapResource(route,file,route==='/main.js' || tourModules.has(route));
   })();
   event.respondWith(entrance?reply.catch(recoverEntrance):reply);
 });

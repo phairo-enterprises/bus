@@ -124,6 +124,7 @@ globalThis.ObservationMap=(()=>{
   // Seven 42%-opaque sheets transmit about 2% of a broad face. In the
   // courtyard removal replay, retaining two sheets preserved fine outlines.
   const layerLimit=7,fineLayers=2;
+  const maxCoverageEvents=4096;
   // The transparent local survey admits all layers and never writes depth.
   const clearGlass={hidden:()=>false,cover:()=>{},occupied:false};
   function coverageBuffer(frame,width,height,opaque=false){
@@ -131,12 +132,16 @@ globalThis.ObservationMap=(()=>{
     const size=cols*rows;
     // Keep only the latest panel's workspace. The count is the validity bit
     // for the other arrays, so one byte per cell resets the whole frame.
+    // Publish a reusable sequence only after a complete coverage pass.
+    const history=frame?.coverage;
+    if(history)frame.coverage=null;
     let grid=frame?.grid;
     if(!grid || grid.counts.length!==size){
       grid={counts:new Uint8Array(size),source:new Int32Array(size),
         lastDepth:new Float64Array(size),fineDepth:new Float64Array(size)};
       if(frame)frame.grid=grid;
-    }else grid.counts.fill(0);
+      if(history)history.length=0;
+    }else if(!history?.length)grid.counts.fill(0);
     const {counts,source,lastDepth,fineDepth}=grid;
     let saturated=0;
     function hidden(box,near){
@@ -177,7 +182,66 @@ globalThis.ObservationMap=(()=>{
         }
       }
     }
-    return {hidden,cover,get occupied(){return saturated>0;}};
+    // A held cinematic can repeat the same occlusion pass even while
+    // portraits move. Match every query and every projected face in order.
+    // Each triple is [box,near,hidden] or [cached face,order,saturation].
+    if(!history)return {hidden,cover,get occupied(){return saturated>0;}};
+    let next=0,replay=history.length>0,record=true;
+    function append(ref,value,result){
+      if(!record)return;
+      if(!ref || next>=maxCoverageEvents*3){
+        record=false;
+        history.length=0;
+        return;
+      }
+      history[next++]=ref;
+      history[next++]=value;
+      history[next++]=result;
+    }
+    // Restore the exact prefix before testing any changed blocker.
+    function reconstruct(){
+      replay=false;
+      counts.fill(0);
+      saturated=0;
+      for(let i=0;i<next;i+=3){
+        const item=history[i];
+        if(item.points)cover(item.points,item.box,item.far,history[i+1]);
+      }
+    }
+    function query(box,near){
+      if(replay){
+        const before=history[next];
+        if(before && !before.points && history[next+1]===near &&
+            (before===box || before[0]===box[0] && before[1]===box[1] && before[2]===box[2] && before[3]===box[3])){
+          next+=3;
+          return history[next-1];
+        }
+        reconstruct();
+      }
+      const result=hidden(box,near);
+      append(box,near,result);
+      return result;
+    }
+    function write(points,box,far,order,item){
+      if(replay){
+        if(item && history[next]===item && history[next+1]===order){
+          next+=3;
+          saturated=history[next-1];
+          return;
+        }
+        reconstruct();
+      }
+      cover(points,box,far,order);
+      append(item,order,saturated);
+    }
+    function finish(){
+      if(replay && next!==history.length)reconstruct();
+      if(record){
+        history.length=next;
+        frame.coverage=history;
+      }
+    }
+    return {hidden:query,cover:write,finish,get occupied(){return saturated>0;}};
   }
   const faces=[[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]];
   const empty=Object.freeze([]),terrainCache=new WeakMap();
@@ -319,8 +383,10 @@ globalThis.ObservationMap=(()=>{
       record={layout,pose,time,cap,cost:0,eye:{...basis.eye},actor:{x:a.x,y:a.y,z:a.z},width,height,scale,terrain,scene,projection,compact,cinematic,selection:selection?.revision,angle};
       // A new or moving lens cannot reuse projected faces. Build the
       // cache only after the lens settles, at the retained raster size.
-      if(cinematic && !selection && same)
+      if(cinematic && !selection && same){
         record.surfaces=cap===prev.cap && prev.surfaces || new WeakMap();
+        if(!compact)record.coverage=record.surfaces===prev.surfaces ? prev.coverage : [];
+      }
       if(!selection?.localReach)record.grid=prev?.grid;
       previousFrames.set(canvas,record);
     }
@@ -358,7 +424,7 @@ globalThis.ObservationMap=(()=>{
       }
       for(const item of saved.faces){
         if(coverage.hidden(item.box,item.near)){skippedFaces++;continue;}
-        if(!item.line)coverage.cover(item.points,item.box,item.far,sourceOrder);
+        if(!item.line)coverage.cover(item.points,item.box,item.far,sourceOrder,item);
         item.sourceOrder=sourceOrder;
         queue.push(item);
       }
@@ -512,6 +578,7 @@ globalThis.ObservationMap=(()=>{
         for(const ids of faces)primitive(ids.map(i=>verts[i]),tint,false,true,compact?1:0);
       }
     }
+    coverage.finish?.();
     // Use the physical radius in both views; the compact map needs one disk.
     const actor=lens.camera(snapshot.primary);
     if(!selection && !hidePortrait && actor.z>.035){

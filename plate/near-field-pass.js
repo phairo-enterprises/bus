@@ -7,6 +7,7 @@ import {updateDisplayProgram} from './avatar-depth.js';
 // display camera only projects them. Far-cube captures use a separate layer.
 export const NEAR_FIELD_LAYER = 3;
 export const NEAR_RIM_LAYER = 6;
+const peerLayers={near:1<<NEAR_FIELD_LAYER,rim:1<<NEAR_RIM_LAYER};
 // The field's shader hooks add clipping and visibility tests while retaining
 // the previous vertex and depth program. Unknown hooks keep the complete replay.
 const depthHookParents=new WeakMap();
@@ -553,13 +554,21 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
     const previousAlpha = renderer.getClearAlpha();
     renderer.getClearColor(clearColor);
     const destination=()=>renderer.setRenderTarget(previousTarget,face,mip);
+    const minimumRun=64;
+    let nearBillboards=0,rimBillboards=0;
     function drawCrop(){crop.layers.mask=camera.layers.mask;submit(scene,crop);}
-    function drawRim(depth){
+    function drawRim(depth,drawPeers){
       destination();
       camera.layers.set(NEAR_RIM_LAYER);
       rimUniforms.centerSelectionDepth.value=depth;
       rimUniforms.centerRimOnly.value=true;
-      try{submit(scene,camera);}finally{
+      try{
+        // A partial rim has a shorter sorted list and needs its own origins.
+        if(drawPeers && rimBillboards<nearBillboards && rimBillboards>=minimumRun)
+          drawPeers=peerBatch.plan(opaque,scene,camera,minimumRun,peerLayers);
+        if(drawPeers)drawPeers(scene,camera,submit);
+        else submit(scene,camera);
+      }finally{
         rimUniforms.centerRimOnly.value=false;rimUniforms.centerSelectionDepth.value=null;
       }
     }
@@ -600,11 +609,13 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
       scene.autoUpdate=false;
       peerMaterials(true);
       // Tiny groups cost more in matrix checks and uploads than individual draws.
-      const minimumRun=64;
       let billboards=0;
       for(const item of opaque){
         item.object.layers.mask=item.layers;
-        if(item.layers===1 && item.object.isSprite)billboards++;
+        if(item.object.isSprite){
+          if(item.layers===1)billboards++;
+          else if(item.near){nearBillboards++;if(item.spanning)rimBillboards++;}
+        }
       }
       for(const item of transparent) item.object.layers.mask=0;
       camera.layers.mask=originalMask;
@@ -619,8 +630,13 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
       renderer.setRenderTarget(target);
       renderer.clear(true,true,false);
       if(grouped || opaque.some(item=>item.near)){
-        drawCrop();
-        if(opaque.some(item=>item.spanning))drawRim(target.depthTexture);
+        // The ordinary plan may still be needed for a glass depth replay.
+        // Otherwise reuse the carrier for the crop and its matching rim.
+        const drawNear=originalMask===1 && !grouped && !drawPeers && nearBillboards>=minimumRun &&
+          peerBatch?.plan(opaque,scene,camera,minimumRun,peerLayers);
+        if(drawNear){crop.layers.mask=camera.layers.mask;drawNear(scene,crop,submit);}
+        else drawCrop();
+        if(opaque.some(item=>item.spanning))drawRim(target.depthTexture,drawNear);
         composite(target.depthTexture,true);
       }
       if (!transparent.length) return;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import test from 'node:test';
-import {createNearFieldPass,NEAR_FIELD_LAYER} from '../plate/near-field-pass.js';
+import {createNearFieldPass,NEAR_FIELD_LAYER,NEAR_RIM_LAYER} from '../plate/near-field-pass.js';
 import {centerRasterMode,setCenterRaster} from '../plate/plate-display.js';
 import {createPeerSpriteBatch} from '../plate/peer-sprite-batch.js';
 
@@ -277,7 +277,7 @@ test('grow the private instance buffer and leave the shared quad alive across at
   assert.ok(!source.attributes.peerViewOrigin);
 });
 
-function nearField(n,alter=()=>{}){
+function nearField(n,alter=()=>{},passes){
   const f=fixture(n),{scene,camera,renderer,material,opaque}=f;
   const trigger=new T.Mesh(new T.PlaneGeometry(5,5),new T.MeshBasicMaterial());
   trigger.position.set(0,0,-10).applyMatrix4(camera.matrixWorld);
@@ -289,7 +289,8 @@ function nearField(n,alter=()=>{}){
     getClearAlpha:()=>1,getClearColor:c=>c.set(0),setClearColor(){},clear(){},
     getDrawingBufferSize:v=>v.set(1280,720),setRenderTarget(t){target=t;},
     render(world,lens){
-      if(world!==scene || lens.layers.mask!==1)return;
+      if(world!==scene || (!passes && lens.layers.mask!==1))return;
+      if(passes)renderer.renderLists.get=()=>({opaque:opaque.filter(row=>row.object.layers.test(lens.layers))});
       for(const {object:o,geometry:g,material:m,group} of opaque){
         if(!o.visible || !o.layers.test(lens.layers))continue;
         o.onBeforeRender(renderer,world,lens,g,m,group);
@@ -298,7 +299,11 @@ function nearField(n,alter=()=>{}){
         o.onAfterRender(renderer,world,lens,g,m,group);
       }
     },
-    renderBufferDirect(lens,world,g){draws.push(g.isInstancedBufferGeometry?g.instanceCount:1);}
+    renderBufferDirect(lens,world,g){
+      const count=g.isInstancedBufferGeometry?g.instanceCount:1;
+      if(passes)passes.push([lens.layers.mask,count]);
+      else draws.push(count);
+    }
   });
   material.userData.centerPeerMaterial=()=>{throw Error('unexpected sample');};
   alter(f);
@@ -308,7 +313,7 @@ function nearField(n,alter=()=>{}){
     for(const m of new Set(opaque.map(item=>item.material)))pass.bindRimMaterial(m);
     pass.draw(scene,camera,true,undefined,region,camera,false);
     assert.equal(target,null);assert.equal(camera.layers.mask,1);
-    assert.equal(draws.reduce((a,b)=>a+b,0),n);
+    if(!passes)assert.equal(draws.reduce((a,b)=>a+b,0),n);
     return draws;
   }finally{pass.dispose();setCenterRaster(mode,false);}
 }
@@ -333,4 +338,89 @@ test('ordinary billboards and a contiguous material run must both reach 64 in th
   }),[64,1]);
   assert.equal(callbacks,2);
   assert.equal(nearField(64,({material})=>{material.onBeforeCompile=()=>{};}).length,64);
+});
+
+const fields={near:1<<NEAR_FIELD_LAYER,rim:1<<NEAR_RIM_LAYER};
+function nearCrowd(count,crossing,ordinary=0,alter=()=>{}){
+  const passes=[];
+  nearField(count+ordinary,f=>{
+    const {items,camera,opaque,scene}=f;
+    for(const [i,{object}] of items.entries()){
+      if(i>=count)continue;
+      object.layers.set(NEAR_FIELD_LAYER);
+      object.parent.position.z=camera.position.z-(i<crossing?384:120);
+    }
+    alter(f);
+    scene.updateMatrixWorld(true);
+    const depth=({object:o})=>new T.Vector3().setFromMatrixPosition(o.matrixWorld).project(camera).z;
+    opaque.sort((a,b)=>depth(a)-depth(b) || a.object.id-b.object.id);
+  },passes);
+  return passes;
+}
+
+test('near crop and full or partial rim keep the same actor count on each pass',()=>{
+  const {near,rim}=fields;
+  assert.deepEqual(nearCrowd(64,0),[[near,64]]);
+  assert.deepEqual(nearCrowd(100,100),[[near,100],[rim,100]]);
+  assert.deepEqual(nearCrowd(100,94),[[near,100],[rim,94]]);
+  assert.deepEqual(nearCrowd(100,2),[[near,100],[rim,1],[rim,1]]);
+  assert.equal(nearCrowd(63,63).length,126);
+  // The ordinary plan must remain available for the cropped glass replay.
+  const mixed=nearCrowd(64,64,64);
+  assert.deepEqual(mixed[0],[1,64]);
+  assert.equal(mixed.length,129);
+  assert.ok(mixed.slice(1).every(([mask,n])=>(mask===near || mask===rim) && n===1));
+  let callbacks=0;
+  const scripted=nearCrowd(64,64,0,f=>{f.items[1].object.onBeforeRender=()=>callbacks++;});
+  assert.equal(scripted.length,128);assert.equal(callbacks,2);
+});
+
+test('the rim rechecks final order, camera, transforms and masks after a near crop',()=>{
+  const {near,rim}=fields;
+  for(const change of [
+    f=>f.camera.layers.mask=1,
+    f=>f.opaque.reverse(),
+    f=>f.opaque[5].object.layers.mask=near,
+    f=>f.opaque[5].object.matrixWorld.elements[13]++,
+    f=>f.opaque[5].object.parent.userData.plateOccupant.ghost=true,
+    f=>f.material.transparent=true
+  ]){
+    const f=fixture(64);
+    f.camera.layers.mask=near;
+    for(const item of f.items){
+      Object.assign(item,{near:true,original:near,layers:near|rim,spanning:true});
+      item.object.layers.mask=near|rim;
+    }
+    const draw=f.batch.plan(f.items,f.scene,f.camera,64,fields);
+    assert.ok(draw);
+    const crop=f.camera.clone();crop.projectionMatrix.premultiply(new T.Matrix4().makeScale(1.6,1.5,1));
+    const [call]=f.paint(draw,crop);
+    const data=call.g.attributes.peerViewOrigin;
+    for(const [i,{object}] of f.opaque.entries())
+      assert.deepEqual(data.array.slice(i*3,i*3+3),values(crop,object).slice(12,15));
+    f.camera.layers.mask=rim;
+    assert.equal(f.paint(draw).length,1);
+    change(f);
+    assert.deepEqual(f.paint(draw).map(c=>c.o),f.opaque.map(row=>row.object),String(change));
+    f.batch.dispose();
+  }
+});
+
+test('a partial rim cannot start alone or revive a released near carrier',()=>{
+  const f=fixture(65),{near,rim}=fields;
+  for(const [i,item] of f.items.entries()){
+    const layers=i===0?near:near|rim;
+    Object.assign(item,{near:true,original:near,layers,spanning:i!==0});
+    item.object.layers.mask=layers;
+  }
+  const plan=()=>f.batch.plan(f.items,f.scene,f.camera,64,fields);
+  f.camera.layers.mask=rim;
+  assert.equal(plan(),undefined);
+  f.camera.layers.mask=near;
+  const draw=plan();
+  assert.equal(f.paint(draw).length,1);
+  draw(f.scene,f.camera,()=>f.batch.dispose());
+  f.camera.layers.mask=rim;
+  assert.equal(plan(),undefined);
+  f.batch.allocations({buffer(){assert.fail('disposed carrier reallocated');}});
 });
