@@ -292,7 +292,7 @@ async function workerModule(name){
   const target=links.size?workerRoot+name:file;
   if(links.size){
     if(files[target])throw Error('Worker module already in the page graph: '+target);
-    const result=source.replace(namedImport,(line,quote,child)=>line.replace('./'+child,links.get(child)));
+    const result=source.replaceAll('\r\n','\n').replace(namedImport,(line,quote,child)=>line.replace('./'+child,links.get(child)));
     files[target]={integrity:'sha256-'+digest(result),bytes:Buffer.byteLength(result)};
     workerOutputs.set(target,result);
   }
