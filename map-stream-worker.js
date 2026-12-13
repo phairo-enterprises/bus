@@ -1,7 +1,7 @@
 import {assetCache,cacheAddress,readMapResource,removeObsolete} from './plate/worker/map-storage.js?asset=S68quIDM274us3GPuvoYHNpNqF_s501lh2GQzWnaz4c';
 
 // The build stamps this worker and its storage dependency after hashing the shell.
-const version="ac4856bf623e645c7d12ec4cebfb2a64549993991e8a96e29aa9105fcb5a160c";
+const version="57870daae00963649a953c6d553a1ca49f45b957d66faf2323d56bd9fbe0db13";
 const requested=new URL(self.location.href).searchParams.get('release');
 if(requested && requested!==version)throw Error('The release worker has changed.');
 const digestOf=release=>'sha256-'+btoa(String.fromCharCode(...release.match(/../g).map(pair=>parseInt(pair,16))));
@@ -114,20 +114,118 @@ async function retainTitleAsset(cache,path,asset) {
       !/^text\/html(?:\s*;|$)/i.test(response.headers.get('content-type')??'')))return false;
     const bytes=await response.arrayBuffer();
     if(bytes.byteLength!==asset.bytes)return false;
-    const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
-    if('sha256-'+btoa(String.fromCharCode(...hash))!==asset.integrity)return false;
+    if(await digestBytes(bytes)!==asset.integrity)return false;
     const headers=new Headers(response.headers);
     headers.delete('content-encoding');headers.delete('content-length');
     await cache.put(cacheAddress(asset.integrity),new Response(bytes,{headers}));
     return true;
   }catch{return false;}
 }
+const digestBytes=async bytes=>'sha256-'+btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))));
+const staleHeaders=['content-length','content-encoding','etag','last-modified','content-md5','digest','content-digest','repr-digest'];
+const jsType=/^(?:text|application)\/javascript$/i, cssType=/^text\/css$/i, pageType=/^text\/html$/i;
+
+// Read only already cached bytes. A miss, a partial body or an incompatible
+// response must leave the old entry intact and fall through to retrieval.
+async function updateSource(cache,available,id,size,type){
+  const key=cacheAddress(id);
+  if(!available.has(key))return;
+  const source=await cache.match(key);
+  if(source?.status!==200 || source.redirected || source.headers.has('content-range') ||
+    (source.url && new URL(source.url).origin!==self.location.origin))return;
+  const headers=new Headers(source.headers);
+  if(type){
+    const mime=/^([^;]+?)(?:\s*;\s*charset\s*=\s*(?:utf-8|"utf-8"))?\s*$/i.exec(headers.get('content-type')||'');
+    if(!mime || !type.test(mime[1]) || headers.has('content-security-policy') || headers.has('content-disposition'))return;
+    for(const name of staleHeaders)headers.delete(name);
+  }
+  const bytes=new Uint8Array(await source.arrayBuffer());
+  if((size!==undefined && bytes.length!==size) || await digestBytes(bytes)!==id)return;
+  return {bytes,headers};
+}
+
+// Edits use byte offsets in the verified original. Never put a reconstructed
+// response into the content store before checking the complete target.
+async function reuseEdits(cache,available,path,file,change){
+  try{
+    if(!/\.(?:m?js|css)$/.test(path) || file.chunk || !Number.isSafeInteger(file.bytes) ||
+      file.bytes<12288 || file.bytes>2097152 || !Number.isSafeInteger(change.bytes) ||
+      change.bytes<1 || change.bytes>2097152 || !Array.isArray(change.edits) || !change.edits.length ||
+      change.edits.length>96 || !/^sha256-[A-Za-z0-9+/]{43}=$/.test(change.from))return false;
+    const base=await updateSource(cache,available,change.from,change.bytes,path.endsWith('.css')?cssType:jsType);
+    if(!base)return false;
+    const data=base.bytes,target=new Uint8Array(file.bytes);
+    let input=0,output=0;
+    for(const edit of change.edits){
+      if(!Array.isArray(edit) || edit.length!==3)return false;
+      const [start,drop,encoded]=edit;
+      if(!Number.isSafeInteger(start) || start<input || !Number.isSafeInteger(drop) ||
+        drop<0 || start+drop>data.length || typeof encoded!=='string' || encoded.length>8192)return false;
+      const extra=atob(encoded);
+      if((!drop && !extra.length) || btoa(extra)!==encoded || output+start-input+extra.length>target.length)return false;
+      target.set(data.subarray(input,start),output);
+      output+=start-input;
+      for(let i=0;i<extra.length;i++)target[output++]=extra.charCodeAt(i);
+      input=start+drop;
+    }
+    if(output+data.length-input!==target.length)return false;
+    target.set(data.subarray(input),output);
+    if(await digestBytes(target)!==file.integrity)return false;
+    await cache.put(cacheAddress(file.integrity),new Response(target,{headers:base.headers}));
+    return true;
+  }catch{return false;}
+}
+// A release can change only the generated addresses in the two title pages.
+// Replay the stamps using verified cached inputs, never fetching an old release.
+// Any document or module list change falls through to normal verified retrieval.
+const titles=['/plate/index.html','/index.html'];
+async function restampTitles(cache,available,current){
+  const active=new URL(self.registration.active.scriptURL);
+  const release=active.searchParams.get('release');
+  if(active.origin!==self.location.origin || active.pathname!=='/map-stream-worker.js' ||
+    !/^[0-9a-f]{64}$/.test(release) || release===version)return;
+  const decoder=new TextDecoder('utf-8',{fatal:true}),encoder=new TextEncoder();
+  const hex=id=>Array.from(atob(id.slice(7)),c=>c.charCodeAt(0).toString(16).padStart(2,'0')).join('');
+  const manifest=await updateSource(cache,available,digestOf(release));
+  if(!manifest)return;
+  const prior=JSON.parse(decoder.decode(manifest.bytes)).files,files={...current.files};
+  if(titles.some(path=>prior[path]?.bytes!==files[path].bytes))return;
+  const input=await Promise.all(titles.map(async path=>{
+    const page=await updateSource(cache,available,prior[path].integrity,files[path].bytes,pageType);
+    if(page)return {source:decoder.decode(page.bytes),headers:page.headers};
+  }));
+  if(!input.every(Boolean))return;
+
+  // The mounted screen is stamped first so the root points at its new digest.
+  // Work on a copy: the verified manifest and the active pages stay immutable.
+  async function stamp(build){
+    for(const [i,path] of titles.entries()){
+      let text=input[i].source.replace(/\bdata-title-build="[a-f0-9]{12}"/g,'data-title-build="'+build+'"')
+        .replace(/(\/[\w./-]+)\?(asset|boot)=[a-f0-9]{64}/g,(url,file,key)=>
+          files[file] && files[file].integrity!==prior[file]?.integrity?file+'?'+key+'='+hex(files[file].integrity):url)
+        .replace(/(<script src="(\/(?:main\.js|vendor\/three-r128\.min\.js))\?asset=[a-f0-9]{64}") integrity="[^"]*"/g,
+          (_,tag,file)=>tag+' integrity="'+files[file].integrity+'"');
+      if(i===0){
+        const screen=text.replace(/(<main id="plate") data-screen-id="[a-f0-9]+"/,'$1');
+        const id=hex(await digestBytes(encoder.encode(screen))).slice(0,12);
+        text=screen.replace('<main id="plate"','<main id="plate" data-screen-id="'+id+'"');
+      }
+      const bytes=input[i].bytes=encoder.encode(text);
+      files[path]={integrity:await digestBytes(bytes),bytes:bytes.byteLength};
+    }
+  }
+  await stamp('000000000000');
+  const seed=encoder.encode(JSON.stringify({...current,files})+'\n');
+  await stamp(hex(await digestBytes(seed)).slice(0,12));
+  if(titles.every(path=>files[path].integrity===current.files[path].integrity && files[path].bytes===current.files[path].bytes))
+    return new Map(titles.map((path,i)=>[path,new Response(input[i].bytes,{headers:input[i].headers})]));
+}
 function prepareOffline(replacement=false) {
   if(!preparation) preparation=(async()=>{
     const cache=await caches.open(assetCache), manifest=cacheAddress(integrity), marker=manifest+'?offline';
     const complete=await cache.match(marker);
     if(complete && !replacement)return;
-    const {startup,files}=await currentManifest();
+    const current=await currentManifest(),{startup,files}=current;
     // Existing assets are content-addressed. One inventory avoids opening
     // a response for every unchanged file just to discard the body.
     const inventory=async()=>new Set((await cache.keys()).map(key=>key.url));
@@ -136,10 +234,18 @@ function prepareOffline(replacement=false) {
     const queue=startup.filter((_,i)=>!available.has(required[i]));
     // A previously completed replacement may have lost a file to eviction.
     if(complete && !queue.length && available.has(manifest))return;
+    const pages=replacement && titles.every(path=>queue.includes(path))
+      ?restampTitles(cache,available,current).catch(()=>null):null;
     const delivered=openingReads=replacement?null:new WeakSet();
     await Promise.all(Array.from({length:4},async()=>{
       while(queue.length){
         const url=queue.shift(),file=files[url];
+        if(pages && titles.includes(url)){
+          const page=(await pages)?.get(url);
+          if(page)try{await cache.put(cacheAddress(file.integrity),page);continue;}catch{}
+        }
+        const edit=replacement && current.updates?.[url];
+        if(edit && await reuseEdits(cache,available,url,file,edit))continue;
         if(!replacement && await retainTitleAsset(cache,url,file))continue;
         // Play can finish a module after the initial inventory. An in-memory
         // response alone is not durable proof, so check the named store.
@@ -157,8 +263,7 @@ function prepareOffline(replacement=false) {
       const text=JSON.stringify(await currentManifest());
       for(const source of [text+'\n',text]){
         const bytes=await new Response(source).arrayBuffer();
-        const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
-        if('sha256-'+btoa(String.fromCharCode(...digest))!==integrity)continue;
+        if(await digestBytes(bytes)!==integrity)continue;
         await cache.put(manifest,new Response(bytes,{headers:{'content-type':'application/json'}}));
         break;
       }

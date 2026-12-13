@@ -173,7 +173,7 @@ export function createCanvasEyeOcclusion(){
       for(const item of materialized)item.planes=null;
     }else{
       data.length=0;snapshot=undefined;
-      for(const bin of bins)bin.length=0;
+      for(const bin of bins)if(bin.length)bin.length=0;
     }
     materialized.length=0;
     clearance=bodyCenter;
@@ -287,7 +287,7 @@ export function createCanvasEyeOcclusion(){
       count=indexedFaces;pending.length=0;matching=false;return;
     }
     matching=false;
-    if(!count && indexedFaces)for(const bin of bins)bin.length=0;
+    if(!count && indexedFaces)for(const bin of bins)if(bin.length)bin.length=0;
     pending.sort((a,b)=>a.depth-b.depth);
     for(const blocker of pending){
       const v=blocker.probe;

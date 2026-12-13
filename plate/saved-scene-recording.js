@@ -18,10 +18,11 @@ function nativeFrame(tick,row,dependency,verified) {
   if (!row) return {tick,source,room,mode:'gap',actor:null,label:'Recording gap · no native sample available',dependency};
   if (verified?.body) {
     const state=verified.body;
+    const component=verified.componentId==='runner'?'Runner':'Gravy';
     const actor={x:state.x/PLATE_SCALE,y:state.y/PLATE_SCALE,z:state.z/PLATE_SCALE,
       vx:state.vx/PLATE_SCALE,vy:state.vy/PLATE_SCALE,vz:state.vz/PLATE_SCALE,lookX:state.lookX,lookZ:state.lookZ};
     return {tick,source,room,mode:'exact',actor,state,dependency:null,
-      label:'Exact native input replay · Gravy · ticks '+verified.start+'–'+tick+' · '+(nativeInputNames(row).join(', ')||'no buttons'),
+      label:'Exact native input replay · '+component+' · ticks '+verified.start+'–'+tick+' · '+(nativeInputNames(row).join(', ')||'no buttons'),
       coordinates:[actor.x,actor.y,actor.z].join(', ')+' plate units'};
   }
   const [,x,y,z,vx,vy,vz,lookX,lookZ]=row;

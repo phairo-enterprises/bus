@@ -570,9 +570,13 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   }
   function prelinkOpening(){
     if(!disposed && tesseractLook)programs.start(camera,add=>{
-      add(eyeBody.sampleMaterial(marbleMotion(null,{})));
+      // A restored first-person lens starts at the eye. A later view change
+      // still acquires the shell, detached depth and rear materials normally.
+      const first=lensState.view==='first';
+      if(!first)add(eyeBody.sampleMaterial(marbleMotion(null,{})));
       add(nearPass.compositeMaterial(),volume.environment.planes);
       add(outline.outlineMaterial());
+      if(first)return;
       add(eyeDepth.plainWriter(T.DoubleSide));
       add(eyeDepth.plainWriter());
       add(deck.material.clone());

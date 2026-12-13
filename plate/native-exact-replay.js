@@ -252,7 +252,8 @@ export function nativeExactReplay(saved,details,inputFromRow) {
         if(step.seed)requireSeed(step.seed);
         const body=structuredClone(step.seed??prior.body);
         const events=stepNativeReplay(step,details.get(at),body,geometryFor(step),inputFromRow);
-        verified.set(at,{body,events,start:step.seed?at:prior.start});
+        const componentId=Object.hasOwn(step,'component')?step.component.id:plan.id;
+        verified.set(at,{body,events,componentId,start:step.seed?at:prior.start});
       }catch(error){
         // Expiration can carry a prior stop into the next retained step.
         // Keep the original tick without nesting one message per frame.

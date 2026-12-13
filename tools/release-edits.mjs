@@ -1,0 +1,113 @@
+// Reuse is only an optional download hint. The ordinary entry points and the
+// full assets remain directly usable without any earlier release.
+import {createHash} from 'node:crypto';
+import {readFile} from 'node:fs/promises';
+import path from 'node:path';
+
+const budget=8192, maxSource=2*1024*1024, windowBytes=48;
+const tag=bytes=>'sha256-'+createHash('sha256').update(bytes).digest('base64');
+const eligible=(url,file)=>file && !file.chunk && file.bytes>=12288 && file.bytes<=maxSource &&
+  /^\/(?:[\w-]+\/)*[\w.-]+\.(?:m?js|css)$/.test(url);
+
+export function editsFor(before,after){
+  if(!before.length || !after.length || Math.max(before.length,after.length)>maxSource ||
+    after.length-before.length>budget)return;
+  let left=0,right=0,stop=before.length,end=after.length,bytes=0;
+  const edits=[];
+  // Keep nonoverlapping prefix and suffix in the old file. For the middle,
+  // search forward for unchanged byte runs and emit only the replacements.
+  while(left<stop && right<end && before[left]===after[right]){left++;right++;}
+  if(left===stop && right===end)return;
+  while(stop>left && end>right && before[stop-1]===after[end-1]){stop--;end--;}
+  while(left<stop || right<end){
+    const a=left,b=right;
+    let old=stop,next=end;
+    if(stop-left>=windowBytes){
+      // Repeated source text can match far ahead. Prefer the nearest run
+      // on both sides so an insertion cannot skip a large unchanged section.
+      let distance=Infinity;
+      for(let j=right;j+windowBytes<=end && j-right+bytes<=budget && j-right<distance;j+=16){
+        const found=before.subarray(0,stop).indexOf(after.subarray(j,j+windowBytes),left);
+        const skip=found-left+j-right;
+        if(found<0 || skip>=distance)continue;
+        distance=skip;old=found;next=j;
+      }
+      while(old>left && next>right && before[old-1]===after[next-1]){old--;next--;}
+    }
+    bytes+=next-b;
+    if(bytes>budget || edits.length>=96)return;
+    edits.push([a,old-a,after.subarray(b,next).toString('base64')]);
+    left=old;right=next;
+    while(left<stop && right<end && before[left]===after[right]){left++;right++;}
+  }
+  return {from:tag(before),bytes:before.length,edits};
+}
+
+// A clean archive contains its own copy offsets. Regenerate literals solely
+// from current published bytes, including when a source file is no longer
+// available. Stale targets cannot carry instructions into another release.
+export function currentEdits(hint,target){
+  if(!hint || !/^sha256-[a-zA-Z0-9+/]{43}=$/.test(hint.from) ||
+    !Number.isSafeInteger(hint.bytes) || hint.bytes<1 || hint.bytes>maxSource ||
+    !Array.isArray(hint.edits) || !hint.edits.length || hint.edits.length>96)return;
+  const edits=[];
+  const pieces=[];
+  let previous=0,cursor=0;
+  for(const row of hint.edits){
+    if(!Array.isArray(row) || row.length!==3)return;
+    const [start,drop,text]=row;
+    if(!Number.isSafeInteger(start) || start<previous || !Number.isSafeInteger(drop) ||
+      drop<0 || start+drop>hint.bytes || typeof text!=='string' || text.length>budget)return;
+    pieces.push(target.subarray(cursor,cursor+start-previous));
+    cursor+=start-previous;
+    const size=Buffer.byteLength(text,'base64');
+    if(cursor+size>target.length || (!drop && !size))return;
+    const actual=target.subarray(cursor,cursor+size).toString('base64');
+    if(text!==actual)return;
+    edits.push([start,drop,actual]);
+    previous=start+drop;cursor+=size;
+  }
+  if(cursor+hint.bytes-previous!==target.length)return;
+  if(edits.every(([,drop])=>!drop) &&
+    tag(Buffer.concat([...pieces,target.subarray(cursor)]))!==hint.from)return;
+  return {from:hint.from,bytes:hint.bytes,edits};
+}
+
+async function manifestAt(dir){
+  const raw=await readFile(path.join(dir,'map-stream-manifest.json'));
+  const seal=await readFile(path.join(dir,'map-stream-version.js'),'utf8');
+  if(!seal.includes('export const integrity='+JSON.stringify(tag(raw))+';'))throw Error('Previous manifest mismatch');
+  return JSON.parse(raw);
+}
+
+export async function releaseEdits(root,files,startup,reference){
+  const explicit=reference!==undefined;
+  const source=explicit?path.resolve(reference):root;
+  const prior=explicit?await manifestAt(source):await manifestAt(root).catch(()=>null);
+  if(!prior?.files)return;
+  const candidates=[];
+  for(const url of startup){
+    const file=files[url],stored=prior.files[url];
+    if(!eligible(url,file) || !stored || stored.bytes>maxSource)continue;
+    const changed=stored.integrity!==file.integrity;
+    if(changed ? !explicit : !prior.updates?.[url])continue;
+    const target=await readFile(path.join(root,url));
+    if(tag(target)!==file.integrity)throw Error('Moved update target '+url);
+    let row;
+    if(changed){
+      const data=await readFile(path.join(source,url));
+      if(data.length!==stored.bytes || tag(data)!==stored.integrity)throw Error('Previous file mismatch '+url);
+      row=editsFor(data,target);
+    }else row=currentEdits(prior.updates[url],target);
+    if(!row)continue;
+    const cost=Buffer.byteLength(JSON.stringify({[url]:row}));
+    if(cost*12<=file.bytes && cost<budget)candidates.push({url,row,cost,density:file.bytes/cost});
+  }
+  const updates={};
+  let size=16;
+  for(const {url,row,cost} of candidates.sort((a,b)=>b.density-a.density || (a.url<b.url?-1:1))){
+    if(size+cost>budget)continue;
+    size+=cost;updates[url]=row;
+  }
+  if(Object.keys(updates).length)return updates;
+}

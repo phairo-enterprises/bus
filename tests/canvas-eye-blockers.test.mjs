@@ -141,3 +141,30 @@ test('late depth runs merge stably across the zero axis regardless of insertion 
   for(let z=5;z<=13;z++)expected.push([-z-.0001,1],[-z-.0001,-1]);
   assert.deepEqual(hits.map(p=>[p[0].constant,Math.sign(p[1].normal.z)]),expected);
 });
+
+test('dense, sparse and empty eyes clear old sectors on stationary and moving resets',()=>{
+  const depth=createCanvasEyeOcclusion();
+  let earlier;
+  for(const [x,mode] of [[0,2],[0,2],[0,1],[0,-1],[0,0],[1,2],[-1,1],[1,-1],[-1,0]]){
+    depth.reset(x,0,0);
+    assert.equal(depth.active,false);
+    for(const side of [-1,1]){
+      if(mode===2)panel(depth,x-64,x+64,-64,64,side*4);
+      else if(mode===side)panel(depth,x-.5,x+.5,-.5,.5,side*4);
+    }
+    depth.finish();
+    for(const side of [-1,1]){
+      const r=u=>ray(x+u,0,side*8);
+      const center=depth.blockers(r(-.1),r(.1));
+      assert.deepEqual(center,mode===2 || mode===side?null:[]);
+      assert.deepEqual(depth.blockers(r(6),r(8)),mode===2?null:[]);
+      if(mode===side){
+        const partial=depth.blockers(r(-2),r(2));
+        assert.equal(partial.length,1);
+        assert.equal(partial[0][0].normal.z,side);
+        if(!earlier)earlier=partial;
+      }
+    }
+  }
+  assert.equal(earlier[0][0].normal.z,1);
+});

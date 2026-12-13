@@ -4,6 +4,7 @@ import {createPlateGame} from '../plate/plate-runtime.js';
 import {sharedJungleWorld} from '../plate/shared-jungle-world.js';
 import {MOVEMENT_COMPONENTS,compileMovement,GRAVY_PHYSICS_REVISION} from '../plate/plate-movement.js';
 import {nativeMovementHistory} from '../plate/native-movement-history.js';
+import {createSavedSceneRecording} from '../plate/saved-scene-recording.js';
 import {inspectNativeReplay} from '../plate/native-replay-analysis.js';
 import {compareNativeVariants,readNativeTrials} from '../plate/native-movement-trials.js';
 import {inspectSceneDependencies} from '../plate/scene-dependency-inspection.js';
@@ -40,6 +41,7 @@ test('registered World records exact steps through Runner, exterior and Gravy sw
   const saved=scene(),raw=saved.sharedPlate.nativeRecording;
   assert.deepEqual(raw,copy(history.save()));
   const h=nativeMovementHistory(copy(raw)),analysis=inspectNativeReplay(saved);
+  const playback=createSavedSceneRecording(saved);
   assert.equal(analysis.firstUnavailable,null);
   for(const [tick,state] of after){
     const replay=h.replay(tick);
@@ -47,6 +49,9 @@ test('registered World records exact steps through Runner, exterior and Gravy sw
     const tag=analysis.frame(tick).component;
     if(tick>4 && tick<=27)assert.deepEqual(tag,{...runner,abilities:tick>22});
     else assert.equal(tag.id,'gravy');
+    const frame=playback.inspect(tick);
+    assert.equal(frame.mode,'exact');
+    assert.match(frame.label,tick>4 && tick<=27 ? /replay · Runner ·/ : /replay · Gravy ·/);
   }
   const refs=inspectSceneDependencies(saved).filter(r=>r.id==='component · runner');
   assert.deepEqual(refs.map(r=>[r.tick,r.error]),[[5,undefined],[23,undefined]]);
@@ -84,6 +89,9 @@ test('missing or changed Runner identity cannot pass a stationary proof',t=>{
     assert.ok(h.replay(1).body);
     assert.match(h.replay(2).dependency,/changed registered Runner|diverged/);
     assert.equal(h.replay(3).body,undefined);
+    const frame=createSavedSceneRecording(data).inspect(2);
+    assert.notEqual(frame.mode,'exact');
+    assert.doesNotMatch(frame.label,/Runner|Gravy/);
   }
   const data=scene();
   data.sharedPlate.nativeRecording.exact.steps[2].component.definition='unavailable';
