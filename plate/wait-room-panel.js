@@ -246,12 +246,13 @@ export function createWaitRoomOverlay(root,openChat,{keyboardOnly=false}={}){
   layer.append(current);root.append(layer);
   const nodes=new Map();
   return (world,project,actor,outerMetres,visible)=>{
-    layer.hidden=!visible;
-    if(!visible || world.waitRooms?.available?.()===false){layer.hidden=true;return;}
-    const state=world.waitRooms?.state();
-    if(!state){layer.hidden=true;return;}
-    const status=placeStatus(state);
-    current.hidden=!status;if(current.textContent!==status)current.textContent=status;
+    const state=visible && world.waitRooms?.available?.()!==false && world.waitRooms?.state();
+    const hidden=!state;
+    if(layer.hidden!==hidden)layer.hidden=hidden;
+    if(hidden)return;
+    const status=placeStatus(state),empty=!status;
+    if(current.hidden!==empty)current.hidden=empty;
+    if(current.textContent!==status)current.textContent=status;
     const seen=new Set(),spots=[];
     let nearest=null,reach=WAIT_ROOM_REACH_MM/1000*unitsPerMetre;
     for(const room of state.rooms){

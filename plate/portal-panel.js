@@ -9,13 +9,16 @@ export function createPortalOverlay(root,scene){
   canvas.style.cssText='position:absolute;left:0;top:0;pointer-events:none;z-index:1';
   root.append(canvas);
   const ctx=canvas.getContext('2d');
+  let painted=false;
   return (gates,project,show)=>{
-    canvas.hidden=!show;
+    const hide=!show;
+    if(canvas.hidden!==hide)canvas.hidden=hide;
     if(!show||!ctx)return;
     const w=scene.clientWidth,h=scene.clientHeight;
     if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
     if(!w||!h)return;
-    ctx.clearRect(0,0,w,h);
+    // An empty overlay stays transparent until a complete gate reaches the screen.
+    if(painted){ctx.clearRect(0,0,w,h);painted=false;}
     for(const g of gates){
       const at=(dx,dy)=>{
         const p=worldToPlate((g.x+dx)/1000,(g.y+dy)/1000,g.z/1000);
@@ -34,6 +37,7 @@ export function createPortalOverlay(root,scene){
       const digital=g.kind==='digital';
       ctx.fillStyle=digital?'rgba(10,6,32,.72)':'rgba(18,63,59,.22)';
       ctx.strokeStyle=digital?'#cbb6fc':'#a3ead4';
+      painted=true;
       ctx.lineWidth=2;ctx.fill();ctx.stroke();
       if(Math.abs(top.y-centre.y)*h<6)continue;
       ctx.font='600 12px monospace';ctx.textAlign='center';ctx.strokeStyle='#100f18';ctx.lineWidth=3;

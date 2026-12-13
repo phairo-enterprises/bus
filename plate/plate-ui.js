@@ -4287,6 +4287,19 @@ function dockBounds(){
   return [root.clientWidth,root.clientHeight,dock.clientWidth,dock.clientHeight,dock.offsetLeft,dock.offsetTop];
 }
 
+let suspendedDock;
+function measuredDock(snapshot,dock){
+  const frame=root.getBoundingClientRect(),strip=dock.getBoundingClientRect();
+  const available=Math.floor(rearDeckHeight(snapshot,frame.width,frame.height));
+  // The user's placed or resized panes keep their saved box. On a stock
+  // dock, grow up from the safe-area inset to the actual vision edge.
+  // Read the unexpanded height independently to avoid resize feedback.
+  const custom=dock.hasAttribute('data-loadout-placed') || dock.hasAttribute('data-loadout-height');
+  const inset=frame.bottom-strip.bottom;
+  const minimum=custom?frame.bottom-strip.top:inset+frame.height*({small:.1,medium:.15,large:.2}[ObservationMap.size]??.1);
+  const fits=available>=minimum;
+  return {fits,band:fits && !custom?available+'px':''};
+}
 let settingsFrame=null;
 const staticMenus=new Set(['','camera','graphics','settings','minimap','receipts','textme','housing','local-play','spatial-chat','online','world-session','world-host','link-plates']);
 const courtyardInterval=courtyardCadence();
@@ -4512,6 +4525,15 @@ function frame(time) {
     dockCheckPending && dockBounds().some((value,i)=>value!==paintedDockBounds?.[i]));
   dockCheckPending=false;
   if(dockChanged){lastPinSample=null;loadoutRepaint=true;}
+  // A hologram-only strip temporarily displaces a fitted dock. Check the
+  // current box against the last compact lens before restoring the scene.
+  if(layout==='second' && !normal && root.dataset.dockInside==='true'){
+    suspendedDock={};
+    root.dataset.dockInside='false';
+  }else if(layout==='second' && normal && suspendedDock){
+    if(suspendedDock.cameraBasis && measuredDock(suspendedDock,observationMap.parentElement).fits)root.dataset.dockInside='true';
+    suspendedDock=null;
+  }
   const showForwardVision=()=>!showMap || normal>0;
   let mapWork=null;
   const feeds=[];
@@ -4539,17 +4561,12 @@ function frame(time) {
     if(compact){
       const version=minimapPins.revision,dock=observationMap.parentElement;
       if(dock.getBoundingClientRect){
-        const frame=root.getBoundingClientRect(),strip=dock.getBoundingClientRect();
-        const available=normal>0?Math.floor(rearDeckHeight(snapshot,frame.width,frame.height)):0;
-        // The user's placed or resized panes keep their saved box. On a stock
-        // dock, grow up from the safe-area inset to the actual vision edge.
-        // Read the unexpanded height independently to avoid resize feedback.
-        const custom=dock.hasAttribute('data-loadout-placed') || dock.hasAttribute('data-loadout-height');
-        const inset=frame.bottom-strip.bottom;
-        const minimum=custom?frame.bottom-strip.top:inset+frame.height*({small:.1,medium:.15,large:.2}[ObservationMap.size]??.1);
-        const fits=available>=minimum;
+        if(!normal && suspendedDock){
+          suspendedDock.cameraBasis=snapshot.cameraBasis;
+          suspendedDock.rearDeck=snapshot.rearDeck?.map(({x,y,z})=>({x,y,z}));
+        }
+        const {fits,band}=normal>0?measuredDock(snapshot,dock):{fits:false,band:''};
         if(root.dataset.dockInside!==String(fits))root.dataset.dockInside=String(fits);
-        const band=fits && !custom?available+'px':'';
         if(root.style.getPropertyValue('--rear-band')!==band)root.style.setProperty('--rear-band',band);
       }
       const panes=ObservationMap.panes.join(','),width=dock.clientWidth,height=dock.clientHeight;

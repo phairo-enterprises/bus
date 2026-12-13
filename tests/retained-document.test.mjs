@@ -149,3 +149,48 @@ for(const mode of ['first','healthy','legacy with pins','missing','corrupt','leg
     assert.deepEqual(r.network,[]);
   });
 }
+for(const failure of ['primary','backup','both']){
+  test('a title joins during activation with unavailable storage: '+failure,async()=>{
+    const r=await install(before);
+    const joined={id:'joined',type:'window',url:origin+'/'};
+    r.windows.push(joined);
+    const protect=(store,key)=>{
+      const write=store.set.bind(store);
+      store.set=(k,v)=>{if(key===k)throw new DOMException('fixture','QuotaExceededError');return write(k,v);};
+    };
+    if(failure!=='backup')protect(r.pins,r.state);
+    if(failure!=='primary')protect(r.assets,r.backup);
+    r.assets.set(key(other.raw),other.raw);
+    const active=r.start();
+    await active('activate');
+    if(failure==='both')assert.equal(r.assets.get(key(other.raw)),other.raw);
+    for(const event of failure==='both'?[active]:[active,r.start()]){
+      for(const [clientId,rel] of [['open',before],['joined',before],['new',after]]){
+        const url=origin+'/stage.js?asset='+hash(rel.body);
+        assert.equal(await (await event('fetch',{clientId,request:new Request(url)})).text(),rel.body);
+      }
+    }
+    if(failure==='both'){
+      const restarted=r.start();
+      const staged=async(clientId,rel)=>restarted('fetch',{clientId,request:new Request(origin+'/stage.js?asset='+hash(rel.body))});
+      assert.equal((await staged('joined',before)).status,409);
+      assert.equal(await (await staged('open',before)).text(),before.body);
+      assert.equal(await (await staged('new',after)).text(),after.body);
+      assert.equal((await staged('new',before)).status,409);
+    }
+    assert.equal(r.assets.get(r.marker),'complete');
+    assert.deepEqual(r.network,[]);
+  });
+}
+
+test('a completed backup from an earlier installation of the same release cannot override current pins',async()=>{
+  const old=await install(before);
+  old.windows.push({id:'later',type:'window',url:origin+'/'});
+  await old.start()('activate');
+  const current=await install(before);
+  current.assets.set(current.backup,old.assets.get(old.backup));
+  const event=current.start();
+  const response=await event('fetch',{clientId:'later',request:new Request(origin+'/stage.js?asset='+hash(after.body))});
+  assert.equal(await response.text(),after.body);
+  assert.deepEqual(current.network,[]);
+});

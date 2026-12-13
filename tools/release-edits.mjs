@@ -3,10 +3,11 @@
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import path from 'node:path';
+import {gzipSync} from 'node:zlib';
 
 const budget=8192, maxSource=2*1024*1024, windowBytes=48;
 const tag=bytes=>'sha256-'+createHash('sha256').update(bytes).digest('base64');
-const eligible=(url,file)=>file && !file.chunk && file.bytes>=12288 && file.bytes<=maxSource &&
+const eligible=(url,file)=>file && !file.chunk && file.bytes>=3072 && file.bytes<=maxSource &&
   /^\/(?:[\w-]+\/)*[\w.-]+\.(?:m?js|css)$/.test(url);
 
 export function editsFor(before,after){
@@ -85,10 +86,12 @@ export async function releaseInputs(root,files,startup,reference){
   const source=explicit?path.resolve(reference):root;
   const prior=explicit?await manifestAt(source):await manifestAt(root).catch(()=>null);
   if(!prior?.files)return {};
-  const candidates=[];
+  const candidates=[],installed=new Set(prior.startup || []);
   for(const url of startup){
     const file=files[url],stored=prior.files[url];
     if(!eligible(url,file) || !stored || stored.bytes>maxSource)continue;
+    const small=file.bytes<12288;
+    if(small && (!installed.has(url) || stored.chunk))continue;
     const changed=stored.integrity!==file.integrity;
     if(changed ? !explicit : !prior.updates?.[url])continue;
     const target=await readFile(path.join(root,url));
@@ -101,15 +104,54 @@ export async function releaseInputs(root,files,startup,reference){
     }else row=currentEdits(prior.updates[url],target);
     if(!row)continue;
     const cost=Buffer.byteLength(JSON.stringify({[url]:row}));
-    if(cost*12<=file.bytes && cost<budget)candidates.push({url,row,cost,density:file.bytes/cost});
+    if(cost*12<=file.bytes && cost<budget)candidates.push({url,row,cost,density:file.bytes/cost,
+      small,body:small && changed?target:null});
   }
   const updates={};
-  let size=16;
-  for(const {url,row,cost} of candidates.sort((a,b)=>b.density-a.density || (a.url<b.url?-1:1))){
+  // Keep every previously eligible row in the same order. Only the space
+  // left over can pay for smaller scripts and styles.
+  let size=16,extra;
+  const compare=(a,b)=>a.small-b.small || b.density-a.density || (a.url<b.url?-1:1);
+  for(const {url,row,cost,small,body} of candidates.sort(compare)){
     if(size+cost>budget)continue;
+    if(explicit && small){
+      extra??={standard:size>16?{...updates}:undefined,bytes:0,gzip:0,changed:[]};
+      if(body){
+        const bytes=body.length,gzip=gzipSync(body).length;
+        extra.bytes+=bytes;extra.gzip+=gzip;
+        extra.changed.push({url,bytes,gzip});
+      }
+    }
     size+=cost;updates[url]=row;
   }
-  return {updates:Object.keys(updates).length?updates:undefined, priorBytes:explicit?prior.raw:undefined};
+  return {updates:Object.keys(updates).length?updates:undefined,priorBytes:explicit?prior.raw:undefined,extra};
+}
+
+// Compare the final stamped bytes before committing either release. Never
+// trade an available manifest edit for an additional full request.
+export function selectRelease({updates,priorBytes,extra},render){
+  const expanded=render(updates);
+  if(!extra || priorBytes.equals(Buffer.from(expanded.manifest)))return expanded;
+  const standard=render(extra.standard);
+  if(priorBytes.equals(Buffer.from(standard.manifest)))return standard;
+  const cost=({worker,marker,manifest,change},size)=>size(worker)+size(marker)+(change?0:size(manifest));
+  const gzip=data=>gzipSync(data).length;
+  let {bytes,gzip:compressed,changed=[]}=extra;
+  const saves=trial=>cost(trial,Buffer.byteLength)<cost(standard,Buffer.byteLength)+bytes &&
+    cost(trial,gzip)<cost(standard,gzip)+compressed;
+  if(!standard.change || expanded.change)return saves(expanded)?expanded:standard;
+  // A reversible manifest can overflow even when the script edits fit.
+  // Trim only newly changed short rows, lowest density first. Keep the
+  // large rows, archived hints and original order through every trial.
+  const subset={...updates};
+  for(const row of changed.slice(-4).reverse()){
+    bytes-=row.bytes;compressed-=row.gzip;
+    if(!bytes)break;
+    delete subset[row.url];
+    const trial=render(subset);
+    if(trial.change && saves(trial))return trial;
+  }
+  return standard;
 }
 
 // The worker carries only the changed spans of the public file list. Keeping

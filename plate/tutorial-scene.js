@@ -19,12 +19,14 @@ export function createTutorialCaptions(root){
   });
   layer.hidden=true;root.append(layer);
   return function draw(room,project){
-    layer.hidden=!room?.station;
-    if(layer.hidden)return;
+    const hidden=!room?.station;
+    if(layer.hidden!==hidden)layer.hidden=hidden;
+    if(hidden)return;
     nodes.forEach((node,i)=>{
       // Speech projection places labels 48 units above the supplied feet.
       const point=project({x:laneCenter(room,i),y:room.y-TUTORIAL_BENCH_HEIGHT-1,z:room.z-62});
-      node.hidden=!point;
+      const outside=!point;
+      if(node.hidden!==outside)node.hidden=outside;
       if(point){node.style.left=point.x*100+'%';node.style.top=point.y*100+'%';}
     });
   };
