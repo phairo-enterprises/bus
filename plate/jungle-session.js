@@ -13,11 +13,12 @@ export function localJungleSession(game,available,notify,onResult,house){
   const active=()=>available() && game.courtyardMap.sharedJungle===course;
   let runners,runs,field,watching=false,arrival=null;
   const underway=()=>ticket?.kind==='race' && ['reserved','racing'].includes(ticket.phase);
-  let device,checkpoint,resumeScene,held=null,blocked=false,detached=false,lastWriteError='';
+  let device,checkpoint,resumeScene,held=null,excursion=null,blocked=false,detached=false,lastWriteError='';
   function openDevice(storage,capture,restore,restoreHouse){
-    if(!storage || device || ticket || blocked)return;
+    if(device || ticket || blocked)return;
     try{
-      device=jungleDevice(storage);
+      // Access to the storage object can fail before getItem runs.
+      device=jungleDevice(typeof storage==='function'?storage():storage);
       checkpoint=capture;
       resumeScene=restore;
       const saved=device.saved;
@@ -45,17 +46,30 @@ export function localJungleSession(game,available,notify,onResult,house){
       notify('The saved race could not be opened. The original file is unchanged.');
     }
   }
-  function persist(){
-    if(!device || detached || held || !ticket)return !blocked;
+  function persist(leaving=false){
+    if(blocked)return false;
+    if(!device || detached || (!held && !ticket))return true;
     try{
       const file=schedule.snapshot();
       let scene;
-      if(['reserved','racing'].includes(ticket.phase)){
+      const parked=held || (!active() && excursion);
+      if(parked){
+        // A visit to the house can change ownership before rejoining.
+        // Keep the parked body, race clock, issued seat and defender.
+        const previous=parked.sharedPlate.jungleSchedule;
+        if(JSON.stringify(previous.ticket)!==JSON.stringify(file.ticket))return false;
+        if(JSON.stringify(previous)===JSON.stringify(file)){device.current();return true;}
+        const housing={...parked.app.housing,residents:file.residents,away:file.away,offer:null};
+        scene={...parked,app:{...parked.app,houseOwner:file.holder,housing},
+          sharedPlate:{...parked.sharedPlate,jungleSchedule:file}};
+      }else if(['reserved','racing'].includes(ticket.phase)){
         if(!active() || game.mapId!==hub.id)return false;
         scene=checkpoint();
         if(!scene || (ticket.kind==='race' && !scene.sharedPlate?.registeredRace))return false;
       }
       device.write(file,scene);
+      if(held)held=scene;
+      else excursion=(leaving || parked)?scene:null;
       lastWriteError='';
       return true;
     }catch(error){
@@ -69,7 +83,7 @@ export function localJungleSession(game,available,notify,onResult,house){
   function resume(){
     if(!held || !active() || game.mapId!==hub.id || blocked)return false;
     try{device.current();}catch{notify('The saved entry changed. Reopen the game.');return false;}
-    return resumeScene(held);
+    return persist() && resumeScene(held);
   }
   function assemble(){
     field=runs && underway()?competingField(runs,ticket,ticket.defender,ticket.absent):null;
@@ -184,13 +198,16 @@ export function localJungleSession(game,available,notify,onResult,house){
       // branch. Never write it over a different current device ticket.
       if(!fromDevice && device && !(held && file===held.sharedPlate.jungleSchedule) &&
           (ticket || held || file) && JSON.stringify(file)!==JSON.stringify(schedule.snapshot()))detached=true;
-      held=null;
+      held=excursion=null;
       schedule=next;ticket=current;watching=false;arrival=null;assemble();
     };
   }
   return {step,request,hold,finish,read,active,actors,prepare,openDevice,persist,resume,
     get pendingResume(){return Boolean(held);},
     get blocked(){return blocked;},
+    beforeRoom(){
+      if(!held && ['reserved','racing'].includes(ticket?.phase))persist(true);
+    },
     depart(){watching=false;},
     get watching(){return watching;},
     updateHouse(){schedule.updateHouse(house());persist();},

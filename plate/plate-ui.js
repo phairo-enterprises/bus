@@ -4231,7 +4231,7 @@ await game.prepareCourt();
 if(world.jungle)void world.jungle.prepare().catch(()=>{});
 game.start(startup);
 if(!program && world.jungle){
-  try{world.openJungleDevice(window.localStorage);}catch{toast('Local race storage unavailable.');}
+  world.openJungleDevice(()=>window.localStorage);
   const keepRace=()=>world.jungle.persist();
   window.addEventListener('pagehide',keepRace);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)keepRace();});
