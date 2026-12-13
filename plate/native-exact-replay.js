@@ -6,6 +6,14 @@ import {captureNativeWindow,nativeLayouts,readNativeGeometry,requireNativeWindow
 const plan=compileMovement(MOVEMENT_COMPONENTS.gravy);
 const abilities={groundJump:true,airJump:true,groundDash:true,airDash:true};
 const planText=JSON.stringify(plan),abilityText=JSON.stringify(abilities);
+const runner=compileMovement(MOVEMENT_COMPONENTS.runner);
+const runnerText=JSON.stringify(runner),runnerDefinition=replayDigest(runnerText);
+// A World recording can cross the Rat Race phase boundary in either direction.
+// Gravy is the original implicit component. Runner uses the boolean ability
+// argument passed by the live controller, including a locked Dash.
+export function runnerReplayComponent(dash){
+  if(typeof dash==='boolean')return {id:runner.id,revision:GRAVY_PHYSICS_REVISION,definition:runnerDefinition,abilities:dash};
+}
 const identity={
   environment:sceneEnvironment('backup-strats'),
   component:{id:plan.id,revision:GRAVY_PHYSICS_REVISION,definition:replayDigest(planText),abilities},
@@ -73,12 +81,22 @@ function incompatible(value){
 // The proof covers the complete pre/post body (including pending blends and
 // integer remainders), the accepted input row and the exact sweep identity.
 function proof(step,row,before,after){
-  return replayDigest(JSON.stringify([step.frame,step.worldTick,step.basis,step.nookEngage,step.collision,row,before,after]));
+  const facts=[step.frame,step.worldTick,step.basis,step.nookEngage,step.collision,row,before,after];
+  if(Object.hasOwn(step,'component'))facts.push(step.component);
+  return replayDigest(JSON.stringify(facts));
 }
 // Both paths enter the same native primitive with private data. The outcome
 // is the runtime contact signal. A landing requires a transition to grounded.
 export function stepNativeReplay(step,row,body,geometry,inputFromRow,component=plan,trial=false){
   if(!geometry)throw Error('Missing collision dependency '+(step.collision??'identity')+'.');
+  let skills=abilities;
+  if(Object.hasOwn(step,'component')){
+    const spec=runnerReplayComponent(step.component?.abilities);
+    if(!spec || !same(spec,step.component) || !(geometry.map.surveyRevision>=8))
+      throw Error('Missing or changed registered Runner component.');
+    if(!trial)component=runner;
+    if(component.id===runner.id)skills=spec.abilities;
+  }
   if(!supportedBody(body))throw Error('Missing or unsupported authoritative seed.');
   if(!row)throw Error('Missing retained input.');
   if(!time(step.frame) || !time(step.worldTick) || typeof step.nookEngage!=='boolean')throw Error('Missing native admission clocks or clutch event.');
@@ -91,7 +109,7 @@ export function stepNativeReplay(step,row,body,geometry,inputFromRow,component=p
   input.nookEngage=step.nookEngage;
   requireNativeWindow(geometry,body,input,component,trial);
   const grounded=body.grounded,outcome={contact:false};
-  stepPlateBody(body,input,component,geometry.map,geometry.maxX,abilities,basis,step.frame,step.worldTick,outcome);
+  stepPlateBody(body,input,component,geometry.map,geometry.maxX,skills,basis,step.frame,step.worldTick,outcome);
   if(!supportedBody(body))throw Error('Unsupported rail, lip transfer or void transition.');
   const events={contact:outcome.contact,landing:!grounded && body.grounded};
   if(trial)return events;
@@ -130,9 +148,13 @@ export function nativeExactReplay(saved,details,inputFromRow) {
         rightX:basis.rightX,rightZ:basis.rightZ,invertedPitch:Boolean(basis.invertedPitch)}};
       if(foreign)return {...clocks,boundary:foreign.reason};
       if(map.id!==identity.environment.mapId)return {...clocks,boundary:'Unsupported native environment '+map.id+'.'};
-      if(JSON.stringify(component)!==planText || JSON.stringify(skills)!==abilityText)
+      const program=JSON.stringify(component);
+      if(program===runnerText && typeof skills==='boolean' && map.worldFoundation===true &&
+         map.sharedJungle?.id==='rat-001' && map.surveyRevision>=8)
+        clocks.component=runnerReplayComponent(skills);
+      else if(program!==planText || JSON.stringify(skills)!==abilityText)
         return {...clocks,boundary:'Unsupported movement component '+component.id+' or abilities.',
-          component:{id:component.id,definition:replayDigest(JSON.stringify(component)),abilities:structuredClone(skills)}};
+          component:{id:component.id,definition:replayDigest(program),abilities:structuredClone(skills)}};
       if(!supportedBody(actor) || !map.space?.plates || unsupportedNativeDepth(map,actor) || map.slopes?.length)
         return {...clocks,boundary:'Unsupported native interaction, rail, lip transfer or void history.'};
       const {layout,positions}=captureNativeWindow(map,maxX,actor,lastLayout);
@@ -187,6 +209,7 @@ export function nativeExactReplay(saved,details,inputFromRow) {
     if(!sample.geometry || !supportedBody(body))return boundary('Unsupported rail, lip transfer or void transition.');
     const {pre,frame,worldTick,basis,geometry}=sample;
     const step={tick,frame,worldTick,basis,nookEngage:Boolean(input.nookEngage),collision:geometry.digest};
+    if(sample.component)step.component=sample.component;
     if(!previous || previous.tick+1!==tick)step.seed=JSON.parse(pre);
     else if(previous.frame+1!==frame || previous.worldTick+1!==worldTick)return boundary('Native admission clock changed.');
     else if(previous.after!==pre){

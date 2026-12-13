@@ -99,7 +99,8 @@ export function compareNativeVariants(scene,variants,range={}){
     const frame=report.frame(tick),row=rows.get(tick),step=steps.get(tick);
     if(frame.status!=='agrees')throw Error('Unverified native step at tick '+tick+'.');
     const {basis,nookEngage,view,collision,worldTick}=step;
-    actions.push({tick,...frame.admitted,frame:step.frame,worldTick,basis,nookEngage,view,collision,proof:step.proof});
+    actions.push({tick,...frame.admitted,frame:step.frame,worldTick,basis,nookEngage,view,collision,proof:step.proof,
+      ...(step.component?{component:step.component}:{})});
     append(original,[...row.slice(0,9),frame.events.grounded],frame.events);
     if(!geometry.has(collision))geometry.set(collision,readNativeGeometry(windows.get(collision),report.identity.environment.mapId,layouts));
     for(const [i,{component,plan}] of programs.entries()){
