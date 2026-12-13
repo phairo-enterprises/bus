@@ -728,10 +728,13 @@ export function createPlateGame(canvas, options={}) {
     setWorldLayout(baseWorldLayout,true);
     return archiveDeck?.arrival??null;
   }
-  function moveToMap(id,keepInput=false,storyFile=null,entry=null,onEntered) {
-    return advanceMapEntry({id,keepInput,storyFile,entry,onEntered});
+  function moveToMap(id,keepInput=false,storyFile=null,entry=null,onEntered,canEnter) {
+    return advanceMapEntry({id,keepInput,storyFile,entry,onEntered,canEnter});
   }
   function advanceMapEntry(request,admittedTarget=null) {
+    // Recheck the pending visit before committing a streamed arrival. A
+    // finished download can still be reused after the player resumes.
+    if(request.canEnter && !request.canEnter())return false;
     const {id,keepInput,storyFile,entry}=request;
     const target=catalog.get(id);
     if (!target) return false;
@@ -909,7 +912,7 @@ export function createPlateGame(canvas, options={}) {
     placeActor(pose);
     emit();return true;
   }
-  function enterMap(id, storyFile, onEntered, waitForRetry=false) {
+  function enterMap(id, storyFile, onEntered, waitForRetry=false, canEnter) {
     if (!catalog.has(id)) return false;
     if(id===hubId && ratRaceActive && !loadingMap){
       if(!setRatRaceActive(false))return false;
@@ -917,7 +920,7 @@ export function createPlateGame(canvas, options={}) {
       return true;
     }
     if(!waitForRetry)failedMap=null;
-    if(!moveToMap(id,false,storyFile,null,onEntered))return false;
+    if(!moveToMap(id,false,storyFile,null,onEntered,canEnter))return false;
     emit();
     return true;
   }

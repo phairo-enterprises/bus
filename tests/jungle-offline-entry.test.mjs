@@ -100,3 +100,53 @@ test('a missing Peaks chunk cannot report arrival or spend a second ticket',asyn
   assert.equal(world.jungle.status.issued,1);
   assert.equal(messages.filter(m=>m==='Level Two · Spectator').length,1);
 });
+
+for(const kind of ['advance','spectator'])test('late Peaks bytes during Demo keep the '+kind+' ticket on the original frame',async t=>{
+  const key='max.local-demo.jungle.v1';
+  const files=new Map();
+  const storage={getItem:k=>files.get(k)??null,setItem:(k,v)=>files.set(k,v)};
+  let deliver;
+  const loaded=new Promise(resolve=>{deliver=resolve;});
+  const {game,world,messages}=mount(t,()=>loaded);
+  if(kind==='advance'){
+    const player='Local player';
+    const ticket={id:1,source:game.courtyardMap.sharedJungle.raceRecordId,kind:'race',phase:'finished',
+      destination:'rat-001',number:1,owner:player,defender:null,absent:false,remaining:0,
+      place:1,ticks:18067,full:true,coins:75,extra:0};
+    files.set(key,JSON.stringify({version:1,schedule:{version:1,globs:75,claims:1,banked:0,issued:1,
+      holder:player,winner:player,away:false,residents:[player],ticket}}));
+  }
+  world.openJungleDevice(storage);
+  const j=world.jungle,entry=j.request(kind);
+  assert.ok(entry);
+  game.step(entry.remaining);
+  assert.ok(game.getState().courseLoading);
+  assert.equal(j.ticket.remaining,1);
+  world.beginDemo();
+  const checkpoint=files.get(key);
+  assert.equal(JSON.parse(checkpoint).schedule.ticket.remaining,1);
+  deliver(JSON.parse(bytes).find(map=>map.id===second.id));
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(game.getState().courseLoading,false);
+  assert.equal(game.mapId,'backup-strats');
+  assert.equal(j.ticket.phase,'reserved');
+  assert.equal(j.ticket.remaining,1);
+  assert.equal(j.status.banked,0);
+  assert.equal(files.get(key),checkpoint);
+  assert.ok(j.persist());
+  game.step(20);
+  assert.equal(files.get(key),checkpoint);
+  world.takeOver();
+  game.step();
+  assert.equal(game.mapId,'rat-002');
+  assert.equal(j.ticket.id,entry.id);
+  assert.equal(j.ticket.phase,'admitted');
+  assert.equal(j.status.banked,kind==='advance'?75:0);
+  assert.equal(j.watching,kind==='spectator');
+  assert.equal(messages.filter(m=>m.startsWith('Level Two ·')).length,1);
+  assert.deepEqual(JSON.parse(files.get(key)),{version:1,schedule:j.status});
+  const next=mount(t,()=>loaded);
+  next.world.openJungleDevice(storage);
+  assert.equal(next.world.jungle.pendingResume,false);
+  assert.deepEqual(next.world.jungle.status,j.status);
+});

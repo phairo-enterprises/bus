@@ -152,7 +152,8 @@ export function localJungleSession(game,available,notify,onResult,house){
       watching=ticket.kind==='spectator';
       persist();
       notify(watching?'Level Two · Spectator':'Level Two · Race entry');
-    },true);
+    },true,()=>ticket===pending && arrival===pending && active() &&
+      game.mapId===hub.id && game.getState().mode==='play');
     if(!entered)arrival=null;
   }
   function step(map,connected,body,tick){
