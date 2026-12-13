@@ -28,11 +28,20 @@ function floorBeneath(map,x,y,z) {
   }
   return best;
 }
+// A surveyed lower chamber shares the normal world fluid. The exterior
+// keeps its own lower surface. Membership uses the fixed-point foot center.
+function fluidBottom(fluid,x,z){
+  const c=fluid.chamber;
+  if(c && x>=c.minX*scale && x<=c.maxX*scale && z>=c.minZ*scale && z<=c.maxZ*scale)
+    return c.bottom*scale;
+  return fluid.bottom*scale;
+}
+
 export function bodyInVoid(map, body, below) {
   if (!Array.isArray(map.space?.plates)) return false;
   const fluid=map.space.gravityFluid;
   if (fluid===null) return !body.grounded;
-  if (fluid) return !body.grounded && body.y>fluid.bottom*scale;
+  if (fluid) return !body.grounded && body.y>fluidBottom(fluid,body.x,body.z);
   if (body.inVoid) return true;
   return !(below===undefined ? floorBeneath(map,body.x,body.y,body.z) : below);
 }
@@ -790,7 +799,7 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
   const departure=map.depthCourse ? courseDepthSlice(map,previousZ,scale) : map;
   const slope=body.grounded && departure.slopes?.find(s=>onSlope(s,body.x) && slopeHeight(s,body.x)===previousY);
   const fluid=map.space?.gravityFluid;
-  const belowFluid=fluid===null || (fluid && previousY>fluid.bottom*scale);
+  const belowFluid=fluid===null || (fluid && previousY>fluidBottom(fluid,body.x,previousZ));
   const wasVoid=bodyInVoid(map,body,previousPlate);
   if (wasVoid) {
     if (fluid!==null) rememberVoidPose(body,worldTick);
@@ -1181,7 +1190,7 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
     body.airJumpSpent=false;body.airJumpsUsed=0;
   }
   body.grounded = Number.isFinite(landing);
-  body.inVoid=!body.grounded && (fluid===null || (fluid ? y>fluid.bottom*scale : inVoid));
+  body.inVoid=!body.grounded && (fluid===null || (fluid ? y>fluidBottom(fluid,x,body.z) : inVoid));
   if (fluid!==undefined && body.inVoid) {
     body.airJumpSpent=false; body.airJumpsUsed=0; body.airDashSpent=false;
     if (!wasVoid) {body.dashTicks=0;body.airDashing=false;}

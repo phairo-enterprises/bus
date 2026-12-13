@@ -14,6 +14,17 @@ import {restaurantCounter,restaurantSections} from './restaurant-sections.js';
 const course=recoveredJungle(jungleRace);
 const terrain=surveyedTerrain();
 const firstSupport=terrain.footprints.get('s9-tee-01-005');
+// Derive the recovery volume from the registered chamber itself. Keep
+// the unbounded underside of the surrounding Spiral in the original Void.
+function measuredChamber(){
+  if(terrain.revision<9)return;
+  const pieces=terrain.parts.filter(p=>/^s9-(wrap|wood)-/.test(p.assembly));
+  if(!pieces.length)return;
+  const edge=(field,combine)=>combine(...pieces.map(p=>p.box[field]));
+  return Object.freeze({minX:edge('minX',Math.min),maxX:edge('maxX',Math.max),
+    minZ:edge('minZ',Math.min),maxZ:edge('maxZ',Math.max),bottom:edge('bottom',Math.max)});
+}
+const chamber=measuredChamber();
 const entryPlate={id:firstSupport.id,...firstSupport.box};
 const origin=terrain.space.plates.find(p=>p.id==='s9-basin-03-001');
 // Keep the native geometry as the sole floor. Device, use position and
@@ -116,7 +127,8 @@ function registeredExterior(hub,places,devices,projected){
     ...restaurantSections(places).filter(p=>p.placeId!=='backup-strats' && !drifts?.has(p.placeId)).map(restaurantCounter),
     ...original.solids.filter(p=>p.workshop)];
   const roundSolids=(original.roundSolids??[]).filter(p=>p.workshop);
-  const {floor,radius,gravityFluid}=original;
+  const {floor,radius}=original,fluid=original.gravityFluid;
+  const gravityFluid=fluid && chamber && chamber.bottom>fluid.bottom ? {...fluid,chamber} : fluid;
   let {minX,width,minZ,maxZ}=course.space;
   for(const p of plates){
     minX=Math.min(minX,p.minX);width=Math.max(width,p.maxX);

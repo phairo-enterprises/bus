@@ -8,6 +8,15 @@ import {triangleCollider} from './editor-face-contact.js';
 // This window fits within the runtime's 960-unit resident terrain apron.
 const center=fixed=>Math.round(fixed/(256*PLATE_SCALE))*256;
 const material=m=>m && {traction:m.traction,turnTicks:m.turnTicks};
+function chamber({minX,maxX,minZ,maxZ,bottom}){return {minX,maxX,minZ,maxZ,bottom};}
+function sameChamber(a,b){
+  return a && b ? a.minX===b.minX && a.maxX===b.maxX && a.minZ===b.minZ &&
+    a.maxZ===b.maxZ && a.bottom===b.bottom : a===b;
+}
+function fluidRecord(f){
+  return f && {...material(f),bottom:f.bottom,acceleration:f.acceleration,
+    ...(f.chamber?{chamber:chamber(f.chamber)}:{})};
+}
 function slab({id,minX,maxX,minZ,maxZ,floor,thickness,gradeX,gradeZ,corners,nookTrack,contact,drifting}){
   return {id,minX,maxX,minZ,maxZ,floor,thickness,gradeX,gradeZ,corners,
     nookTrack:nookTrack && {from:nookTrack.from,to:nookTrack.to,next:nookTrack.next,entry:nookTrack.entry},contact:material(contact),
@@ -182,17 +191,24 @@ export function captureNativeWindow(map,maxX,body,prior){
     space.floor===s.floor && space.radius===s.radius && sameMaterial(space.contact,s.contact) &&
     sameMaterial(fluid,s.gravityFluid) && fluid?.bottom===s.gravityFluid?.bottom &&
     fluid?.acceleration===s.gravityFluid?.acceleration &&
+    sameChamber(fluid?.chamber,s.gravityFluid?.chamber) &&
     sameSlabs(plates,s.plates,true) && sameSlabs(housingPlates,s.housingPlates,false) &&
     sameSlabs(movingPlates,s.movingPlates,false) && sameSolids(solids,s.solids,false) &&
     sameSolids(roundSolids,priorFaces(s.roundSolids),true))return {layout:prior.raw,positions};
   const layout=JSON.stringify({maxX,bounds,surveyRevision,space:{floor:space.floor,radius:space.radius,contact:material(space.contact),
-    gravityFluid:fluid && {...material(fluid),bottom:fluid.bottom,acceleration:fluid.acceleration},
+    gravityFluid:fluidRecord(fluid),
     plates:plates.map(slab),housingPlates:housingPlates.map(baseSlab),movingPlates:movingPlates.map(baseSlab),
     solids:solids.map(box),roundSolids:roundSolids.length>256?measuredBoxes(roundSolids):roundSolids.map(shape)}});
   return {layout,positions};
 }
 
 const finite=n=>Number.isFinite(n) && Math.abs(n)<1e8;
+function validChamber(f,revision){
+  if(f?.chamber===undefined)return true;
+  const c=f.chamber;
+  return revision>=9 && c && Object.values(chamber(c)).every(v=>finite(v)&&Number.isSafeInteger(v)) &&
+    c.minX<c.maxX && c.minZ<c.maxZ && c.bottom>f.bottom;
+}
 const vector=(a,n)=>Array.isArray(a) && a.length===n && a.every(finite);
 const validMaterial=m=>m==null || ((m.traction===undefined || finite(m.traction)) && (m.turnTicks===undefined || finite(m.turnTicks)));
 function validSlab(p){
@@ -219,6 +235,7 @@ export function nativeGeometry(data,mapId){
   const solids=space?.roundSolids??[],packed=!Array.isArray(solids);
   if(!Number.isSafeInteger(maxX) || !finite(space?.floor) || !finite(space?.radius) || space.radius<0 ||
      (surveyRevision!==undefined && (!Number.isSafeInteger(surveyRevision) || surveyRevision<8)) ||
+     !validChamber(fluid,surveyRevision) ||
      !validMaterial(space.contact) || (fluid!=null && (!validMaterial(fluid) || !finite(fluid.bottom) ||
        (fluid.acceleration!==undefined && !finite(fluid.acceleration)))) ||
      (bounds!==undefined && (!vector(bounds,4) || bounds[1]-bounds[0]!==1024 || bounds[3]-bounds[2]!==1024)) ||
@@ -234,7 +251,7 @@ export function nativeGeometry(data,mapId){
   }
   return {maxX,bounds,entrances,map:{id:mapId,...(surveyRevision===undefined?{}:{surveyRevision}),space:{
     floor:space.floor,radius:space.radius,contact:material(space.contact),
-    gravityFluid:fluid && {...material(fluid),bottom:fluid.bottom,acceleration:fluid.acceleration},
+    gravityFluid:fluidRecord(fluid),
     plates:terrain,housingPlates,movingPlates,solids:space.solids.map(box),roundSolids:packed?openBoxes(solids):solids.map(shape)
   }}};
 }

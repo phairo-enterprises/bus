@@ -33,19 +33,30 @@ test('one translucent sheet follows only the original two top faces of each regi
     ...course.lineup.seats.map(p=>p.support)
   ]);
   const {position,color}=g.attributes;
-  const tops=new Map();
+  const tops=new Map(),vertical=new Set();
   for(const id of expected){
     const {points,ink}=terrain.footprints.get(id);
     for(const [j,corners] of [[3,7,6],[3,6,2]].entries()){
       const xyz=corners.flatMap(k=>[points[k][0],-points[k][1],points[k][2]]);
+      // R9 also registers the vertical tower, shaft and shelf panels.
+      // A vertical face has no upward walking area in the world frame.
+      const [a,b,c]=[0,3,6].map(k=>new T.Vector3().fromArray(xyz,k));
+      const normal=b.sub(a).cross(c.sub(a));
+      if(normal.y===0){vertical.add(id);continue;}
+      assert.ok(normal.y>0,id);
       const tint=walkingPaneTint(Array.isArray(ink)?ink[j]:ink);
       const rgb=new T.Color(tint).toArray();
       const vertexColors=(j?[0,2,3]:[0,1,2]).flatMap(k=>rgb.map(c=>Math.fround(c*deckGlints[k])));
       tops.set(xyz.join(),{vertexColors,id});
     }
   }
-  assert.equal(expected.size,233);
-  assert.equal(position.count,expected.size*6);
+  assert.equal(Object.keys(survey.sites).length,310);
+  assert.equal(expected.size,335);
+  for(const [id] of [...Object.values(survey.sites),...Object.values(survey.anchors)])
+    assert.ok(terrain.footprints.has(id),id);
+  assert.equal(vertical.size,25);
+  assert.equal(tops.size,620);
+  assert.equal(position.count,(expected.size-vertical.size)*6);
   assert.equal(position.count,color.count);
   for(let i=0;i<position.array.length;i+=9){
     const xyz=position.array.subarray(i,i+9),key=xyz.join();
@@ -87,7 +98,7 @@ test('the live sheet precedes the permanent marks without changing contacts or a
     assert.deepEqual(source.array,live.children[i].geometry.attributes.position.array);
     count+=source.count/3;
   }
-  assert.equal(count,48060);
+  assert.equal(count,48276);
   assert.equal(course.space.plates,plates);
   assert.equal(course.space.roundSolids,roundSolids);
   assert.deepEqual([plates.length,roundSolids.length],before);
