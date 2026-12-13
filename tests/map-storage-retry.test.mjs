@@ -215,6 +215,26 @@ test('a refused cache write still delivers independent verified copies and a sin
   assert.equal(rows[0].outcome,'ok');
 });
 
+test('cached release manifests require the marker digest even without an advertised size',async t=>{
+  const path='/map-stream-manifest.json',calls=network(t,path,[body]);
+  const url=path+'?v='+createHash('sha256').update(body).digest('hex');
+  const manifest={integrity,releaseManifest:true},deleted=[];
+  let entry=new Response(body);
+  storage(t,assetCache,{
+    async match(){return entry?.clone();},
+    async put(key,response){entry=response;},
+    async delete(key){deleted.push(key);entry=null;}
+  });
+  assert.equal(await (await readMapResource(url,manifest,true)).text(),body);
+  assert.equal(calls.length,0);
+  entry=new Response('x'.repeat(asset.bytes));
+  assert.equal(await (await readMapResource(url,manifest,true)).text(),body);
+  assert.deepEqual(deleted,[cacheAddress(integrity)]);
+  assert.equal(await (await readMapResource(url,manifest,true)).text(),body);
+  assert.equal(calls.length,1);
+  assert.equal(calls[0].search,new URL(url,origin).search);
+});
+
 test('correct first response needs one request and one terminal receipt',async t=>{
   const path='/first.js',calls=network(t,path,[body]);
   assert.equal(await (await readMapResource(path,asset)).text(),body);

@@ -10,7 +10,9 @@ const integrity=digestOf(version);
 const manifests=new Map();
 function currentManifest(release=version) {
   if(!manifests.has(release)){
-    manifests.set(release,readMapResource('/map-stream-manifest.json?v='+release,{integrity:digestOf(release)}).then(r=>r.json())
+    // Verify each cached manifest before trusting routes or pruning older releases.
+    const file={integrity:digestOf(release),releaseManifest:true};
+    manifests.set(release,readMapResource('/map-stream-manifest.json?v='+release,file,true).then(r=>r.json())
       .catch(error=>{manifests.delete(release);throw error;}));
   }
   return manifests.get(release);
@@ -142,6 +144,18 @@ function prepareOffline(replacement=false) {
     }));
     // A verified read can succeed in memory when storage is full. Only a
     // complete durable release may be marked ready or replace an older one.
+    if(!replacement && !available.has(manifest) && !await cache.match(manifest)){
+      // A transient quota failure can leave the verified first manifest in
+      // memory only. Recreate the exact published bytes before marking ready.
+      const text=JSON.stringify(await currentManifest());
+      for(const source of [text+'\n',text]){
+        const bytes=await new Response(source).arrayBuffer();
+        const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
+        if('sha256-'+btoa(String.fromCharCode(...digest))!==integrity)continue;
+        await cache.put(manifest,new Response(bytes,{headers:{'content-type':'application/json'}}));
+        break;
+      }
+    }
     const stored=await inventory();
     if(!stored.has(manifest) || required.some(address=>!stored.has(address)))
       throw new Error('The offline release could not be saved.');
@@ -168,6 +182,9 @@ self.addEventListener('activate',event=>{
     // retained manifests leaves cached assets intact, including old saves.
     await (async()=>{
       const state=await readState(version);
+      // A replacement already pinned open documents. Missing durable proof
+      // must not turn the same activation into a first-install cleanup.
+      if(!state.previous && documents && Object.keys(await documents).length)return;
       const clients=state.previous ? await pinDocuments(state.previous) : state.clients;
       const releases=[...new Set([version,...Object.values(clients)])];
       const [current,...retained]=await Promise.all(releases.map(async release=>({

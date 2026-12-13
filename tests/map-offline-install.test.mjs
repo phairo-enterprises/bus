@@ -39,6 +39,8 @@ function release({marker=false,missing=true,quota=false,transient=false,
     async readMapResource(path,file,verifyCached=false){
       if(path==='/map-stream-manifest.json?v='+version){
         assert.equal(file.integrity,manifestKey);
+        assert.equal(file.releaseManifest,true);
+        assert.equal(verifyCached,true);
         return {json:async()=>({files,startup:Object.keys(files)})};
       }
       reads.push(path);
@@ -60,6 +62,37 @@ function release({marker=false,missing=true,quota=false,transient=false,
   return {stored,reads,verified,cached,request,get scans(){return scans;},get activations(){return activations;},
     install:()=>send('install'),prepare:()=>send('message')};
 }
+
+test('missing pin proof between install and activation cannot prune a live previous release',async()=>{
+  for(const losePins of [false,true]){
+    const events={},prior='1'.repeat(64),site='https://example.test/map-stream-worker.js?release=';
+    const self={location:new URL(site+version),registration:{active:{scriptURL:site+prior}},
+      addEventListener:(name,handler)=>{events[name]=handler;},async skipWaiting(){},
+      clients:{matchAll:async()=>[{id:'older'}],async claim(){}}};
+    const assets={async match(){},async keys(){return [{url:manifestKey},{url:'same'}];},async put(){}};
+    const pins=new Map(),state={
+      async match(key){return pins.get(key)?.clone();},async put(key,value){pins.set(key,value);},
+      async delete(key){pins.delete(key);}
+    };
+    const cleaned=[];
+    runInNewContext(worker,{self,URL,Response,btoa,assetCache:'assets',cacheAddress:key=>key,
+      caches:{open:async name=>name==='assets'?assets:state},
+      async readMapResource(){return {json:async()=>({files:{'/kept.js':{integrity:'same'}},startup:['/kept.js']})};},
+      async removeObsolete(files,integrity,retained){cleaned.push(retained.length);}
+    });
+    let done;
+    const waitUntil=p=>{done=p;};
+    events.install({waitUntil});await done;
+    assert.equal(pins.size,1);
+    if(losePins)pins.clear();
+    events.activate({waitUntil});await done;
+    assert.deepEqual(cleaned,losePins?[]:[1]);
+    let release;
+    events.message({data:'map-stream:document-release',source:{id:'older'},
+      ports:[{postMessage:v=>{release=v;}}],waitUntil});
+    await done;assert.equal(release,prior);
+  }
+});
 
 test('replacement opens only missing bodies, including eviction after an earlier completion marker',async()=>{
   for(const marker of [false,true]){
@@ -207,4 +240,50 @@ test('the offline worker verifies the four cached card tour JSON imports and lea
   for(const options of [{method:'POST'},{headers:{range:'bytes=0-1'}},{headers:{authorization:'fixture'}}])
     assert.equal(tab.request(path,options),undefined);
   assert.deepEqual(tab.reads,[]);
+});
+
+test('a missed first manifest write recovers only exact release bytes and preserves a durable copy',async()=>{
+  const payload={files:{'/kept.js':{integrity:'same'}},startup:['/kept.js']};
+  for(const ending of ['\n','',' \n']){
+    const text=JSON.stringify(payload)+ending;
+    const hash=createHash('sha256').update(text).digest();
+    const id=hash.toString('hex'),address='sha256-'+hash.toString('base64');
+    const events={},stored=new Map([['same',new Response('kept')]]),writes=[];
+    const self={location:new URL('https://example.test/map-stream-worker.js?release='+id),
+      registration:{active:null},addEventListener:(name,handler)=>{events[name]=handler;}};
+    let reads=0,blocked=true;
+    const cache={
+      async match(key){return stored.get(key)?.clone();},
+      async keys(){return Array.from(stored.keys(),url=>({url}));},
+      async put(key,response){
+        if(blocked)throw Error('Quota');
+        writes.push(key);stored.set(key,response);
+      }
+    };
+    runInNewContext(worker.replace(version,id),{self,URL,Response,crypto,btoa,assetCache:'assets',
+      cacheAddress:key=>key,caches:{open:async()=>cache},fetch:assert.fail,
+      async readMapResource(path,file){
+        assert.equal(path,'/map-stream-manifest.json?v='+id);
+        assert.equal(file.integrity,address);reads++;
+        return new Response(text);
+      }});
+    function send(name){
+      let result;
+      events[name]({data:'map-stream:prepare-offline',source:{id:'tab'},waitUntil:p=>{result=p;}});
+      return result;
+    }
+    await send('install');await send('message');
+    assert.deepEqual(writes,[]);
+    blocked=false;
+    await send('message');await send('message');
+    assert.equal(reads,1);
+    if(ending===' \n'){
+      assert.deepEqual(writes,[]);
+      assert.equal(stored.has(address+'?offline'),false);
+    }else{
+      assert.deepEqual(writes,[address,address+'?offline']);
+      assert.equal(await stored.get(address).text(),text);
+      assert.equal(await stored.get(address+'?offline').text(),'complete');
+    }
+  }
 });
