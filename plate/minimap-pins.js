@@ -1,3 +1,4 @@
+import {MAP_CATALOG} from './map-catalog.js';
 import {PIN_REACH_MIN, PIN_REACH_DEFAULT, PIN_REACH_MAX} from './pin-range.js';
 
 const prefix='max.minimap-pin.v1/';
@@ -20,6 +21,25 @@ function normalized(pin){
     reach:Math.max(PIN_REACH_MIN,Math.min(PIN_REACH_MAX,reach)),enabled});
 }
 const address=(mapId,id)=>prefix+JSON.stringify([mapId,id]);
+
+// The packaged Android game could restore a generated pin only under
+// a published course ID or a built-in map, never a private pin address.
+function legacyAddress(mapId,id){
+  return /^[0-9a-f]{8}-(?:[0-9a-f]{4}-)4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id) &&
+    (/^(?:backup-strats|world-(?:rat|house|cloud|proof-course)|engine-tutorial|component-fork(?:-cooldown)?|bonus-(?:painting|dragon|battlezone|gran-turismo|quake|shenmue))$/.test(mapId) ||
+     MAP_CATALOG.some(map=>map.id===mapId));
+}
+
+// A player can remove a pin before Android offers its port. Only the
+// deletion marker uses this platform hint. No bridge access follows from it.
+function androidDeletion(events){
+  try{
+    if(events?.maxAndroid)return true;
+    return events?.isSecureContext===true && events===events.top &&
+      events.location.href==='https://backupstrats.com/' &&
+      /\bAndroid \d[^)]*; wv\) .+\bVersion\/4\.0 Chrome\/[\d.]+(?: Mobile)? Safari\/[\d.]+$/.test(events.navigator?.userAgent);
+  }catch{return false;}
+}
 
 export function resolvePinSet(packet,mapId){
   if(packet?.format!=='max-minimap-pins' || packet.version!==1 || !Array.isArray(packet.pins) ||
@@ -117,6 +137,12 @@ function openPins({storage,events,makeId=()=>crypto.randomUUID()}={},selectedMap
     revision++;
   }
   if(storage)load(selectedMap);
+  const opening=events && maps.size ? new Set() : null;
+  if(opening)for(const [mapId,pins] of maps){
+    if(epochs.has(mapId))continue;
+    for(const {id,name} of pins)if(/^Pin [1-9]\d*$/.test(name) && legacyAddress(mapId,id))
+      opening.add(address(mapId,id));
+  }
   events?.addEventListener('storage',event=>{
     if(event.storageArea!==storage)return;
     try{
@@ -147,7 +173,11 @@ function openPins({storage,events,makeId=()=>crypto.randomUUID()}={},selectedMap
     // Events arrive later. Only guard this pin (or angle) and its enclosing
     // replacement, so simultaneous edits to different pins still coexist.
     const key=address(mapId,id),epoch=epochs.get(mapId),base=setText.get(mapId);
-    const text=!epoch && value===null?null:JSON.stringify(epoch?{epoch,value}:value);
+    // Android confirms a legacy copy in a later process. A missing key
+    // permits replay. Retain only a null, as already understood by readKey.
+    const removed=!epoch && value===null;
+    const mark=removed && opening?.has(key) && androidDeletion(events);
+    const text=removed && !mark?null:JSON.stringify(epoch?{epoch,value}:value);
     checkRecord(key,editText.get(key));
     checkRecord(setPrefix+mapId,base);
     confirmedWrite(key,text);

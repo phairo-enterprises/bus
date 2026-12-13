@@ -102,3 +102,64 @@ test('separate pins and angle in one imported epoch remain independently editabl
   assert.deepEqual(open().exportSet(mapId),{...source,angle:.42,pins:[{...pin,name:'East turn'},{...second,enabled:false}]});
   assert.throws(()=>b.importSet(mapId,source,'replace'),/changed/i);
 });
+
+test('deleting a prior Android pin survives additive replay without leaving a selectable set',()=>{
+  const {storage,data,open}=shared();data.clear();
+  const saved={...pin,id:'f61303fa-64a3-4807-a51f-036e404272fe',name:'Pin 1'};
+  const key='max.minimap-pin.v1/'+JSON.stringify([mapId,saved.id]);
+  // Android confirms the old origin on a later launch, filling only absent keys.
+  function replay(){if(storage.getItem(key)===null)storage.setItem(key,JSON.stringify(saved));}
+  replay();
+  const events=new EventTarget(),owner=createMinimapPins({storage,events}),stale=open();
+  events.maxAndroid={directCar:true};
+  assert.equal(owner.remove(mapId,saved.id),true);
+  assert.equal(storage.getItem(key),'null');
+  assert.throws(()=>stale.update(mapId,saved.id,{enabled:false}),/changed/i);
+  replay();
+  assert.deepEqual(open().exportSet(mapId),{...source,pins:[],angle:0});
+  assert.equal(open().readStoredSet(mapId),null);
+  assert.equal(open().hasStoredSet(mapId),false);
+  open().importPin(saved);
+  assert.deepEqual(open().exportPin(mapId,saved.id),saved);
+});
+
+test('ordinary deletions still remove new, private and non-Android pin rows',()=>{
+  const {storage,data}=shared();data.clear();
+  const android=new EventTarget(),id='f61303fa-64a3-4807-a51f-036e404272fe';
+  android.maxAndroid={directCar:true};
+  const open=events=>createMinimapPins({storage,events});
+  for(const [map,key,events,fresh,name='Pin 1'] of [[mapId,id,android,true],['private-map',id,android],
+      [mapId,'custom-id',android],[mapId,id,android,false,'Custom label'],[mapId,id,new EventTarget()]]){
+    const store=open(events);
+    store.importPin({...pin,mapId:map,id:key,name});
+    assert.equal((fresh?store:open(events)).remove(map,key),true);
+    assert.equal(data.size,0);
+  }
+});
+
+test('only the secure top-level game in an Android WebView marks a prior pin before the native port arrives',()=>{
+  const {storage,data}=shared();data.clear();
+  const saved={...pin,id:'f61303fa-64a3-4807-a51f-036e404272fe',name:'Pin 1'};
+  const key='max.minimap-pin.v1/'+JSON.stringify([mapId,saved.id]);
+  const root='https://backupstrats.com/';
+  const ua='Mozilla/5.0 (Linux; Android 10; K; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/130.0.0.0 Mobile Safari/537.36';
+  for(const [name,agent,href=root,expected=null] of [
+    ['mobile',ua,root,'null'],['tablet',ua.replace(' Mobile',''),root,'null'],
+    ['Android Chrome',ua.replace('; wv','').replace('Version/4.0 ', '')],
+    ['old browser',ua.replace('; wv','')],['other engine',ua.replace('Version/4.0 ','')],
+    ['Firefox','Mozilla/5.0 (Android 14; Mobile; rv:126.0) Gecko/126.0 Firefox/126.0'],
+    ['Edge',ua.replace('; wv','')+' EdgA/130.0.0.0'],['custom',ua+' OtherApp/1'],
+    ['desktop',ua.replace('Android 10','Windows NT 10.0')],['missing',''],
+    ['insecure',ua],['child',ua],['foreign',ua,'https://backupstrats.com.example/'],
+    ['non-title',ua,root+'plate/'],['desktop fragment',ua,root+'#max-desktop=0']
+  ]){
+    storage.setItem(key,JSON.stringify(saved));
+    const events=Object.assign(new EventTarget(),{location:new URL(href),navigator:{userAgent:agent},isSecureContext:name!=='insecure'});
+    events.top=name==='child'?{}:events;
+    const store=createMinimapPins({storage,events});
+    assert.equal(store.remove(mapId,saved.id),true);
+    assert.equal(storage.getItem(key),expected,name);
+    assert.equal(events.maxAndroid,undefined);
+    assert.equal(data.size,expected?1:0);
+  }
+});
