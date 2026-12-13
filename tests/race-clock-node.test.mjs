@@ -94,3 +94,34 @@ test('a compact countdown follows the actual simulation second and leaves the Go
   assert.equal(c.output.textContent,'0:00.00');
   assert.equal(toast.textContent,'Go');
 });
+
+test('a ticket action and the first HUD update announce the same countdown only once',async()=>{
+  const fn=name=>src.match(new RegExp('function '+name+'\\([^]*?\\n\\}'))[0];
+  for(const [kind,key,resume,compact] of [
+    ['race','KeyU',false,true],['race','KeyU',true,true],
+    ['spectator','KeyO',false,true],['advance','KeyI',false,true],
+    ['race','KeyU',false,false]
+  ]){
+    const messages=[],buttons=[],state={mode:'play',map:{worldFoundation:true},mapId:'backup-strats'};
+    const issued={phase:'reserved',number:1,kind};
+    const jungle={active:()=>true,prepare:async()=>{},pendingResume:resume,
+      status:{ticket:resume?issued:null,globs:1,banked:0,claims:1},countdown:resume?1:30,
+      request(choice){assert.equal(choice,kind);return jungle.ticket=issued;},
+      resume(){jungle.ticket=issued;return true;}};
+    const env={game:{getState:()=>state},world:{jungle},integrated:compact,commandBoard:compact,statusVisible:true,
+      hubId:state.mapId,demoSave:null,currentDialog:'jungle-tickets',panel:{open:true},panelBody:{contains:()=>true},
+      button:(label,click)=>{const b={dataset:{},click};buttons.push(b);return b;},
+      closeDialog:()=>{},openWorld:()=>{},list:()=>{},tex:()=>{},toast:msg=>messages.push(msg)};
+    const code=['canBookJungle','ticketLine','buildJungleTickets','ticketStatus'].map(fn).join('\n');
+    const status=runInNewContext("let announcedStart='';\n"+code+'\nbuildJungleTickets(()=>{});ticketStatus',env);
+    await buttons.find(b=>b.dataset.ticketKey===key).click();
+    assert.equal(messages.length,1);
+    for(let i=0;i<4;i++)assert.equal(status(state),messages[0]);
+    assert.equal(messages.length,1,kind+' '+jungle.countdown);
+    if(jungle.countdown>1){
+      jungle.countdown--;
+      assert.match(status(state),/Go in 29 s$/);
+      assert.equal(messages.length,compact?2:1);
+    }
+  }
+});

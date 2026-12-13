@@ -1703,7 +1703,8 @@ function buildJungleTickets(present){
         const booked=resuming?(jungle.resume(demoSave?.racePlayer) && jungle.ticket):jungle.request(kind);
         if(!booked){buildJungleTickets(openDialog);return;}
         closeDialog();
-        toast(ticketLine(booked));
+        if(booked.phase==='reserved' && (integrated || commandBoard))ticketStatus(game.getState());
+        else toast(ticketLine(booked));
       }catch{
         if(mounted())toast(kind==='race'?'Race field unavailable.':'Peaks unavailable.');
       }finally{pending=false;}
