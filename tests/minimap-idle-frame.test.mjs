@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {runInNewContext} from 'node:vm';
 import {createRequire} from 'node:module';
+import {rearDeckHeight} from '../plate/dock-views.js';
 import {createPinMapFrame} from '../plate/pin-map-frame.js';
 import {courtyardCadence} from '../plate/courtyard-cadence.js';
 import {createTraversalScene} from '../plate/traversal-scene.js';
@@ -380,4 +381,47 @@ test('a restored minimap paints current peers even when the new selector repeats
   assert.equal(clears,2);assert.equal(positions.length,2);assert.ok(positions[0]>72);
   frame(720);frame(1400);
   assert.equal(clears,2,'the restored stationary pane stays cached');
+});
+
+test('the first regular title handoff measures the same full scene as the settled dock',()=>{
+  function open(w,h,{view='follow',sightline='elevated',placed=false,measured,direct=false}={}){
+    const {runtime:r,renderer,lens,frame,mapCanvas}=displayFixture();
+    const scene=r.game.getState(),dock=mapCanvas.parentElement,root=r.root;
+    Object.assign(root,{clientWidth:w,clientHeight:h,getBoundingClientRect:()=>({width:w,height:h,bottom:h})});
+    let band='';
+    root.style={getPropertyValue:()=>band,setProperty:(key,value)=>{if(key==='--rear-band')band=value;}};
+    if(measured!==undefined)root.dataset.dockInside=measured;
+    const height=()=>root.dataset.viewLayout==='second' && root.dataset.dockInside!=='true'?Math.round(.9*h-3):h;
+    Object.defineProperty(r.canvas,'clientHeight',{get:height});
+    Object.assign(dock,{clientWidth:w-8,clientHeight:.1*h,hasAttribute:k=>placed && k==='data-loadout-placed',
+      getBoundingClientRect:()=>({bottom:h-3,top:h-3-.1*h})});
+    Object.assign(lens,{sightline,cameraHeight:0,zoom:1});
+    renderer.setCinematic=active=>{lens.view=active?'director':view;};
+    const snapshot={primary:{x:0,y:0,z:0},rearDeck:[[-200,0],[200,0],[200,-200],[-200,-200]].map(([x,z])=>({x,y:0,z})),
+      cameraBasis:{eye:{x:0,y:25,z:-100},near:1,far:1000,right:{x:-1,y:0,z:0},up:{x:0,y:1,z:0},
+        forward:{x:0,y:0,z:1},projection:{x:1,y:2,offsetX:0,offsetY:0}}};
+    renderer.fields.mapFrame=()=>snapshot;
+    r.rearDeckHeight=rearDeckHeight;
+    r.ObservationMap={...globalThis.ObservationMap,automatic:true,mode:'second',size:'small',panes:[1]};
+    r.minimapPins={revision:0,angle:()=>0,forMap:()=>[]};
+    r.preparePinMap=()=>({geometry:[],revision:1});
+    r.paintObservationPanes=()=>({visionOpacity:1,drawn:0});
+    const seen=[];
+    renderer.draw=(_state,options)=>{
+      const before=height();
+      options.drawMap();
+      seen.push([before,height(),band]);
+    };
+    if(!direct){scene.mode='demo';frame(0);}
+    scene.mode='play';frame(16);frame(240);
+    return seen;
+  }
+  for(const [w,h] of [[411,849],[480,900],[1280,720],[200,1600]]){
+    const rows=open(w,h);
+    assert.deepEqual(rows,[[h,h,''],[h,h,Math.floor(h/4)+'px'],[h,h,Math.floor(h/4)+'px']]);
+    assert.deepEqual(open(w,h,{direct:true}),rows.slice(1),'Initiate Immersion can enter play without a demo frame');
+  }
+  for(const saved of [{view:'first'},{sightline:'level'},{placed:true},{measured:'false'}]){
+    assert.equal(open(411,849,saved)[1][0],761,'an existing layout or different lens retains the current measurement path');
+  }
 });

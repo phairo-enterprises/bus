@@ -4489,6 +4489,19 @@ function frame(time) {
   // A dimmed or hidden forward layer cannot promote a dock into a projection.
   const layout=showMap?viewMode:'cinematic';
   if(root.dataset.viewLayout!==layout){
+    // Preserve the full title viewport for the first ordinary follow sample.
+    // Both renderers read the scene aspect before drawMap measures the rear deck.
+    // A saved box or an already measured dock keeps the existing sizing path.
+    const priorLayout=root.dataset.viewLayout;
+    if(layout==='second' && (priorLayout===undefined || priorLayout==='projection') &&
+        root.dataset.dockInside===undefined && regularCourt && !scoped && normal>0 &&
+        !state.actor.lookPitch && !state.actor.lookRoll){
+      const {view,zoom,sightline,cameraHeight}=renderer.viewState(),dock=observationMap.parentElement;
+      if(view==='follow' && zoom===1 && sightline==='elevated' && cameraHeight===0 &&
+          !dock.hasAttribute('data-loadout-placed') && !dock.hasAttribute('data-loadout-height')){
+        root.dataset.dockInside='true';
+      }
+    }
     root.dataset.viewLayout=layout;loadoutRepaint=true;
   }
   if(layout==='second' && root.dataset.mapSize!==ObservationMap.size){

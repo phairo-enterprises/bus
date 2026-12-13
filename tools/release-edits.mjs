@@ -77,14 +77,14 @@ async function manifestAt(dir){
   const raw=await readFile(path.join(dir,'map-stream-manifest.json'));
   const seal=await readFile(path.join(dir,'map-stream-version.js'),'utf8');
   if(!seal.includes('export const integrity='+JSON.stringify(tag(raw))+';'))throw Error('Previous manifest mismatch');
-  return JSON.parse(raw);
+  return {...JSON.parse(raw),raw};
 }
 
-export async function releaseEdits(root,files,startup,reference){
+export async function releaseInputs(root,files,startup,reference){
   const explicit=reference!==undefined;
   const source=explicit?path.resolve(reference):root;
   const prior=explicit?await manifestAt(source):await manifestAt(root).catch(()=>null);
-  if(!prior?.files)return;
+  if(!prior?.files)return {};
   const candidates=[];
   for(const url of startup){
     const file=files[url],stored=prior.files[url];
@@ -109,5 +109,35 @@ export async function releaseEdits(root,files,startup,reference){
     if(size+cost>budget)continue;
     size+=cost;updates[url]=row;
   }
-  if(Object.keys(updates).length)return updates;
+  return {updates:Object.keys(updates).length?updates:undefined, priorBytes:explicit?prior.raw:undefined};
+}
+
+// The worker carries only the changed spans of the public file list. Keeping
+// their previous bytes lets a pinned tab recover its own missing manifest.
+// A clean archive can prove the source digest without access to the old site.
+export function manifestEdit(prior,target,saved){
+  if(target.length<12288 || target.length>maxSource)return null;
+  const fresh=prior && !prior.equals(target);
+  const row=fresh?editsFor(prior,target):currentEdits(saved,target);
+  if(!row || row.bytes<12288 || row.from===tag(target))return null;
+  let undo;
+  if(fresh){
+    undo=Buffer.concat(row.edits.map(([at,n])=>prior.subarray(at,at+n))).toString('base64');
+  }else{
+    if(typeof saved.undo!=='string' || saved.undo.length>budget || saved.target!==target.length)return null;
+    undo=saved.undo;
+    const deleted=Buffer.from(undo,'base64');
+    if(deleted.toString('base64')!==undo)return null;
+    let previous=0,cursor=0,offset=0;
+    const parts=[];
+    for(const [at,n,encoded] of row.edits){
+      const keep=at-previous;
+      parts.push(target.subarray(cursor,cursor+keep),deleted.subarray(offset,offset+n));
+      previous=at+n;offset+=n;cursor+=keep+Buffer.byteLength(encoded,'base64');
+    }
+    if(offset!==deleted.length || tag(Buffer.concat([...parts,target.subarray(cursor)]))!==row.from)return null;
+  }
+  const item={...row,target:target.length,undo};
+  const cost=Buffer.byteLength(JSON.stringify(item));
+  return cost<=budget && 12*cost<=target.length?item:null;
 }

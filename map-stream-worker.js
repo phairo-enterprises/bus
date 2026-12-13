@@ -1,7 +1,8 @@
-import {assetCache,cacheAddress,readMapResource,removeObsolete} from './plate/worker/map-storage.js?asset=S68quIDM274us3GPuvoYHNpNqF_s501lh2GQzWnaz4c';
+import {assetCache,cacheAddress,readMapResource,removeObsolete} from './plate/worker/map-storage.js?asset=LsKfYSrsJB--WH7T-pBXGtZzmRMB3D16ErSTCmQlC20';
 
 // The build stamps this worker and its storage dependency after hashing the shell.
-const version="19c50a43f0c2d6f7d9edce84d075d5b54a88e07fcac76f0f02b79d7926a0fbc1";
+const version="4b75c4770de908a4931c82fc90871c5ae770c3280e8cce5ee7b091bd357edf25";
+const manifestChange={"from":"sha256-GcUKQ/DC1vfZ7c6E0HXVtUqI4H/Kx28PAredeSag+8E=","bytes":97997,"edits":[[18,43,"TFRCeTB5WnJOVTc0Rmg2bzZxWW8zSGZUaFZwYWt4VHRXcEdQOUV5OXpOQQ=="],[1911,43,"Q2JsMkg0S0VLK1MrM3FlZ0RibzgyaGU3emhnWEpyZ3JpV3NzTlZucXZPTQ=="],[27833,43,"TXlGa21yYS95STVETkFRdGpYdEV4cXN4V1B6c0RFR3FyK21nUW9vSWM2NA=="],[41756,58,"RFJ5R21zaXB5Y3hDV1c1SXdjUkZyZkpDQTJzSVBkNlRuZEQyemo3c3NLVT0iLCJieXRlcyI6OTM4NA=="],[53220,59,"bmpRejBPUTdtT3MrNitTeG91TDcxN0kzRTNPM05ZYzhTc0pNdXRNVXZPcz0iLCJieXRlcyI6MjYxNzc="],[71615,58,"THNLZllTcnNKQisrV0g3VCtwQlhHdFp6bVJNQjNEMTZFclNUQ21RbEMyMD0iLCJieXRlcyI6OTU1MA=="],[96939,0,"PSJdXX0sIi9wbGF0ZS9wbGF0ZS11aS5qcyI6eyJmcm9tIjoic2hhMjU2LWMzcTloSytYNy93ZVd5aExKTzVqUzhwT3c4Szh5cVVvelhWNlhGd1RRK2c9IiwiYnl0ZXMiOjI2MDkxNiwiZWRpdHMiOltbMjQ0NDc5LDAsIkx5OGdVSEpsYzJWeWRtVWdkR2hsSUdaMWJHd2dkR2wwYkdVZ2RtbGxkM0J2Y25RZ1ptOXlJSFJvWlNCbWFYSnpkQ0J2Y21ScGJtRnllU0JtYjJ4c2IzY2djMkZ0Y0d4bExnb2dJQ0FnTHk4Z1FtOTBhQ0J5Wlc1a1pYSmxjbk1nY21WaFpDQjBhR1VnYzJObGJtVWdZWE53WldOMElHSmxabTl5WlNCa2NtRjNUV0Z3SUcxbFlYTjFjbVZ6SUhSb1pTQnlaV0Z5SUdSbFkyc3VDaUFnSUNBdkx5QkJJSE5oZG1Wa0lHSnZlQ0J2Y2lCaGJpQmhiSEpsWVdSNUlHMWxZWE4xY21Wa0lHUnZZMnNnYTJWbGNITWdkR2hsSUdWNGFYTjBhVzVuSUhOcGVtbHVaeUJ3WVhSb0xnb2dJQ0FnWTI5dWMzUWdjSEpwYjNKTVlYbHZkWFE5Y205dmRDNWtZWFJoYzJWMExuWnBaWGRNWVhsdmRYUTdDaUFnSUNCcFppaHNZWGx2ZFhROVBUMG5jMlZqYjI1a0p5QW1KaUFvY0hKcGIzSk1ZWGx2ZFhROVBUMTFibVJsWm1sdVpXUWdmSHdnY0hKcGIzSk1ZWGx2ZFhROVBUMG5jSEp2YW1WamRHbHZiaWNwSUNZbUNpQWdJQ0FnSUNBZ2NtOXZkQzVrWVhSaGMyVjBMbVJ2WTJ0SmJuTnBaR1U5UFQxMWJtUmxabWx1WldRZ0ppWWdjbVZuZFd4aGNrTnZkWEowSUNZbUlDRnpZMjl3WldRZ0ppWWdibTl5YldGc1BqQWdKaVlLSUNBZ0lDQWdJQ0FoYzNSaGRHVXVZV04wYjNJdWJHOXZhMUJwZEdOb0lDWW1JQ0Z6ZEdGMFpTNWhZM1J2Y2k1c2IyOXJVbTlzYkNsN0NpQWdJQ0FnSUdOdmJuTjBJSHQyYVdWM0xIcHZiMjBzYzJsbmFIUnNhVzVsTEdOaGJXVnlZVWhsYVdkb2RIMDljbVZ1WkdWeVpYSXVkbWxsZDFOMFlYUmxLQ2tzWkc5amF6MXZZbk5sY25aaGRHbHZiazFoY0M1d1lYSmxiblJGYkdWdFpXNTBPd29nSUNBZ0lDQnBaaWgyYVdWM1BUMDlKMlp2Ykd4dmR5Y2dKaVlnZW05dmJUMDlQVEVnSmlZZ2MybG5hSFJzYVc1bFBUMDlKMlZzWlhaaGRHVmtKeUFtSmlCallXMWxjbUZJWldsbmFIUTlQVDB3SUNZbUNpQWdJQ0FnSUNBZ0lDQWhaRzlqYXk1b1lYTkJkSFJ5YVdKMWRHVW9KMlJoZEdFdGJHOWhaRzkxZEMxd2JHRmpaV1FuS1NBbUppQWhaRzlqYXk1b1lYTkJkSFJ5YVdKMWRHVW9KMlJoZEdFdGJHOWhaRzkxZEMxb1pXbG5hSFFuS1NsN0NpQWdJQ0FnSUNBZ2NtOXZkQzVrWVhSaGMyVjBMbVJ2WTJ0SmJuTnBaR1U5SjNSeWRXVW5Pd29nSUNBZ0lDQjlDaUFnSUNCOUNpQWdJQ0E="]],"target":99268,"undo":"RlUzTzZDYTk1aW5DV2dnRm4zR2dVUngrTjJOT1hWUmJEZzFXcWxYMXJXOHdjeWxxOC82Qjk3WldyanZQQklZZFh5NHV2aUhkTWxnMnRnaWowZG95UkVhblNWRnoyQ1VENWR0YzI5dXBWRjhPdlVpZUF5MVdPZmJ4RVJFeE9ac013NzZ5cU0wQXJNazFIbDgyU25tdXEzN1dsY0h6ZllZakErMjd1dWFNdUh3OD0iLCJieXRlcyI6OTM1MGMzcTloSytYNy93ZVd5aExKTzVqUzhwT3c4Szh5cVVvelhWNlhGd1RRK2c9IiwiYnl0ZXMiOjI2MDkxUzY4cXVJRE0yNzR1czNHUHV2b1lITnBOcUYvczUwMWxoMkdRelduYXo0Yz0iLCJieXRlcyI6OTUxNg=="};
 const requested=new URL(self.location.href).searchParams.get('release');
 if(requested && requested!==version)throw Error('The release worker has changed.');
 const digestOf=release=>'sha256-'+btoa(String.fromCharCode(...release.match(/../g).map(pair=>parseInt(pair,16))));
@@ -12,7 +13,10 @@ function currentManifest(release=version) {
   if(!manifests.has(release)){
     // Verify each cached manifest before trusting routes or pruning older releases.
     const file={integrity:digestOf(release),releaseManifest:true};
-    manifests.set(release,readMapResource('/map-stream-manifest.json?v='+release,file,true).then(r=>r.json())
+    const read=()=>readMapResource('/map-stream-manifest.json?v='+release,file,true);
+    const response=release!==version && file.integrity===manifestChange?.from
+      ?retainedManifest(release,file.integrity).catch(()=>null).then(local=>local||read()):read();
+    manifests.set(release,response.then(r=>r.json())
       .catch(error=>{manifests.delete(release);throw error;}));
   }
   return manifests.get(release);
@@ -23,27 +27,64 @@ function currentManifest(release=version) {
 // Normal navigation creates a new document and must receive the current release.
 const clientCache='plate-map-documents-v1';
 const stateKey=release=>new URL('/.plate-documents/'+release,self.location.origin).href;
+const isRelease=value=>typeof value==='string' && /^[0-9a-f]{64}$/.test(value);
+const checkpointHash=async state=>digestBytes(await new Response(JSON.stringify(state)).arrayBuffer());
+async function readPins(cache,key,release,legacy=false){
+  try{
+    const response=await (await caches.open(cache)).match(key);
+    if(!response || response.status!==200)return;
+    const {check,...state}=await response.json();
+    const {clients,previous,repair}=state;
+    if(!isRelease(previous) || !clients || typeof clients!=='object' || Array.isArray(clients) ||
+      !Object.values(clients).every(isRelease) || (repair!==undefined && typeof repair!=='boolean'))return;
+    // Pre-checksum pins existed only under the dedicated document key.
+    if(legacy && check===undefined && state.release===undefined)return state;
+    if(state.release===release && check===await checkpointHash(state))return state;
+  }catch{} // A damaged or unavailable copy does not invalidate the other store.
+}
 async function readState(release){
-  const response=await (await caches.open(clientCache)).match(stateKey(release));
-  return response ? response.json() : {clients:{}};
+  return await readPins(clientCache,stateKey(release),release,true) ||
+    await readPins(assetCache,cacheAddress(digestOf(release))+'?documents',release) || {clients:{}};
 }
 let documents;
-async function pinDocuments(previous){
-  const [state,windows,cache]=await Promise.all([readState(previous),
+async function multipleReleases(previous){
+  // On an initial installation a predecessor has no pin list. If a second
+  // installed version is also present the distinction matters. Do not guess
+  // the owner of open tabs. Leave activation to the ordinary quiet-title gate.
+  const prior=cacheAddress(digestOf(previous))+'?offline',next=cacheAddress(integrity)+'?offline';
+  const keys=await (await caches.open(assetCache)).keys();
+  return keys.some(({url})=>url.endsWith('?offline') && url!==prior && url!==next);
+}
+async function pinDocuments(previous,repair=false,installed){
+  const [state,windows,cache]=await Promise.all([installed || readState(previous),
     self.clients.matchAll({type:'window',includeUncontrolled:true}),caches.open(clientCache)]);
-  const clients={};
+  if(!state.previous && windows.length && predecessor() && await multipleReleases(previous))return;
+  const clients=Object.create(null);
   for(const client of windows){
-    const release=state.clients[client.id] || previous;
+    const release=Object.hasOwn(state.clients,client.id)?state.clients[client.id]:previous;
     if(release!==version)clients[client.id]=release;
   }
-  await cache.put(stateKey(version),new Response(JSON.stringify({previous,clients})));
-  documents=Promise.resolve(clients);
+  const pins={previous,clients,repair};
+  if(globalThis.crypto?.subtle){
+    pins.release=version;
+    pins.check=await checkpointHash(pins);
+  }
+  const data=JSON.stringify(pins);
+  await cache.put(stateKey(version),new Response(data));
+  // A separate, release-bound copy travels with the retained manifest.
+  // Never change the offline marker or claim readiness from document data.
+  if(pins.check)try{
+    const assets=await caches.open(assetCache),key=cacheAddress(integrity);
+    if(await assets.match(key+'?offline'))await assets.put(key+'?documents',new Response(data));
+  }catch{} // The primary write already succeeded.
+  documents=Promise.resolve(pins);
   return clients;
 }
 async function documentRelease(id){
   if(!id)return version;
-  documents??=readState(version).then(state=>state.clients).catch(error=>{documents=null;throw error;});
-  return (await documents)[id] || version;
+  documents??=readState(version).catch(error=>{documents=null;throw error;});
+  const {clients}=await documents;
+  return Object.hasOwn(clients,id)?clients[id]:version;
 }
 async function activeRelease(worker){
   if(!worker)return null;
@@ -129,7 +170,7 @@ const jsType=/^(?:text|application)\/javascript$/i, cssType=/^text\/css$/i, page
 // response must leave the old entry intact and fall through to retrieval.
 async function updateSource(cache,available,id,size,type){
   const key=cacheAddress(id);
-  if(!available.has(key))return;
+  if(available && !available.has(key))return;
   const source=await cache.match(key);
   if(source?.status!==200 || source.redirected || source.headers.has('content-range') ||
     (source.url && new URL(source.url).origin!==self.location.origin))return;
@@ -146,14 +187,14 @@ async function updateSource(cache,available,id,size,type){
 
 // Edits use byte offsets in the verified original. Never put a reconstructed
 // response into the content store before checking the complete target.
-async function reuseEdits(cache,available,path,file,change){
+async function reuseEdits(cache,file,change,source){
   try{
-    if(!/\.(?:m?js|css)$/.test(path) || file.chunk || !Number.isSafeInteger(file.bytes) ||
+    if(!Number.isSafeInteger(file.bytes) ||
       file.bytes<12288 || file.bytes>2097152 || !Number.isSafeInteger(change.bytes) ||
       change.bytes<1 || change.bytes>2097152 || !Array.isArray(change.edits) || !change.edits.length ||
       change.edits.length>96 || !/^sha256-[A-Za-z0-9+/]{43}=$/.test(change.from))return false;
-    const base=await updateSource(cache,available,change.from,change.bytes,path.endsWith('.css')?cssType:jsType);
-    if(!base)return false;
+    const base=await source(change.from,change.bytes);
+    if(!base || base.bytes.length!==change.bytes)return false;
     const data=base.bytes,target=new Uint8Array(file.bytes);
     let input=0,output=0;
     for(const edit of change.edits){
@@ -175,18 +216,50 @@ async function reuseEdits(cache,available,path,file,change){
     return true;
   }catch{return false;}
 }
+// Only an open, pinned document can request repair of the immediate verified
+// predecessor. Reuse its healthy entry or restore the exact previous bytes.
+// Do not create a completion marker or alter the list of current assets.
+async function retainedManifest(release,id){
+  const pins=await documents;
+  if(pins?.repair!==true || pins.previous!==release)return;
+  const cache=await caches.open(assetCache);
+  const {bytes,edits,undo,target}=manifestChange;
+  const stored=await updateSource(cache,null,id,bytes);
+  if(stored)return new Response(stored.bytes);
+  if(typeof undo!=='string' || undo.length>8192 || !Array.isArray(edits) || edits.length>96)return;
+  const removed=atob(undo);
+  if(btoa(removed)!==undo)return;
+  let delta=0,offset=0;
+  const reverse=[];
+  for(const [start,drop,value] of edits){
+    const insert=atob(value);
+    if(!Number.isSafeInteger(start) || !Number.isSafeInteger(drop) || drop<0 ||
+      offset+drop>removed.length || btoa(insert)!==value)return;
+    reverse.push([start+delta,insert.length,btoa(removed.slice(offset,offset+drop))]);
+    delta+=insert.length-drop;offset+=drop;
+  }
+  if(offset!==removed.length || target-delta!==bytes)return;
+  await reuseEdits(cache,{bytes,integrity:id},{bytes:target,from:integrity,edits:reverse},async()=>{
+    const current=new TextEncoder().encode(JSON.stringify(await currentManifest())+'\n');
+    if(await digestBytes(current)===integrity)return {bytes:current,headers:{'content-type':'application/json'}};
+  });
+  // Read back through normal verification even after a successful put.
+}
 // A release can change only the generated addresses in the two title pages.
 // Replay the stamps using verified cached inputs, never fetching an old release.
 // Any document or module list change falls through to normal verified retrieval.
 const titles=['/plate/index.html','/index.html'];
-async function restampTitles(cache,available,current){
-  const active=new URL(self.registration.active.scriptURL);
-  const release=active.searchParams.get('release');
-  if(active.origin!==self.location.origin || active.pathname!=='/map-stream-worker.js' ||
-    !/^[0-9a-f]{64}$/.test(release) || release===version)return;
+function predecessor(){
+  const url=self.registration.active?.scriptURL;
+  if(!url)return;
+  const active=new URL(url),release=active.searchParams.get('release');
+  if(active.origin===self.location.origin && active.pathname==='/map-stream-worker.js' &&
+    /^[0-9a-f]{64}$/.test(release) && release!==version)return digestOf(release);
+}
+async function restampTitles(cache,available,current,previous){
   const decoder=new TextDecoder('utf-8',{fatal:true}),encoder=new TextEncoder();
   const hex=id=>Array.from(atob(id.slice(7)),c=>c.charCodeAt(0).toString(16).padStart(2,'0')).join('');
-  const manifest=await updateSource(cache,available,digestOf(release));
+  const manifest=await previous();
   if(!manifest)return;
   const prior=JSON.parse(decoder.decode(manifest.bytes)).files,files={...current.files};
   if(titles.some(path=>prior[path]?.bytes!==files[path].bytes))return;
@@ -225,17 +298,30 @@ function prepareOffline(replacement=false) {
     const cache=await caches.open(assetCache), manifest=cacheAddress(integrity), marker=manifest+'?offline';
     const complete=await cache.match(marker);
     if(complete && !replacement)return;
-    const current=await currentManifest(),{startup,files}=current;
     // Existing assets are content-addressed. One inventory avoids opening
     // a response for every unchanged file just to discard the body.
     const inventory=async()=>new Set((await cache.keys()).map(key=>key.url));
     const available=await inventory().catch(()=>new Set());
+    // During replacement, read the matching active manifest once for both
+    // optional edits. Never request an old version. The usual verifier still
+    // checks the completed manifest and recovers a cache miss over the network.
+    let prior;
+    const active=replacement && predecessor();
+    const previous=()=>active && (prior??=updateSource(cache,available,active).catch(()=>null));
+    if(replacement && manifestChange && !available.has(manifest)){
+      await reuseEdits(cache,{bytes:manifestChange.target,integrity},manifestChange,async id=>{
+        if(id!==active)return;
+        const base=await previous();
+        if(base)return {bytes:base.bytes,headers:{'content-type':'application/json'}};
+      });
+    }
+    const current=await currentManifest(),{startup,files}=current;
     const required=startup.map(url=>cacheAddress(files[url].integrity));
     const queue=startup.filter((_,i)=>!available.has(required[i]));
     // A previously completed replacement may have lost a file to eviction.
     if(complete && !queue.length && available.has(manifest))return;
     const pages=replacement && titles.every(path=>queue.includes(path))
-      ?restampTitles(cache,available,current).catch(()=>null):null;
+      ?restampTitles(cache,available,current,previous).catch(()=>null):null;
     const delivered=openingReads=replacement?null:new WeakSet();
     await Promise.all(Array.from({length:4},async()=>{
       while(queue.length){
@@ -245,7 +331,8 @@ function prepareOffline(replacement=false) {
           if(page)try{await cache.put(cacheAddress(file.integrity),page);continue;}catch{}
         }
         const edit=replacement && current.updates?.[url];
-        if(edit && await reuseEdits(cache,available,url,file,edit))continue;
+        if(edit && !file.chunk && /\.(?:m?js|css)$/.test(url) &&
+          await reuseEdits(cache,file,edit,(id,size)=>updateSource(cache,available,id,size,url.endsWith('.css')?cssType:jsType)))continue;
         if(!replacement && await retainTitleAsset(cache,url,file))continue;
         // Play can finish a module after the initial inventory. An in-memory
         // response alone is not durable proof, so check the named store.
@@ -283,8 +370,8 @@ self.addEventListener('install',event=>{
     await prepareOffline(true);
     const previous=await activeRelease(self.registration.active);
     if(previous){
-      await pinDocuments(previous);
-      await self.skipWaiting();
+      const repair=manifestChange!==null && predecessor()===manifestChange.from;
+      if(await pinDocuments(previous,repair))await self.skipWaiting();
     }
   })());
 });
@@ -296,8 +383,9 @@ self.addEventListener('activate',event=>{
       const state=await readState(version);
       // A replacement already pinned open documents. Missing durable proof
       // must not turn the same activation into a first-install cleanup.
-      if(!state.previous && documents && Object.keys(await documents).length)return;
-      const clients=state.previous ? await pinDocuments(state.previous) : state.clients;
+      if(!state.previous && ((documents && Object.keys((await documents).clients).length) ||
+        (await self.clients.matchAll({type:'window',includeUncontrolled:true})).length))return;
+      const clients=state.previous ? await pinDocuments(state.previous,state.repair,state) : state.clients;
       const releases=[...new Set([version,...Object.values(clients)])];
       const [current,...retained]=await Promise.all(releases.map(async release=>({
         files:(await currentManifest(release)).files,integrity:digestOf(release)

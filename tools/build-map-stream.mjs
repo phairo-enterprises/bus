@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {releaseEdits} from './release-edits.mjs';
+import {releaseInputs,manifestEdit} from './release-edits.mjs';
 import {readFile,readdir,writeFile,mkdir,stat} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
@@ -347,7 +347,16 @@ const workerFile='/map-stream-worker.js';
 const workerSource=await readFile(filename(workerFile),'utf8');
 const entryImport=/^(import \{[\w, ]+\} from ')\.\/plate\/(?:worker\/)?map-storage\.js\?asset=[\w-]{43}';/;
 checkWorkerImports(workerFile,workerSource,entryImport);
+// Only the generated JSON literal joins the existing stamp placeholders.
+// Keep all executable logic inside the digest. A second or non-JSON field
+// cannot be excluded from worker identity.
+const patchLine=/^const manifestChange=(.+);$/gm;
+const literals=Array.from(workerSource.matchAll(patchLine));
+if(literals.length!==1 || literals[0][1].length>8192)throw Error('Expected one bounded manifest change');
+const saved=JSON.parse(literals[0][1]);
+if(JSON.stringify(saved)!==literals[0][1])throw Error('Expected canonical manifest data');
 const workerTemplate=workerSource
+  .replace(patchLine,'const manifestChange=null;')
   .replace(/const version="[0-9a-f]{64}";/,'const version="__RELEASE__";')
   .replace(entryImport,"$1."+workerStorage+"?asset=__STORAGE__';");
 if(!entryImport.test(workerSource) || !workerTemplate.includes('__RELEASE__'))
@@ -360,7 +369,7 @@ for(const [url,content] of workerOutputs)await output(url,content);
 // bytes cannot prove an exact optional edit, including every initial install.
 const reuseOption=process.argv.indexOf('--reuse-from');
 if(reuseOption>=0 && !process.argv[reuseOption+1])throw Error('Expected a prior release directory');
-const updates=await releaseEdits(root,files,startup,reuseOption<0?undefined:process.argv[reuseOption+1]);
+const {updates,priorBytes}=await releaseInputs(root,files,startup,reuseOption<0?undefined:process.argv[reuseOption+1]);
 function serializeManifest(){
   return JSON.stringify({worker:'sha256-'+digest(workerTemplate),files:Object.fromEntries(Object.entries(files).sort(([a],[b])=>a<b?-1:a>b?1:0)),
     startup:[...startup].sort(),updates})+'\n';
@@ -374,4 +383,7 @@ await output('/map-stream-manifest.json',manifest);
 await output('/map-stream-version.js','// Generated from the verified static map and shell assets.\n'+
   'export const version='+JSON.stringify(hex(manifest))+';\nexport const integrity='+JSON.stringify('sha256-'+digest(manifest))+';\n'+
   'export const titleBuild='+JSON.stringify(titleBuild)+';\n');
-await output(workerFile,workerTemplate.replace('__RELEASE__',hex(manifest)).replace('__STORAGE__',storageHash));
+const sameRelease=workerSource.includes('const version="'+hex(manifest)+'";');
+const change=manifestEdit(priorBytes,Buffer.from(manifest),sameRelease?saved:null);
+await output(workerFile,workerTemplate.replace('__RELEASE__',hex(manifest)).replace('__STORAGE__',storageHash)
+  .replace(patchLine,'const manifestChange='+JSON.stringify(change)+';'));

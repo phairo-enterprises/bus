@@ -184,7 +184,7 @@ export async function removeObsolete(files,manifestIntegrity,retained=[]) {
   const wanted=new Set();
   for(const {files:assets,integrity} of [{files,integrity:manifestIntegrity},...retained]){
     const manifest=cacheAddress(integrity);
-    wanted.add(manifest);wanted.add(manifest+'?offline');
+    wanted.add(manifest);wanted.add(manifest+'?offline');wanted.add(manifest+'?documents');
     for(const file of Object.values(assets))wanted.add(cacheAddress(file.integrity));
   }
   for(const name of [assetCache,chunkCache]){
