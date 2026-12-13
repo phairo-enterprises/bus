@@ -1,11 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createPlateGame} from '../plate/plate-runtime.js';
-import {createCarVisit,createDrivingAvatars,createCarDirector,cockpitSeatHeight,drivingLens,besideCar,followDrivingTarget} from '../plate/driving-avatars.js';
+import {forEachDrivingBody,createCarVisit,createDrivingAvatars,createCarDirector,cockpitSeatHeight,drivingLens,besideCar,followDrivingTarget} from '../plate/driving-avatars.js';
 import {createCanvasEyeOcclusion} from '../plate/canvas-eye-occlusion.js';
 import {clearCameraSight,cinematicFov} from '../plate/cinematic-camera.js';
 import {sharedJungleWorld} from '../plate/shared-jungle-world.js';
-import {createMeasuredCar,placeMeasuredCar,measuredCarSurvey} from '../plate/measured-car.js';
 import {createVisionVolume} from '../plate/vision-volume.js';
 import {createRequire} from 'node:module';
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
@@ -207,7 +206,7 @@ test('explicit approach and ride on native terrain preserve the seat, then retur
   const next=input(501,1400,240,90);next.sample.yawMrad=1280;
   assert.ok(game.acceptVehicleInput(next));
   const pose=d.pose;
-  assert.equal(pose.vehicle.heading,-1.28);
+  assert.ok(Math.abs(Math.atan2(pose.lookX,-pose.lookZ)-1.28)<.001);
   game.press('right');game.step(15);game.clearInput();
   assert.equal(d.pose,pose);
   assert.deepEqual(positions(game.getState().actor),positions(parked));
@@ -266,25 +265,31 @@ test('a car visit never moves a remote seat or an unrelated avatar',t=>{
   assert.equal(d.camera,null);
 });
 
-test('the measured cockpit has no animated propeller or independent pilot',()=>{
-  const body=createMeasuredCar(T,x=>x),yaw=-Math.PI/2;
-  const pose={x:40,y:12,z:-90,vehicle:{heading:yaw}};
-  placeMeasuredCar(body,pose);
-  const forward=new T.Vector3(0,0,-1).transformDirection(body.matrixWorld);
-  assert.ok(Math.abs(forward.x-1)<1e-9);
-  assert.deepEqual(body.position.toArray(),[40,-12,-90]);
-  const matrix=body.children.map(child=>child.matrixWorld.toArray());
-  placeMeasuredCar(body,pose);
-  assert.deepEqual(body.children.map(child=>child.matrixWorld.toArray()),matrix);
-  assert.ok(body.children.every(part=>part.isMesh));
-  const first=measuredCarSurvey(T,body,1);
-  assert.equal(first.object,body);
-  assert.ok(first.bounds.containsPoint(body.position));
-  assert.equal(first.sphere,undefined);
-  assert.equal(first.ball,undefined);
-  placeMeasuredCar(body,{...pose,x:pose.x+80});
-  const next=measuredCarSurvey(T,body,2);
-  assert.ok(Math.abs(next.center.x-first.center.x-80)<1e-6);
-  assert.equal(next.surveyPass,2);
-  assert.equal(first.key,next.key);
+test('the measured car uses a single World sphere, with no duplicate resident or separate vehicle mesh',()=>{
+  const actor={x:0,y:0,z:0,lookX:0,lookZ:-1024};
+  const state={mapId:'backup-strats',map:{},mode:'play',actor};
+  const d=createDrivingAvatars();
+  const rendered=(firstPerson=false)=>{
+    const bodies=[];
+    forEachDrivingBody(d.view(state),firstPerson,pose=>bodies.push(pose));
+    return bodies;
+  };
+  assert.deepEqual(rendered(),[]);
+  for(const details of [false,true]){
+    d.configure({details});
+    assert.ok(d.accept({...input(details?251:1),preview:{lanes:[]}},actor));
+    const car=d.pose;
+    assert.equal(car.vehicle,undefined);
+    assert.equal(d.view(state).actor,actor);
+    assert.deepEqual(rendered(),[car]);
+    assert.deepEqual(rendered(true),[car]);
+    assert.ok(d.setMounted(true));
+    assert.deepEqual(rendered(),[car]);
+    assert.deepEqual(rendered(true),[]);
+    assert.ok(d.setMounted(false));
+    d.markStale();
+    assert.deepEqual(rendered(),[car]);
+  }
+  d.configure({car:false});
+  assert.deepEqual(rendered(),[]);
 });

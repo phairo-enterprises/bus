@@ -59,7 +59,6 @@ export function createDrivingAvatars(settings) {
     const z=anchor.z-displacement(sample.xMm-anchor.forward),yaw=sample.yawMrad/1000;
     if(![x,y,z].every(Number.isSafeInteger))return false;
     car={id:'local-comma-car',kind:'vehicle',name:'Comma · Local origin',x:x/PLATE_SCALE,y:y/PLATE_SCALE,z:z/PLATE_SCALE,
-      vehicle:{form:'comma',heading:-yaw},
       lookX:Math.round(Math.sin(yaw)*BASIS_SCALE),lookZ:-Math.round(Math.cos(yaw)*BASIS_SCALE),
       facing:Math.sin(yaw)<0?-1:1,grounded:true};
     route={trip,segment,time:sample.tMs};
@@ -91,6 +90,13 @@ export function createDrivingAvatars(settings) {
     get reading(){return telemetry;},get revision(){return revision;},
     // A previous view selection never boards or moves the player on reload.
     preferences:()=>({car:enabled,details})};
+}
+
+// The regular player pass already draws the resident. The local car uses
+// the existing peer sphere, hidden only from inside the occupied seat.
+export function forEachDrivingBody(state,firstPerson,draw) {
+  const bodies=state.drivingBodies;
+  if(bodies?.car && !(firstPerson && bodies.mounted))draw(bodies.car);
 }
 
 // The lens can follow a subject without borrowing the subject's eyes.
@@ -127,7 +133,7 @@ export function followDrivingTarget(lens,camera,center,actor){
 }
 
 const interactionReach=69,interactionHeight=58;
-// Use the existing cabinet interaction reach and open-cockpit seating height.
+// Use the existing cabinet interaction reach and seating height.
 // The simulation body stays parked during an observation ride, so a recording,
 // network snapshot or autosave never acquires measured car coordinates.
 export function createCarVisit(game,local){
@@ -184,7 +190,7 @@ export function besideCar(map,car){
   if(!norm)return null;
   const rightX=-car.lookZ/norm,rightZ=car.lookX/norm;
   // Keep the original 48-unit separation on either side. The cabinet
-  // approach provides a third candidate behind the open cockpit.
+  // approach provides a third candidate behind the car.
   const rear=stationApproach({...car,normalX:-car.lookX/norm,normalZ:-car.lookZ/norm});
   const points=[[car.x+48*rightX,car.z+48*rightZ],[car.x-48*rightX,car.z-48*rightZ],[rear.x,rear.z]];
   for(const [px,pz] of points){
