@@ -38,7 +38,7 @@ test('one translucent sheet follows only the original two top faces of each regi
     const {points,ink}=terrain.footprints.get(id);
     for(const [j,corners] of [[3,7,6],[3,6,2]].entries()){
       const xyz=corners.flatMap(k=>[points[k][0],-points[k][1],points[k][2]]);
-      // R9 also registers the vertical tower, shaft and shelf panels.
+      // The survey also registers the vertical tower, shaft and shelf panels.
       // A vertical face has no upward walking area in the world frame.
       const [a,b,c]=[0,3,6].map(k=>new T.Vector3().fromArray(xyz,k));
       const normal=b.sub(a).cross(c.sub(a));
@@ -50,12 +50,13 @@ test('one translucent sheet follows only the original two top faces of each regi
       tops.set(xyz.join(),{vertexColors,id});
     }
   }
-  assert.equal(Object.keys(survey.sites).length,310);
-  assert.equal(expected.size,335);
+  assert.equal(Object.keys(survey.sites).length,325);
+  assert.equal(expected.size,348);
+  assert.equal([...expected].filter(id=>id.startsWith('s9-cup-')).length,13);
   for(const [id] of [...Object.values(survey.sites),...Object.values(survey.anchors)])
     assert.ok(terrain.footprints.has(id),id);
   assert.equal(vertical.size,25);
-  assert.equal(tops.size,620);
+  assert.equal(tops.size,646);
   assert.equal(position.count,(expected.size-vertical.size)*6);
   assert.equal(position.count,color.count);
   for(let i=0;i<position.array.length;i+=9){
@@ -98,7 +99,7 @@ test('the live sheet precedes the permanent marks without changing contacts or a
     assert.deepEqual(source.array,live.children[i].geometry.attributes.position.array);
     count+=source.count/3;
   }
-  assert.equal(count,48276);
+  assert.equal(count,48432);
   assert.equal(course.space.plates,plates);
   assert.equal(course.space.roundSolids,roundSolids);
   assert.deepEqual([plates.length,roundSolids.length],before);

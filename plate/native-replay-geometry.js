@@ -8,10 +8,27 @@ import {triangleCollider} from './editor-face-contact.js';
 // This window fits within the runtime's 960-unit resident terrain apron.
 const center=fixed=>Math.round(fixed/(256*PLATE_SCALE))*256;
 const material=m=>m && {traction:m.traction,turnTicks:m.turnTicks};
-function chamber({minX,maxX,minZ,maxZ,bottom}){return {minX,maxX,minZ,maxZ,bottom};}
+function limits({minX,maxX,minZ,maxZ,bottom}){return {minX,maxX,minZ,maxZ,bottom};}
+function chamber(c){
+  const region=limits(c);
+  if(c.extensions)region.extensions=c.extensions.map(p=>p.corners
+    ? {...limits(p),corners:p.corners.map(pair=>pair.slice())}:limits(p));
+  return region;
+}
+function sameLimits(a,b){
+  return a.minX===b.minX && a.maxX===b.maxX && a.minZ===b.minZ &&
+    a.maxZ===b.maxZ && a.bottom===b.bottom;
+}
 function sameChamber(a,b){
-  return a && b ? a.minX===b.minX && a.maxX===b.maxX && a.minZ===b.minZ &&
-    a.maxZ===b.maxZ && a.bottom===b.bottom : a===b;
+  if(!a||!b)return a===b;
+  if(!sameLimits(a,b))return false;
+  if(a.extensions===b.extensions)return true;
+  if(!a.extensions||!b.extensions||a.extensions.length!==b.extensions.length)return false;
+  for(let i=0;i<a.extensions.length;i++){
+    const p=a.extensions[i],q=b.extensions[i];
+    if(!sameLimits(p,q)||!sameRows(p.corners,q.corners))return false;
+  }
+  return true;
 }
 function fluidRecord(f){
   return f && {...material(f),bottom:f.bottom,acceleration:f.acceleration,
@@ -203,11 +220,39 @@ export function captureNativeWindow(map,maxX,body,prior){
 }
 
 const finite=n=>Number.isFinite(n) && Math.abs(n)<1e8;
+function validRegion(p,bottom){
+  return p && Object.values(limits(p)).every(v=>finite(v)&&Number.isSafeInteger(v)) &&
+    p.minX<p.maxX && p.minZ<p.maxZ && p.bottom>bottom;
+}
+function validRidge(p){
+  const a=p.corners;
+  if(!Array.isArray(a)||a.length!==4)return false;
+  for(const point of a){
+    if(!Array.isArray(point)||point.length!==2||!Number.isSafeInteger(point[0])||
+        !Number.isSafeInteger(point[1]))return false;
+  }
+  const x=a.map(q=>q[0]),z=a.map(q=>q[1]);
+  if(p.minX!==Math.min(...x)||p.maxX!==Math.max(...x)||
+     p.minZ!==Math.min(...z)||p.maxZ!==Math.max(...z))return false;
+  if(!Number.isSafeInteger(2*(p.maxX-p.minX)*(p.maxZ-p.minZ)*PLATE_SCALE))return false;
+  let winding=0;
+  for(let i=0;i<4;i++){
+    const [u,v]=a[i],[r,s]=a[(i+1)%4],[m,n]=a[(i+2)%4];
+    const sign=Math.sign((r-u)*(n-v)-(s-v)*(m-u));
+    if(!sign || (winding && winding!==sign))return false;
+    winding=sign;
+  }
+  return true;
+}
 function validChamber(f,revision){
   if(f?.chamber===undefined)return true;
   const c=f.chamber;
-  return revision>=9 && c && Object.values(chamber(c)).every(v=>finite(v)&&Number.isSafeInteger(v)) &&
-    c.minX<c.maxX && c.minZ<c.maxZ && c.bottom>f.bottom;
+  if(!(revision>=9) || !validRegion(c,f.bottom))return false;
+  if(revision===9)return c.extensions===undefined;
+  const parts=c.extensions;
+  return Array.isArray(parts)&&parts.length===2 &&
+    validRegion(parts[0],f.bottom)&&parts[0].corners===undefined &&
+    validRegion(parts[1],f.bottom)&&validRidge(parts[1]);
 }
 const vector=(a,n)=>Array.isArray(a) && a.length===n && a.every(finite);
 const validMaterial=m=>m==null || ((m.traction===undefined || finite(m.traction)) && (m.turnTicks===undefined || finite(m.turnTicks)));
