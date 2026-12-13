@@ -3399,7 +3399,7 @@ function ticketStatus(state){
   if(world.jungle?.peaksResult)return ticketLine(world.jungle.peaksResult);
   return state.ratRaceActive && !state.race && ticket?ticketLine(ticket):'';
 }
-function updateRaceLine(state,hub,status='') {
+function updateRaceLine(state,hub,status='',timedPeaks=false) {
   let line=status;
   if(!line && hub && spiralPortals.active){
     const run=spiralPortals.active;
@@ -3408,7 +3408,7 @@ function updateRaceLine(state,hub,status='') {
   } else if (!line && state.race && !hub) {
     const race = state.race;
     const lines = [raceTime(race.elapsedTicks)];
-    if(world.jungle?.peaksStart!=null && !race.ranked)lines.push('Unranked');
+    if(timedPeaks && !race.ranked)lines.push('Unranked');
     if (race.bestTicks) lines.push('Best ' + raceTime(race.bestTicks));
     if (race.gateCount) lines.push('Gates ' + race.gateIndex + '/' + race.gateCount);
     if (race.coins) lines.push('Coins ' + race.coins);
@@ -3434,7 +3434,7 @@ function updateHud(state) {
   drawTurnControls(turn,state);
   if (currentDialog==='link-plates') refreshLinkOptions?.();
   const hub = state.mapId === hubId, demo = state.mode === 'demo', title = demo && hub && !world.watching;
-  updateRaceLine(state,hub && !state.ratRaceActive,ticketStatus(state));
+  updateRaceLine(state,hub && !state.ratRaceActive,ticketStatus(state),world.jungle?.peaksStart!=null);
   // Rebuild controls on a visible state transition. Physics can tick 120 times a second.
   if (state.warpSequence !== lastWarpSequence) {
     lastWarpSequence = state.warpSequence;
