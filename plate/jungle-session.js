@@ -300,6 +300,7 @@ export function localJungleSession(game,available,notify,onResult,house,sceneTic
   }
   return {step,request,hold,finish,finishPeaks,read,active,actors,prepare,openDevice,persist,resume,resumePlayer,
     get pendingResume(){return Boolean(held);},
+    get fieldReady(){return Boolean(runs);},
     get blocked(){return blocked;},
     // A confirmed World write is a recovery point for a previously refused
     // race record. Never infer a result from an imported or older scene.
