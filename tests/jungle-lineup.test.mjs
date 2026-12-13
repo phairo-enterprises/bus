@@ -7,9 +7,9 @@ import {standingOn} from '../plate/survey-support.js';
 
 test('only verified grids accept older checkpoints and never a later course',()=>{
   const key=n=>'rat-001/super-s9-r'+n+'-1';
-  for(const surveyRevision of [8,9,10,11]){
+  for(const surveyRevision of [8,9,10,11,12]){
     const course={surveyRevision,raceRecordId:key(surveyRevision)};
-    for(const n of [6,7,8,9,10,11,12]){
+    for(const n of [6,7,8,9,10,11,12,13]){
       assert.equal(acceptsJungleCheckpoint(course,key(n)),n>=8 && n<=surveyRevision);
     }
     for(const wrong of ['rat-002',key(8)+'0','rat-001/super-s9-r8-2',null]){
@@ -17,7 +17,7 @@ test('only verified grids accept older checkpoints and never a later course',()=
     }
   }
   assert.equal(acceptsJungleCheckpoint({surveyRevision:10,raceRecordId:key(11)},key(10)),false);
-  assert.equal(acceptsJungleCheckpoint({surveyRevision:12,raceRecordId:key(12)},key(11)),false);
+  assert.equal(acceptsJungleCheckpoint({surveyRevision:13,raceRecordId:key(13)},key(12)),false);
 });
 
 function stage(t){

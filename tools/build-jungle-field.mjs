@@ -1,4 +1,4 @@
-// Reconstruct the local R10 field from measured starts and accepted inputs.
+// Reconstruct the local field from measured starts and accepted inputs.
 // Pass --peaks to rebuild the second field. Run from the repository root. The output contains no human records.
 import {readFile,writeFile} from 'node:fs/promises';
 import {gzipSync,gunzipSync} from 'node:zlib';
@@ -15,7 +15,7 @@ import {crossSection} from '../plate/survey-support.js';
 
 const map=sharedJungleWorld(createCourtyardMap(null,true));
 const course=map.sharedJungle,seats=course.lineup.seats;
-assert.equal(course.raceRecordId,'rat-001/super-s9-r11-1');
+assert.equal(course.raceRecordId,'rat-001/super-s9-r12-1');
 assert.equal(seats.length,100);
 const runner=compileMovement(MOVEMENT_COMPONENTS.runner);
 const max=map.space.width*scale;
