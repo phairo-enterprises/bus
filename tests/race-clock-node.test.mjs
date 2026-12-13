@@ -44,6 +44,17 @@ for(const hidden of [true,false])test('the '+(hidden?'hidden':'visible')+' race 
   assert.equal(c.output.firstChild,null);
 });
 
+test('an unranked Peaks handoff shows the running clock without changing other races',()=>{
+  const c=clock(true),state={race:{elapsedTicks:360,ranked:false,bestTicks:240}};
+  c.update(state,false,'',true);
+  const node=c.output.firstChild;
+  assert.equal(c.output.textContent,'0:03.00   ·   Unranked   ·   Best 0:02.00');
+  state.race.elapsedTicks+=120;
+  c.update(state,false,'',false);
+  assert.equal(c.output.textContent,'0:04.00   ·   Best 0:02.00');
+  assert.equal(c.output.firstChild,node);
+});
+
 test('the spiral and glob practice keep the same line through changes and clear on exit',()=>{
   const c=clock(true);
   c.env.spiralPortals.active={from:{level:1},to:{level:5},started:null};

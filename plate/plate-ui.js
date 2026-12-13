@@ -492,7 +492,8 @@ const game = createPlateGame(canvas, {
       }).catch(error=>toast('Runner profile · '+error.message));
     }
     const best = result.bestTicks ? ' / Best ' + raceTime(result.bestTicks) : '';
-    toast((knownMaps.get(mapId)?.name || 'Course') + ' / ' + raceTime(result.ticks) + best);
+    const place=result.place?' · Place '+result.place+(result.place===1?' · Level Three':''):'';
+    toast((knownMaps.get(mapId)?.name || 'Course') + ' / ' + raceTime(result.ticks) + place + best);
   },
   onSecret() {
     preferences.unlocked = true;
@@ -1673,6 +1674,8 @@ function ticketLine(ticket){
     return place+' · Go in '+world.jungle.countdown+' s';
   }
   if(ticket.phase==='forfeit')return 'False start · Entry void · Ticket forfeited';
+  if(ticket.kind==='advance' && ticket.phase==='finished')
+    return 'Peaks · Place '+ticket.place+(ticket.place===1?' · Level Three':'');
   if(ticket.phase==='finished')return 'Place '+ticket.place+' · '+(ticket.coins+ticket.extra)+' Globs'+
     (ticket.full && ticket.place===1?' · Level Two pass':'');
   return ticket.phase==='racing'?'Level One · Racing':'';
@@ -1680,9 +1683,10 @@ function ticketLine(ticket){
 function buildJungleTickets(present){
   const jungle=world.jungle;
   if(!canBookJungle(game.getState()))return;
-  const {globs,banked,claims,ticket,holder,winner}=jungle.status;
+  const {globs,banked,claims,ticket,holder,winner,peaks}=jungle.status;
   const notes=[globs+(globs===1?' Glob':' Globs')+' · Banked '+banked+' · Level Two passes '+claims];
   if(holder)notes.push('Jungle Skybox · '+holder+(winner?' · Winner '+winner:''));
+  if(peaks)notes.push('Peaks · Winner '+peaks.winner);
   const current=ticketLine(ticket);
   if(current && !jungle.pendingResume)notes.push(current);
   const choices=[];
@@ -3392,9 +3396,10 @@ function ticketStatus(state){
   }
   if(countdown)return countdown;
   if(world.jungle?.watching)return 'Level Two · Spectator';
+  if(world.jungle?.peaksResult)return ticketLine(world.jungle.peaksResult);
   return state.ratRaceActive && !state.race && ticket?ticketLine(ticket):'';
 }
-function updateRaceLine(state,hub,status='') {
+function updateRaceLine(state,hub,status='',timedPeaks=false) {
   let line=status;
   if(!line && hub && spiralPortals.active){
     const run=spiralPortals.active;
@@ -3403,6 +3408,7 @@ function updateRaceLine(state,hub,status='') {
   } else if (!line && state.race && !hub) {
     const race = state.race;
     const lines = [raceTime(race.elapsedTicks)];
+    if(timedPeaks && !race.ranked)lines.push('Unranked');
     if (race.bestTicks) lines.push('Best ' + raceTime(race.bestTicks));
     if (race.gateCount) lines.push('Gates ' + race.gateIndex + '/' + race.gateCount);
     if (race.coins) lines.push('Coins ' + race.coins);
@@ -3428,7 +3434,7 @@ function updateHud(state) {
   drawTurnControls(turn,state);
   if (currentDialog==='link-plates') refreshLinkOptions?.();
   const hub = state.mapId === hubId, demo = state.mode === 'demo', title = demo && hub && !world.watching;
-  updateRaceLine(state,hub && !state.ratRaceActive,ticketStatus(state));
+  updateRaceLine(state,hub && !state.ratRaceActive,ticketStatus(state),world.jungle?.peaksStart!=null);
   // Rebuild controls on a visible state transition. Physics can tick 120 times a second.
   if (state.warpSequence !== lastWarpSequence) {
     lastWarpSequence = state.warpSequence;

@@ -590,7 +590,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
   const localPlateMode=()=>['idle','local','error'].includes(seat.state().mode);
   const jungle=localJungleSession(game,()=>localPlateMode() && !seat.state().holdScene &&
     !localRoom && !demo.active && !activePlate && !waitRooms.state().currentRoom,
-    notify,result=>practice.registerJungle(result,sceneTick()),practice.snapshotApp);
+    notify,(result,tick=sceneTick())=>practice.registerJungle(result,tick),practice.snapshotApp,sceneTick);
   if(jungle)game.setLocalJungle(jungle);
   if(sandbox?.setAttractRecorder)sandbox.setAttractRecorder(demo);
   else {
@@ -1345,7 +1345,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     // Attach local replay bodies only after the confirmed population has
     // been counted. Displaying a recorded runner never fills a human seat.
     function withField(scene){
-      if(!jungle || !local.ratRaceActive || live())return scene;
+      if(!jungle || (!local.ratRaceActive && jungle.peaksStart==null) || live())return scene;
       const balls=jungle.actors(local);
       return balls.length?{...scene,peers:[...(scene.peers??[]),...balls]}:scene;
     }
