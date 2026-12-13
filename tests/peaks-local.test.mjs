@@ -105,6 +105,46 @@ test('a Demo handoff can reach the finish but cannot settle a paid ticket or rec
   assert.equal(game.mapId,'rat-002');
 });
 
+test('a failed Level Three load retries from the paid finish without replaying the result',async t=>{
+  const next=RAT_MAPS.find(m=>m.id==='rat-003');
+  const maps=RAT_MAPS.map(m=>m===next?{id:m.id,name:m.name,campaign:m.campaign,chunk:6}:m);
+  let now=10000,attempts=0,request=Promise.withResolvers();
+  t.mock.method(Date,'now',()=>now);
+  const {game,j,enter,exits,world,files}=fixture(t,null,{maps,canPrefetchCourse:()=>false,
+    loadMap(target){assert.equal(target.id,next.id);attempts++;return request.promise;}});
+  await enter();
+  drive(game,quick);
+  assert.equal(game.mapId,'rat-002');
+  assert.ok(game.getState().courseLoading);
+  assert.equal(attempts,1);
+  const paid=files.get(jungleKey);
+  const finish=structuredClone(j.ticket);
+  assert.equal(finish.ticks,452);
+  assert.equal(finish.place,1);
+  assert.equal(exits.length,1);
+  request.reject(Error('unavailable'));
+  await new Promise(setImmediate);
+  assert.equal(game.getState().courseLoading,false);
+  assert.equal(game.getState().race,null);
+  request=Promise.withResolvers();
+  now+=2999;
+  game.step(5);
+  assert.equal(attempts,1);
+  now++;
+  game.step();
+  assert.equal(attempts,2);
+  assert.ok(game.getState().courseLoading);
+  request.resolve(next);
+  await new Promise(setImmediate);
+  assert.equal(game.mapId,next.id);
+  assert.equal(j.peaksStart,undefined);
+  assert.deepEqual(j.ticket,finish);
+  assert.equal(files.get(jungleKey),paid);
+  assert.equal(exits.length,1);
+  assert.ok(game.enterMap('backup-strats'));
+  assert.equal(world.capture({portable:false}).app.results.filter(r=>r.outcome==='Peaks · Place 1').length,1);
+});
+
 test('restarting after a fall preserves the signal and opponent positions',async t=>{
   const {game,j,peers,exits,enter}=fixture(t);
   await enter();
