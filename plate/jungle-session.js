@@ -48,9 +48,10 @@ export function localJungleSession(game,available,notify,onResult,house,sceneTic
       notify('The saved race could not be opened. The original file is unchanged.');
     }
   }
-  function persist(leaving=false){
+  function persist(leaving=false,booking=false){
     if(blocked)return false;
     if(!device || detached || (!held && !ticket))return true;
+    let scene;
     try{
       if(settlement){
         // A real finish has a single time and order. Publish the title and
@@ -65,7 +66,6 @@ export function localJungleSession(game,available,notify,onResult,house,sceneTic
         return true;
       }
       const file=schedule.snapshot();
-      let scene;
       const parked=held || (!active() && excursion);
       if(parked){
         // A visit to the house can change ownership before rejoining.
@@ -106,15 +106,18 @@ export function localJungleSession(game,available,notify,onResult,house,sceneTic
       lastWriteError='';
       return true;
     }catch(error){
+      // A returned booking write can have spent the Glob or pass. Hold the
+      // original checkpoint until the device confirms both stored records.
+      if(booking && scene && device.unconfirmedScene===scene)held=scene;
       const message=error.name==='QuotaExceededError'?'Race save needs more device space.':
-        'Race save could not be confirmed. The earlier file is preserved.';
+        'Race save could not be confirmed.';
       if(lastWriteError!==message)notify(message);
       lastWriteError=message;
       return false;
     }
   }
   function resumePlayer(matchingPlayer){
-    if(!held || schedule.ticket?.kind!=='race' || !active() || game.mapId!==hub.id || blocked)return false;
+    if(!held || device?.unconfirmedScene || schedule.ticket?.kind!=='race' || !active() || game.mapId!==hub.id || blocked)return false;
     const player=matchingPlayer?.(held);
     if(!player || !resumeScene(player.scene))return false;
     refreshPlayer=player.refresh;
@@ -122,7 +125,11 @@ export function localJungleSession(game,available,notify,onResult,house,sceneTic
   }
   function resume(matchingPlayer){
     if(!held || !active() || game.mapId!==hub.id || blocked)return false;
-    try{device.current();}catch{notify('The saved entry changed. Reopen the game.');return false;}
+    try{device.current();}
+    catch{
+      notify(device.unconfirmedScene?'Race save could not be confirmed.':'The saved entry changed. Reopen the game.');
+      return false;
+    }
     if(!persist())return false;
     return resumePlayer(matchingPlayer) || resumeScene(held);
   }
@@ -167,9 +174,12 @@ export function localJungleSession(game,available,notify,onResult,house,sceneTic
     ticket=schedule.request(kind);
     if(!ticket)return false;
     assemble();
-    if(!persist()){
-      schedule=createJungleSchedule(course,before);
-      ticket=schedule.ticket;
+    if(!persist(false,true)){
+      if(held)ticket=null;
+      else{
+        schedule=createJungleSchedule(course,before);
+        ticket=schedule.ticket;
+      }
       assemble();
       if(!state.ratRaceActive && kind==='race')game.setRatRaceActive(false);
       return false;

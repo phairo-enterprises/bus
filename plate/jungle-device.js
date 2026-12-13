@@ -43,46 +43,63 @@ export function jungleDevice(storage){
       throw Error('The saved race result does not match the device ticket.');
     saved=JSON.parse(receipt.after);
   }
-  function current(){
-    if(storage.getItem(jungleKey)!==prior || storage.getItem(peaksReceiptKey)!==pending)
-      throw Error('The local race changed in another window.');
+  let unconfirmed;
+  function matches(main,raw){
+    return storage.getItem(jungleKey)===main && storage.getItem(peaksReceiptKey)===raw;
   }
-  function store(key,text){
-    storage.setItem(key,text);
-    if(storage.getItem(key)!==text)throw Error('The local race could not be saved.');
+  function accept(next){
+    prior=next.main;
+    pending=next.raw;
+    receipt=next.result;
+    unconfirmed=null;
+  }
+  function current(){
+    if(unconfirmed){
+      if(matches(unconfirmed.main,unconfirmed.raw))return accept(unconfirmed);
+    }else if(matches(prior,pending))return;
+    throw Error('The local race changed in another window.');
+  }
+  function store(key,text,result=receipt,scene){
+    if(text===null)storage.removeItem(key);
+    else storage.setItem(key,text);
+    const next={main:key===jungleKey?text:prior,raw:key===peaksReceiptKey?text:pending,result,scene};
+    // Storage returned successfully. Retry only the read, including the
+    // companion key. A later attempt must confirm the exact same pair.
+    let ok;
+    try{ok=matches(next.main,next.raw);}
+    catch{
+      try{ok=matches(next.main,next.raw);}
+      catch(error){unconfirmed=next;throw error;}
+    }
+    if(!ok)throw Error(text===null?'The pending result could not be retired.':'The local race could not be saved.');
+    accept(next);
   }
   function write(schedule,scene){
     const next={version:1,schedule,...(scene?{scene}:{})};
     const text=JSON.stringify(next);
+    const confirmingReceipt=unconfirmed?.raw && unconfirmed.raw!==pending;
     current();
+    // A verified receipt completes the interrupted result write even while
+    // the main file is full. Further changes still require promotion.
+    if(confirmingReceipt && receipt.after===text)return;
     if(receipt){
       // An interruption between the write and removal also reopens as
       // the same result. Never replace a later ticket with this receipt.
-      if(prior!==receipt.after){
-        store(jungleKey,receipt.after);
-        prior=receipt.after;
-      }
-      current();
-      storage.removeItem(peaksReceiptKey);
-      if(storage.getItem(peaksReceiptKey)!==null)throw Error('The pending result could not be retired.');
-      pending=null;receipt=null;
-      current();
+      if(prior!==receipt.after)store(jungleKey,receipt.after);
+      store(peaksReceiptKey,null,null);
     }
     if(text===prior)return;
-    try{store(jungleKey,text);}
+    try{store(jungleKey,text,null,scene);}
     catch(error){
       // Only the terminal outcome can close a previously issued entry.
       // A denied reservation must never fall back to another payment path.
+      if(unconfirmed)throw error;
       current();
       if(!prior || !sameEntry(JSON.parse(prior),next))throw error;
       const result={version:1,before:prior,after:text};
-      const raw=JSON.stringify(result);
-      store(peaksReceiptKey,raw);
-      pending=raw;receipt=result;
-      current();
-      return;
+      store(peaksReceiptKey,JSON.stringify(result),result);
     }
-    prior=text;
   }
-  return {saved,write,current,get pendingResult(){return Boolean(receipt);}};
+  return {saved,write,current,get pendingResult(){return Boolean(receipt);},
+    get unconfirmedScene(){return unconfirmed?.scene;}};
 }
