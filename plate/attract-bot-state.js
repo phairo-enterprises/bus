@@ -1,6 +1,8 @@
 import {BASIS_SCALE,GRAVY_PHYSICS_REVISION,PLATE_HZ} from './plate-movement.js?v=void-20261202-1';
 
 const key='max.local-demo.attract.v1';
+export const jungleBotKey='max.local-demo.attract.jungle.v1';
+const registration=map=>map.worldFoundation && map.id==='backup-strats'?map.sharedJungle?.raceRecordId:undefined;
 const integer=n=>Number.isSafeInteger(n) && Math.abs(n)<2**48;
 const natural=n=>integer(n) && n>=0;
 const list=(v,max,check)=>Array.isArray(v) && v.length<=max && v.every(check);
@@ -63,11 +65,12 @@ export function readBotBody(raw,plan,map) {
 const abilityNames=['groundJump','airJump','groundDash','airDash'];
 export function readAttractBot(browser,map,plans,routeLength) {
   try{
-    const text=browser.localStorage?.getItem(key);
+    const course=registration(map);
+    const text=browser.localStorage?.getItem(course?jungleBotKey:key);
     if(!text || text.length>32768)return null;
     const s=JSON.parse(text);
     const plan=plans.get(s?.movement);
-    if(!plan || s?.version!==1 || s.physics!==GRAVY_PHYSICS_REVISION || s.mapId!==map.id ||
+    if(!plan || s?.version!==1 || s.physics!==GRAVY_PHYSICS_REVISION || s.mapId!==map.id || s.course!==course ||
         !s.abilities || !abilityNames.every(k=>typeof s.abilities[k]==='boolean') ||
         !natural(s.abilities.extraJumps) || s.abilities.extraJumps>31 ||
         !natural(s.waypoint) || s.waypoint>=Math.max(1,routeLength) || !natural(s.blocked) ||
@@ -86,7 +89,8 @@ export function writeBotBody(body){
 export function writeAttractBot(browser,map,plan,abilities,body,waypoint,blocked,elapsedTicks,nextTick){
   const copy=writeBotBody(body);
   try{
-    browser.localStorage?.setItem(key,JSON.stringify({version:1,physics:GRAVY_PHYSICS_REVISION,
+    const course=registration(map);
+    browser.localStorage?.setItem(course?jungleBotKey:key,JSON.stringify({version:1,physics:GRAVY_PHYSICS_REVISION,course,
       mapId:map.id,movement:plan.id,abilities:{...Object.fromEntries(abilityNames.map(k=>[k,abilities?.[k]===true])),extraJumps:abilities?.extraJumps??0},
       waypoint,blocked,elapsedTicks,nextTick,body:copy}));
   }catch{/* The active local bot still runs when device storage is unavailable. */}

@@ -1707,7 +1707,7 @@ function buildJungleTickets(present){
     // Use fully visible keys on both default boards. keyLayout gives a
     // saved binding precedence, even for a deliberately offscreen key.
     control.dataset.ticketKey=({race:'KeyU',advance:'KeyI',spectator:'KeyO'})[kind];
-    control.dataset.bindingLabel=label;
+    control.dataset.bindingLabel=kind==='race' && !resuming?'Level One · 1 Glob':label;
     if(!resuming)control.textContent=({race:'Race',advance:'Pass',spectator:'Watch'})[kind]+' · '+label;
     choices.push(control);
   }
@@ -1717,7 +1717,7 @@ function buildJungleTickets(present){
       ticket.kind==='advance'?'Level Two · Peaks':'Level Two · Spectator';
     reserve(ticket.kind,'Resume '+place,true);
   }else if(ticket?.phase!=='reserved' && ticket?.phase!=='racing'){
-    if(globs)reserve('race','Level One · 1 Glob');
+    reserve('race',globs?'Level One · 1 Glob':'Level One · Free ticket');
     if(claims)reserve('advance','Level Two · Use pass');
     reserve('spectator','Level Two · Spectator');
   }
@@ -4231,7 +4231,7 @@ await game.prepareCourt();
 if(world.jungle)void world.jungle.prepare().catch(()=>{});
 game.start(startup);
 if(!program && world.jungle){
-  try{world.openJungleDevice(window.localStorage);}catch{toast('Local race storage unavailable.');}
+  world.openJungleDevice(()=>window.localStorage);
   const keepRace=()=>world.jungle.persist();
   window.addEventListener('pagehide',keepRace);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)keepRace();});

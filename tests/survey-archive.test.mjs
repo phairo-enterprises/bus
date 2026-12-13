@@ -68,13 +68,26 @@ test('the original textured survey stays addressable and verified outside startu
     requests.push(images.find(path=>url.endsWith(path)));
     const texture=new T.Texture();ready(texture);return texture;
   }};
-  for(const group of [stage,copy])mountSurveyFinishes(T,group,own,surveyedTerrain(),loader);
+  const terrain=surveyedTerrain();
+  assert.equal(finishData.revision,9);
+  assert.equal(finishData.ground,terrain.digest);
+  assert.equal(images.length,18);
+  for(const group of [stage,copy])mountSurveyFinishes(T,group,own,terrain,loader);
   assert.deepEqual(requests,images);
   assert.equal(stage.children.length,images.length);
   assert.equal(copy.children.length,stage.children.length);
+  const mapping=createHash('sha256');
+  let faces=0;
   for(const [i,mesh] of stage.children.entries()){
+    const {position,uv}=mesh.geometry.attributes;
+    assert.equal(uv.count,position.count);
+    mapping.update(position.array).update(uv.array);
+    faces+=position.count/3;
     assert.ok(mesh.material.map && mesh.geometry.attributes.uv);
     assert.equal(copy.children[i].material,mesh.material);
     assert.equal(copy.children[i].geometry,mesh.geometry);
   }
+  assert.equal(faces,48276);
+  // The R9 archive pairs each measured corner with the original texture coordinates.
+  assert.equal(mapping.digest('hex'),'617d90d6a304338b91be16dbe76b8012d3291e82e4e07bbed35bab39d3a1b637');
 });

@@ -14,10 +14,11 @@ import {compileMovement,MOVEMENT_COMPONENTS,PLATE_SCALE,spawnPlateBody,stepPlate
 
 const previous='rat-001/super-s9-r6-1';
 const interim='rat-001/super-s9-r7-1';
-const record='rat-001/super-s9-r8-1';
+const opening='rat-001/super-s9-r8-1';
+const record='rat-001/super-s9-r9-1';
 function start(t){
-  const raceRecords=new Map([['rat-001',45],[jungleRace.raceRecordId,65],[previous,2746],[interim,4976]]),finishes=[];
-  const game=createPlateGame(null,{maps:[jungleRace,RAT_MAPS[1]],raceRecords,
+  const raceRecords=new Map([['rat-001',45],[jungleRace.raceRecordId,65],[previous,2746],[interim,4976],[opening,18954]]),finishes=[];
+  const game=createPlateGame(null,{maps:[jungleRace,RAT_MAPS[1],RAT_MAPS[2]],raceRecords,
     sharedJungleGround:sharedJungleWorld,onExit:(id,result)=>finishes.push({id,...result}),
     onDevice(device){
       assert.equal(device.id,'subgame-2');
@@ -103,6 +104,7 @@ for(const [name,commands] of Object.entries(inputs)){
     assert.equal(raceRecords.get(record),ticks);
     assert.equal(raceRecords.get(previous),2746);
     assert.equal(raceRecords.get(interim),4976);
+    assert.equal(raceRecords.get(opening),18954);
     assert.equal(raceRecords.get('rat-001'),45);
     assert.equal(raceRecords.get(jungleRace.raceRecordId),65);
   });
@@ -125,7 +127,7 @@ test('a descending foot meets the higher measured strip with no snap across open
       if(before){
         assert.equal(surfaces.find(h=>h.top*scale===b.y).id,'s9-basin-04-001');
         const layout=JSON.parse(captureNativeWindow(map,limit,before).layout);
-        assert.equal(layout.surveyRevision,8);
+        assert.equal(layout.surveyRevision,9);
         const replay=(data,reverse=false)=>{
           const scene=nativeGeometry(data,map.id).map,actor=structuredClone(before);
           if(reverse)scene.space.roundSolids.reverse();
@@ -134,7 +136,10 @@ test('a descending foot meets the higher measured strip with no snap across open
         };
         assert.deepEqual(replay(layout),b);
         assert.deepEqual(replay(layout,true),b);
-        const legacy={...layout};
+        const legacy=structuredClone(layout);
+        delete legacy.space.gravityFluid.chamber;
+        legacy.surveyRevision=8;
+        assert.deepEqual(replay(legacy),b);
         delete legacy.surveyRevision;
         assert.ok(replay(legacy).y>b.y);
         assert.throws(()=>nativeGeometry({...layout,surveyRevision:'8'},map.id),/geometry/);
@@ -286,12 +291,49 @@ function file(){
   return {getItem:key=>data.get(key)??null,setItem:(key,value)=>data.set(key,value),data};
 }
 function restoredCourt(t,storage){
-  const {game}=start(t),alerts=[];
+  const {game,raceRecords,finishes}=start(t),alerts=[];
   const world=createWorldPlay(game,()=>null,value=>alerts.push(value));
   world.openJungleDevice(storage);
   assert.ok(game.setRatRaceActive(true));
-  return {game,world,alerts};
+  return {game,world,alerts,raceRecords,finishes};
 }
+
+test('R8 local entry resumes on the R9 grid without changing the original ticket or best',t=>{
+  const storage=file(),a=restoredCourt(t,storage);
+  a.world.jungle.request('race');
+  drive(a.game,[...approach,['',2643],['j',69]]);
+  assert.ok(a.world.jungle.persist());
+  const saved=JSON.parse(storage.getItem(jungleKey));
+  function identify(key){
+    saved.schedule.ticket.source=key;
+    saved.scene.sharedPlate.jungleSchedule.ticket.source=key;
+    saved.scene.sharedPlate.registeredRace.course=key;
+    const text=JSON.stringify(saved);
+    storage.setItem(jungleKey,text);
+    const b=restoredCourt(t,storage);
+    assert.equal(storage.getItem(jungleKey),text);
+    return b;
+  }
+  for(const key of [previous,interim,'rat-001/super-s9-r10-1','rat-002']){
+    const rejected=identify(key);
+    assert.ok(rejected.world.jungle.blocked);
+    assert.equal(rejected.world.jungle.resume(),false);
+  }
+  const b=identify(opening);
+  assert.ok(b.world.jungle.resume());
+  assert.equal(b.world.jungle.ticket.remaining,1);
+  assert.equal(b.world.jungle.ticket.source,opening);
+  assert.equal(b.game.getState().actor.vy,a.game.getState().actor.vy);
+  b.game.step();
+  assert.equal(b.world.jungle.ticket.phase,'racing');
+  assert.equal(b.game.getState().race.ranked,false);
+  assert.equal(b.raceRecords.get(opening),18954);
+  assert.equal(b.raceRecords.has(record),false);
+  assert.equal(JSON.parse(storage.getItem(jungleKey)).scene.sharedPlate.registeredRace.course,record);
+  const c=restoredCourt(t,storage);
+  assert.ok(c.world.jungle.resume());
+  assert.deepEqual(c.world.jungle.status,b.world.jungle.status);
+});
 
 test('a paid local restart keeps the ticket and original file until explicit resume',async t=>{
   const storage=file(),a=restoredCourt(t,storage);
@@ -335,6 +377,56 @@ test('a paid local restart keeps the ticket and original file until explicit res
   assert.equal(JSON.parse(final).scene,undefined);
   assert.equal(a.world.jungle.persist(),false);
   assert.equal(storage.getItem(jungleKey),final);
+
+  // Keep one device from the win through both kinds of Level Two entry.
+  const j=d.world.jungle;
+  function peaks(spectating){
+    const platforms=d.game.getState().map.platforms;
+    assert.equal(platforms.length,10);
+    for(let i=0;i<platforms.length;i++){
+      if(i)drive(d.game,[['dj',1],['d',47],['',33]]);
+      const {actor,race}=d.game.getState(),[left,top,width]=platforms[i];
+      assert.ok(actor.grounded && actor.y===top && actor.x>=left && actor.x<=left+width);
+      assert.equal(race?.elapsedTicks??null,spectating?null:i*81);
+    }
+    walk(d.game,'right',10);
+  }
+  await j.prepare('spectator');
+  const watching=j.request('spectator');
+  assert.equal(watching.id,win.issued+1);
+  d.game.step(watching.remaining);
+  assert.equal(d.game.mapId,'rat-002');
+  assert.equal(j.watching,true);
+  peaks(true);
+  assert.equal(d.game.getState().race,null);
+  assert.equal(d.game.mapId,'rat-002');
+  assert.equal(d.raceRecords.has('rat-002'),false);
+  assert.deepEqual(d.finishes,[]);
+  assert.deepEqual([j.status.globs,j.status.banked,j.status.claims],[75,0,1]);
+  assert.ok(d.game.enterMap(d.game.courtyardMap.id));
+  await j.prepare('advance');
+  const entry=j.request('advance');
+  assert.equal(entry.id,watching.id+1);
+  d.game.step(entry.remaining-1);
+  assert.equal(d.game.mapId,'backup-strats');
+  assert.equal(j.status.banked,0);
+  d.game.step();
+  assert.equal(d.game.mapId,'rat-002');
+  assert.equal(j.watching,false);
+  assert.equal(d.game.getState().race.elapsedTicks,0);
+  peaks(false);
+  assert.equal(d.game.mapId,'rat-003');
+  assert.equal(d.raceRecords.get('rat-002'),739);
+  assert.deepEqual(d.finishes,[{id:'rat-002',ticks:739,bestTicks:739,gateCount:0,ranked:true}]);
+  assert.deepEqual([j.status.globs,j.status.banked,j.status.claims],[0,75,0]);
+  const e=restoredCourt(t,storage);
+  assert.deepEqual(e.world.jungle.status,j.status);
+  assert.equal(e.world.jungle.status.holder,'Local player');
+  assert.equal(e.world.jungle.request('advance'),false);
+  assert.equal(e.world.jungle.request('race').free,true);
+  assert.equal(e.world.jungle.status.banked,75);
+  assert.equal(e.world.jungle.status.issued,4);
+  assert.equal(storage.getItem('max.local-demo.player-scene.v1'),'parked scene');
 });
 
 test('no silent replacement of a malformed race, stale tab or refused write',t=>{
@@ -360,8 +452,40 @@ test('no silent replacement of a malformed race, stale tab or refused write',t=>
   const reopened=restoredCourt(t,both);
   assert.equal(reopened.world.jungle.status.globs,0);
   assert.equal(reopened.world.jungle.ticket.phase,'forfeit');
-  assert.equal(reopened.world.jungle.request('race'),false);
+  const replacement=reopened.world.jungle.request('race');
+  assert.equal(replacement.id,2);
+  assert.equal(replacement.free,true);
+  assert.equal(reopened.world.jungle.status.globs,0);
   assert.equal(reopened.world.jungle.status.claims,0);
+  const again=restoredCourt(t,both);
+  assert.ok(again.world.jungle.resume());
+  assert.deepEqual(again.world.jungle.ticket,replacement);
+  assert.equal(again.world.jungle.request('race'),false);
+});
+
+test('a new ticket after a false start uses the same stage and an independent signal',async t=>{
+  const storage=file(),{world,game}=restoredCourt(t,storage);
+  await world.jungle.prepare();
+  const original=world.jungle.request('race');
+  game.step(original.remaining);
+  assert.equal(world.jungle.ticket.phase,'forfeit');
+  assert.equal(game.getState().race,null);
+  const before=game.getState().actor;
+  const next=world.jungle.request('race');
+  assert.equal(next.id,original.id+1);
+  assert.equal(next.free,true);
+  assert.equal(next.remaining,3600);
+  assert.deepEqual(game.getState().actor,before);
+  assert.equal(world.jungle.status.globs,0);
+  drive(game,[['as',196],['s',440],['ds',102],['',2862]]);
+  assert.equal(world.jungle.ticket.phase,'racing');
+  assert.equal(game.getState().race.elapsedTicks,0);
+  const restarted=restoredCourt(t,storage);
+  assert.ok(restarted.world.jungle.resume());
+  assert.equal(restarted.world.jungle.ticket.id,next.id);
+  assert.equal(restarted.world.jungle.ticket.free,true);
+  assert.equal(restarted.world.jungle.status.globs,0);
+  assert.equal(restarted.game.getState().race.elapsedTicks,0);
 });
 
 test('Free travel across the Spiral seam and in-place phase changes keep the body and ground',t=>{

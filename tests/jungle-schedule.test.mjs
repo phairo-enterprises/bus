@@ -33,7 +33,17 @@ test('one fresh Glob pays once and a wrong block at go consumes the ticket',t=>{
   assert.equal(reopened.advance(map.space,pose(2)).phase,'forfeit');
   assert.equal(reopened.advance(map.space,pose(1)),undefined);
   assert.equal(reopened.finish(finish),false);
+  assert.equal(reopened.snapshot().globs,0);
+  const next=reopened.request('race');
+  assert.equal(next.id,ticket.id+1);
+  assert.equal(next.remaining,lineupTicks);
+  assert.equal(next.free,true);
+  assert.equal(reopened.snapshot().globs,0);
   assert.equal(reopened.request('race'),false);
+  assert.equal(signal(reopened,map,pose(1)).phase,'racing');
+  assert.equal(reopened.finish({...finish,entries:99}).coins,75);
+  assert.equal(reopened.request('race').free,undefined);
+  assert.equal(reopened.snapshot().globs,74);
   assert.equal(reopened.snapshot().claims,0);
 });
 test('no pre-start movement penalty and no duplicate claim, pass or coin settlement',t=>{
@@ -64,6 +74,10 @@ test('no pre-start movement penalty and no duplicate claim, pass or coin settlem
   assert.equal(restored.snapshot().globs,0);
   assert.equal(restored.snapshot().banked,75);
   assert.equal(restored.request('advance'),false);
+  assert.equal(restored.request('race').free,true);
+  assert.equal(restored.snapshot().banked,75);
+  assert.equal(restored.snapshot().globs,0);
+  assert.equal(restored.snapshot().claims,0);
 });
 test('practice can earn coins and a place without granting the title or a pass',t=>{
   const {map,pose,s}=court(t);
