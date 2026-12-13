@@ -80,7 +80,7 @@ test('Resume file restores save ownership when a cold checkpoint actually opens'
 function selectFile(f,name,launch){
   const {shell}=f;
   shell.preferences.files.Teal??={map:'dupeland',abilities:{groundJump:true,airJump:true},record:82};
-  Object.assign(shell,{file:name,device:{id:'subgame-0'},previousHud:'',save(){},loadCabinetScene:launch});
+  Object.assign(shell,{file:name,device:{id:'subgame-0'},previousHud:'',displayed:shell.preferences.files,save(){},loadCabinetScene:launch});
   const select=runInNewContext([
     '(()=>{',
     section('function enter(id,','function openTextMe('),

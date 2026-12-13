@@ -16,8 +16,7 @@ const seed={
     Teal:{map:'dupeland',legacy:82},Other:{extra:44}
   }
 };
-function store(){
-  let json=JSON.stringify(seed);
+function store(json=JSON.stringify(seed)){
   return {
     getItem(){if(this.blockRead)throw Error('read unavailable');return json;},
     setItem(key,value){
@@ -30,22 +29,159 @@ function store(){
 }
 function mount(localStorage,selectDevice=()=>true){
   const knownMaps=new Map(['doomland','dupeland','safeside-jungle'].map(id=>[id,{id,campaign:'Subgame Zero'}]));
+  let buttons;
   const context={localStorage,knownMaps,device:{},activeFile:null,globPracticeFile:null,toast:()=>{},
+    document:{createElement:()=>({children:[],append(el){this.children.push(el);},addEventListener(){}})},
+    button:(textContent,click)=>({textContent,click,setAttribute(){},style:{setProperty(){}}}),
+    tex:()=>({}),list:(...buttons)=>buttons,panelJumpButton:null,
+    openDialog:(id,title,location,files,challenge,actions)=>{buttons=actions;},
+    play:(entrance=false)=>buttons[entrance?1:0].click(),
     isHollowSoul:()=>false,devices:new Set(['subgame-2']),program:false,updateHud:()=>{},
-    game:{selectDevice,getState:()=>({})},
+    game:{selectDevice,getState:()=>({}),storyCast:()=>({pads:{}})},
     previousHud:'',loadCabinetScene:(_,go)=>go(),enter:(id,slot,keep,done)=>{context.arrived={id,slot};done();}};
   return runInNewContext([
     section('const slotColors =','function syncWorldPointer('),
     section('function saveStory(',"root.classList.toggle('program'"),
-    'function pick(file){',
-    section('  const loadFile = (resume) => {',"  const confirm = button('Play selected file'"),
-    'loadFile(true);}',
+    section('function zeroFiles(','function openHelp('),
+    'function show(file){zeroFiles(device,file);} function pick(file){show(file);play();}',
     section('function selectDevice(id,','function pickCabinet('),
-    '({preferences,pick, story(file,map,pad){activeFile=file;saveStory(map,{groundDash:true},{pads:{[map]:pad}});},',
+    '({preferences,show,play,pick, story(file,map,pad){activeFile=file;saveStory(map,{groundDash:true},{pads:{[map]:pad}});},',
+    section('  onEquipment(equipment){','  onAbility(map, abilities)'),
+    'frame(){const state={mode:"play",map:{campaign:"Subgame Zero"},mapId:globalThis.arrived.id,abilities:{groundDash:false}};',
+    section("  if (state.mode === 'play' && activeFile && state.map.campaign === 'Subgame Zero') {",'\n}\n\nconst bindings ='),
+    '},',
     section('  onMonkeyUnlock(){','  readNetworkPressure:'),
     'device:selectDevice,arrival:()=>globalThis.arrived})'
   ].join('\n'),context);
 }
+
+for(const file of ['Blue','Teal'])for(const recover of ['before frame','after frame']){
+  test(file+' keeps a previously unreadable checkpoint on recovery '+recover,()=>{
+    const data=store();
+    data.blockRead=true;
+    const shell=mount(data);
+    shell.pick(file);
+    assert.equal(shell.arrival().id,'safeside-jungle');
+    if(recover==='before frame')data.blockRead=false;
+    shell.frame();
+    shell.onEquipment({saved:2});
+    data.blockRead=false;
+    shell.device('subgame-2');
+    assert.deepEqual(data.read().files,seed.files);
+    assert.equal(data.read().device,'subgame-2');
+    assert.deepEqual(data.read().extra,seed.extra);
+    shell.pick(file);
+    assert.equal(shell.arrival().id,seed.files[file].map);
+    assert.deepEqual(JSON.parse(JSON.stringify(shell.arrival().slot)),seed.files[file]);
+    shell.story(file,'dupeland',2);
+    assert.equal(data.read().files[file].cast.pads.dupeland,2);
+  });
+}
+
+for(const entrance of [true,false])test('a read failure on Play retains the shown file on '+(entrance?'Return':'Resume'),()=>{
+  const data=store();
+  data.blockRead=true;
+  const shell=mount(data);
+  data.blockRead=false;
+  shell.show('Blue');
+  data.blockRead=true;
+  shell.play(entrance);
+  const {id,slot}=shell.arrival();
+  assert.equal(id,entrance?'safeside-jungle':'doomland');
+  assert.equal(slot.equipment.saved,12);
+  shell.frame();
+  data.blockRead=false;
+  shell.device('subgame-2');
+  assert.equal(data.read().files.Blue.equipment.saved,12);
+  assert.equal(data.read().files.Blue.map,id);
+});
+
+test('a new color can still start locally and save after the first successful read',()=>{
+  const data=store();
+  data.blockRead=true;
+  const shell=mount(data);
+  shell.pick('Magenta');
+  shell.frame();
+  shell.onEquipment({saved:17});
+  data.blockRead=false;
+  shell.device('subgame-2');
+  const saved=data.read().files;
+  assert.equal(saved.Magenta.equipment.saved,17);
+  assert.equal(saved.Magenta.map,'safeside-jungle');
+  assert.deepEqual(saved.Blue,seed.files.Blue);
+});
+
+test('no unrelated save can normalize an unreadable story record into an empty one',()=>{
+  for(const raw of ['{','[]','null','false','{"files":[],"other":2}','{"files":null}','{"files":"damaged"}']){
+    const data=store(raw),shell=mount(data);
+    shell.pick('Blue');shell.frame();shell.device('subgame-2');
+    assert.equal(data.getItem(),raw);
+  }
+  const raw='{"files":[],"monkeyBall":true,"device":"subgame-0"}';
+  const data=store(raw),shell=mount(data);
+  assert.equal(shell.preferences.monkeyBall,true);
+  assert.equal(shell.preferences.device,'subgame-0');
+  shell.pick('Blue');shell.frame();shell.device('subgame-2');
+  assert.equal(data.getItem(),raw);
+});
+
+test('readback failure after a real write keeps later progress eligible',()=>{
+  const data=store(),shell=mount(data);
+  shell.pick('Blue');
+  const write=data.setItem;
+  data.setItem=function(key,value){
+    write.call(this,key,value);
+    this.blockRead=true;
+  };
+  shell.story('Blue','dupeland',2);
+  assert.equal(data.read().files.Blue.cast.pads.dupeland,2);
+  shell.onEquipment({saved:17});
+  data.blockRead=false;
+  data.setItem=write;
+  shell.story('Blue','dupeland',3);
+  assert.equal(data.read().files.Blue.cast.pads.dupeland,3);
+  assert.equal(data.read().files.Blue.equipment.saved,17);
+});
+
+test('retrying an earlier pending checkpoint cannot replace a newer save of the same color',()=>{
+  const data=store(),local=mount(data),other=mount(data);
+  local.pick('Blue');
+  data.dropped=true;
+  local.story('Blue','safeside-jungle',1);
+  local.onEquipment({saved:2});
+  data.dropped=false;
+  other.pick('Blue');
+  other.story('Blue','dupeland',3);
+  const confirmed=data.read().files.Blue;
+  assert.equal(confirmed.cast.pads.dupeland,3);
+  local.device('subgame-2');
+  local.onEquipment({saved:7});
+  assert.deepEqual(data.read().files.Blue,confirmed);
+  local.pick('Blue');
+  assert.equal(local.arrival().id,'dupeland');
+  local.onEquipment({saved:21});
+  assert.deepEqual(data.read().files.Blue,{...confirmed,equipment:{saved:21}});
+});
+
+test('new installations and earlier preference files without a story can create a checkpoint',()=>{
+  for(const raw of [null,'{"monkeyBall":true,"extra":23}']){
+    const data=store(raw),shell=mount(data);
+    shell.pick('Blue');
+    shell.frame();
+    assert.equal(data.read().files.Blue.map,'safeside-jungle');
+    if(raw)assert.equal(data.read().extra,23);
+  }
+});
+
+test('an unreadable individual color survives changes to an independent slot',()=>{
+  for(const value of [null,42,[],'unknown']){
+    const data=store(JSON.stringify({...seed,files:{...seed.files,Blue:value}})),shell=mount(data);
+    shell.pick('Blue');shell.frame();
+    shell.pick('Teal');shell.story('Teal','dupeland',2);
+    assert.deepEqual(data.read().files.Blue,value);
+    assert.equal(data.read().files.Teal.cast.pads.dupeland,2);
+  }
+});
 
 for(const file of ['Teal','Magenta'])for(const first of ['Blue',file]){
   test(first+' advances before '+(first==='Blue'?file:'Blue')+' in separate windows',()=>{
