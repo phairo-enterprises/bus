@@ -25,16 +25,51 @@
     const doc = root.ownerDocument, win = doc.defaultView;
     const createElement = (tag,cls) => Object.assign(doc.createElement(tag),{className:cls});
     const storageKey = 'max.command-board.v1';
-    let prefs;
-    try { prefs=JSON.parse(win.localStorage.getItem(storageKey)); } catch {}
-    if (!prefs || typeof prefs!=='object') prefs={};
+    const stored=()=>win.localStorage.getItem(storageKey);
+    function readProfile(raw){
+      if(raw===null)return {};
+      const profile=JSON.parse(raw);
+      if(!profile || typeof profile!=='object' || Array.isArray(profile))throw Error('Invalid command profile');
+      return profile;
+    }
+    const savedFields=new Map(),pendingFields=new Map();
+    let prefs={};
+    try {
+      prefs=readProfile(stored());
+      for(const [key,value] of Object.entries(prefs))savedFields.set(key,JSON.stringify(value));
+    } catch {}
     let previousMovement;
     try {previousMovement=JSON.parse(win.localStorage.getItem('max.touch-controls.v2'))?.movementMode;} catch {}
     const movementModes=['keys','stick','both'];
     const previousMode=previousMovement==='buttons'?'keys':previousMovement;
     const defaultMovementMode=movementModes.includes(previousMode)?previousMode:'keys';
     const movementMode=()=>movementModes.includes(prefs.movementMode)?prefs.movementMode:defaultMovementMode;
-    function save() { try {win.localStorage.setItem(storageKey,JSON.stringify(prefs));} catch {} }
+    // Keep live layout references. Only update fields still matching the
+    // last confirmed read, including a missing field on a recovered store.
+    function confirmFields(profile){
+      for(const [key,text] of pendingFields)if(JSON.stringify(profile[key])===text)savedFields.set(key,text);
+      pendingFields.clear();
+    }
+    function save(){
+      try {
+        const original=stored(),latest=readProfile(original);
+        confirmFields(latest);
+        for(const [key,value] of Object.entries(prefs)){
+          const prior=savedFields.get(key),text=JSON.stringify(value);
+          if(prior===text)continue;
+          const current=JSON.stringify(latest[key]);
+          if(current===text){savedFields.set(key,text);continue;}
+          if(current!==prior)continue;
+          latest[key]=value;
+          pendingFields.set(key,text);
+        }
+        if(!pendingFields.size)return;
+        const next=JSON.stringify(latest);
+        if(stored()!==original)return;
+        win.localStorage.setItem(storageKey,next);
+        confirmFields(readProfile(stored()));
+      } catch {} // Retry unconfirmed changes on the next edit.
+    }
     const panel=createElement('section','command-board');
     panel.tabIndex=-1;
     let mount=root;

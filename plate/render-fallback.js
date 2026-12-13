@@ -1,4 +1,5 @@
 import {renderingResources} from './rendering-resources.js';
+import {indexSurveyGroups,selectSurveyGroups} from './canvas-survey-groups.js';
 import {indexStartingFaces,orderStartingFaces} from './canvas-starting-order.js';
 import {createAvatarHud} from './avatar-hud.js';
 import {createEnvironmentProxies} from './environment-proxy.js';
@@ -540,6 +541,9 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
            !geo.index && !geo.attributes.uv && !object.previewRange && positions.usage===T.StaticDrawUsage){
           item.surveyProjection=surveyProjection(item.points,item.indices);
         }
+        if(stable && (object.userData.startingEnds || object.userData.surveyWalkGlass)){
+          item.surveyGroups=indexSurveyGroups(T,item);
+        }
         if(object.environmentLod)item.sourceShape={points:item.points,indices:item.indices,facePaint:item.facePaint};
         if(object.userData.cabinetScreen) {
           object.userData.hologramSource=()=>item.screenOptions?.screenFeed?.(id)?.image??item.screenOptions?.screenSource;
@@ -698,10 +702,13 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       return;
     }
     if(item.verticesMoved) {
+      item.surveyGroups=undefined;
       const local=object.geometry.getAttribute('position');
       for(let i=0;i<points.length;i++)points[i].fromBufferAttribute(local,i).applyMatrix4(object.matrixWorld);
       item.verticesMoved=false;
     }
+    const groups=item.surveyGroups && !panoramaFace &&
+      selectSurveyGroups(item,points,indices,viewProjection.elements,w,h,camera.near);
     let start=0,end=indices.length,verts;
     if(object.previewRange){
       // A panorama face has its own eye and axes. Its winding test operates
@@ -714,6 +721,14 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         const vertex=indices[i];
         verts[vertex]??=project(points[vertex]);
       }
+    }else if(groups){
+      if(groups.count){
+        verts=new Array(points.length);
+        for(let j=0;j<groups.count;j+=2)for(let i=groups.ranges[j];i<groups.ranges[j+1];i++){
+          const vertex=indices[i];
+          verts[vertex]??=project(points[vertex]);
+        }
+      }
     }else verts=points.map(project);
     frameVertices+=end-start;
     const material=object.material,line=object.isLineSegments,stride=line?2:3;
@@ -722,7 +737,9 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       if(material.transparent)transparentFaces+=count;else opaqueFaces+=count;
       if(material.map)texturedFaces+=count;
     }
-    const volume=verts[indices[start]]?.volume;
+    // Keep source vertex and face counters independent of projection work.
+    if(!verts)return;
+    const volume=verts[indices[groups?groups.ranges[0]:start]]?.volume;
     let color='#'+material.color.getHexString();
     const opacity=material.opacity??1;
     const body=drawContours && !panoramaFace && !line && volume && object.isMesh;
@@ -741,11 +758,14 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       if(item.startingFaces)face.startingFace=item.startingFaces[i/3];
       queue.push(face);
     };
-    for(i=start;i<end;i+=stride) {
-      if(!line && volume && !eyeFaceVisible(points[indices[i]],points[indices[i+1]],points[indices[i+2]],
-        eyeOcclusion.eye,camera.position,material.side,item.mirrored))continue;
-      if(item.facePaint)color=item.facePaint[i/stride];
-      visiblePrimitive(verts[indices[i]],verts[indices[i+1]],line?null:verts[indices[i+2]],w,h,emit,true);
+    for(let j=0;j<(groups?groups.count:2);j+=2){
+      const stop=groups?groups.ranges[j+1]:end;
+      for(i=groups?groups.ranges[j]:start;i<stop;i+=stride) {
+        if(!line && volume && !eyeFaceVisible(points[indices[i]],points[indices[i+1]],points[indices[i+2]],
+          eyeOcclusion.eye,camera.position,material.side,item.mirrored))continue;
+        if(item.facePaint)color=item.facePaint[i/stride];
+        visiblePrimitive(verts[indices[i]],verts[indices[i+1]],line?null:verts[indices[i+2]],w,h,emit,true);
+      }
     }
   }
 
@@ -1718,6 +1738,9 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     for(const image of [surface,centerImage,coverageImage,integratedImage])visit.image('surfaces',image);
     visit.image('comparisons',comparisonSurface);
     dockRaster?.allocations(visit);sphereComparison.allocations(visit);panorama.allocations(visit);
+    for(const item of all)if(item.surveyGroups){
+      visit.buffer('geometry',item.surveyGroups.bounds);visit.buffer('geometry',item.surveyGroups.ranges);
+    }
     visit.tree(worldScene);visit.owned(resources);
   });
   function drawDrivingTrail(frame) {

@@ -11,7 +11,7 @@ const version=/const version="([0-9a-f]{64})"/.exec(worker)[1];
 const manifestKey='sha256-'+Buffer.from(version,'hex').toString('base64');
 
 function release({marker=false,missing=true,quota=false,transient=false,
-  path='/new.js',asset={integrity:'changed'},fetch,lookup}={}){
+  path='/new.js',asset={integrity:'changed'},fetch,lookup,failFirst=false}={}){
   const cached=new Map();
   const events={},reads=[],verified=[],stored=new Set([manifestKey,'same']);
   let scans=0,activations=0;
@@ -44,6 +44,7 @@ function release({marker=false,missing=true,quota=false,transient=false,
         return {json:async()=>({files,startup:Object.keys(files)})};
       }
       reads.push(path);
+      if(failFirst && reads.length===1)throw Error('Interrupted read');
       if(verifyCached)verified.push(path);
       assert.equal(file,files[path]);
       if(!quota)stored.add(file.integrity);
@@ -336,5 +337,33 @@ test('prepared scripts and styles use one named lookup with ordinary recovery on
     await tab.request(path);
     assert.equal(probes,0);
     assert.deepEqual(tab.reads,[path]);
+  }
+});
+
+test('Play racing initial preparation skips a second open only on a readable named hit',async()=>{
+  for(const mode of ['hit','evicted','denied','failed','quota','integrity']){
+    let played,probes=0;
+    const lookups=[],path='/new.js';
+    const tab=release({quota:mode==='quota',failFirst:mode==='failed',
+      async fetch(){
+        probes++;
+        played=tab.request(path,mode==='integrity'?{integrity:manifestKey}:{}).then(()=>true,()=>false);
+        await played;
+        if(mode==='evicted')tab.stored.delete('changed');
+        return new Response(null,{status:504});
+      },
+      async lookup(key,{cacheName}){
+        lookups.push([key,cacheName]);
+        if(mode==='denied')throw Error('Access denied');
+        if(tab.stored.has(key))return new Response('cached');
+      }
+    });
+    await tab.prepare();
+    assert.equal(probes,1);
+    assert.equal(await played,mode!=='failed');
+    assert.deepEqual(lookups,['failed','integrity'].includes(mode)?[]:[['changed','assets']]);
+    assert.deepEqual(tab.reads,mode==='hit'?[path]:[path,path]);
+    assert.equal(tab.scans,2);
+    assert.equal(tab.stored.has(manifestKey+'?offline'),mode!=='quota');
   }
 });

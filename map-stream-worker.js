@@ -1,7 +1,7 @@
 import {assetCache,cacheAddress,readMapResource,removeObsolete} from './plate/worker/map-storage.js?asset=S68quIDM274us3GPuvoYHNpNqF_s501lh2GQzWnaz4c';
 
 // The build stamps this worker and its storage dependency after hashing the shell.
-const version="a2fd3bc62f531479d2ac70dc5dd9eddfb0ed9a7a0bbfd08ca9a59dee63198289";
+const version="a716facac80985e11ba897b132852f14d50ea938dce4500a0a52fd66d74e2547";
 const requested=new URL(self.location.href).searchParams.get('release');
 if(requested && requested!==version)throw Error('The release worker has changed.');
 const digestOf=release=>'sha256-'+btoa(String.fromCharCode(...release.match(/../g).map(pair=>parseInt(pair,16))));
@@ -61,7 +61,8 @@ async function activeRelease(worker){
     return /^[0-9a-f]{64}$/.test(answer)?answer:null;
   }finally{channel.port1.close();}
 }
-let preparation,prepared=false;
+let preparation,prepared=false,openingReads;
+const lookupAsset=file=>caches.match?.(cacheAddress(file.integrity),{cacheName:assetCache});
 // The original bare worker did not report its version. A recovery document
 // under that worker can fingerprint its actual responses, even when several
 // complete historical releases with identical title HTML are still on disk.
@@ -135,10 +136,16 @@ function prepareOffline(replacement=false) {
     const queue=startup.filter((_,i)=>!available.has(required[i]));
     // A previously completed replacement may have lost a file to eviction.
     if(complete && !queue.length && available.has(manifest))return;
+    const delivered=openingReads=replacement?null:new WeakSet();
     await Promise.all(Array.from({length:4},async()=>{
       while(queue.length){
         const url=queue.shift(),file=files[url];
         if(!replacement && await retainTitleAsset(cache,url,file))continue;
+        // Play can finish a module after the initial inventory. An in-memory
+        // response alone is not durable proof, so check the named store.
+        if(delivered?.has(file)){
+          try{if(await lookupAsset(file))continue;}catch{}
+        }
         await readMapResource(url,file);
       }
     }));
@@ -160,7 +167,7 @@ function prepareOffline(replacement=false) {
     if(!stored.has(manifest) || required.some(address=>!stored.has(address)))
       throw new Error('The offline release could not be saved.');
     await cache.put(marker,new Response('complete'));
-  })().then(()=>{prepared=true;},error=>{preparation=null;throw error;});
+  })().then(()=>{openingReads=null;prepared=true;},error=>{openingReads=preparation=null;throw error;});
   return preparation;
 }
 self.addEventListener('install',event=>{
@@ -299,9 +306,15 @@ self.addEventListener('fetch',event=>{
     const verify=route==='/main.js' || tourModules.has(route);
     // A completed title normally has every module on disk. Use one named
     // lookup without holding a cache handle across clear or replacement.
-    if(prepared && release===version && !verify && !file.chunk && !request.integrity && /\.(?:m?js|css)$/.test(route)){
+    const opening=openingReads;
+    if((prepared || opening) && release===version && !verify && !file.chunk && !request.integrity && /\.(?:m?js|css)$/.test(route)){
+      if(opening){
+        const response=await readMapResource(route,file);
+        opening.add(file);
+        return response;
+      }
       try{
-        const local=await caches.match?.(cacheAddress(file.integrity),{cacheName:assetCache});
+        const local=await lookupAsset(file);
         if(local)return local;
       }catch{}
     }

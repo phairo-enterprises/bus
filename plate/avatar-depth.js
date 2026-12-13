@@ -131,7 +131,7 @@ function cubeFaces(box,eye){
     (eye.y-min.y>=y?8:0)|(max.z-eye.z>=z?16:0)|(eye.z-min.z>=z?32:0);
 }
 
-export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=>renderer.render(scene,lens),batches=null) {
+export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=>renderer.render(scene,lens),batches=null,retire) {
   // A low-precision lookup rounds the normalized bytes before depth decoding.
   // Use the precision supported by both shader stages on this device.
   const precision=renderer.capabilities.precision??'highp';
@@ -389,7 +389,10 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
   }
 
   function releaseStaleWriters(){
-    for(const [source,record] of materials)if(record.frame!==frame){record.depth.dispose();materials.delete(source);}
+    for(const [source,record] of materials)if(record.frame!==frame){
+      if(!retire?.(record.depth))record.depth.dispose();
+      materials.delete(source);
+    }
   }
   function capture(eye,far,forward,displayCamera,near=null,scene){
     frame++;
@@ -513,5 +516,5 @@ export function createAvatarDepth(T,renderer,stage,size=512,submit=(scene,lens)=
     for(const record of materials.values())record.depth.dispose();
     actors.clear();materials.clear();captureScene.clear();unused.dispose();target.dispose();
   }
-  return {allocations:visit=>visit.target('targets',target),capture,patchShader,setEnabled(value){uniforms.avatarDepthEnabled.value=value && actors.size>0;},dispose};
+  return {allocations:visit=>visit.target('targets',target),capture,patchShader,retire,setEnabled(value){uniforms.avatarDepthEnabled.value=value && actors.size>0;},dispose};
 }
