@@ -4340,7 +4340,7 @@ await game.prepareCourt();
 if(world.jungle)void world.jungle.prepare().catch(()=>{});
 game.start(startup);
 if(!program && world.jungle){
-  world.openJungleDevice(()=>window.localStorage);
+  world.openJungleDevice(()=>window.localStorage,raceRecords);
   const keepRace=()=>world.jungle.persist();
   window.addEventListener('pagehide',keepRace);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)keepRace();});
