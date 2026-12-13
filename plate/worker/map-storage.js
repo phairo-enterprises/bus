@@ -1,4 +1,5 @@
-import {recordNetworkReceipt} from './network-receipts.js?asset=8f4b7a95700a1eadf543ee849cb3f77f61a40b597e02df0f03ae1e47987a17f5';
+// Generated from /plate/map-storage.js by tools/build-map-stream.mjs. Edit the source module.
+import {recordNetworkReceipt} from './network-receipts.js?asset=57b0c38971e11f45c583e069047a077686a81738bb700da816030d587665593b';
 
 export const assetCache='plate-map-assets-v1', chunkCache='plate-map-chunks-v1';
 const chunkBudget=32*1024*1024, pending=new Map();
@@ -106,7 +107,8 @@ export function readTerrainChunk(ref) {
 
 async function verifiedBytes(response,asset) {
   const bytes=await response.arrayBuffer();
-  // A release marker supplies only the manifest digest. Keep every declared size check.
+  // Only a release manifest can omit the size. SHA-256 remains mandatory
+  // before accepting any cached body as evidence for retaining a release.
   if(bytes.byteLength!==asset.bytes && !(asset.releaseManifest===true && asset.bytes===undefined))return;
   const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
   if('sha256-'+btoa(String.fromCharCode(...hash))===asset.integrity)return bytes;

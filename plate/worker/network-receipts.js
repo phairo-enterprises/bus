@@ -1,3 +1,4 @@
+// Generated from /plate/network-receipts.js by tools/build-map-stream.mjs. Edit the source module.
 import {networkTariff,quoteNetworkCost} from '../network-tariff.js?asset=921d2b5174bce92e59cf7629e8ee9cce61988c34f7b2cca2e96b5f09c0b499c1';
 import {chargePayload} from '../play-budget.js?asset=56d3052e8a0a76af8ac18fd11a8ecf4c51e5f44657d72266b1c0778698d9a87d';
 

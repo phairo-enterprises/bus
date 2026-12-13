@@ -28,7 +28,8 @@ test('worker dependency addresses preserve page and Node module identities',()=>
     });
     if(file.startsWith('/plate/worker/')){
       const shared=file.replace('/plate/worker/','/plate/');
-      assert.equal(original,read(shared).toString().replaceAll('\r\n','\n'));
+      const provenance='// Generated from '+shared+' by tools/build-map-stream.mjs. Edit the source module.\n';
+      assert.equal(original,provenance+read(shared).toString().replaceAll('\r\n','\n'));
       assert.equal(page[shared],shared+'?asset='+digest(read(shared),'hex'));
     }
   }
