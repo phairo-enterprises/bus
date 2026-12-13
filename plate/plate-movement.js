@@ -684,6 +684,7 @@ export function restsOnSurface(map,body) {
     if (plate && plateHeight(plate,body.x,body.z)===body.y) return true;
     const radius=map.space.radius;
     if(map.space.roundSolids)for(const s of solidsInBounds(map,x-radius,x+radius,z-radius,z+radius,map.space.roundSolids)){
+      if(s.shape==='triangle' && (body.y<s.top*scale || body.y>s.bottom*scale))continue;
       if(workshopVerticalSpan(s,body.x,body.z,radius*scale,scale)?.top===body.y)return true;
     }
     const walls=wallProfiles(map.space,scale);
@@ -937,8 +938,11 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
       nextZ=clamp(nextZ,(minZ+radius)*scale,(maxZ-radius)*scale);
     }
     const rectangles=!plates || previousY<=map.space.floor*scale,reach=radius*scale;
+    // The X and Z sweeps both reject a face outside this vertical interval.
+    // Apply the same test before the more expensive standing contact query.
     const blockers=roundContacts?.length && (advanceX || advanceZ)
-      ? roundContacts.filter(s=>!body.grounded || workshopVerticalSpan(s,body.x,body.z,reach,scale)?.top!==previousY) : null;
+      ? roundContacts.filter(s=>!(previousY<=s.top*scale || previousY-bodyHeight*scale>=s.bottom*scale) &&
+          (!body.grounded || workshopVerticalSpan(s,body.x,body.z,reach,scale)?.top!==previousY)) : null;
     // Finish clipping X against every collider before sweeping Z at the final X.
     if(nearbyPlates)x=slidePlateRims(body.x,x,body.z,'X','Z',nearbyPlates,previousY,radius,support,nextZ);
     if(rectangles)x=slide(body.x,x,body.z,'x','z',contactSolids,previousY,radius);
@@ -1110,6 +1114,11 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
     if(previousY>=underside && feet<=underside)ceiling=Math.max(ceiling,underside);
   }
   if(roundContacts)for(const solid of roundContacts){
+    // The triangle's vertical span is contained by its vertex extrema.
+    // Keep both ends of the sweep, including the previous grounded height
+    // and a joined plate's destination height for the ceiling test.
+    if(solid.shape==='triangle' && (solid.top*scale>Math.max(previousY,y) ||
+       solid.bottom*scale<Math.min(previousY,feet)-bodyHeight*scale))continue;
     const reach=map.space.radius*scale,next=workshopVerticalSpan(solid,x,body.z,reach,scale);
     if(!next)continue;
     const prior=workshopVerticalSpan(solid,body.x,previousZ,reach,scale)??next;
