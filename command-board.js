@@ -786,6 +786,10 @@
         left:left+'px',top:top+'px',bottom:'auto',transform:'none'});
       if(!trail.hidden){
         trail.toggleAttribute('data-below',top<32&&height-top-h>=32);
+        // Preserve the saved keys and bumper. Leave the area above the
+        // history strip available for the recording and tick readout.
+        if(view==='page')mount.style.setProperty('--cb-reading-edge',
+          Math.floor(top-Math.max(36,trail.offsetHeight||0)-7)+'px');
         if(scrollPath){scrollPath=false;trail.scrollLeft=trail.scrollWidth;}
       }
     }

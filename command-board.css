@@ -16,6 +16,37 @@
 #plate:has(.command-board:not([data-view="page"],[data-view="field"])) .plate-feature-content { display:none; }
 .plate-feature-content pre { white-space: pre-wrap; }
 .plate-feature-content img { max-width: 100%; max-height: 32vh; object-fit: contain; }
+/* The replay shares the screen with the keyboard. Keep the tick and
+   movement evidence visible above the path without shifting any key. */
+.plate-feature-content:has(.scene-replay-reading) {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  max-height: min(48%, max(7rem, calc(var(--cb-reading-edge, 100vh) - 1rem)));
+}
+.scene-replay-reading {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.scene-replay-reading > p { flex: none; }
+.scene-replay-reading > div { min-height: 4rem; }
+@media (min-width: 800px) {
+  .plate-feature-content:has(.scene-replay-reading) {
+    width: min(61rem, 100% - 2rem);
+    max-width: none;
+  }
+  .scene-replay-reading {
+    display: grid;
+    grid-template-columns: minmax(0, 34rem) minmax(0, 24rem);
+    grid-template-rows: auto 1fr;
+    column-gap: .8rem;
+  }
+  .scene-replay-reading > div {
+    grid-row: 1 / 3;
+    max-height: max(5rem, calc(var(--cb-reading-edge, 100vh) - 5.5rem));
+  }
+}
 /* A keyboard always occupies the full layout rectangle. Unbound keys may
    disappear, but row tracks and the space between keys stay fixed. */
 .command-board {

@@ -8,6 +8,7 @@ export function openRecording(ctx, scene, back, onDismiss) {
   const content = doc.createElement('div'), viewport = doc.createElement('div');
   const canvas = doc.createElement('canvas'), gap = doc.createElement('span');
   const reading = doc.createElement('p'), environment = doc.createElement('p');
+  content.className = 'scene-replay-reading';
   canvas.setAttribute('aria-label', 'Saved-scene recording');
   viewport.style.cssText = 'display:grid;place-items:center;width:min(34rem,76vw);max-width:100%;height:min(26vh,18rem);background:#101714';
   canvas.style.cssText = 'width:100%;height:100%;min-width:0;min-height:0';
