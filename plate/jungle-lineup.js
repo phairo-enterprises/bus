@@ -1,16 +1,17 @@
 import {standingOn} from './survey-support.js';
 import {PLATE_SCALE} from './plate-movement.js';
 
-// Changes below the original stage have separate ranked identities.
-// The stage, 100 starting places, coins and gates match across R8–R10.
-// Limit compatibility to local saves. New entries and times use the
-// mounted revision, and an existing ticket keeps the original source.
+// Only these measured revisions share the stage, all 100 starting places,
+// the coins and the gates. Compatibility applies to local saves. A ticket
+// retains its source, while a new entry or ranked time uses the active key.
+const grids=[
+  'rat-001/super-s9-r8-1','rat-001/super-s9-r9-1',
+  'rat-001/super-s9-r10-1','rat-001/super-s9-r11-1'
+];
 export function acceptsJungleCheckpoint(course,source){
   if(source===course.raceRecordId)return true;
-  const r8='rat-001/super-s9-r8-1',r9='rat-001/super-s9-r9-1';
-  if(course.surveyRevision===9 && course.raceRecordId===r9)return source===r8;
-  return course.surveyRevision===10 && course.raceRecordId==='rat-001/super-s9-r10-1' &&
-    (source===r8 || source===r9);
+  const current=grids.indexOf(course.raceRecordId),saved=grids.indexOf(source);
+  return saved>=0 && saved<current && course.surveyRevision===8+current;
 }
 
 // Use the same basis as the permanent ground mark. A foot on a steep
