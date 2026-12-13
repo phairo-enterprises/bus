@@ -1,0 +1,77 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {recordedRun,playbackField} from '../plate/jungle-competition.js';
+import {localJungleSession} from '../plate/jungle-session.js';
+import {preparePeaksField,peaksField} from '../plate/peaks-competition.js';
+import {createPlateGame} from '../plate/plate-runtime.js';
+import {sharedJungleWorld} from '../plate/shared-jungle-world.js';
+import {RAT_MAPS} from '../plate/rat-maps.js';
+import {PLATE_SCALE} from '../plate/plate-movement.js';
+
+test('first run samples remain detached through movement, finish and playback rollback',()=>{
+  const row={number:1,start:[-0,-8,9],legs:[0],finish:4,commands:[[0,4]]};
+  const run=recordedRun(row,[[4,5,3,-2]],{id:'sample'});
+  const first={x:-0,y:-8/PLATE_SCALE,z:9/PLATE_SCALE};
+  const sample=run.at(0);
+  assert.deepEqual(sample,first);
+  row.start[2]=41;
+  sample.z=42;
+  assert.deepEqual(run.at(1),{x:5/PLATE_SCALE,y:-5/PLATE_SCALE,z:7/PLATE_SCALE});
+  assert.deepEqual(run.at(5),{x:20/PLATE_SCALE,y:4/PLATE_SCALE,z:1/PLATE_SCALE});
+  for(const tick of [0,-0,-1,0])assert.deepEqual(run.at(tick),first);
+  assert.notEqual(run.at(0),run.at(0));
+  assert.throws(()=>run.at(.5),RangeError);
+  assert.throws(()=>recordedRun({...row,legs:[],finish:0},[],{id:'sample'}));
+  assert.deepEqual(playbackField([],null,0).view(0),[]);
+});
+
+test('a forfeit clears the reserved field and a restored countdown starts at the recorded positions',async t=>{
+  const game=createPlateGame(null,{sharedJungleGround:sharedJungleWorld});
+  t.after(()=>game.destroy());
+  game.start({mode:'play'});
+  const map=game.courtyardMap;
+  const session=localJungleSession(game,()=>true,()=>{},()=>{},()=>({}));
+  await session.prepare();
+  const local={mode:'play',ratRaceActive:true,mapId:map.id,race:{elapsedTicks:42}};
+  const ticket=session.request('race');
+  const field=session.actors(local),saved=session.save();
+  assert.equal(field.length,99);
+  assert.equal(new Set(field.map(row=>row.id)).size,99);
+  assert.ok(field.every(row=>row.strawman && row.kind==='strawman'));
+  const copy=session.actors(local);
+  copy[0].x=Infinity;
+  assert.deepEqual(session.actors(local),field);
+  const seat=map.sharedJungle.lineup.seats[ticket.number-1];
+  const body={x:seat.x*PLATE_SCALE,y:seat.y*PLATE_SCALE,z:seat.z*PLATE_SCALE,grounded:false};
+  const signal=()=>{for(let tick=1;tick<=ticket.remaining;tick++)session.step(map,false,body,tick);};
+  signal();
+  assert.equal(session.ticket.phase,'forfeit');
+  assert.equal(session.actors(local).length,2);
+  session.read(saved)();
+  assert.deepEqual(session.actors(local),field);
+  body.grounded=true;
+  signal();
+  assert.equal(session.ticket.phase,'racing');
+  assert.notDeepEqual(session.actors(local),field);
+  local.race.elapsedTicks=0;
+  assert.deepEqual(session.actors(local),field);
+  assert.deepEqual(session.actors({...local,ratRaceActive:false}),[]);
+});
+
+test('Peaks occupants sharing the first position keep independent samples and identities',async t=>{
+  const game=createPlateGame(null,{sharedJungleGround:sharedJungleWorld});
+  t.after(()=>game.destroy());
+  game.start({mode:'play'});
+  const level=RAT_MAPS.find(map=>map.id==='rat-002');
+  const profile=await preparePeaksField(game.courtyardMap,level);
+  const field=peaksField(profile,{kind:'spectator'},null);
+  const first=field.view(0);
+  assert.equal(first.length,100);
+  assert.equal(new Set(first.map(row=>row.id)).size,100);
+  const [x,y]=level.spawn;
+  assert.ok(first.every(row=>row.x===x && row.y===y && row.z===0 && row.strawman));
+  const copy=field.view(0);
+  copy[0].x=Infinity;
+  assert.equal(copy[1].x,x);
+  assert.deepEqual(field.view(0),first);
+});
