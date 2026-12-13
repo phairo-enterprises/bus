@@ -354,9 +354,12 @@ export function createPlateGame(canvas, options={}) {
   }
   function captureRegisteredRace(){
     if(map!==hub)return null;
-    const detached=!ratRaceActive && localJungle?.reservedOrRacing;
+    const scheduled=localJungle?.reservedOrRacing;
+    const detached=!ratRaceActive && scheduled;
     const running=detached?ticketRace:race;
-    if(!detached && (!ratRaceActive || !running || finishReported))return null;
+    // Rebooking after a finish or forfeit starts with the current body.
+    // The new attempt begins only after the next start signal.
+    if(!scheduled && (!ratRaceActive || !running || finishReported))return null;
     // A registered Runner can be one step from landing on the signal. Keep
     // native motion in the existing body format, discarding held buttons.
     const body=(movement===runnerPlan || detached) && readBotBody(writeBotBody(actor),movement,map);

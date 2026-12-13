@@ -335,6 +335,41 @@ test('a paid local restart keeps the ticket and original file until explicit res
   assert.equal(JSON.parse(final).scene,undefined);
   assert.equal(a.world.jungle.persist(),false);
   assert.equal(storage.getItem(jungleKey),final);
+
+  // Keep one device from the win through both kinds of Level Two entry.
+  const j=d.world.jungle;
+  await j.prepare('spectator');
+  const watching=j.request('spectator');
+  assert.equal(watching.id,win.issued+1);
+  d.game.step(watching.remaining);
+  assert.equal(d.game.mapId,'rat-002');
+  assert.equal(j.watching,true);
+  d.game.step(25);
+  assert.equal(d.game.getState().race,null);
+  assert.deepEqual([j.status.globs,j.status.banked,j.status.claims],[75,0,1]);
+  assert.ok(d.game.enterMap(d.game.courtyardMap.id));
+  await j.prepare('advance');
+  const entry=j.request('advance');
+  assert.equal(entry.id,watching.id+1);
+  d.game.step(entry.remaining-1);
+  assert.equal(d.game.mapId,'backup-strats');
+  assert.equal(j.status.banked,0);
+  d.game.step();
+  assert.equal(d.game.mapId,'rat-002');
+  assert.equal(j.watching,false);
+  assert.equal(d.game.getState().race.elapsedTicks,0);
+  walk(d.game,'right',15);
+  assert.equal(d.game.getState().race.elapsedTicks,15);
+  assert.ok(d.game.getState().actor.x>49);
+  assert.deepEqual([j.status.globs,j.status.banked,j.status.claims],[0,75,0]);
+  const e=restoredCourt(t,storage);
+  assert.deepEqual(e.world.jungle.status,j.status);
+  assert.equal(e.world.jungle.status.holder,'Local player');
+  assert.equal(e.world.jungle.request('advance'),false);
+  assert.equal(e.world.jungle.request('race').free,true);
+  assert.equal(e.world.jungle.status.banked,75);
+  assert.equal(e.world.jungle.status.issued,4);
+  assert.equal(storage.getItem('max.local-demo.player-scene.v1'),'parked scene');
 });
 
 test('no silent replacement of a malformed race, stale tab or refused write',t=>{
@@ -360,8 +395,40 @@ test('no silent replacement of a malformed race, stale tab or refused write',t=>
   const reopened=restoredCourt(t,both);
   assert.equal(reopened.world.jungle.status.globs,0);
   assert.equal(reopened.world.jungle.ticket.phase,'forfeit');
-  assert.equal(reopened.world.jungle.request('race'),false);
+  const replacement=reopened.world.jungle.request('race');
+  assert.equal(replacement.id,2);
+  assert.equal(replacement.free,true);
+  assert.equal(reopened.world.jungle.status.globs,0);
   assert.equal(reopened.world.jungle.status.claims,0);
+  const again=restoredCourt(t,both);
+  assert.ok(again.world.jungle.resume());
+  assert.deepEqual(again.world.jungle.ticket,replacement);
+  assert.equal(again.world.jungle.request('race'),false);
+});
+
+test('a new ticket after a false start uses the same stage and an independent signal',async t=>{
+  const storage=file(),{world,game}=restoredCourt(t,storage);
+  await world.jungle.prepare();
+  const original=world.jungle.request('race');
+  game.step(original.remaining);
+  assert.equal(world.jungle.ticket.phase,'forfeit');
+  assert.equal(game.getState().race,null);
+  const before=game.getState().actor;
+  const next=world.jungle.request('race');
+  assert.equal(next.id,original.id+1);
+  assert.equal(next.free,true);
+  assert.equal(next.remaining,3600);
+  assert.deepEqual(game.getState().actor,before);
+  assert.equal(world.jungle.status.globs,0);
+  drive(game,[['as',196],['s',440],['ds',102],['',2862]]);
+  assert.equal(world.jungle.ticket.phase,'racing');
+  assert.equal(game.getState().race.elapsedTicks,0);
+  const restarted=restoredCourt(t,storage);
+  assert.ok(restarted.world.jungle.resume());
+  assert.equal(restarted.world.jungle.ticket.id,next.id);
+  assert.equal(restarted.world.jungle.ticket.free,true);
+  assert.equal(restarted.world.jungle.status.globs,0);
+  assert.equal(restarted.game.getState().race.elapsedTicks,0);
 });
 
 test('Free travel across the Spiral seam and in-place phase changes keep the body and ground',t=>{

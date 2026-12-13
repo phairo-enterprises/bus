@@ -113,7 +113,7 @@ export function localJungleSession(game,available,notify,onResult,house){
     schedule.updateHouse(house());
     const before=schedule.snapshot();
     if(before.ticket?.phase==='racing' || before.ticket?.phase==='reserved' ||
-        (kind==='advance' && !before.claims) || (kind==='race' && !before.globs))return false;
+        (kind==='advance' && !before.claims))return false;
     if(kind==='race' && !game.setRatRaceActive(true))return false;
     ticket=schedule.request(kind);
     if(!ticket)return false;

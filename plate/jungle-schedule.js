@@ -22,6 +22,7 @@ function read(saved,course){
   const t=s.ticket;
   if(t!==null){
     if(!t || t.id!==s.issued || !t.id || !whole(t.remaining) || t.remaining>lineupTicks ||
+      (t.free!==undefined && (t.free!==true || t.kind!=='race')) ||
       !['race','advance','spectator'].includes(t.kind) || t.source!==course.raceRecordId ||
       t.destination!==(t.kind==='race'?first:second) || !['reserved','racing','forfeit','finished','admitted'].includes(t.phase) ||
       (t.remaining>0)!==(t.phase==='reserved') || !whole(t.number) || t.number>100 ||
@@ -65,16 +66,18 @@ export function createJungleSchedule(course,saved){
     if(!['race','advance','spectator'].includes(kind) || ['reserved','racing'].includes(state.ticket?.phase) ||
        !whole(state.issued+1))return false;
     let number=0,owner=null;
+    const free=kind==='race' && state.globs===0;
     if(kind==='race'){
-      if(!state.globs)return false;
       number=state.holder && state.holder!==junglePlayer?2:1;
       owner=junglePlayer;
-      state.globs--;
+      // A spent starter or a banked wallet still allows a new start.
+      // Issue a distinct ticket without crediting the wallet or bank.
+      if(!free)state.globs--;
     }else if(kind==='advance'){
       if(!state.claims)return false;
       state.claims--;
     }
-    state.ticket={id:++state.issued,source:course.raceRecordId,kind,number,owner,
+    state.ticket={id:++state.issued,source:course.raceRecordId,kind,number,owner,...(free?{free}:{}),
       ...(kind==='race'?{defender:state.holder,absent:state.away}:{}),
       destination:kind==='race'?first:second,remaining:lineupTicks,phase:'reserved'};
     return {...state.ticket};
