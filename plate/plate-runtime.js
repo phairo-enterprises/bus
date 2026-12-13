@@ -794,7 +794,9 @@ export function createPlateGame(canvas, options={}) {
       return true; // The same pending-entry convention as a streamed course.
     }
     const jungle=target===hub.sharedJungle;
-    localJungle?.depart();
+    // A fall or a restart on the same shelf course keeps the original
+    // admission. Only leaving the course ends the spectator visit.
+    if(map.id!==target.id)localJungle?.depart();
     if(ratRaceActive)switchRacePhase(false);
     const returningToBoard=Boolean(bonus && id===hubId);
     deferredPose=null;waitingForTerrain=false;

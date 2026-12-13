@@ -397,6 +397,16 @@ test('a paid local restart keeps the ticket and original file until explicit res
   d.game.step(watching.remaining);
   assert.equal(d.game.mapId,'rat-002');
   assert.equal(j.watching,true);
+  const seated=storage.getItem(jungleKey);
+  walk(d.game,'right',76); // Walk off the first shelf into the gap.
+  assert.deepEqual([d.game.getState().actor.x,d.game.getState().actor.y],[49,454]);
+  assert.equal(j.watching,true);
+  assert.equal(d.game.getState().race,null);
+  walk(d.game,'right',5);
+  assert.ok(d.game.enterMap('rat-002'));
+  assert.equal(j.watching,true);
+  assert.equal(d.game.getState().race,null);
+  assert.equal(storage.getItem(jungleKey),seated);
   peaks(true);
   assert.equal(d.game.getState().race,null);
   assert.equal(d.game.mapId,'rat-002');
@@ -404,6 +414,7 @@ test('a paid local restart keeps the ticket and original file until explicit res
   assert.deepEqual(d.finishes,[]);
   assert.deepEqual([j.status.globs,j.status.banked,j.status.claims],[75,0,1]);
   assert.ok(d.game.enterMap(d.game.courtyardMap.id));
+  assert.equal(j.watching,false);
   await j.prepare('advance');
   const entry=j.request('advance');
   assert.equal(entry.id,watching.id+1);
