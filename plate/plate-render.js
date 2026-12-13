@@ -19,6 +19,7 @@ import {createDistantActorView} from './distant-actor-view.js';
 import {eyeHeading,bankFromDrag} from './avatar-eye.js';
 import {bindLookPointers} from './look-lock.js';
 import {createCommaRoadLines} from './comma-road-lines.js';
+import {createScenePrograms} from './scene-programs.js';
 import {createDrivingTrailPass} from './driving-trail-pass.js';
 import {pixelPose,applyCameraFraction,defaultFollowLift,cameraModes,createCameraViewState,createFollowCameraHeight,applyNearEndpoint,shoulderZoomPivot,stabilizeFollowFrame,setSecondViewEye,secondViewZoom,hasFollowHeight,atAvatarEye,avatarCrownHeight,projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,avatarScreenFootprint,createDrawingCamera,cameraBasis} from './plate-camera.js';
 import {actorInks} from './actor-inks.js';
@@ -538,6 +539,24 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   })));
   sky.frustumCulled=false;sky.renderOrder=-2000; sky.matrixAutoUpdate=false; scene.add(sky);
   const starSky=createVoidSky(T,own,volume);scene.add(starSky.points);
+  const programs=createScenePrograms(T,renderer,scene,volume,
+    {sky,stars:starSky.points,depth:eyeDepth,outline},preparePrograms);
+  function preparePrograms({samples,shapes,raw},lens){
+    const surface=shapes && createEyeSurfacePass(T,shapes,eyeDepth,volume.origin,nearPass.bindRimMaterial,true);
+    const clip=!raw && createAvatarClipPass(T,renderer,samples,volume.environment);
+    let links;
+    const link=()=>{links=renderer.prelinkClipped(samples,lens);};
+    const run=raw?link:()=>clip(lens,link);
+    if(surface)surface(false,run,lens);
+    else run();
+    return links;
+  }
+  function prelinkOpening(){
+    if(!disposed && tesseractLook)programs.start(camera);
+  }
+  function prelinkDemo(){
+    if(!disposed && tesseractLook && builtFoundation)programs.present(camera);
+  }
   const selectWorldPlanes=(opaque,transparent,lens)=>drawAvatarField.selectPlanes(volume.gpuPlanes(opaque,transparent,lens,starSky.points,volume.environment.planes));
   const skyLight = new T.HemisphereLight(sceneColors.skyLight,sceneColors.groundLight,1.0);
   scene.add(skyLight);
@@ -888,6 +907,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   }
   function build(state,stills) {
     builtEdition=graphicsEdition();
+    const priorFoundation=Boolean(builtFoundation);
     builtFoundation=isWorldFoundation(state.map)?foundationCabinets(state.devices):null;
     bounceLighting.clear();
     courtyardStage?.clear();courtyardStage=null;
@@ -900,7 +920,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const course=map.waitRoom && map.sharedJungle?{}:map.sharedJungle??map;
     // Pave only the native World. The survey draws the measured plates once.
     const exterior=map.jungleGround?.exterior??map.space;
-    const refresh=priorResidency && hub && !map.waitRoom && exterior?.courtyardResidency;
+    const refresh=(priorResidency && hub && !map.waitRoom && exterior?.courtyardResidency) ||
+      (priorFoundation && (builtFoundation || map.id==='rat-002'));
     for(const resource of transient){
       if(refresh && resource.isMaterial)retired.push(resource);
       else resource.dispose();
@@ -1002,6 +1023,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     addDepthCourse(T,stage,perMap,course.depthCourse);
     addJungleTree(T,stage,perMap,course);
     for(const object of stage.children.slice(beforeTerrain)){
+      outline.startingMarks(object,course.lineup?.seats);
       authoredTerrain.add(object);
       jungle?.inside.add(object);
     }
@@ -1290,6 +1312,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     }
     const w=canvas.clientWidth,h=canvas.clientHeight;
     if(!w || !h) return;
+    programs.poll();
     submissions.begin();
     fields.beginFrame(undefined,options.displayGap);
     try{
@@ -1623,8 +1646,11 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     }else{
       const centerProjection=fields.centerProjection();
       const paintWorld=()=>drawEyeSurfaces(detached,()=>fields.drawVisible(()=>drawAvatarField(lens,()=>nearPass.draw(scene,lens,fields.hasVisibleNear() || Boolean(scope) || travelerVisible,selectWorldPlanes,centerProjection,camera,projection,prepared))),lens,options.compareFrame?0:centerProjection.radius,projection);
+      programs.poll();
       if(options.compareFrame)paintWorld();
       else outline.draw(camera,centerProjection,paintWorld);
+      const registered=tesseractLook && builtFoundation && map.sharedJungle;
+      programs.afterPaint(lens,registered && (options.openingCamera || options.demoMenu),state.peaksReservation,registered);
       if(!programsPrepared && hub && priorResidency)
         programsPrepared=preloadCourtyardPrograms(T,renderer,scene,stage,lens,volume,eyeDepth,nearPass.bindRimMaterial,own);
       drawRear(lens);
@@ -1682,6 +1708,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   function destroy() {
     if(disposed) return;
     stopTracking();
+    programs.dispose();
     bounceLighting.clear();
     disposed=true;
     window.removeEventListener('blur',clearContacts);
@@ -1706,7 +1733,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     for(const resource of fixed) resource.dispose();
     renderer.dispose();
   }
-  return {clearAvatarHud:avatarHud?.clear,draw,drawDrivingTrail,orbit,fly:(...motion)=>observer.fly(...motion),selectCameraMap:courseCamera.selectMap,destroy,viewState,overviewProgress:()=>overviewProgress,viewAngles:()=>[lensState.view,lensState.view==='director'?cinema.yaw:yaw,lensState.view==='director'?cinema.pitch:pitch,lensState.zoom,pins[stageId],observer.revision,scopeBody,resetFraming,followHeight.at(lensState.zoom),followHeight.sightline,followHeight.nearEndpoint,cameraSmoothing()],frameSource:()=>canvas,setView,setZoom,setCameraHeight,setLevelFollow:followHeight.setLevel,setSightline:followHeight.setSightline,setNearEndpoint:followHeight.setNearEndpoint,resetView,fields,toggleObserver,movementBasis,
+  return {prelinkOpening,prelinkDemo,clearAvatarHud:avatarHud?.clear,draw,drawDrivingTrail,orbit,fly:(...motion)=>observer.fly(...motion),selectCameraMap:courseCamera.selectMap,destroy,viewState,overviewProgress:()=>overviewProgress,viewAngles:()=>[lensState.view,lensState.view==='director'?cinema.yaw:yaw,lensState.view==='director'?cinema.pitch:pitch,lensState.zoom,pins[stageId],observer.revision,scopeBody,resetFraming,followHeight.at(lensState.zoom),followHeight.sightline,followHeight.nearEndpoint,cameraSmoothing()],frameSource:()=>canvas,setView,setZoom,setCameraHeight,setLevelFollow:followHeight.setLevel,setSightline:followHeight.setSightline,setNearEndpoint:followHeight.setNearEndpoint,resetView,fields,toggleObserver,movementBasis,
     actorLighting:bounceLighting.inspect,
     get bookmarkMapId(){return resetFraming?null:stageId;},
     usesBodyLook:map=>Boolean(map.space || map.room),

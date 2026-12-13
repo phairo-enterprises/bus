@@ -1,7 +1,7 @@
 import {assetCache,cacheAddress,readMapResource,removeObsolete} from './plate/worker/map-storage.js?asset=S68quIDM274us3GPuvoYHNpNqF_s501lh2GQzWnaz4c';
 
 // The build stamps this worker and its storage dependency after hashing the shell.
-const version="0b1bb2f3963ac77a2e9240911edddee04ebaf2ff27235343b0a0c6530d4ed73d";
+const version="36a71ff99005272bd8425d3edb571b80ce7be1f2511732928edb8331aa54c362";
 const requested=new URL(self.location.href).searchParams.get('release');
 if(requested && requested!==version)throw Error('The release worker has changed.');
 const digestOf=release=>'sha256-'+btoa(String.fromCharCode(...release.match(/../g).map(pair=>parseInt(pair,16))));
@@ -61,7 +61,7 @@ async function activeRelease(worker){
     return /^[0-9a-f]{64}$/.test(answer)?answer:null;
   }finally{channel.port1.close();}
 }
-let preparation;
+let preparation,prepared=false;
 // The original bare worker did not report its version. A recovery document
 // under that worker can fingerprint its actual responses, even when several
 // complete historical releases with identical title HTML are still on disk.
@@ -160,7 +160,7 @@ function prepareOffline(replacement=false) {
     if(!stored.has(manifest) || required.some(address=>!stored.has(address)))
       throw new Error('The offline release could not be saved.');
     await cache.put(marker,new Response('complete'));
-  })().catch(error=>{preparation=null;throw error;});
+  })().then(()=>{prepared=true;},error=>{preparation=null;throw error;});
   return preparation;
 }
 self.addEventListener('install',event=>{
@@ -296,7 +296,16 @@ self.addEventListener('fetch',event=>{
       return page;
     }
     // Launcher retries share a content address across nonces and releases.
-    return readMapResource(route,file,route==='/main.js' || tourModules.has(route));
+    const verify=route==='/main.js' || tourModules.has(route);
+    // A completed title normally has every module on disk. Use one named
+    // lookup without holding a cache handle across clear or replacement.
+    if(prepared && release===version && !verify && !file.chunk && !request.integrity && /\.(?:m?js|css)$/.test(route)){
+      try{
+        const local=await caches.match?.(cacheAddress(file.integrity),{cacheName:assetCache});
+        if(local)return local;
+      }catch{}
+    }
+    return readMapResource(route,file,verify);
   })();
   event.respondWith(entrance?reply.catch(recoverEntrance):reply);
 });

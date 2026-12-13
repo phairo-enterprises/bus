@@ -13,6 +13,35 @@ export function snapshotPlateId(object) {
 const maxPixels=2*1024*1024,maxTiles=96;
 const captureSide=span=>Math.max(8,Math.ceil((span+2)/8)*8);
 
+// Shared by captured cards and the empty program description. Preserve the
+// same precision, depth reprojection and eye cut in both paths.
+export function snapshotMaterial(T,eyeDepth,depthPrecision,glass,uniforms){
+  const material=new T.ShaderMaterial({uniforms,toneMapped:false,transparent:glass,depthWrite:!glass,
+      premultipliedAlpha:glass,extensions:{fragDepth:true,derivatives:true},
+      vertexShader:`varying vec2 sampleUv;varying vec3 cardPoint;
+        void main(){sampleUv=uv;vec4 point=modelMatrix*vec4(position,1.);cardPoint=point.xyz;
+        gl_Position=projectionMatrix*viewMatrix*point;}`,
+      fragmentShader:`varying vec2 sampleUv;varying vec3 cardPoint;
+        uniform sampler2D image;uniform ${depthPrecision} sampler2D depthImage;
+        uniform mat4 captureInverse,displayProjection;
+        vec3 surfacePoint(){
+          float depth=texture2D(depthImage,sampleUv).r;
+          if(depth>=1.)return cardPoint;
+          vec4 world=captureInverse*vec4(sampleUv*2.-1.,depth*2.-1.,1.);
+          return world.xyz/world.w;
+        }
+        void main(){
+          vec4 color=texture2D(image,sampleUv);
+          if(color.a<=.001)discard;
+          vec4 point=displayProjection*vec4(surfacePoint(),1.);
+          if(point.w<=0. || abs(point.z)>point.w)discard;
+          gl_FragDepthEXT=.5+.5*point.z/point.w;
+          gl_FragColor=color;
+        }`});
+  if(eyeDepth)material.onBeforeCompile=shader=>eyeDepth.patchShader(shader,'surfacePoint()');
+  return material;
+}
+
 export function createPlateSnapshots(T,renderer,scene,lights,submit,eyeDepth) {
   const groups=new Map(),active=new Map(),tiles=new Set();
   const captureScene=new T.Scene(),lens=new T.PerspectiveCamera();
@@ -115,29 +144,7 @@ export function createPlateSnapshots(T,renderer,scene,lights,submit,eyeDepth) {
     const glass=tile.group.type==='glass';
     const uniforms={image:{value:tile.target.texture},depthImage:{value:tile.target.depthTexture},
       captureInverse:{value:tile.inverseViewProjection},displayProjection:{value:new T.Matrix4()}};
-    const material=new T.ShaderMaterial({uniforms,toneMapped:false,transparent:glass,depthWrite:!glass,
-      premultipliedAlpha:glass,extensions:{fragDepth:true,derivatives:true},
-      vertexShader:`varying vec2 sampleUv;varying vec3 cardPoint;
-        void main(){sampleUv=uv;vec4 point=modelMatrix*vec4(position,1.);cardPoint=point.xyz;
-        gl_Position=projectionMatrix*viewMatrix*point;}`,
-      fragmentShader:`varying vec2 sampleUv;varying vec3 cardPoint;
-        uniform sampler2D image;uniform ${depthPrecision} sampler2D depthImage;
-        uniform mat4 captureInverse,displayProjection;
-        vec3 surfacePoint(){
-          float depth=texture2D(depthImage,sampleUv).r;
-          if(depth>=1.)return cardPoint;
-          vec4 world=captureInverse*vec4(sampleUv*2.-1.,depth*2.-1.,1.);
-          return world.xyz/world.w;
-        }
-        void main(){
-          vec4 color=texture2D(image,sampleUv);
-          if(color.a<=.001)discard;
-          vec4 point=displayProjection*vec4(surfacePoint(),1.);
-          if(point.w<=0. || abs(point.z)>point.w)discard;
-          gl_FragDepthEXT=.5+.5*point.z/point.w;
-          gl_FragColor=color;
-        }`});
-    if(eyeDepth)material.onBeforeCompile=shader=>eyeDepth.patchShader(shader,'surfacePoint()');
+    const material=snapshotMaterial(T,eyeDepth,depthPrecision,glass,uniforms);
     const proxy=new T.Mesh(geometry,material);
     proxy.name='Plate snapshot '+tile.group.id;
     // Depth comes from the captured surface, but only fragments inside the card

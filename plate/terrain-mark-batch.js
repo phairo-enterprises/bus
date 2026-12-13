@@ -1,3 +1,17 @@
+export function installTerrainOrigins(batchMaterial,origins,count){
+  batchMaterial.onBeforeCompile=shader=>{
+    shader.uniforms.markOrigins={value:origins};
+    shader.uniforms.markTexel={value:1/count};
+    shader.vertexShader='uniform sampler2D markOrigins;\nuniform float markTexel;\nattribute float markSlot;\n'+
+      shader.vertexShader.replace('#include <project_vertex>',`
+mat4 markView=modelViewMatrix;
+markView[3]=vec4(texture2D(markOrigins,vec2((markSlot+0.5)*markTexel,0.5)).xyz,1.0);
+vec4 mvPosition=markView*vec4(transformed,1.0);
+gl_Position=projectionMatrix*mvPosition;
+`);
+  };
+}
+
 // Field ownership, plate snapshots and visibility operate on individual treads.
 // Only combine the opaque pieces admitted to this particular world submission.
 export function createTerrainMarkBatch(T,stage,own,submit,allowUint32,maxTextureSize,roots=stage.children){
@@ -44,17 +58,7 @@ function createSurfaceBatch(T,stage,own,submit,allowUint32,maxTextureSize,source
   // tread. The authoring material remains the ordinary shader during capture.
   const batchMaterial=own(material.clone());
   material.terrainMarkBatch=batchMaterial;
-  batchMaterial.onBeforeCompile=shader=>{
-    shader.uniforms.markOrigins={value:origins};
-    shader.uniforms.markTexel={value:1/parts.length};
-    shader.vertexShader='uniform sampler2D markOrigins;\nuniform float markTexel;\nattribute float markSlot;\n'+
-      shader.vertexShader.replace('#include <project_vertex>',`
-mat4 markView=modelViewMatrix;
-markView[3]=vec4(texture2D(markOrigins,vec2((markSlot+0.5)*markTexel,0.5)).xyz,1.0);
-vec4 mvPosition=markView*vec4(transformed,1.0);
-gl_Position=projectionMatrix*mvPosition;
-`);
-  };
+  installTerrainOrigins(batchMaterial,origins,parts.length);
   const batch=new T.Mesh(geometry,batchMaterial);
   batch.name=sources[0].userData.spiralBoard?'Visible Dev Spiral boards':'Visible terrain markings';batch.visible=false;batch.frustumCulled=false;
   // Three raycasts invisible meshes. Picking belongs to the original treads.

@@ -58,7 +58,7 @@ import {addHollowSoulFloor} from './hollow-soul-floor.js';
 import {createCanvasPanorama,screenPoint,textureTriangle,visiblePrimitive} from './canvas-panorama.js?v=void-20261202-1';
 import {canvasOccludingFaces,createCanvasEyeOcclusion,eyeFaceVisible} from './canvas-eye-occlusion.js';
 import {createCanvasSphereComparison} from './canvas-sphere-comparison.js';
-import {outlineNeighbors,outlineEdges,paintOutline} from './canvas-outline.js';
+import {outlineNeighbors,outlineEdges,paintOutline,startingContours} from './canvas-outline.js';
 import {createCanvasCenterSampler,integrateBillboardCells,sameNearestGrid} from './canvas-center-bands.js';
 
 const vanilla=getArcadeLook()==='vanilla';
@@ -725,16 +725,19 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     const volume=verts[indices[start]]?.volume;
     let color='#'+material.color.getHexString();
     const opacity=material.opacity??1;
-    const outline=drawContours && !panoramaFace && !line && volume && object.isMesh &&
-      material.depthWrite && !material.transparent && opacity===1;
+    const body=drawContours && !panoramaFace && !line && volume && object.isMesh;
+    const marks=body && object.userData?.startingEnds && material.transparent && !material.depthWrite && opacity>0 &&
+      startingContours(object.userData.startingEnds);
+    const outline=marks || (body && material.depthWrite && !material.transparent && opacity===1);
     let next,i;
     const emit=(p,q,r,masks)=>{
       if(r && !volume && material.side!==T.DoubleSide){
         const area=(q.x-p.x)*(r.y-p.y)-(q.y-p.y)*(r.x-p.x);
         if(material.side===T.BackSide?area<=0:area>=0)return;
       }
-      const edges=outline?outlineEdges(next??=outlineNeighbors(points,indices),indices,verts,i,p,q,r):0;
+      const edges=outline?outlineEdges(next??=outlineNeighbors(points,indices),indices,verts,i,p,q,r,!!marks):0;
       const face={d:r?(p.d+q.d+r.d)/3:(p.d+q.d)/2,p,q,r,color,opacity,item,masks,edges};
+      if(marks)marks(i,face);
       if(item.startingFaces)face.startingFace=item.startingFaces[i/3];
       queue.push(face);
     };
@@ -852,9 +855,14 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       return {left:Math.min(f.p.x,f.q.x,third.x)-pad,right:Math.max(f.p.x,f.q.x,third.x)+pad,
         top:Math.min(f.p.y,f.q.y,third.y)-pad,bottom:Math.max(f.p.y,f.q.y,third.y)+pad};
     }
-    function outlined(f){return focalPixels && (f.edges || (f.sphere && !f.item.ghost && !f.kind));}
+    function outlined(f){return focalPixels && (f.markContour?.path || f.edges || (f.sphere && !f.item.ghost && !f.kind));}
     function contour(f,pitch,masked=false){
       if(outlined(f))paintOutline(ctx,f,pitch,focalPixels,referenceRatio,masked);
+    }
+    // Stroke the translucent marks in their existing color batch. Forcing
+    // a separate native-ink flush here would reorder intersecting glass.
+    function markAtSource(f,pitch,masked){
+      if(outlined(f))paintOutline(centerContext,f,pitch,focalPixels,referenceRatio,masked);
     }
     function flush(batch){
       pending.delete(batch.key);
@@ -890,7 +898,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         centerContext.setTransform(sx,0,0,sy,gutter-x,gutter-y);
         for(const entry of batch.items)if(overlaps(tile,entry.area)){
           if(gutter && paintSmallBillboard(entry.f,sx,sy))continue;
-          paintPrimitive(centerContext,entry.f,2/Math.min(sx,sy));
+          paintPrimitive(centerContext,entry.f,2/Math.min(sx,sy),entry.f.markContour?markAtSource:undefined,batch.pitch);
         }
         if(gutter){
           // Bilinear reconstruction reads the neighbouring texel. Paint it on
@@ -903,7 +911,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         if(gutter)ctx.restore();
       }
       ctx.imageSmoothingEnabled=true;
-      if(batch.outlined)for(const {f} of batch.items)contour(f,batch.pitch);
+      if(batch.outlined)for(const {f} of batch.items)if(!f.markContour)contour(f,batch.pitch);
       if(batch.clip)ctx.restore();
     }
     function paintAtPitch(f,pitch,clip,plane){
@@ -930,7 +938,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         batch.left=Math.min(batch.left,area.left);batch.right=Math.max(batch.right,area.right);
         batch.top=Math.min(batch.top,area.top);batch.bottom=Math.max(batch.bottom,area.bottom);
       }
-      batch.outlined ||= Boolean(outlined(f));
+      batch.outlined ||= !f.markContour && Boolean(outlined(f));
       batch.items.push({f,area});
     }
     const paintOrder=mountedJungle?.lineup?.seats?.length?orderStartingFaces(queue,w,h):queue;

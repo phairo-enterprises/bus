@@ -51,6 +51,7 @@ function fixture(){
       draws++;
       assert.equal(s,state);assert.equal(outer,false);
       assert.equal(options.avatarHud,false);assert.equal(options.drawMap,null);assert.equal(options.projection,false);
+      assert.equal(options.demoMenu,false);
       canvas.bytes=Uint8ClampedArray.of(192,88,0,255,0,3,4,255);
       options.compareFrame('fields',canvas);
       if(fail)throw Error('Sphere failed');
@@ -68,7 +69,7 @@ function fixture(){
     section('const compare=pendingFrameComparison;', 'if(renderTurns){')+
     '}})',{
       openFrameComparison:(context,options)=>openFrameComparison(context,{...options,browser}),
-      panel:{open:false},feeds:[],textViewActive:()=>false,
+      panel:{open:false},currentDialog:'',touchDeck:null,feeds:[],textViewActive:()=>false,
       startFeature:()=>ctx,openCameraViews:()=>ctx.show({id:'plate-camera'}),commandBoard:{},releaseInputs:()=>releases++,
       captureComparison,sceneEnvironment:()=>({revision:'fixture-assets'}),canvas,cameraState:state,renderer,document:doc,
       root:{dataset:{titleBuild:'plate-fixture'}},devicePixelRatio:1,graphicsEdition:()=> '5.0',centerRasterMode:()=> 'standard',

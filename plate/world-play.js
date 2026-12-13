@@ -1345,7 +1345,13 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     // Attach local replay bodies only after the confirmed population has
     // been counted. Displaying a recorded runner never fills a human seat.
     function withField(scene){
-      if(!jungle || (!local.ratRaceActive && jungle.peaksStart==null) || live())return scene;
+      if(!jungle || live())return scene;
+      if(local.mapId===hub && jungle.countdown!=null && jungle.active()){
+        const ticket=jungle.ticket;
+        if(ticket?.phase==='reserved' && ticket.destination==='rat-002' && (ticket.kind==='spectator'||ticket.kind==='advance'))
+          scene={...scene,peaksReservation:ticket};
+      }
+      if(!local.ratRaceActive && jungle.peaksStart==null)return scene;
       const balls=jungle.actors(local);
       return balls.length?{...scene,peers:[...(scene.peers??[]),...balls]}:scene;
     }

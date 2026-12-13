@@ -282,8 +282,10 @@ function stampTitles(build){
         if(!files[target] || !(/\.(?:js|css)$/.test(target) || name==='data-plate-document'))return attribute;
         return name+'="'+assetURL(target)+'"';
       })
-      .replace(/(<script src="\/main\.js[^"]*" integrity=")[^"]*"/,(_,prefix)=>
-        prefix+files['/main.js'].integrity+'"');
+      // A first, uncontrolled title can run classic scripts before the
+      // worker verifies the offline copy. Pin the launcher and renderer here.
+      .replace(/(<script src="(\/(?:main\.js|vendor\/three-r128\.min\.js))\?asset=[a-f0-9]{64}")(?: integrity="[^"]*")?/g,
+        (_,tag,path)=>tag+' integrity="'+files[path].integrity+'"');
     if(file==='/plate/index.html'){
       const screen=stamped.replace(/(<main id="plate")(?: data-screen-id="[0-9a-f]+")?/, '$1');
       stamped=screen.replace('<main id="plate"', '<main id="plate" data-screen-id="'+hex(screen).slice(0,12)+'"');

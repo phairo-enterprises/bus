@@ -37,3 +37,22 @@ test('worker dependency addresses preserve page and Node module identities',()=>
   for(const path of ['/plate/worker/map-storage.js','/plate/worker/network-receipts.js',
     '/plate/network-tariff.js','/plate/play-budget.js'])assert.ok(seen.has(path),path);
 });
+
+test('both title paths verify the classic renderer before worker control',()=>{
+  const {files,startup}=JSON.parse(read('/map-stream-manifest.json'));
+  for(const path of ['/index.html','/plate/index.html']){
+    const html=read(path).toString();
+    const scripts=[...html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"[^>]*>/g)];
+    for(const name of ['/vendor/three-r128.min.js',...(path==='/index.html'?['/main.js']:[])]){
+      const bytes=read(name),integrity='sha256-'+digest(bytes,'base64');
+      const tags=scripts.filter(([,url])=>url.split('?')[0]===name);
+      assert.equal(tags.length,1,path+' '+name);
+      const [[tag,url]]=tags;
+      assert.equal(url,name+'?asset='+digest(bytes,'hex'));
+      assert.deepEqual([...tag.matchAll(/\bintegrity="([^"]*)"/g)].map(hit=>hit[1]),[integrity]);
+      assert.doesNotMatch(tag,/\s(?:async|defer|crossorigin|type)(?=[\s=>])/);
+      assert.equal(files[name].integrity,integrity);
+      assert.ok(startup.includes(name));
+    }
+  }
+});
