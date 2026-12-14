@@ -4873,7 +4873,8 @@ if(stageEntry && commandBoard && renderer){
       canvas.focus({preventScroll:true});
       updateHud(game.getState());
     }});
-  if(!root.dataset.initialCar)touchDemo.start();
+  if(!root.dataset.initialCar&&!root.directWorld)touchDemo.start({fresh:root.freshDemo});
+  delete root.directWorld;
   delete root.dataset.initialCar;
   updateDrivingControls();
 }

@@ -40,7 +40,8 @@ export function createDemoCommands(traffic,camera,{change,exit,celebrate,hasActi
     if(!point){open(action);return;}
     const task=traffic.order(point,action);
     open('main');
-    show(task?action==='then'?'Next destination queued':actionLabel[action]:'No safe connection to the selected spot');
+    if(!task)show('No safe connection to the selected spot');
+    else if(!traffic.paused)show(action==='then'?'Next destination queued':actionLabel[action]);
     change();
   }
   function tap(hit){
@@ -165,5 +166,7 @@ export function createDemoCommands(traffic,camera,{change,exit,celebrate,hasActi
     return a.path.length>1?a.path.slice(0,3).join(' → '):'Tap ground to direct · drag to orbit';
   }
   return {face,caption,tap,pause,nextLens,get split(){return split;},get reach(){return reach;},
+    snapshot:()=>({split,reach}),
+    restore(value){split=value?.split===true;if([3,4,5].includes(value?.reach))reach=value.reach;},
     get pick(){return pick;},get page(){return page;}};
 }

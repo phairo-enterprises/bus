@@ -1,11 +1,19 @@
 // main.js - v0.10
 
+function labelEntry(prompt, paused = false) {
+    const resume = document.getElementById('entry-resume');
+    const continuing = document.getElementById('new-demo')?.hidden === false;
+    if (resume) resume.hidden = !paused && !continuing;
+    prompt.setAttribute?.('aria-label', paused ? 'Resume' :
+        continuing ? 'Initiate Immersion · Resume' : 'Initiate Immersion');
+}
+
 function setShellLaunched(launched) {
     document.body.classList.toggle('launched', launched);
     document.body.classList.toggle('paused', !launched);
     const prompt = document.getElementById('immersion-prompt');
     if (prompt) {
-        prompt.textContent = launched ? 'Start' : 'Resume';
+        labelEntry(prompt, !launched);
         if (!launched) prompt.focus({ preventScroll: true });
     }
     document.dispatchEvent(new Event('shellstatechange'));
@@ -28,6 +36,10 @@ function setShellLaunched(launched) {
     const gameThemes = document.querySelectorAll('link[data-game-theme]');
     const plateDocument = document.currentScript.dataset.plateDocument;
     const plateModule = document.currentScript.dataset.plateModule;
+    // Load the presentation in parallel. A slow or missing effect must never
+    // delay the first input, the World download or a launcher retry.
+    const intro = player && immersionPrompt?.animate ?
+        import('/plate/immersion.js').catch(() => null) : null;
     let gameModule;
     let loadAttempt = 0;
     const route = new URLSearchParams(location.search);
@@ -36,6 +48,20 @@ function setShellLaunched(launched) {
     const localCarStart = location.origin === 'http://192.168.66.1:12783' && !route.has('open');
     let pendingWorldEntry = localCarStart || route.has('store') || route.get('play') === 'online' || route.get('preview') === 'local' ||
         ['hollow-soul','revive','game-museum','comma','car','zero-bonus','runner-profile'].includes(route.get('open'));
+
+    // A normal title click continues a saved tour. Only an explicit New
+    // Demo may replace the existing slot. Direct World links bypass the slot.
+    const newDemo = document.getElementById('new-demo');
+    let fresh = false;
+    const build = document.body.dataset?.titleBuild;
+    const demoSlot = player && build ? import('/plate/demo-save.js').then(({demoSave}) => {
+        const slot = demoSave(build);
+        if (slot.read() && !document.body.classList.contains('launched') && newDemo) {
+            newDemo.hidden = false;
+            labelEntry(immersionPrompt);
+        }
+        return slot;
+    }).catch(() => null) : null;
 
     async function mountGame() {
         await globalThis.mapStreamReady;
@@ -63,6 +89,9 @@ function setShellLaunched(launched) {
         // A first visit through View Car opens the resident World directly.
         // A later visit must preserve the running Demo and its selected bot.
         if (pendingCarEntry) game.dataset.initialCar = 'true';
+        game.directWorld = pendingTextEntry || pendingWorldEntry;
+        game.demoSlot = await demoSlot;
+        game.freshDemo = fresh;
         // The shell's Menu command lives on the shared keyboard.
         const cornerMenu=game.querySelector?.('#menu');
         if(cornerMenu && window.MAXCommandBoard){cornerMenu.hidden=true;cornerMenu.disabled=true;}
@@ -104,6 +133,9 @@ function setShellLaunched(launched) {
 
     async function enter() {
         if (!player && window.backupStratsRendererUnavailable) return;
+        const modes = document.body.classList;
+        if (modes.contains('loading-game')) return;
+        if (player && !modes.contains('playing')) modes.add('loading-game');
         setShellLaunched(true);
         if (!player) return;
         if (document.body.classList.contains('playing')) {
@@ -112,13 +144,19 @@ function setShellLaunched(launched) {
             else document.dispatchEvent(new Event('max-platform-menu'));
             return;
         }
-        if (document.body.classList.contains('loading-game')) return;
-        document.body.classList.add('loading-game');
+        let transition, opening = true;
         // Keep the entrance in place. A retry clears only the previous error.
         if (status.textContent) setEntryStatus('');
         try {
+            if (!pendingWorldEntry && !pendingTextEntry && !pendingCarEntry && !fresh) {
+                intro?.then(module => {
+                    if (opening) transition = module?.playImmersion(immersionPrompt);
+                });
+            }
             gameModule ??= mountGame();
             await gameModule;
+            opening = false;
+            if (transition?.beat) await transition.beat;
             document.body.classList.add('playing');
             setEntryStatus('');
             syncGameVisibility();
@@ -132,9 +170,17 @@ function setShellLaunched(launched) {
             gameModule = null;
             player.replaceChildren();
             setEntryStatus((/WebGL|3D rendering/i.test(error?.message) ? '3D rendering is unavailable. ' : '') +
-                'World’s Fastest could not open. Select Start to retry.');
+                'World’s Fastest could not open. Select Initiate Immersion to retry.');
         } finally {
-            document.body.classList.remove('loading-game');
+            opening = false;
+            transition?.close();
+            modes.remove('loading-game');
+            if (!modes.contains('playing')) {
+                modes.remove('launched');
+                labelEntry(immersionPrompt);
+                document.dispatchEvent(new Event('shellstatechange'));
+                immersionPrompt?.focus({preventScroll:true});
+            }
         }
     }
 
@@ -161,6 +207,12 @@ function setShellLaunched(launched) {
             if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); immersionPrompt.click(); }
         });
         immersionPrompt.addEventListener('click', enter);
+        newDemo?.addEventListener('click', () => {
+            if (!newDemo.hidden && !document.body.classList.contains('loading-game')) {
+                fresh = true;
+                enter();
+            }
+        });
         // Title Space and Enter belong to Start before the cave can consume
         // either key. Leave focused links, forms and the open keyboard alone.
         window.addEventListener('keydown', event => {

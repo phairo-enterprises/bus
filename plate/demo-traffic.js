@@ -1,7 +1,7 @@
 import {PLATE_HZ,PLATE_SCALE as unit} from './plate-movement.js';
 import {feet,registeredFooting} from './runner-forecast.js';
 import {forecastStep,startBody,findPath,exactStep,sameFoot} from './demo-paths.js';
-import {choose,compileVortex,cycleLedger,matchesLeg,openNetwork,signature} from './demo-vortex.js';
+import {choose,compileVortex,cycleLedger,matchesLeg,networkKey,openNetwork,signature} from './demo-vortex.js';
 import {planDetour} from './demo-target.js';
 
 export const exactBudget=6;
@@ -145,6 +145,7 @@ export function createDemoTraffic(map,seed,options={}){
     }
     if(a.departure){
       begin(a,{from:a.node,to:a.node,steps:a.departure.back},0,'Return');
+      a.leg.returning=a.departure.hit;
       a.departure=null;
       return;
     }
@@ -336,7 +337,75 @@ export function createDemoTraffic(map,seed,options={}){
       race:null,openingActivity:null,drivingBodies:undefined,nearDeviceId:null,ratRaceActive:false,
       raceExteriorVisible:true,peaksReservation:undefined};
   }
-  return {graph,origin,frame,status:()=>status(),subscribe,tick,follow,direct,fidelity,run,order,
+  // A checkpoint contains the current registers, intent and cursor, never
+  // the World, rendered frames or a replay of the elapsed session.
+  function snapshot(){
+    const goal=g=>g?.target?{...g,target:g.target.hit}:g;
+    const tasks=list=>list?.map(t=>({...t,goals:t.goals.map(goal)}))??null;
+    const rows=actors.map(a=>{
+      const {leg,tasks:active,parked,departure,events,...state}=a;
+      const current=active[0];
+      return {...state,tasks:tasks(active),parked:tasks(parked),departure:departure?.hit??null,
+        leg:leg&&{...leg,steps:undefined,goal:goal(leg.goal),
+          current:!!leg.goal&&leg.goal===current?.goals[current.cursor]}};
+    });
+    return {networkKey,seed,clock,paused,preference,selected:selected.id,actors:rows,ledger:ledger.snapshot()};
+  }
+  function reopen(saved){
+    const valid=ok=>{if(!ok)throw Error('Incompatible Demo checkpoint');};
+    const count=v=>Number.isSafeInteger(v)&&v>=0;
+    valid(saved.networkKey===networkKey&&saved.seed===seed&&count(saved.clock)&&
+      typeof saved.paused==='boolean'&&byId.has(saved.selected)&&saved.actors.length===actors.length&&
+      ['auto','strawman'].includes(saved.preference));
+    const target=hit=>{
+      const t=planDetour(map,graph,hit);
+      valid(t);return t;
+    };
+    function goal(g){
+      valid(g&&graph.has(g.node)&&count(g.hold)&&g.hold<=PLATE_HZ*2);
+      if(!g.target)return g;
+      const t=target(g.target);
+      valid(t.node===g.node&&t.label===g.label);
+      return {...g,target:t};
+    }
+    function tasks(list){
+      valid(Array.isArray(list)&&list.length<=24);
+      return list.map(t=>{
+        valid(count(t.cursor)&&t.cursor<t.goals.length&&t.goals.length<=approach.length);
+        return {...t,goals:t.goals.map(goal)};
+      });
+    }
+    for(const [i,row] of saved.actors.entries()){
+      const a=actors[i];
+      valid(a.id===row.id&&row.ordinal===i&&a.name===row.name&&graph.has(row.node)&&known.has(row.plate)&&
+        count(row.sequence)&&count(row.visit)&&count(row.lastNative)&&row.lastNative<=row.clock&&
+        (row.clock===saved.clock||row.blocked&&count(row.clock)&&row.clock<saved.clock)&&
+        ['exact','strawman'].includes(row.mode)&&['auto','exact','strawman'].includes(row.request)&&
+        [row.body.x,row.body.y,row.body.z,row.body.vx,row.body.vy,row.body.vz].every(Number.isSafeInteger)&&
+        Array.isArray(row.pins)&&row.pins.length<=12);
+      Object.assign(a,row,{tasks:tasks(row.tasks),parked:row.parked&&tasks(row.parked),
+        departure:row.departure&&target(row.departure),events:[]});
+      if(!row.leg)continue;
+      const {current,...leg}=row.leg;
+      valid(leg.from===row.node&&graph.has(leg.to)&&count(leg.start)&&count(leg.cursor)&&
+        leg.start+leg.cursor===a.clock&&count(leg.hold)&&leg.hold<=PLATE_HZ*2);
+      // An interrupted task can be parked or replaced mid-leg. Only the
+      // original active goal may advance its command cursor on arrival.
+      if(current){
+        const t=a.tasks[0];leg.goal=t.goals[t.cursor];
+      }else if(leg.goal)leg.goal=goal(leg.goal);
+      if(leg.returning)leg.steps=target(leg.returning).back;
+      else if(leg.goal?.target)leg.steps=leg.goal.target.out;
+      else if(leg.from===leg.to)leg.steps=[];
+      else leg.steps=graph.get(leg.from).edges.find(e=>e.to===leg.to)?.steps;
+      valid(leg.steps&&leg.cursor<leg.steps.length+leg.hold);
+      a.leg=leg;
+    }
+    ledger.reopen(saved.ledger,byId);
+    selected=byId.get(saved.selected);clock=saved.clock;paused=saved.paused;preference=saved.preference;
+  }
+  if(options.checkpoint)reopen(options.checkpoint);
+  return {graph,origin,frame,status:()=>status(),subscribe,tick,follow,direct,fidelity,run,order,snapshot,
     pause(value){paused=!!value;},get paused(){return paused;},get clock(){return clock;},
     inspect:id=>{const a=byId.get(id);return a&&structuredClone({...status(a),body:a.body,pins:a.pins,
       events:a.events,parked:a.parked?.map(t=>t.id),source:registeredFooting(map.space,feet(a.body))});},

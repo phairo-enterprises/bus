@@ -111,7 +111,7 @@ export function auditCycle(map,record,seal){
 
 export function cycleLedger(map,seed,{reviewCost}={}){
   const seals=new Map(),recent=new Map(),proved=new Set();
-  let serial=0;
+  let serial=0,priorCount=0;
   function witness(actor,attempt){
     const {id:bot,name,clock:end}=actor;
     const witness='local-'+(++serial);
@@ -135,10 +135,27 @@ export function cycleLedger(map,seed,{reviewCost}={}){
     // The demo only estimates work. No wallet, purchase or online rank API.
     const estimate=reviewCost?.({inputs:result.native+result.recovered,synthetic:true})??null;
     proved.add(id);
-    return {...result,bot:seal.bot,name:seal.name,estimate,count:proved.size,charged:0};
+    return {...result,bot:seal.bot,name:seal.name,estimate,count:priorCount+proved.size,charged:0};
   }
-  return {witness,request,inspect(id){
+  // Only the most recent seal per synthetic actor can still be requested.
+  function snapshot(){
+    return {serial,count:priorCount+proved.size,entries:[...recent.values()].map(({record,seal})=>
+      ({record,seal,done:proved.has(seal.witness)}))};
+  }
+  function reopen({serial:cursor,count,entries},cast){
+    if(!counted(cursor)||!counted(count)||count>cursor||entries.length>cast.size)throw Error('Invalid Demo ledger');
+    for(const {record,seal,done} of entries){
+      const {bot,witness}=seal;
+      if(!cast.has(bot)||record.seed!==seed||recent.has(bot)||seals.has(witness)||
+        !auditCycle(map,record,seal).ok)throw Error('Invalid Demo capture');
+      seals.set(witness,seal);recent.set(bot,{record,seal});
+      if(done)proved.add(witness);
+    }
+    if(proved.size>count)throw Error('Invalid Demo count');
+    serial=cursor;priorCount=count-proved.size;
+  }
+  return {witness,request,snapshot,reopen,inspect(id){
     const r=recent.get(id);
     return r?{witness:r.record.witness,end:r.record.end,proved:proved.has(r.record.witness)}:null;
-  },archive(id){const r=recent.get(id);return r&&structuredClone(r.record);},get count(){return proved.size;}};
+  },archive(id){const r=recent.get(id);return r&&structuredClone(r.record);},get count(){return priorCount+proved.size;}};
 }
