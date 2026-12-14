@@ -21,7 +21,7 @@ function session(t,browser=device()){
   const world=createWorldPlay(game,camera,text=>notes.push(text),browser,sandbox);
   t.after(()=>{game.destroy();sandbox.housing.destroy();});
   const state=game.getState(),map=state.map,r=world.rehearsals;
-  function lane(component='runner'){
+  function lane(component='spring'){
     const row=rehearsalDraft(state,component);
     row.name='Counter';
     row.route=[rehearsalPoint(map,390,-207),rehearsalPoint(map,490,136)];
@@ -97,7 +97,7 @@ test('detached steps, spectator time and admission never advance or broadcast a 
 });
 
 test('a fresh process reopens the saved body and advances from the last admitted tick',t=>{
-  for(const component of ['gravy','runner','janky','dicey','spring']){
+  for(const component of ['gravy','janky','dicey','spring']){
     const a=session(t),row=a.r.save(a.lane(component));
     a.r.start(row);a.game.step(97);
     assert.ok(a.r.checkpoint());
@@ -228,12 +228,12 @@ test('Saved work creates and controls one local rehearsal through the shared key
     assert.equal(page.id,'rehearsal-home',errors.join(' '));
   }
   await open();enter('new','Doorway');
-  press('component');press('preset-runner');press('capture');
+  press('component');press('preset-spring');press('capture');
   enter('seed','390 430 -120');assert.match(errors.pop(),/clear/);cancel();
   press('route');const old=submit;field.value='500 136';cancel();
   enter('route','390 -207, 490 136');old();press('save');
   const [saved]=r.list(),row=r.open(saved.id);
-  assert.equal(row.component.source,'runner');
+  assert.equal(row.component.source,'spring');
   assert.equal(row.route.length,2);
   assert.equal(game.getState().movement,'gravy');
   assert.equal(r.status().actor,undefined);

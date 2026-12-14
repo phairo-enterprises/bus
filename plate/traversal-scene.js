@@ -63,7 +63,7 @@ export function createTraversalScene(readScene,driving){
     const east=(leg.xMm+fraction*leg.dxMm)*unitsPerMetre/1000;
     const south=(leg.zMm+fraction*leg.dzMm)*unitsPerMetre/1000;
     const [dx,dz]=[[east,south],[-south,east],[-east,-south],[south,-east]][anchor.turn];
-    r.status=leg.breakAfter?'Speed-limited fit · break at endpoint':'Plate Runner fit';
+    r.status=leg.breakAfter?'Speed-limited fit · break at endpoint':'Historical input fit';
     return {id:'local:traversal-replay',ghost:true,x:anchor.x+dx,y:court.floor-anchor.height,z:anchor.z+dz};
   }
   function inspect(){

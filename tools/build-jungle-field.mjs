@@ -1,12 +1,13 @@
-// Reconstruct the local R10 field from measured starts and accepted inputs.
-// Pass --peaks to rebuild the second field. Run from the repository root. The output contains no human records.
+// Verify the archived R11 field against the original component and recorded input plans.
+// Pass --peaks for the second field. No new course or live character uses this decoder.
 import {readFile,writeFile} from 'node:fs/promises';
 import {gzipSync,gunzipSync} from 'node:zlib';
 import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {createCourtyardMap} from '../plate/plate-runtime.js';
 import {sharedJungleWorld} from '../plate/shared-jungle-world.js';
-import {PLATE_SCALE as scale,spawnPlateBody,compileMovement,stepPlateBody,MOVEMENT_COMPONENTS} from '../plate/plate-movement.js';
+import {PLATE_SCALE as scale,spawnPlateBody,stepPlateBody} from '../plate/plate-movement.js';
+import {recordedRunner as runner} from '../plate/archived-runner.js';
 import {acceptedInput} from '../plate/native-movement-history.js';
 import {stepBot,steerBot} from '../plate/native-bot-controller.js';
 import {occupiesStartingBlock} from '../plate/jungle-lineup.js';
@@ -17,7 +18,6 @@ const map=sharedJungleWorld(createCourtyardMap(null,true));
 const course=map.sharedJungle,seats=course.lineup.seats;
 assert.equal(course.raceRecordId,'rat-001/super-s9-r11-1');
 assert.equal(seats.length,100);
-const runner=compileMovement(MOVEMENT_COMPONENTS.runner);
 const max=map.space.width*scale;
 const inputs=Array.from({length:64},(_,m)=>acceptedInput([0,0,0,0,0,0,0,0,0,m,0,0,0]));
 const mask=({left,right,forward,backward,jump})=>

@@ -82,7 +82,7 @@ export function createPhoneTraversalPanel() {
     segment.type = 'number'; segment.min = '1'; segment.max = String(data.segments.length); segment.value = '1';
     seek.type = 'range'; seek.step = '1';
     canvas.width = 580; canvas.height = 240; canvas.style.width = '100%'; canvas.style.height = 'auto';
-    canvas.setAttribute('aria-label','Local level-surface replay of Plate Runner inputs, north up');
+    canvas.setAttribute('aria-label','Local level-surface replay of historical inputs, north up');
     output.replaceChildren(field('Segment of '+data.segments.length,segment),summary,canvas,
       field('Playback time',seek),play,sample);
     let legs = [], render = () => {}, frame = 0;
@@ -98,7 +98,7 @@ export function createPhoneTraversalPanel() {
       render(row,t-(row?.t??0));
       if (!row) { sample.textContent = 'One observation. A second is needed for travel.'; return; }
       const detail = row.skip ?? ('Native input fit error '+metres(row.errorMm)+
-        (row.breakAfter?' · movement exceeds Plate Runner speed':''));
+        (row.breakAfter?' · movement exceeds recorded speed':''));
       const quality = row.uncertaintyMm === null ? '' : ' · observation uncertainty '+metres(row.uncertaintyMm);
       sample.textContent = row.mode+' · '+((t-Number(seek.min))/1000).toFixed(1)+' s · '+
         (row.lengthMm/(row.end-row.t)).toFixed(2)+' m/s · '+detail+quality;
@@ -111,7 +111,7 @@ export function createPhoneTraversalPanel() {
       legs = entry.legs; render = drawCourse(legs,canvas);
       seek.min = String(entry.firstT); seek.max = String(entry.lastT); seek.value = seek.min;
       seek.disabled = play.disabled = !legs.length;
-      summary.textContent = entry.count+' observations · local Plate Runner replay on level ground · maximum endpoint error '+metres(entry.maxError);
+      summary.textContent = entry.count+' observations · local archive replay on level ground · maximum endpoint error '+metres(entry.maxError);
       paint();
     }
     segment.onchange = select;

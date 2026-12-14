@@ -1,3 +1,4 @@
+import {recordedRunner} from '../plate/archived-runner.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createFurnitureEconomy} from '../plate/furniture-economy.js';
@@ -61,7 +62,7 @@ test('a reserved buyer pays only after both physical legs; reopening and resale 
   assert.equal(e.settle(chair.id),false);
   const slab={id:'yard',minX:-150,maxX:150,minZ:-150,maxZ:150,floor:100,thickness:10};
   const map={platforms:[],space:{plates:[slab],floor:100,spawnZ:0,radius:4,solids:[]}};
-  const body=spawnPlateBody(0,100,map),plan=compileMovement(MOVEMENT_COMPONENTS.runner);
+  const body=spawnPlateBody(0,100,map),plan=recordedRunner;
   function walk(input){
     const step=stepFurnitureCarrier(body,input,plan,map,150*PLATE_SCALE,false,null);
     return moveFurniture(e,chair.id,'mover',step);

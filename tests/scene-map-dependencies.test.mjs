@@ -49,7 +49,7 @@ function restored(mapId=hub,course){
 }
 function save({app={room:'world',...createLocalPlates().snapshot()},packages=[],parts=[],
     pins=restored(sceneMap(app)).exportSet(sceneMap(app))}={}){
-  const dependencies=captureSceneDependencies(app,{packages,parts,pins,movement:'runner',gravity:true});
+  const dependencies=captureSceneDependencies(app,{packages,parts,pins,movement:'spring',gravity:true});
   return parseSceneSnapshot(JSON.stringify({format:'wf-plate-scene-1',app,dependencyVersion:1,dependencies,
     session:{format:'wf-plate-session-1',tick:0,actor:pose}}));
 }
@@ -309,7 +309,7 @@ test('unknown rooms stay outside the file parser even when a dependency caller s
   // Check the direct API independently. A future guard there is also safe.
   let direct;
   try{
-    const dependencies=captureSceneDependencies(app,{packages:[],parts:[],movement:'runner',gravity:true});
+    const dependencies=captureSceneDependencies(app,{packages:[],parts:[],movement:'spring',gravity:true});
     const scene={...unknown,dependencies};
     direct={id,errors:errors(scene).map(r=>r.kind),resolved:!!resolveSceneDependencies(scene)};
   }catch(error){direct={id,blocked:error.message};}

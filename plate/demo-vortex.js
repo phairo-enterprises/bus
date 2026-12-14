@@ -1,5 +1,7 @@
 import {demoNetwork} from './demo-network.js';
 import {decodeRoutes,registration,startBody,exactStep} from './demo-paths.js';
+import {previousNetwork,previousSource as previous,priorEdge,decodeStep} from './demo-archive.js';
+import {bearing,steer} from './demo-steering.js';
 import {feet,registeredFooting} from './runner-forecast.js';
 import {PLATE_HZ} from './plate-movement.js';
 import {replayDigest} from './replay-digest.js';
@@ -8,6 +10,7 @@ export const signature=value=>replayDigest(JSON.stringify(value));
 export const networkKey=signature(demoNetwork);
 export const openNetwork=map=>decodeRoutes(map,demoNetwork);
 export const watchTicks=PLATE_HZ/2;
+
 
 // A draw belongs to an actor and a junction visit. View changes, frame
 // drops and different iteration orders consume no random numbers.
@@ -70,9 +73,11 @@ const counted=n=>Number.isSafeInteger(n)&&n>=0;
 export function auditCycle(map,record,seal){
   if(!record||!seal||!record.witness||record.witness!==seal.witness||
       record.bot!==seal.bot||record.name!==seal.name||record.seed!==seal.seed||
-      record.start!==seal.start||record.visit!==seal.visit||record.version!==1||
+      record.start!==seal.start||record.visit!==seal.visit||![1,2].includes(record.version)||
       !counted(record.visit)||!counted(record.start)||!counted(record.end))return fail('Unwitnessed start');
-  if(!same(record.source,registration(map))||record.network!==networkKey)return fail('Different map or CMC');
+  const old=record.version===1;
+  if(old ? !previousNetwork(record.network)||!same(record.source,previous)
+         : record.network!==networkKey||!same(record.source,registration(map)))return fail('Different map or CMC');
   if(!Array.isArray(record.legs)||record.legs.length!==4)return fail('Incomplete circuit');
   const graph=openNetwork(map),cells=compileVortex(graph);
   const spawn=graph.get(circuit[0]);
@@ -80,22 +85,23 @@ export function auditCycle(map,record,seal){
       registeredFooting(map.space,feet(record.origin))!==spawn.support||
       !same(feet(record.origin),feet(startBody(map,spawn)))||
       (record.origin.logicTick??0)!==record.start)return fail('Different checkpoint');
-  const b={...record.origin};
+  const b=structuredClone(record.origin);
   let clock=record.start,native=0,recovered=0,contacts=0;
   for(let i=0;i<4;i++){
     const leg=record.legs[i],picked=choose(cells.get(circuit[i]),record.seed,record.bot,record.visit+i);
     if(!leg||leg.visit!==record.visit+i||!matchesLeg(i,leg.from,leg.to,leg.hold)||
         picked.edge.to!==leg.to||picked.hold!==leg.hold||leg.start!==clock||leg.teleport!==false||
         !Array.isArray(leg.runs))return fail('Broken intent or discontinuity');
-    const planned=picked.edge.steps;
+    const next=old||leg.hold?null:choose(cells.get(leg.to),record.seed,record.bot,leg.visit+1).edge;
+    const planned=old?priorEdge(leg.from,leg.to):steer(picked.edge,bearing(b),next,graph.get(leg.from).support,clock);
     let index=0;
     for(const run of leg.runs){
       if(!run||run.tick!==clock+1||!['exact','strawman'].includes(run.mode)||
           !counted(run.count)||!run.count||run.count>planned.length+leg.hold-index)return fail('Missing input span');
       for(let j=0;j<run.count;j++,index++){
         const row=planned[index];
-        if(run.mask!==(row?.[0]??0)||run.contact!==(row?.[8]??false))return fail('Different command');
-        const hit=exactStep(map,b,run.mask,++clock);
+        if(run.mask!==(row?.[0]??0)||run.contact!==(row?.[8]??false)||run.steer!==row?.[9])return fail('Different command');
+        const hit=old?decodeStep(map,b,run.mask,++clock):exactStep(map,b,run.mask,++clock,run.steer);
         if(hit!==run.contact||!b.grounded||b.inVoid||b.nookRide||
             registeredFooting(map.space,feet(b))!==(row?.[7]??graph.get(leg.to).support))return fail('Contact mismatch');
         if(hit)contacts++;
@@ -115,7 +121,7 @@ export function cycleLedger(map,seed,{reviewCost}={}){
   function witness(actor,attempt){
     const {id:bot,name,clock:end}=actor;
     const witness='local-'+(++serial);
-    const record={version:1,bot,name,seed,witness,end,source:registration(map),network:networkKey,...attempt};
+    const record={version:2,bot,name,seed,witness,end,source:registration(map),network:networkKey,...attempt};
     const {start,visit}=attempt;
     const seal={witness,bot,name,seed,start,end,visit,origin:signature(record.origin),digest:signature(record)};
     // Keep the most recent unclaimed capture per actor. An evicted or

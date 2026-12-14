@@ -169,12 +169,12 @@ test('a delayed playback import cannot reopen the branch after leaving Saved wor
 test('a delayed animation frame pauses on the first unsupported native tick',async t=>{
   const f=fixture(t),{game,press}=f;
   game.step(2);
-  game.setMovement('runner');game.step();
+  game.setMovement('spring');game.step();
   game.setMovement('gravy');game.step(15);
   press('recorder');press('freeze');await press('replay-branch');
   press('play');f.callback(60);
   assert.match(f.page.content.children[1].textContent,/Paused · Tick 3 /);
-  assert.match(f.page.content.children[2].textContent,/Unsupported movement component runner/);
+  assert.match(f.page.content.children[2].textContent,/Unsupported movement component spring/);
   press('native-interval');
   assert.match(f.page.content.children[1].textContent,/Tick 4 .*Exact native input replay/);
   assert.deepEqual(f.errors,[]);

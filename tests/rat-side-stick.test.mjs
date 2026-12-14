@@ -1,3 +1,4 @@
+import {startRace} from './start-race.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createPlateGame} from '../plate/plate-runtime.js';
@@ -9,7 +10,7 @@ function sideRace(t,map=courses[0]){
   const game=createPlateGame(null,{maps:[map],requestFrame:f=>{frame=f;return 1;},
     cancelFrame(){},readBudgetPressure:()=>pressure});
   t.after(()=>game.destroy());
-  game.start({mode:'play',mapId:map.id});
+  startRace(game,map.id);
   function plan(){pressure={interval:500};frame(0);pressure=null;}
   function play(){
     const first=game.playTurn.nextAt;
@@ -28,12 +29,14 @@ test('the horizontal stick moves the side courses like Left and Right and releas
     game.setAnalog(.1,1);game.step(3);
     assert.equal(actor().x,x);
     game.setAnalog(.6,.6);game.step(6);
-    assert.equal(actor().x,x+16.5,map.id);
+    assert.equal(actor().x,x+.1875,map.id);
     assert.equal(actor().z,0);
-    game.setAnalog(0,0);game.step(4);assert.equal(actor().x,x+16.5);
-    game.setAnalog(-.6,0);game.step(4);assert.equal(actor().x,x+5.5);
-    game.setAnalog(1,0);game.press('left');game.step(2);assert.equal(actor().x,x);
-    game.press('left',false);game.step();assert.equal(actor().x,x+2.75);
+    game.setAnalog(0,0);game.step(4);assert.equal(actor().x,x+.4375);
+    game.setAnalog(-.6,0);game.step(4);assert.equal(actor().x,x+.375);
+    game.setAnalog(1,0);game.press('left');game.step(2);assert.equal(actor().x,x+.25);
+    game.press('left',false);game.step();assert.equal(actor().x,x+.1875);
+    game.step(12);assert.ok(actor().vx>0);
+    game.setAnalog(0,0);game.step(18);assert.equal(actor().vx,0);
   }
 });
 
@@ -45,7 +48,7 @@ test('Peaks submits the same horizontal move shown in the turn forecast',t=>{
     game.setAnalog(.8,-.55);
     const x=actor().x;
     const point=game.turnPredictions().find(p=>p?.choice===choice);
-    assert.equal(point.x,x+sign*15*2.75,choice);
+    assert.equal(point.x,x+sign*.85400390625,choice);
     assert.ok(game.submitTurn());game.setAnalog(0,0);
     play();assert.equal(actor().x,point.x,choice);assert.equal(actor().z,0);
   }

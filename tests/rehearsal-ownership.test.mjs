@@ -61,7 +61,7 @@ function device(t){
     world=createWorldPlay(game,()=>null,m=>notes.push(m),browser,sandbox);
     const r=world.rehearsals;
     function start(){
-      const state=game.getState(),draft=rehearsalDraft(state,'runner');
+      const state=game.getState(),draft=rehearsalDraft(state,'spring');
       draft.name='Handoff';draft.route=[rehearsalPoint(state.map,570,116)];
       const row=r.save(draft);r.start(row);return row;
     }

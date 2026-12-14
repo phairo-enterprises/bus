@@ -39,7 +39,7 @@ function cabinet(t){
   const pins=createMinimapPins({storage}),ctx={world,game,workshop,minimapPins:pins};
   const state=game.getState(),r=world.rehearsals;
   function actor(){
-    const row=rehearsalDraft(state,'runner');
+    const row=rehearsalDraft(state,'spring');
     row.name='Doorway';
     row.route=[rehearsalPoint(state.map,390,-207),rehearsalPoint(state.map,490,136)];
     return r.save(row);
@@ -300,7 +300,7 @@ test('one partial file crosses all ten owners and reopens the chosen trial with 
   const scene=await a.scenes.save({name:'Steps',text:JSON.stringify(a.world.capture())});
   const archive=privateWorkStore(a.browser),record=await a.scenes.open(scene.id);
   const branch=selectCatalogScene(record),reference=nativeTrialReference(branch);
-  const trial=compareNativeVariants(branch,['runner','spring'],{last:16}),text=JSON.stringify(trial);
+  const trial=compareNativeVariants(branch,['spring','gravy'],{last:16}),text=JSON.stringify(trial);
   const id='wf.native-movement-trials.v1/'+reference+'/'+trial.first+'-'+trial.last+'-'+replayDigest(text);
   await archive.add({key:id,category:'native-movement-trials',group:reference},text,()=>true);
   const origin='gravy@'+nativeVariant('gravy').component.sourceDigest;

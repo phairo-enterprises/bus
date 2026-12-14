@@ -61,11 +61,11 @@ function oracle(admissions,source){
   return {trajectory,events};
 }
 
-test('the same 108 native admissions produce exact original, runner and authored paths, with independent contact and landing ticks',t=>{
+test('the same 108 native admissions produce exact original, spring and authored paths, with independent contact and landing ticks',t=>{
   const {game,world,admissions,actual,save}=fixture(t,{observe:true});
   jumpRun(game);
   const scene=save(),snapshot=JSON.stringify(scene),record=scene.sharedPlate.nativeRecording;
-  const names=['gravy','runner',{id:'portable',name:'Short hop',script:[['stride',16],['leap',48],['gravity',4]]}];
+  const names=['gravy','spring',{id:'portable',name:'Short hop',script:[['stride',16],['leap',48],['gravity',4]]}];
   const histories=names.map(source=>oracle(admissions,source));
   // Keep driving the independently controlled character after the recording.
   game.press('left');game.step(11);
@@ -113,8 +113,8 @@ test('the same 108 native admissions produce exact original, runner and authored
 test('a rounded workshop obstacle absent from the original path is present in a diverging movement trial',t=>{
   const {game,save,admissions}=fixture(t,{observe:true,obstacle:'column'});
   game.press('right');game.press('crawl');game.step(18);
-  const scene=save(),comparison=compareNativeVariants(scene,['runner']);
-  const expected=oracle(admissions,'runner');
+  const scene=save(),comparison=compareNativeVariants(scene,['spring']);
+  const expected=oracle(admissions,'spring');
   assert.deepEqual(comparison.original.events,[]);
   assert.ok(expected.events.some(e=>e.kind==='contact'));
   assert.deepEqual(comparison.trials[0].events,expected.events);
@@ -182,7 +182,7 @@ test('a missing input at a checkpoint or either detailed edge is a dependency, n
     assert.equal(report.prefixEnd,tick===1?null:tick-1);
     assert.equal(report.frame(tick).admitted,null);
     assert.match(report.frame(tick).dependency,/Missing retained native input/);
-    assert.throws(()=>compareNativeVariants(scene,['runner'],{first:1,last:125}),new RegExp('tick '+tick));
+    assert.throws(()=>compareNativeVariants(scene,['spring'],{first:1,last:125}),new RegExp('tick '+tick));
   }
 });
 
@@ -199,7 +199,7 @@ test('a changed component or scene revision stays missing, including a detached 
     assert.equal(report.firstDifference,null);
     assert.equal(report.firstUnavailable,1);
     assert.match(report.frame(1).dependency,new RegExp(String(value)));
-    assert.throws(()=>compareNativeVariants(scene,['runner']),new RegExp(String(value)));
+    assert.throws(()=>compareNativeVariants(scene,['spring']),new RegExp(String(value)));
   }
 });
 
@@ -215,7 +215,7 @@ test('missing seed fields name the missing dependency before any simulated pose 
     assert.equal(report.firstUnavailable,1);
     assert.match(report.frame(1).dependency,new RegExp('seed field '+field));
     assert.equal(report.frame(1).fields[0].replayed,undefined);
-    assert.throws(()=>compareNativeVariants(broken,['runner']),new RegExp('seed field '+field));
+    assert.throws(()=>compareNativeVariants(broken,['spring']),new RegExp('seed field '+field));
   }
   game.step(603);
   const rebased=save(),h=nativeMovementHistory(rebased.sharedPlate.nativeRecording);
@@ -231,7 +231,7 @@ test('missing seed fields name the missing dependency before any simulated pose 
 
 test('the unsupported active component and its clocks stay visible, then a separate verified seed permits a new trial',t=>{
   const {game,save}=fixture(t);
-  game.step(6);game.setMovement('runner');game.step(4);
+  game.step(6);game.setMovement('spring');game.step(4);
   game.setMovement('gravy');game.step(9);
   const scene=save(),report=inspectNativeReplay(scene);
   assert.equal(report.prefixEnd,6);
@@ -239,15 +239,15 @@ test('the unsupported active component and its clocks stay visible, then a separ
   assert.equal(report.firstDifference,null);
   assert.deepEqual(report.intervals,[{first:1,last:6},{first:11,last:19}]);
   const unavailable=report.frame(7);
-  assert.equal(unavailable.component?.id,'runner');
-  assert.equal(unavailable.component.definition,hash(compileMovement(MOVEMENT_COMPONENTS.runner)));
+  assert.equal(unavailable.component?.id,'spring');
+  assert.equal(unavailable.component.definition,hash(compileMovement(MOVEMENT_COMPONENTS.spring)));
   assert.equal(unavailable.events.frame,6);
   assert.equal(unavailable.events.worldTick,7);
   assert.equal(unavailable.events.basis.rightX,1024);
   assert.equal(unavailable.fields[0].replayed,undefined);
   assert.equal(report.frame(11).component.id,'gravy');
-  assert.throws(()=>compareNativeVariants(scene,['runner'],{first:1,last:19}),/tick 7.*runner/);
-  const second=compareNativeVariants(scene,['runner'],{first:11});
+  assert.throws(()=>compareNativeVariants(scene,['spring'],{first:1,last:19}),/tick 7.*spring/);
+  const second=compareNativeVariants(scene,['spring'],{first:11});
   assert.equal(second.actions[0].tick,11);
   assert.equal(second.actions.length,9);
   assert.deepEqual(second.seed,scene.sharedPlate.nativeRecording.exact.steps[10].seed);
@@ -271,7 +271,7 @@ test('conflicting copies of a later collision identity invalidate only its depen
   const replay=createSavedSceneRecording(scene);
   assert.equal(replay.inspect(19).mode,'exact');
   assert.equal(replay.inspect(20).mode,'detail');
-  assert.equal(compareNativeVariants(scene,['runner']).last,19);
+  assert.equal(compareNativeVariants(scene,['spring']).last,19);
   assert.deepEqual(nativeMovementHistory(record).save(),record);
   assert.equal(JSON.stringify(scene),source);
 });
@@ -312,7 +312,7 @@ test('an authored moving slab is admitted, removed and replayed at the original 
   const scene=save(),report=inspectNativeReplay(scene);
   const captures=admissions.map(a=>({...a,map:{...a.map,space:{...a.map.space,
     movingPlates:[{...moving,hp:a.tick>=5 && a.tick<=24?1:0}]}}}));
-  const expected=oracle(captures,'runner');
+  const expected=oracle(captures,'spring');
   moving.hp=1;moving.minX=400;moving.maxX=415;
   assert.equal(report.prefixEnd,35);
   assert.equal(report.frame(4).events.moving,0);
@@ -320,7 +320,7 @@ test('an authored moving slab is admitted, removed and replayed at the original 
   assert.equal(report.frame(5).events.sweepChanged,true);
   assert.equal(report.frame(25).events.moving,0);
   assert.equal(report.frame(25).events.sweepChanged,true);
-  const comparison=compareNativeVariants(scene,['runner']);
+  const comparison=compareNativeVariants(scene,['spring']);
   const trial=comparison.trials[0];
   assert.deepEqual(comparison.original.events,[]);
   assert.deepEqual(trial.trajectory,expected.trajectory);
@@ -348,7 +348,7 @@ test('a v1 scene continued under the new recorder retains its original samples w
   const replay=createSavedSceneRecording(scene);
   assert.equal(replay.inspect(9).mode,'detail');
   assert.equal(replay.inspect(10).mode,'exact');
-  const comparison=compareNativeVariants(scene,['runner']);
+  const comparison=compareNativeVariants(scene,['spring']);
   assert.equal(comparison.actions[0].tick,10);
   assert.equal(comparison.actions[7].tick,17);
   assert.equal(JSON.stringify(original),before);
@@ -384,10 +384,10 @@ test('an unreadable later collision entry leaves the verified prefix available f
   assert.deepEqual(report.intervals,[{first:1,last:6}]);
   assert.equal(report.firstUnavailable,7);
   assert.match(report.frame(7).dependency,new RegExp(missing));
-  const run=compareNativeVariants(scene,['runner']);
+  const run=compareNativeVariants(scene,['spring']);
   assert.deepEqual(run.actions.map(a=>a.tick),[1,2,3,4,5,6]);
   assert.deepEqual(readNativeTrials(scene,JSON.stringify(run)),run);
-  assert.throws(()=>compareNativeVariants(scene,['runner'],{last:7}),new RegExp('tick 7.*'+missing));
+  assert.throws(()=>compareNativeVariants(scene,['spring'],{last:7}),new RegExp('tick 7.*'+missing));
   assert.equal(JSON.stringify(scene),before);
 });
 
@@ -413,8 +413,8 @@ test('an admission gap leaves intact shared layouts inspectable but excludes dam
 
 test('retained single-tick trials require a saved component and complete admission evidence',t=>{
   const {game,save}=fixture(t);
-  game.step(3);game.setMovement('runner');game.step(2);game.setMovement('gravy');game.step(1);
-  const scene=save(),run=compareNativeVariants(scene,['runner'],{first:6,last:6});
+  game.step(3);game.setMovement('spring');game.step(2);game.setMovement('gravy');game.step(1);
+  const scene=save(),run=compareNativeVariants(scene,['spring'],{first:6,last:6});
   assert.deepEqual(readNativeTrials(scene,JSON.stringify(run)),run);
   assert.equal(run.actions.length,1);
   for(const change of [r=>r.trials[0]=null,r=>delete r.trials[0].component,r=>delete r.trials[0].component.source]){

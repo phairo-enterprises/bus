@@ -158,8 +158,7 @@ function makeBot(state,browser,local,canWrite) {
       const goal=tour.turns[index];
       const p=goal.direct || tour.onBoard(body)?goal:approach(x,z,index);
       if(!p)return {};
-      // Runner has a native ground jump independent of the story pickups.
-      return steerBot(map,body,p,blocked,plan,plan.id==='runner'?{groundJump:true}:abilities);
+      return steerBot(map,body,p,blocked,plan,abilities);
     }
     const exit=leaveCounter(x,z);
     if(exit)return exit;
@@ -205,10 +204,7 @@ function makeBot(state,browser,local,canWrite) {
       const edge=map.platforms.some(([left,top,w])=>body.y===top*scale && x>=left && x<=left+w && x+34>=left+w);
       input={right:true,jump:body.grounded && edge};
     }
-    // Match the Runner step contract in plate-runtime. Passing a story
-    // ability object here would disable the ordinary Runner jump.
-    const skills=tour && plan.id==='runner'?Boolean(abilities?.groundDash || abilities?.airDash):abilities;
-    blocked=stepBot(body,input,plan,map,maxX,skills,nextTick++,blocked);
+    blocked=stepBot(body,input,plan,map,maxX,abilities,nextTick++,blocked);
     elapsedTicks++;dirty=true;
     if(lostBelowCourt() || (!map.space && (body.x>=maxX || blocked>PLATE_HZ*2))) {
       body=spawnPlateBody(...map.spawn,map);blocked=0;

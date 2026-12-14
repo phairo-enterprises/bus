@@ -1,3 +1,4 @@
+import {recordedRunner} from '../plate/archived-runner.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createCourtyardMap} from '../plate/plate-runtime.js';
@@ -36,7 +37,7 @@ test('a full synthetic field has separate Jungle winners and a single defending 
 });
 
 test('all compressed Peaks samples are exact native inputs from the same spawn through first contact',()=>{
-  const movement=compileMovement(MOVEMENT_COMPONENTS.runner);
+  const movement=recordedRunner;
   const limit=unit*Math.max(level.exit[0],...level.platforms.map(([x,,w])=>x+w));
   const masks=Array.from({length:64},(_,m)=>acceptedInput([0,0,0,0,0,0,0,0,0,m,0,0,0]));
   let steps=0;

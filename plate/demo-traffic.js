@@ -2,6 +2,8 @@ import {PLATE_HZ,PLATE_SCALE as unit} from './plate-movement.js';
 import {feet,registeredFooting} from './runner-forecast.js';
 import {forecastStep,startBody,findPath,exactStep,sameFoot} from './demo-paths.js';
 import {choose,compileVortex,cycleLedger,matchesLeg,networkKey,openNetwork,signature} from './demo-vortex.js';
+import {previousNetwork,reopenClip} from './demo-archive.js';
+import {bearing,walk,steer,steeringTable} from './demo-steering.js';
 import {planDetour} from './demo-target.js';
 
 export const exactBudget=6;
@@ -23,13 +25,14 @@ export const routines=[
   {id:'wander',name:'Vortex',stops:[]}
 ];
 const still=plate=>[0,0,0,0,0,5,true,plate,false];
-const complete=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>a[k]===b[k]);
+const complete=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>
+  k==='motion'?JSON.stringify(a.motion)===JSON.stringify(b.motion):a[k]===b[k]);
 const pointOf=b=>({...feet(b),vx:b.vx/unit,vy:b.vy/unit,vz:b.vz/unit,
   lookX:b.lookX,lookZ:b.lookZ,lookPitch:0,lookRoll:0,facing:b.facing});
 const once=(runs,tick,mode,row,hit)=>{
   const last=runs.at(-1);
-  if(last?.mode===mode&&last.mask===row[0]&&last.contact===hit&&last.tick+last.count===tick)last.count++;
-  else runs.push({tick,mode,mask:row[0],count:1,contact:hit});
+  if(last?.mode===mode&&last.mask===row[0]&&last.steer===row[9]&&last.contact===hit&&last.tick+last.count===tick)last.count++;
+  else runs.push({tick,mode,mask:row[0],...(row[9]?{steer:row[9]}:{}),count:1,contact:hit});
 };
 
 export function createDemoTraffic(map,seed,options={}){
@@ -104,10 +107,10 @@ export function createDemoTraffic(map,seed,options={}){
   function restore(a){
     const leg=a.leg,prior=leg?.pending;
     if(!prior)return true;
-    const b={...prior.body};
+    const b=structuredClone(prior.body);
     for(let i=prior.cursor;i<leg.cursor;i++){
       const row=inputAt(leg,i);
-      const hit=exactStep(map,b,row[0],leg.start+i+1);
+      const hit=exactStep(map,b,row[0],leg.start+i+1,row[9]);
       stats.reconstructed++;
       if(hit!==row[8])return false;
     }
@@ -123,19 +126,26 @@ export function createDemoTraffic(map,seed,options={}){
     a.mode=mode;
     event(a,mode);
   }
-  function begin(a,edge,hold,activity,goal=null,visit=null){
+  function begin(a,edge,hold,activity,goal=null,visit=null,next){
     const point=graph.get(edge.to);
-    a.leg={from:edge.from,to:edge.to,steps:edge.steps,cursor:0,start:a.clock,hold,
+    const heading=edge.steps.length?bearing(a.body):undefined;
+    const steps=edge.parts?walk(edge.parts,heading,a.plate,a.clock):
+      edge.steps.length?steer(edge,heading,next,a.plate,a.clock):edge.steps;
+    a.leg={from:edge.from,to:edge.to,steps,cursor:0,start:a.clock,hold,
+      ...(heading!==undefined?{heading}:{}),...(next?{via:next.to}:{}),
       stationary:still(point.support),activity,goal,visit,runs:[],pending:null};
   }
   function wander(a){
     const visit=a.visit++,choice=choose(cells.get(a.node),seed,a.id,visit);
     const {edge,hold}=choice;
     if(a===selected&&matchesLeg(0,edge.from,edge.to,hold)){
-      a.attempt={start:a.clock,origin:{...a.body},visit,legs:[]};
+      a.attempt={start:a.clock,origin:structuredClone(a.body),visit,legs:[]};
     }
     if(a.attempt&&!matchesLeg(a.attempt.legs.length,edge.from,edge.to,hold))a.attempt=null;
-    begin(a,edge,hold,'Vortex',null,visit);
+    // A preview never consumes a visit. The scheduled draw remains the
+    // same regardless of subscription, display or simulation fidelity.
+    const next=hold?undefined:choose(cells.get(edge.to),seed,a.id,a.visit).edge;
+    begin(a,edge,hold,'Vortex',null,visit,next);
   }
   function plan(a){
     if(!a.tasks.length&&a.control){
@@ -144,7 +154,7 @@ export function createDemoTraffic(map,seed,options={}){
       return;
     }
     if(a.departure){
-      begin(a,{from:a.node,to:a.node,steps:a.departure.back},0,'Return');
+      begin(a,{from:a.node,to:a.node,steps:a.departure.back,parts:a.departure.inbound},0,'Return');
       a.leg.returning=a.departure.hit;
       a.departure=null;
       return;
@@ -155,10 +165,13 @@ export function createDemoTraffic(map,seed,options={}){
     const route=findPath(graph,a.node,goal.node);
     if(!route){fail(a,'No supported return');return;}
     if(route.length){
-      begin(a,route[0],0,task.title);
+      const later=task.goals[task.cursor+1]??a.tasks[1]?.goals[0];
+      const next=route[1]??(!goal.hold&&!goal.target&&later?
+        findPath(graph,goal.node,later.node)?.[0]:undefined);
+      begin(a,route[0],0,task.title,null,null,next);
     }else if(goal.target){
-      const {out,point}=goal.target;
-      begin(a,{from:a.node,to:a.node,steps:out},goal.hold||1,task.title,goal);
+      const {out,outbound,point}=goal.target;
+      begin(a,{from:a.node,to:a.node,steps:out,parts:outbound},goal.hold||1,task.title,goal);
       a.leg.stationary=still(point.support);
     }else begin(a,{from:a.node,to:a.node,steps:[]},goal.hold||1,task.title,goal);
   }
@@ -198,17 +211,23 @@ export function createDemoTraffic(map,seed,options={}){
     transfer(a,exact);
     if(a.blocked)return;
     const leg=a.leg,row=inputAt(leg,leg.cursor),b=a.body,tick=a.clock+1;
+    if(leg.recorded){
+      const [,frame,plate]=leg.frames[leg.cursor++];
+      a.body=frame;a.clock=tick;a.plate=plate;
+      if(leg.cursor===leg.frames.length)finish(a,leg);
+      return;
+    }
     let hit=row[8];
     if(exact){
-      const before={...b};
-      hit=exactStep(map,b,row[0],tick);stats.exact++;
+      const before=structuredClone(b);
+      hit=exactStep(map,b,row[0],tick,row[9]);stats.exact++;
       forecastStep(before,row,tick);
       if(hit!==row[8]||!complete(before,b)){
         fail(a,'Different native contact');return;
       }
       a.lastNative=tick;
     }else{
-      leg.pending??={body:{...b},cursor:leg.cursor};
+      leg.pending??={body:structuredClone(b),cursor:leg.cursor};
       forecastStep(b,row,tick);stats.strawman++;
     }
     a.plate=row[7];a.clock=tick;leg.cursor++;
@@ -318,12 +337,14 @@ export function createDemoTraffic(map,seed,options={}){
       leg?.activity==='Stand watch'?'Go here':leg?.activity??task?.title??(a.control?'Ready':'Vortex');
     const dest=leg?.to??goal?.node??a.node;
     const path=task?task.goals.slice(task.cursor).map(p=>p.label):[describe(dest)];
+    const row=leg?.cursor?inputAt(leg,leg.cursor-1):null;
+    const direction=row?.[9]>0?(Math.abs(row[1])>Math.abs(row[3])?(row[1]<0?1:2):(row[3]<0?4:8)):row?.[0];
     const next=leg?.goal?.target?leg.goal.label:describe(dest);
     return {id:a.id,name:a.name,color:a.color,pose:pointOf(a.body),tick:a.clock,plate:a.plate,
       mode:a.mode,requested:required.has(a.plate)?'exact':preference==='strawman'?preference:a.request,control:a.control,activity,
       blocked:a.blocked,task:task?.id??a.id+'-v'+a.visit,taskName:task?.title??activity,
       checkpoint:{...a.checkpoint},cursor:leg?.cursor??0,duration:leg?leg.steps.length+leg.hold:0,
-      key:leg&&leg.cursor?inputAt(leg,leg.cursor-1)[0]:0,goal:next,path,
+      key:direction??0,goal:next,path,
       queued:a.tasks.slice(1).map(t=>t.goals[t.cursor].label),visit:a.visit,
       lastNative:a.lastNative,mark:ledger.inspect(a.id),candidateCount:ledger.count,synthetic:true,official:false};
   }
@@ -332,7 +353,7 @@ export function createDemoTraffic(map,seed,options={}){
       kind:'bot',plateId:a.plate,strawman:a.mode==='strawman',color:a.color};
   }
   function frame(state){
-    return {...state,mode:'demo',mapTick:clock,tick:clock,arrival:0,actor:pose(selected),movement:'runner',
+    return {...state,mode:'demo',mapTick:clock,tick:clock,arrival:0,actor:pose(selected),movement:'gravy',
       peers:actors.filter(a=>a!==selected).map(pose),peerSpace:'local-demo',peerExits:undefined,
       race:null,openingActivity:null,drivingBodies:undefined,nearDeviceId:null,ratRaceActive:false,
       raceExteriorVisible:true,peaksReservation:undefined};
@@ -345,8 +366,8 @@ export function createDemoTraffic(map,seed,options={}){
     const rows=actors.map(a=>{
       const {leg,tasks:active,parked,departure,events,...state}=a;
       const current=active[0];
-      return {...state,tasks:tasks(active),parked:tasks(parked),departure:departure?.hit??null,
-        leg:leg&&{...leg,steps:undefined,goal:goal(leg.goal),
+      return {...state,body:structuredClone(a.body),tasks:tasks(active),parked:tasks(parked),departure:departure?.hit??null,
+        leg:leg&&{...leg,steps:undefined,frames:undefined,goal:goal(leg.goal),
           current:!!leg.goal&&leg.goal===current?.goals[current.cursor]}};
     });
     return {networkKey,seed,clock,paused,preference,selected:selected.id,actors:rows,ledger:ledger.snapshot()};
@@ -354,7 +375,8 @@ export function createDemoTraffic(map,seed,options={}){
   function reopen(saved){
     const valid=ok=>{if(!ok)throw Error('Incompatible Demo checkpoint');};
     const count=v=>Number.isSafeInteger(v)&&v>=0;
-    valid(saved.networkKey===networkKey&&saved.seed===seed&&count(saved.clock)&&
+    const legacy=previousNetwork(saved.networkKey);
+    valid((legacy||saved.networkKey===networkKey)&&saved.seed===seed&&count(saved.clock)&&
       typeof saved.paused==='boolean'&&byId.has(saved.selected)&&saved.actors.length===actors.length&&
       ['auto','strawman'].includes(saved.preference));
     const target=hit=>{
@@ -385,6 +407,9 @@ export function createDemoTraffic(map,seed,options={}){
         Array.isArray(row.pins)&&row.pins.length<=12);
       Object.assign(a,row,{tasks:tasks(row.tasks),parked:row.parked&&tasks(row.parked),
         departure:row.departure&&target(row.departure),events:[]});
+      // A partial, unwitnessed circuit cannot straddle two movement laws.
+      // The ledger below retains all witnessed records and previous credit.
+      if(legacy)a.attempt=null;
       if(!row.leg)continue;
       const {current,...leg}=row.leg;
       valid(leg.from===row.node&&graph.has(leg.to)&&count(leg.start)&&count(leg.cursor)&&
@@ -394,10 +419,23 @@ export function createDemoTraffic(map,seed,options={}){
       if(current){
         const t=a.tasks[0];leg.goal=t.goals[t.cursor];
       }else if(leg.goal)leg.goal=goal(leg.goal);
-      if(leg.returning)leg.steps=target(leg.returning).back;
-      else if(leg.goal?.target)leg.steps=leg.goal.target.out;
-      else if(leg.from===leg.to)leg.steps=[];
-      else leg.steps=graph.get(leg.from).edges.find(e=>e.to===leg.to)?.steps;
+      if(leg.heading!==undefined)valid(!legacy&&count(leg.heading)&&leg.heading<steeringTable.bearings.length);
+      const detour=leg.returning?target(leg.returning):leg.goal?.target;
+      if(legacy||leg.recorded){
+        valid(!a.attempt&&leg.heading===undefined);
+        leg.recorded=true;leg.pending=null;
+        leg.frames=reopenClip(map,graph,a,leg,detour);
+        leg.steps=leg.frames.slice(0,leg.frames.length-leg.hold);
+      }else if(detour){
+        leg.steps=walk(leg.returning?detour.inbound:detour.outbound,leg.heading,detour.point.support,leg.start);
+      }else if(leg.from===leg.to)leg.steps=[];
+      else{
+        const edge=graph.get(leg.from).edges.find(e=>e.to===leg.to);
+        valid(edge);
+        const next=graph.get(leg.to).edges.find(e=>e.to===leg.via);
+        valid(!leg.via||next);
+        leg.steps=steer(edge,leg.heading,next,graph.get(leg.from).support,leg.start);
+      }
       valid(leg.steps&&leg.cursor<leg.steps.length+leg.hold);
       a.leg=leg;
     }

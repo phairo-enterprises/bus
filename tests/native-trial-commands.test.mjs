@@ -65,12 +65,12 @@ test('Saved work keeps counterfactual evidence under its own reference, then reo
   assert.match(f.page.description,/through 97 of 99/);
   press('choose');
   // Device key enumeration order is unspecified. Select by retained identity.
-  const choices=[f.item('variant-4'),f.item('variant-5')];
+  const choices=[f.item('variant-3'),f.item('variant-4')];
   assert.ok(choices.some(item=>/File step/.test(item.label)));
   const retained=choices.find(item=>/Retained hop · r2 · iant-787/.test(item.label));
   assert.ok(retained);
   press('variant-0');press(retained.id);press('run');
-  assert.match(f.page.title,/Counterfactual · Plate Runner · tick 1/);
+  assert.match(f.page.title,/Counterfactual · Spring Step · tick 1/);
   assert.match(f.page.description,/Historical .* Trial .* right, crawl/);
   press('event');assert.match(f.page.description,/landing/);
   press('variant');assert.match(f.page.title,/Retained hop/);
@@ -84,7 +84,7 @@ test('Saved work keeps counterfactual evidence under its own reference, then reo
   assert.equal(kept.trials[1].component.revision.id,variant.id);
   assert.equal(values.get(key),JSON.stringify(variant));
   assert.equal(values.get('wf-local-save-v1'),text);
-  press('back');press('latest');assert.match(f.page.title,/Plate Runner/);
+  press('back');press('latest');assert.match(f.page.title,/Spring Step/);
   values.delete(key);
   f.show();await press('native-trials');
   assert.equal(f.item('latest'),undefined);
@@ -170,8 +170,8 @@ test('a valid comparison under a different interval label cannot replace the las
   const text=await archive.get(row.key);
   values.set(row.key.replace('/1-99-','/2-99-'),text);
   await archive.add({...row,key:row.key.replace('/1-99-','/1-98-')},text,()=>true);
-  press('back');press('choose');press('variant-0');press('variant-1');press('run');
-  assert.match(f.page.title,/Spring Step/);
+  press('back');press('choose');press('variant-0');press('variant-2');press('run');
+  assert.match(f.page.title,/Gravy Guy/);
   press('back');await press('kept');
   for(const range of ['2-99','1-98']){
     const item=f.page.items.find(i=>i.label.startsWith('Ticks '+range+' '));
@@ -179,10 +179,10 @@ test('a valid comparison under a different interval label cannot replace the las
     assert.equal(f.page.id,'dev-native-kept');
     assert.match(errors.pop(),/interval changed/);
   }
-  press('back');press('latest');assert.match(f.page.title,/Spring Step/);
+  press('back');press('latest');assert.match(f.page.title,/Gravy Guy/);
   press('back');await press('kept');
   await press(f.page.items.find(i=>i.label.startsWith('Ticks 1-99 ')).id);
-  assert.match(f.page.title,/Plate Runner/);
+  assert.match(f.page.title,/Spring Step/);
   assert.equal(await archive.get(row.key),text);
   assert.deepEqual(errors,[]);
 });
@@ -205,11 +205,11 @@ test('matching trial bytes indexed under a different source cannot confirm reten
 
 test('the proof panel follows component changes and rejects callbacks from an earlier inspection page',async t=>{
   const f=setup(t),{game,world,show,press,errors}=f;
-  game.setMovement('runner');game.step(4);game.setMovement('gravy');game.step(6);
+  game.setMovement('spring');game.step(4);game.setMovement('gravy');game.step(6);
   show(JSON.stringify(world.capture()));
   await press('native-analysis');
   assert.match(f.page.title,/tick 100 · unavailable/);
-  press('proof');assert.match(f.page.content.textContent,/runner/);
+  press('proof');assert.match(f.page.content.textContent,/spring/);
   const previous=f.item('previous').run;
   press('interval');assert.match(f.page.title,/tick 104 · agrees/);
   assert.match(f.page.content.textContent,/gravy/);
@@ -225,7 +225,7 @@ test('large retained trials use the private archive beside player checkpoints, i
   const browser={indexedDB:new IDBFactory()},archive=privateWorkStore(browser);
   const f=setup(t,archive),{press,store,errors}=f;
   store.setItem=()=>{throw Error('player checkpoint owns the remaining space');};
-  await press('native-trials');press('choose');press('variant-0');press('variant-1');press('run');
+  await press('native-trials');press('choose');press('variant-0');press('variant-2');press('run');
   await press('retain');
   assert.deepEqual(errors,[]);
   assert.match(f.page.description,/Retained on this device/);
@@ -235,7 +235,7 @@ test('large retained trials use the private archive beside player checkpoints, i
   assert.ok((await privateWorkStore(browser).get(rows[0].key)).includes('wf-native-movement-trials-1'));
   assert.equal(f.writes.length,0);
   f.show();await press('native-trials');await press('kept');await press('kept-0');
-  assert.match(f.page.title,/Plate Runner/);press('variant');assert.match(f.page.title,/Spring/);
+  assert.match(f.page.title,/Spring Step/);press('variant');assert.match(f.page.title,/Gravy Guy/);
   assert.deepEqual(errors,[]);
 });
 

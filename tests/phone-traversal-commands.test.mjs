@@ -249,7 +249,7 @@ test('Android original survives a new keyboard, duplicate import and detached pl
   await f.press('check-drive');
   assert.match(f.read(),/Drive unavailable/);
   assert.match(f.read(),/Coordinate alignment unknown/);
-  assert.match(f.read(),/Plate Runner fit · isolated level ground/);
+  assert.match(f.read(),/Historical input fit · isolated level ground/);
   f.press('play');f.advance(550);
   assert.match(f.read(),/Playing · Segment 1\/2 · 650 ms/);
   assert.ok(f.marker);

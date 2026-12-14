@@ -48,7 +48,7 @@ export function openPhoneTraversal(ctx,row,{source,observations,fit},home){
   const {segments,handoff,phoneAnchor}=fit;
   canvas.width=580;canvas.height=210;
   canvas.style.cssText='display:block;width:min(100%, 52vh);height:auto;margin:auto';
-  canvas.setAttribute('aria-label','Plate Runner fit on isolated level ground, north up. Gaps omit unsupported movement.');
+  canvas.setAttribute('aria-label','Historical input fit on isolated level ground, north up. Gaps omit unsupported movement.');
   content.append(reading,canvas,summary);
   if(handoff)content.append(drive);
   let index,time,segment,samples,render,frame=null;
@@ -171,7 +171,7 @@ export function openPhoneTraversal(ctx,row,{source,observations,fit},home){
       if(leg.breakAfter)breaks++;
     }
     summary.textContent=row.filename+' · Saved locally · Derived Android observations\n'+
-      'Plate Runner fit · isolated level ground · north up · '+
+      'Historical input fit · isolated level ground · north up · '+
       (gaps<segment.legs.length?'maximum endpoint error '+errorSize(segment.maxError):'no fitted travel')+
       (gaps?' · Skipped intervals '+gaps:'')+(breaks?' · Speed-limit breaks '+breaks:'');
     show();

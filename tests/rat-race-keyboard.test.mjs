@@ -1,3 +1,4 @@
+import {startRace} from './start-race.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
@@ -17,7 +18,7 @@ function section(start,end){
 function runner(t,groundDash,commandBoard=true){
   const game=createPlateGame(null,{maps:[jungleRace]}),inputs=[],touchDemo={active:false};
   t.after(()=>game.destroy());
-  const start=game.start({mode:'play',mapId:jungleRace.id,storyFile:{abilities:{groundDash}}});
+  const start=startRace(game,jungleRace.id,{abilities:{groundDash}});
   assert.equal(start.hasDash,groundDash);
   const keyboard=runInNewContext([
     section('const bindings = new Map','function clearMovementInputs('),
@@ -31,7 +32,7 @@ function runner(t,groundDash,commandBoard=true){
   });
   const key=(code,down=true,repeat=false)=>keyboard({code,repeat,preventDefault(){}},down);
   const x=()=>game.getState().actor.x;
-  return {key,inputs,x,touchDemo,step:()=>game.step()};
+  return {key,inputs,x,touchDemo,step:(n=1)=>game.step(n)};
 }
 
 test('Demo cannot drive a parked player with held arrows, WASD or a movement trigger',t=>{
@@ -44,19 +45,19 @@ test('Demo cannot drive a parked player with held arrows, WASD or a movement tri
   assert.equal(inputs.length,0);
   assert.equal(x(),start);
   touchDemo.active=false;
-  key('ArrowRight');step();key('ArrowRight',false);
+  key('ArrowRight');step(6);key('ArrowRight',false);
   assert.ok(x()>start);
 });
 
 test('Jungle Cliffside ignores unavailable Right Shift when reversing before the next tick',t=>{
   const {key,inputs,x,step}=runner(t,false);
   const start=x();
-  key('ArrowRight');step();
-  assert.ok(x()>start);
-  key('ShiftRight');key('ArrowRight',false);key('ArrowLeft');step();
-  assert.equal(x(),start);
-  key('ArrowLeft',false);key('ShiftRight',false);step();
-  assert.equal(x(),start);
+  key('ArrowRight');step(6);
+  assert.equal(x(),start+.1875);
+  key('ShiftRight');key('ArrowRight',false);key('ArrowLeft');step(18);
+  assert.equal(x(),start-.35400390625);
+  key('ArrowLeft',false);key('ShiftRight',false);step(15);
+  assert.equal(x(),start-.75);
   assert.deepEqual(inputs,[['right',true],['right',false],['left',true],['left',false]]);
 });
 

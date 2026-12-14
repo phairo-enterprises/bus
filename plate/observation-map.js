@@ -321,7 +321,7 @@ globalThis.ObservationMap=(()=>{
     const color='#'+ink.toString(16).padStart(6,'0');
     cache.set(value,color);return color;
   }
-  function draw(canvas,snapshot,{viewport,projection=false,cinematic=false,scene,readSolids,terrain=empty,terrainPreview=empty,terrainColor,unitsPerMetre:unit=29,
+  function draw(canvas,snapshot,{viewport,projection=false,cinematic=false,stand=false,scene,readSolids,terrain=empty,terrainPreview=empty,terrainColor,unitsPerMetre:unit=29,
       actorColor,plainTint=false,hidePortrait=false,normal=1,time,compact=false,scale=1,palette,selection,angle=0}={}){
     if(!snapshot?.primary || !snapshot.cameraBasis || !viewport?.width || !viewport.height){hide(canvas);return;}
     copiedFrames.delete(canvas);
@@ -346,10 +346,10 @@ globalThis.ObservationMap=(()=>{
       const x=2*scale*depth/span,y=x*width/height;
       basis={...basis,eye,projection:{x,y,offsetX:dot(offset,basis.right)*x/depth,offsetY:dot(offset,basis.up)*y/depth}};
     }
-    let cap=compact?Math.min(320,Math.max(128,height*1.75)):640,record;
+    let cap=compact?Math.min(320,Math.max(128,height*1.75)):stand?1120:640,record;
     if(Number.isFinite(time)){
       const a=snapshot.primary,p=basis.projection;
-      const layout=[width,height,projection,cinematic,scene,scene?.space?.terrainRevision,actorColor,plainTint,hidePortrait,terrain,terrainPreview,terrain?.length,terrainColor,compact,scale,palette,selection?.revision,angle,
+      const layout=[width,height,projection,cinematic,stand,scene,scene?.space?.terrainRevision,actorColor,plainTint,hidePortrait,terrain,terrainPreview,terrain?.length,terrainColor,compact,scale,palette,selection?.revision,angle,
         p.x,p.y,p.offsetX,p.offsetY,basis.right.x,basis.right.y,basis.right.z,basis.up.x,basis.up.y,basis.up.z];
       const pose=[basis.eye.x,basis.eye.y,basis.eye.z];
       // During a fixed shot the live sphere is already in the foreground.
@@ -376,7 +376,7 @@ globalThis.ObservationMap=(()=>{
       // projected LOD. Restore the full survey as soon as the eye settles.
       // A held cinematic amortizes its full raster across the whole shot.
       // A cut from a cached shot starts fresh. A sustained pan still adapts.
-      if(!compact && prev && !prev.compact && !same && !(cinematic && prev.surfaces) && !canvas.hidden && time-prev.time<250){
+      if(!stand && !compact && prev && !prev.compact && !same && !(cinematic && prev.surfaces) && !canvas.hidden && time-prev.time<250){
         const cost=prev.cost;
         cap=cost>12?Math.max(320,prev.cap-160):cost<4?Math.min(640,prev.cap+80):prev.cap;
       }
@@ -429,7 +429,7 @@ globalThis.ObservationMap=(()=>{
         queue.push(item);
       }
     }
-    function primitive(points,color,line=false,edge=false,side=0,opacity=1,portrait,occludes=true){
+    function primitive(points,color,line=false,edge=false,side=0,opacity=1,portrait,occludes=true,mark=false){
       const clipped=lens.clip(points,line);
       if(clipped.length<(line?2:3))return;
       const projected=clipped.map(lens.screen);
@@ -448,7 +448,7 @@ globalThis.ObservationMap=(()=>{
       if(!line){
         let area=0;
         for(let i=0,j=projected.length-1;i<projected.length;j=i++)area+=projected[j].x*projected[i].y-projected[i].x*projected[j].y;
-        const minArea=selection ? .01 : cap<640 ? 1.5 : .6;
+        const minArea=selection||mark ? .01 : cap<640 ? 1.5 : .6;
         if(Math.abs(area)<minArea || side && side*area<=0)return;
         if(area<0)projected.reverse();
         if(!recording && occludes)coverage.cover(projected,box,z1,sourceOrder);
@@ -467,7 +467,7 @@ globalThis.ObservationMap=(()=>{
         }
         item.clips.push(projected);
       }else{
-        const item={z:clipped.reduce((sum,p)=>sum+p.z,0)/clipped.length,points:projected,color,line,edge,sourceOrder,opacity};
+        const item={z:clipped.reduce((sum,p)=>sum+p.z,0)/clipped.length,points:projected,color,line,edge,sourceOrder,opacity,mark};
         if(glassOrder)item.near=faceNear;
         if(recording){item.box=box;item.near=z0;item.far=z1;recording.push(item);}
         else queue.push(item);
@@ -515,11 +515,12 @@ globalThis.ObservationMap=(()=>{
     function projectPart(part){
       const verts=part.vertices.map(lens.camera);
       const {indices,step}=part;
+      const mark=stand && !!part.mesh?.userData?.startingEnds;
       const side=part.material.side===2?0:(part.material.side===1?1:-1)*(part.mirrored?-1:1);
       for(let i=0;i<indices.length;i+=step){
         const points=[verts[indices[i]],verts[indices[i+1]]];
         if(step===3)points.push(verts[indices[i+2]]);
-        primitive(points,part.paint[i/step]??part.base,step===2,false,side);
+        primitive(points,part.paint[i/step]??part.base,step===2,false,side,1,null,!mark,mark);
       }
     }
     const survey=!selection && (compact || cinematic)?compactTerrain(terrain??empty,terrainPreview??empty,unit):null;
@@ -589,7 +590,10 @@ globalThis.ObservationMap=(()=>{
       }else if(root && snapshot.cabinetHologram && (!compact || root.isMesh && !root.children?.length &&
           (geometry?.index?.count??geometry?.attributes.position?.count)<=72)){
         if(span<(cap<640?1.25:.65))continue;
-        const model=snapshot.cabinetHologram(root,unit,compact?24:meshLimit(span));
+        // One indexed mesh holds the hundred numbered rims. Clustering
+        // across the whole run drops the small marks inside each block.
+        const marks=stand && root.userData?.startingEnds;
+        const model=snapshot.cabinetHologram(root,unit,marks?Infinity:compact?24:meshLimit(span));
         for(const part of model.parts)projectedSurface(part,part.tint,projectPart);
       }else{
         if(compact && span<1.25)continue;
@@ -615,8 +619,8 @@ globalThis.ObservationMap=(()=>{
     let batch=null;
     function flush(){
       if(!batch)return;
-      const color=ink(batch.color);
-      if(!batch.line){ctx.fillStyle=color;ctx.globalAlpha=(localGlass ? .26 : compact?1:.42)*batch.opacity;ctx.fill();}
+      const color=batch.mark?batch.color:ink(batch.color);
+      if(!batch.line){ctx.fillStyle=color;ctx.globalAlpha=(batch.mark ? 1 : localGlass ? .26 : compact?1:.42)*batch.opacity;ctx.fill();}
       if(batch.line || batch.edge){ctx.strokeStyle=color;ctx.globalAlpha=.78*batch.opacity;ctx.stroke();}
       batch=null;
     }
@@ -652,7 +656,7 @@ globalThis.ObservationMap=(()=>{
       }else{
         // Adjacent same-ink faces share a native path. Equal winding keeps
         // overlapping panels visible and preserves order across different inks.
-        if(!batch || batch.color!==item.color || batch.line!==item.line || batch.edge!==item.edge || batch.opacity!==item.opacity){
+        if(!batch || batch.mark!==item.mark || batch.color!==item.color || batch.line!==item.line || batch.edge!==item.edge || batch.opacity!==item.opacity){
           flush();batch=item;ctx.beginPath();
         }
         ctx.moveTo(item.points[0].x,item.points[0].y);

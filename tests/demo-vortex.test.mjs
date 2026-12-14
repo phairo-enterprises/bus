@@ -16,6 +16,48 @@ const advance=(sim,n)=>{while(n>0){const steps=Math.min(120,n);sim.tick(steps);n
 const live=sim=>JSON.parse(JSON.stringify(sim.status()));
 const names=sim=>sim.roster().map(a=>a.name);
 
+test('Cedar steers physically through the lookout while handoffs keep the native heading, registers and checkpoint',()=>{
+  const native=createDemoTraffic(map,93),id='demo-cedar';
+  let changed=createDemoTraffic(map,93);
+  const point=native.graph.get('tipT'),last=native.graph.get('wingT');
+  const headings=new Set();
+  let sideways=0,turned=false,armed=false,linked=false,prev=native.status().pose;
+  native.fidelity('exact');
+  changed.fidelity('exact');
+  for(let tick=1;tick<=480;tick++){
+    native.tick();changed.tick();
+    const b=native.status().pose,p=changed.status().pose;
+    assert.deepEqual(p,b,'foot and gaze at '+tick);
+    const dot=b.lookX*prev.lookX+b.lookZ*prev.lookZ;
+    const cross=prev.lookX*b.lookZ-prev.lookZ*b.lookX;
+    assert.ok(dot>0 && 5*Math.abs(cross)<dot,'slew at tick '+tick);
+    const dx=b.x-prev.x,dz=b.z-prev.z;
+    if(dx&&dz){
+      headings.add(Math.round(180/Math.PI*Math.atan2(-dx,-dz)));
+      if(!armed){changed.fidelity('strawman');armed=true;}
+      else if(headings.size===4){
+        const snapshot=JSON.parse(JSON.stringify(changed.snapshot()));
+        changed=createDemoTraffic(map,93,{checkpoint:snapshot});
+      }else if(headings.size>=7&&!linked){changed.fidelity('exact');linked=true;}
+    }
+    if(!turned)sideways=Math.max(sideways,Math.abs(b.x-point.x));
+    if(b.x===point.x&&b.z===point.z&&b.grounded){
+      assert.ok(b.lookX<0 && b.lookZ<0,'keep the turn through the stop');
+      turned=true;
+    }
+    if(turned&&b.x===last.x&&b.z===last.z&&b.grounded)break;
+    prev=b;
+  }
+  assert.ok(sideways>1);
+  assert.ok(linked&&headings.size>=8);
+  assert.ok(turned);
+  assert.equal(changed.status().pose.x,last.x);
+  assert.equal(changed.status().pose.z,last.z);
+  assert.deepEqual(changed.inspect(id).body,native.inspect(id).body);
+  assert.equal(changed.metrics().blocked,0);
+  assert.ok(changed.metrics().reconstructed>0);
+});
+
 test('The synthetic cast shares the registered stage and never takes over the resident',()=>{
   const snapshot=game.getState(),first=structuredClone(snapshot.actor);
   const scene=createDemoTraffic(map,0);
@@ -92,7 +134,7 @@ test('A supported destination, task, follow-up and group use real registered con
   const task=a.order(hit,'watch'),next=a.order(to,'then');
   assert.ok(task&&next&&task!==next);
   assert.equal(a.pins().length,2);
-  a.tick(61);
+  advance(a,243);
   assert.deepEqual(a.status().queued,[to.label]);
   assert.equal(a.status().activity,'Stand watch');
   a.fidelity('strawman');
@@ -101,7 +143,7 @@ test('A supported destination, task, follow-up and group use real registered con
   a.tick();
   assert.equal(a.inspect(id).parked[0],old.task);
   a.direct();
-  advance(a,320);
+  advance(a,560);
   assert.deepEqual(a.inspect(id).events.filter(e=>e.type==='arrived').map(e=>e.id),[task,next]);
   assert.equal(a.status().task,old.task);
   assert.equal(a.status().blocked,null);
@@ -156,7 +198,7 @@ test('directed off-node movement stops at the requested point and walks back onl
   assert.ok(order);
   const point=a.pin();
   assert.equal(point.z,hit.z);
-  a.tick(10);
+  a.tick(56);
   const wait=a.status();
   assert.equal(wait.activity,'Ready');
   assert.equal(wait.pose.z,point.z);
@@ -176,8 +218,13 @@ test('directed off-node movement stops at the requested point and walks back onl
   assert.ok(a.direct());
   a.tick();
   assert.equal(a.status().activity,'Return');
+  // Turn around on the spot before retracing the detour.
+  a.tick(23);
+  assert.equal(a.status().pose.z,point.z);
+  assert.ok(a.status().pose.lookZ>0);
+  a.tick();
   assert.ok(a.status().pose.z>point.z&&a.status().pose.z<source.z);
-  a.tick(7);
+  a.tick(50);
   assert.equal(a.status().pose.z,source.z);
   assert.equal(a.status().task,old);
   assert.deepEqual(a.inspect(id).events.filter(e=>e.type==='arrived').map(e=>e.id),[order]);
@@ -213,11 +260,11 @@ test('The weighted four-leg route occurs near one in a thousand independent star
 test('A witnessed mixed circuit needs a requester, all recorded inputs and actual native replay',()=>{
   const estimates=[],a=createDemoTraffic(map,2376,{reviewCost:request=>estimates.push(request)}),id='demo-mica';
   assert.ok(a.follow(id));
-  for(let i=0;i<400;i++){
+  for(let i=0;i<825;i++){
     if([15,128,347].includes(i))a.fidelity('strawman');
     if([49,244,368].includes(i))a.fidelity('exact');
     a.tick();
-    if(i<399)assert.equal(a.capture(),undefined);
+    if(i<824)assert.equal(a.capture(),undefined);
   }
   const record=a.capture(),mark=a.status().mark;
   assert.equal(mark.proved,false);
@@ -226,6 +273,7 @@ test('A witnessed mixed circuit needs a requester, all recorded inputs and actua
   assert.equal(a.metrics().witnessed,0);
   assert.equal(a.audit('other').ok,false);
   const corruptions=[
+    p=>p.legs[0].runs.find(r=>r.steer>0).steer++,
     p=>p.legs.pop(),p=>p.legs[1].runs.splice(1,1),p=>p.legs[1].runs[0].tick++,
     p=>p.legs[0].runs[0].mask^=2,p=>p.legs[2].runs[0].contact=true,
     p=>p.legs[0].runs[0].mode='strawman',p=>p.legs[3].teleport=true,p=>p.legs[1].start++,
@@ -242,16 +290,16 @@ test('A witnessed mixed circuit needs a requester, all recorded inputs and actua
   const proof=a.audit(mark.witness,JSON.parse(JSON.stringify(record)));
   assert.ok(proof.ok,proof.reason);
   assert.equal(proof.name,'Mica');
-  assert.equal(proof.native,229);
+  assert.equal(proof.native,654);
   assert.equal(proof.recovered,171);
   assert.equal(proof.charged,0);
   assert.equal(proof.official,false);
   assert.equal(a.status().mark.proved,true);
   assert.equal(a.audit(mark.witness).ok,false);
   assert.equal(a.metrics().witnessed,1);
-  assert.deepEqual(estimates,[{inputs:400,synthetic:true}]);
+  assert.deepEqual(estimates,[{inputs:825,synthetic:true}]);
   const unobserved=createDemoTraffic(map,2376);
-  advance(unobserved,400);
+  advance(unobserved,825);
   unobserved.follow(id);
   assert.equal(unobserved.capture(),undefined);
   assert.equal(unobserved.audit(mark.witness,record).ok,false);

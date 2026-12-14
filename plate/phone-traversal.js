@@ -1,8 +1,9 @@
-import {BASIS_SCALE, MOVEMENT_COMPONENTS, PLATE_HZ, PLATE_SCALE, compileMovement,
+import {BASIS_SCALE, PLATE_HZ, PLATE_SCALE,
   spawnPlateBody, stepPlateBody} from './plate-movement.js';
 import {unitsPerMetre} from './community-geometry.js';
 
-const mover = compileMovement(MOVEMENT_COMPONENTS.runner);
+// Read-only fit for historical phone recordings on the original level plane.
+import {recordedRunner as mover} from './archived-runner.js';
 const fixedPerMm = unitsPerMetre * PLATE_SCALE / 1000;
 const modes = new Set(['unknown', 'still', 'walk', 'run', 'vehicle']);
 export const maxPhoneFileBytes = 32 * 1024 * 1024;
@@ -23,7 +24,7 @@ function validPoint(row) {
     (row.uncertaintyMm === undefined || inRange(row.uncertaintyMm, 0, maxMm));
 }
 
-// Fit the ordinary Plate Runner on an isolated level surface. Each leg has a
+// Fit the recorded stride on an isolated level surface. Each leg has a
 // constant analog command. Full traction makes every step repeat its first
 // native displacement. This holds only for this level, unobstructed replay.
 function fitInput(dx, dz, ticks) {

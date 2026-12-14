@@ -1,3 +1,4 @@
+import {startRace,cliffHops} from './start-race.mjs';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
@@ -27,12 +28,12 @@ function mount(loadMap) {
 // Recorded from the ordinary jump line in shared-jungle.test.mjs. No placement,
 // pickup injection, gate mutation or time adjustment during a run.
 function crossCliff(game){
-  for(const [approach,jump] of [[36,19],[40,24],[39,19],[39,19],[40,24],[40,18],[40,19],[39,24],[40,18]]){
+  for(const [approach,jump,coast] of cliffHops){
     game.press('right');game.step(approach);
-    game.press('jump');game.step();game.press('jump',false);game.step(jump);
-    game.press('right',false);game.step(150);
+    game.press('jump');game.step();game.press('jump',false);game.step(jump-1);
+    game.press('right',false);game.step(coast);
   }
-  game.press('right');game.step(26);game.press('right',false);
+  game.press('right');game.step(201);game.press('right',false);
 }
 
 test('Jungle Cliffside can reach Peaks from the downloaded chunk when storage and the connection are unavailable',async t=>{
@@ -46,7 +47,7 @@ test('Jungle Cliffside can reach Peaks from the downloaded chunk when storage an
     return answer(body(reference),options);
   });
   const {game,exits,settled}=mount(loadCourse);
-  game.start({mode:'play',mapId:cliff.id});
+  startRace(game,cliff.id);
   assert.equal((await settled()).mapId,cliff.id);
   crossCliff(game);
   const finish=game.getState();
@@ -58,10 +59,10 @@ test('Jungle Cliffside can reach Peaks from the downloaded chunk when storage an
   const arrival=await settled();
   assert.equal(arrival.mapId,peaks.id,arrival.notice);
   assert.equal(arrival.race.elapsedTicks,0);
-  assert.deepEqual(exits,[[cliff.id,{ticks:1922,bestTicks:1922,gateCount:3,ranked:true}]]);
+  assert.deepEqual(exits,[[cliff.id,{ticks:3018,bestTicks:3018,gateCount:3,ranked:true}]]);
   assert.equal(requests.mock.callCount(),1);
   game.enterMap(cliff.id);
-  assert.equal((await settled()).race.bestTicks,1922);
+  assert.equal((await settled()).race.bestTicks,3018);
   game.destroy();
 });
 

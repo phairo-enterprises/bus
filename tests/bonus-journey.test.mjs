@@ -86,7 +86,7 @@ test('six playable beats carry AiAi from Mario through Spyro and Battlezone and 
   const unexpected=()=>assert.fail('Bonus journey wrote to a campaign or currency callback');
   const game=gameAtStart({onAbility:unexpected,onStoryCast:unexpected,onGlobBegin:unexpected,onExit:unexpected,
     onBonusComplete(){assert.fail('The frontier cannot complete the entire itinerary');}});
-  game.setMovement('runner');
+  game.setMovement('spring');
   game.enterMap(BONUS_MAPS[0].id);
   const completed=new Set();
   for(const [chapter,turns] of routes.entries()){
@@ -95,7 +95,7 @@ test('six playable beats carry AiAi from Mario through Spyro and Battlezone and 
     assert.equal(game.getState().actor.name,'AiAi');
     assert.equal(game.getState().movement,'gravy');
     assert.equal(game.getState().canWarp,false);
-    assert.equal(game.setMovement('runner'),false);
+    assert.equal(game.setMovement('spring'),false);
     for(const [index,[x,z]] of turns.entries()){
       rollTo(game,x,z,index===turns.length-1);
       // A blank receipt sends the visitor back across the line. Change the
@@ -121,7 +121,7 @@ test('six playable beats carry AiAi from Mario through Spyro and Battlezone and 
   assert.deepEqual([...completed].sort(),[1,2,3,4,5,6]);
   const restored=game.getState();
   assertBoardReturn(game);
-  assert.equal(restored.movement,'runner');
+  assert.equal(restored.movement,'spring');
   assert.equal(restored.actor.name,'Local visitor');
   assert.equal(restored.bonus,null);
   assert.match(restored.notice,/Star Wars is the next planned stop/);

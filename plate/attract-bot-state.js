@@ -13,7 +13,7 @@ const bodyFlags=['grounded','clutchActive','clutchForced','airJumpSpent','airDas
 const motionNumbers=['speed','gainBlend','gear','retainedSpeed','retainedGear','retentionTicks','dirX','dirZ',
   'remainderX','remainderZ','scanLength','activeCode','retainUntil','nextAdmission','blendLength'];
 
-export function readBotBody(raw,plan,map) {
+export function readBotBody(raw,plan,map,player=false) {
   if(!raw || !['x','y','z','vx','vy','vz','lookX','lookZ','facing','coyote','dashTicks'].every(k=>integer(raw[k])) ||
       !['grounded','airJumpSpent','airDashSpent'].every(k=>typeof raw[k]==='boolean'))return null;
   const body={};
@@ -32,19 +32,25 @@ export function readBotBody(raw,plan,map) {
   }
   if(raw.motion){
     const m=raw.motion, bits=['scanStartup','startup','steering'];
-    const validCode=n=>natural(n) && n<=9;
+    const validCode=n=>natural(n) && n<=(player?10:9);
+    const validStick=(code,s)=>code!==10?s==null:player && !!s &&
+      [s.x,s.z,s.strength].every(integer) && s.strength>=1 && s.strength<=BASIS_SCALE &&
+      Math.abs(s.x*s.x+s.z*s.z-BASIS_SCALE*BASIS_SCALE)<=2*BASIS_SCALE;
+    const copyStick=s=>s?{x:s.x,z:s.z,strength:s.strength}:null;
     if(!motionNumbers.every(k=>integer(m[k])) || !bits.every(k=>typeof m[k]==='boolean') ||
         !plan.gears || m.gear<1 || m.gear>(plan.worldDrive && map.id==='backup-strats'?4:plan.gears.length) || !validCode(m.activeCode) ||
         !list(m.samples,4,validCode) || !list(m.followup,2,v=>v===2 || v===3) ||
-        !list(m.pending,5,v=>v && natural(v.at) && validCode(v.code) && [2,3,4].includes(v.length) && v.stick==null))return null;
+        !validStick(m.activeCode,m.activeStick) || !validStick(m.samples.includes(10)?10:0,m.sampleStick) ||
+        !list(m.pending,5,v=>v && natural(v.at) && validCode(v.code) && [2,3,4].includes(v.length) && validStick(v.code,v.stick)))return null;
     body.motion=Object.fromEntries([...motionNumbers,...bits].map(k=>[k,m[k]]));
     for(const key of ['lineX','lineZ','straight','spinTravel'])if(Object.hasOwn(m,key)){
       if(!integer(m[key]))return null;
       body.motion[key]=m[key];
     }
     for(const key of ['reversing','launchSpin'])if(typeof m[key]==='boolean')body.motion[key]=m[key];
-    Object.assign(body.motion,{samples:m.samples,followup:m.followup,pending:m.pending.map(({at,code,length})=>({at,code,length,stick:null})),
-      activeStick:null,sampleStick:null});
+    Object.assign(body.motion,{samples:m.samples.slice(),followup:m.followup.slice(),
+      pending:m.pending.map(({at,code,length,stick})=>({at,code,length,stick:copyStick(stick)})),
+      activeStick:copyStick(m.activeStick),sampleStick:copyStick(m.sampleStick)});
   }else body.motion=null;
   if(raw.voidTrail){
     const {first,count,samples}=raw.voidTrail,capacity=PLATE_HZ+1;

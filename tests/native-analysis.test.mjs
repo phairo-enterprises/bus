@@ -62,7 +62,7 @@ test('proof-only mismatch, missing dependencies and failed intervals have separa
     assert.equal(report.firstUnavailable,7);
     assert.match(report.frame(7).dependency,message);
   }
-  game.setMovement('runner');game.step(2);game.setMovement('gravy');game.step(5);
+  game.setMovement('spring');game.step(2);game.setMovement('gravy');game.step(5);
   const scene=capture();
   scene.sharedPlate.nativeRecording.exact.steps[24].proof='changed';
   const report=inspectNativeReplay(scene);

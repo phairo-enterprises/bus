@@ -28,7 +28,7 @@ test('Paused detour, queue, prior routine, pending native span and pins survive 
   const b=reopen(a);
   assert.ok(b.paused);assert.deepEqual(b.pins(),a.pins());assert.equal(b.status().queued.length,1);
   b.tick(90);assert.equal(b.clock,a.clock);
-  for(const c of [a,b]){c.pause(false);c.fidelity('exact');c.tick();c.direct();advance(c,490);}
+  for(const c of [a,b]){c.pause(false);c.fidelity('exact');c.tick();c.direct();advance(c,1060);}
   assert.deepEqual(copy(b.snapshot()),copy(a.snapshot()));
   assert.deepEqual(b.inspect(id).events.filter(e=>e.type==='arrived').map(e=>e.id),[one,two]);
   assert.equal(b.metrics().blocked,0);
@@ -49,7 +49,7 @@ test('Repeated client closures keep the current goal separate from its replaceme
 
 test('Selection, partial local witness and one counted proof survive restart without duplicating credit',()=>{
   let a=createDemoTraffic(map,2376);a.follow('demo-mica');
-  for(const [mode,n] of [['strawman',37],['exact',93],['strawman',141],['auto',129]]){
+  for(const [mode,n] of [['strawman',37],['exact',93],['strawman',141],['auto',554]]){
     a.fidelity(mode);advance(a,n);a=reopen(a);
   }
   const id=a.status().mark.witness;

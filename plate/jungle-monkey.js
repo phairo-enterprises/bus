@@ -36,7 +36,7 @@ export function createJungleMonkey(owned,onUnlock) {
     if(!map.monkey)return null;
     const atMonkey=touched(map.monkey,body,23);
     let prompt='';
-    if(owned && atMonkey)prompt=equipped?'Use to switch back to Plate Runner.':'Use to try Monkey Ball.';
+    if(owned && atMonkey)prompt=equipped?'Use to unequip Monkey Ball.':'Use to try Monkey Ball.';
     else if(equipped)prompt='Hold Jump against the trunk to climb. Release for a five-second boost.';
     else if(!owned && phase==='climb')prompt='Climb to the crown of the tree.';
     else if(!owned && phase==='return')prompt=atMonkey?'Use to collect Monkey Ball.':'Return to the monkey.';

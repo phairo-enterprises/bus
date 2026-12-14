@@ -1,3 +1,4 @@
+import {peaksFast as quick,peaksSteps,peaksWalk,dashStory} from './start-race.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createPlateGame} from '../plate/plate-runtime.js';
@@ -8,25 +9,27 @@ import {createJungleSchedule,junglePlayer} from '../plate/jungle-schedule.js';
 import {jungleKey,peaksReceiptKey} from '../plate/jungle-device.js';
 import {createRaceRecords} from '../plate/race-records.js';
 
-const quick=[['dj',63],['dj',54],['dj',55],['',8],['d',70],['dj',63],['dj',54],['d',75],['',2],['d',8]];
-const allJumps=[...Array.from({length:9},()=>[['dj',1],['d',47],['',33]]).flat(),['d',10]];
+const allJumps=[...peaksSteps.flat(),['d',peaksWalk]];
 function drive(game,plan){
   for(const [chord,n] of plan){
     if(chord.includes('d'))game.press('right');
     if(chord.includes('j'))game.press('jump');
+    if(chord.includes('h'))game.press('dash');
     game.step();
+    game.press('dash',false);
     game.press('jump',false);
     if(n>1)game.step(n-1);
     game.press('right',false);
   }
 }
-function fixture(t,fromDisk=null,options={},storage){
+function fixture(t,fromDisk=null,options={},storage,storyFile=dashStory){
   const exits=[],messages=[];
   const game=createPlateGame(null,{maps:RAT_MAPS,sharedJungleGround:sharedJungleWorld,
     onExit:(id,result)=>exits.push({id,...result}),...options});
   t.after(()=>game.destroy());
   const world=createWorldPlay(game,()=>null,m=>messages.push(m));
-  game.start({mode:'play'});
+  game.start({mode:'play',storyFile});
+  assert.equal(game.getMovementSource(),'gravy');
   game.setRatRaceActive(true);
   const hub=game.courtyardMap,c=hub.sharedJungle;
   const earned=createJungleSchedule(c);
@@ -48,13 +51,26 @@ function fixture(t,fromDisk=null,options={},storage){
   return {game,world,j,peers,files,messages,exits,enter};
 }
 
+test('base Gravy Guy completes a paid Peaks run with no dash or movement swap',async t=>{
+  const {game,j,exits,enter}=fixture(t,null,{},undefined,null);
+  const ticket=await enter();
+  assert.equal(game.getMovementSource(),'gravy');
+  assert.equal(game.getState().hasDash,false);
+  const jumps=[202,336,423,538,656,714];
+  drive(game,[['d',jumps[0]],...jumps.map((tick,i)=>['dj',(jumps[i+1]??808)-tick])]);
+  assert.equal(game.getMovementSource(),'gravy');
+  assert.deepEqual(exits,[{id:'rat-002',ticks:808,bestTicks:808,gateCount:0,ranked:true,place:100}]);
+  assert.deepEqual([j.ticket.id,j.ticket.phase,j.ticket.ticks,j.ticket.place],[ticket.id,'finished',808,100]);
+  assert.equal(j.status.claims,0);
+});
+
 test('a slower crossing places once without granting Level Three or a second Jungle windfall',async t=>{
   const {game,j,files,exits,enter,world}=fixture(t);
   const entry=await enter();
   drive(game,allJumps);
   assert.equal(game.mapId,'rat-002');
-  assert.deepEqual(exits,[{id:'rat-002',ticks:739,bestTicks:739,gateCount:0,ranked:true,place:100}]);
-  assert.deepEqual([j.ticket.id,j.ticket.phase,j.ticket.ticks,j.ticket.place],[entry.id,'finished',739,100]);
+  assert.deepEqual(exits,[{id:'rat-002',ticks:2645,bestTicks:2645,gateCount:0,ranked:true,place:100}]);
+  assert.deepEqual([j.ticket.id,j.ticket.phase,j.ticket.ticks,j.ticket.place],[entry.id,'finished',2645,100]);
   const end=j.status;
   assert.equal(end.peaks.winner,'jungle-2');
   assert.equal(end.peaks.holder,end.peaks.winner);
@@ -88,7 +104,7 @@ test('a Demo handoff can reach the finish but cannot settle a paid ticket or rec
   drive(game,quick);
   assert.equal(game.mapId,'rat-002');
   assert.equal(game.getState().race.bestTicks,null);
-  assert.equal(game.getState().race.elapsedTicks,452);
+  assert.equal(game.getState().race.elapsedTicks,408);
   game.interact();
   game.step(10);
   assert.equal(messages.filter(m=>m==='Peaks · Unranked finish').length,1);
@@ -100,7 +116,7 @@ test('a Demo handoff can reach the finish but cannot settle a paid ticket or rec
   assert.equal(j.peaksStart,start);
   assert.equal(game.getState().race.ranked,true);
   drive(game,quick);
-  assert.equal(j.ticket.ticks,914);
+  assert.equal(j.ticket.ticks,826);
   assert.equal(j.ticket.place,100);
   assert.equal(exits.length,1);
   assert.equal(game.mapId,'rat-002');
@@ -120,7 +136,7 @@ test('a failed Level Three load retries from the paid finish without replaying t
   assert.equal(attempts,1);
   const paid=files.get(jungleKey);
   const finish=structuredClone(j.ticket);
-  assert.equal(finish.ticks,452);
+  assert.equal(finish.ticks,408);
   assert.equal(finish.place,1);
   assert.equal(exits.length,1);
   request.reject(Error('unavailable'));
@@ -151,17 +167,17 @@ test('restarting after a fall preserves the signal and opponent positions',async
   await enter();
   const start=j.peaksStart;
   assert.equal(peers().length,99);
-  drive(game,[['d',76]]);
+  drive(game,[['d',259]]);
   assert.equal(game.getState().actor.x,49);
-  assert.equal(game.getState().race.elapsedTicks,76);
+  assert.equal(game.getState().race.elapsedTicks,259);
   const previous=peers();
   assert.ok(previous.every(row=>row.x>49));
   assert.ok(game.enterMap('rat-002'));
   assert.deepEqual(peers(),previous);
   assert.equal(j.peaksStart,start);
-  assert.equal(game.getState().race.elapsedTicks,76);
+  assert.equal(game.getState().race.elapsedTicks,259);
   drive(game,quick);
-  assert.equal(j.ticket.ticks,528);
+  assert.equal(j.ticket.ticks,667);
   assert.ok(j.ticket.place>1);
   assert.equal(exits.length,1);
   assert.equal(game.mapId,'rat-002');
@@ -239,16 +255,16 @@ test('an unwritable device cannot publish conflicting wins from the same ticket'
   // A later save cannot change the crossing time or computed order.
   assert.ok(j.persist());
   game.step();
-  assert.equal(j.ticket.ticks,452);
+  assert.equal(j.ticket.ticks,408);
   assert.equal(j.ticket.place,1);
   assert.equal(exits.length,1);
-  assert.equal(exits[0].ticks,452);
-  assert.equal(exits[0].bestTicks,452);
+  assert.equal(exits[0].ticks,408);
+  assert.equal(exits[0].bestTicks,408);
   assert.equal(game.mapId,'rat-003');
   assert.ok(game.enterMap(game.courtyardMap.id));
   const results=world.capture({portable:false}).app.results.filter(r=>r.outcome==='Peaks · Place 1');
   assert.equal(results.length,1);
-  assert.equal(results[0].elapsedMs,Math.round(452*1000/120));
+  assert.equal(results[0].elapsedMs,Math.round(408*1000/120));
   const next=fixture(t,files);
   assert.equal(next.j.resume(),false);
   assert.deepEqual(next.j.status,j.status);
@@ -338,7 +354,7 @@ async function paidVisit(t,device){
   return a;
 }
 
-for(const [plan,ticks,place] of [[quick,452,1],[allJumps,739,100]]){
+for(const [plan,ticks,place] of [[quick,408,1],[allJumps,2645,100]]){
   for(const receipt of [false,true])for(const hide of [false,true]){
     test('Peaks timing · '+ticks+' · '+(receipt?'receipt':'main')+' · '+(hide?'hide without a frame':'cold before retry'),async t=>{
       const device=timingDevice(),a=await paidVisit(t,device);
@@ -374,13 +390,13 @@ for(const [plan,ticks,place] of [[quick,452,1],[allJumps,739,100]]){
 test('a stored Peaks result without the observed crossing never supplies a personal time',async t=>{
   const device=timingDevice(),a=await paidVisit(t,device);
   const simulated=createJungleSchedule(a.game.courtyardMap.sharedJungle,a.j.status);
-  simulated.finishPeaks({ticks:452,entries:100,order:[junglePlayer]});
+  simulated.finishPeaks({ticks:408,entries:100,order:[junglePlayer]});
   device.files.set(jungleKey,JSON.stringify({version:1,schedule:simulated.snapshot()}));
   const b=playTimed(t,device);
-  assert.equal(b.j.ticket.ticks,452);
+  assert.equal(b.j.ticket.ticks,408);
   assert.ok(b.j.persist());
   assert.equal(b.records.get('rat-002'),undefined);
-  assert.equal(device.files.has(peaksKey(452)),false);
+  assert.equal(device.files.has(peaksKey(408)),false);
 });
 test('lost confirmation and a changed device with the same time and ticket do not record a finish',async t=>{
   const device=timingDevice(),a=await paidVisit(t,device);
@@ -394,25 +410,25 @@ test('lost confirmation and a changed device with the same time and ticket do no
   const b=playTimed(t,device);
   assert.deepEqual(b.j.status,changed.schedule);
   assert.equal(b.records.get('rat-002'),undefined);
-  assert.equal(device.files.has(peaksKey(452)),false);
+  assert.equal(device.files.has(peaksKey(408)),false);
 });
 test('a faster Peaks best survives an interrupted 100th place result',async t=>{
   const device=timingDevice();
-  device.files.set(peaksKey(452),'1');
+  device.files.set(peaksKey(408),'1');
   const a=await paidVisit(t,device);
   device.interrupt();
   drive(a.game,allJumps);
   device.recover();
   const b=playTimed(t,device);
-  assert.equal(b.j.ticket.ticks,739);
-  assert.equal(b.records.get('rat-002'),452);
-  assert.equal(device.files.has(peaksKey(739)),false);
-  assert.equal(device.files.get(peaksKey(452)),'1');
+  assert.equal(b.j.ticket.ticks,2645);
+  assert.equal(b.records.get('rat-002'),408);
+  assert.equal(device.files.has(peaksKey(2645)),false);
+  assert.equal(device.files.get(peaksKey(408)),'1');
 });
 
 test('page hide retries the denied personal time and keeps the earlier best until confirmation',async t=>{
   const d=timingDevice();
-  d.files.set(peaksKey(739),'1');
+  d.files.set(peaksKey(2645),'1');
   const a=await paidVisit(t,d);
   d.refuseBest();
   drive(a.game,quick);
@@ -420,17 +436,17 @@ test('page hide retries the denied personal time and keeps the earlier best unti
   assert.equal(a.exits.length,1);
   const tick=a.game.getState().tick;
   const original=d.files.get(jungleKey);
-  assert.equal(a.records.get('rat-002'),452);
+  assert.equal(a.records.get('rat-002'),408);
   assert.equal(a.records.retained('rat-002'),false);
   assert.ok(a.j.persist());
-  assert.equal(createRaceRecords(d.storage).get('rat-002'),739);
+  assert.equal(createRaceRecords(d.storage).get('rat-002'),2645);
   d.recover();
   assert.ok(a.j.persist());
   assert.equal(a.game.getState().tick,tick);
   assert.equal(a.exits.length,1);
   assert.equal(d.files.get(jungleKey),original);
-  assert.equal(d.files.has(peaksKey(739)),false);
-  assert.equal(createRaceRecords(d.storage).get('rat-002'),452);
+  assert.equal(d.files.has(peaksKey(2645)),false);
+  assert.equal(createRaceRecords(d.storage).get('rat-002'),408);
 });
 
 test('a late write from an older session cannot replace a later interrupted finish',async t=>{
@@ -449,9 +465,9 @@ test('a late write from an older session cannot replace a later interrupted fini
   assert.equal(a.j.persist(),false);
   assert.deepEqual([...d.files],before);
   const cold=playTimed(t,d);
-  assert.equal(cold.j.ticket.ticks,739);
-  assert.equal(cold.records.get('rat-002'),739);
-  assert.equal(d.files.has(peaksKey(452)),false);
+  assert.equal(cold.j.ticket.ticks,2645);
+  assert.equal(cold.records.get('rat-002'),2645);
+  assert.equal(d.files.has(peaksKey(408)),false);
 });
 
 test('leaving Peaks during a write refusal cannot lose the eventual confirmed time',async t=>{
@@ -466,10 +482,10 @@ test('leaving Peaks during a write refusal cannot lose the eventual confirmed ti
   assert.equal(a.records.get('rat-002'),undefined);
   d.storage.setItem=write;
   assert.ok(a.j.persist());
-  assert.equal(a.j.ticket.ticks,452);
-  assert.equal(a.records.get('rat-002'),452);
+  assert.equal(a.j.ticket.ticks,408);
+  assert.equal(a.records.get('rat-002'),408);
   assert.equal(a.exits.length,0);
-  assert.equal(playTimed(t,d).records.get('rat-002'),452);
+  assert.equal(playTimed(t,d).records.get('rat-002'),408);
 });
 
 for(const blocked of ['retry read','time write'])test('receipt promotion during a blocked '+blocked+' keeps the time recoverable',async t=>{
@@ -493,9 +509,9 @@ for(const blocked of ['retry read','time write'])test('receipt promotion during 
   d.storage.getItem=get;
   d.recover();
   const c=playTimed(t,d);
-  assert.equal(c.records.get('rat-002'),452);
+  assert.equal(c.records.get('rat-002'),408);
   assert.equal(c.records.retained('rat-002'),true);
-  assert.deepEqual([...d.files.keys()].sort(),[jungleKey,peaksKey(452)].sort());
+  assert.deepEqual([...d.files.keys()].sort(),[jungleKey,peaksKey(408)].sort());
   assert.deepEqual(c.exits,[]);
 });
 
@@ -521,8 +537,8 @@ for(const block of ['read','best'])for(const receipt of [false,true])
     assert.deepEqual(b.exits,[]);
     const c=playTimed(t,d);
     assert.equal(c.j.pendingResume,true);
-    assert.equal(c.records.get('rat-002'),452);
-    assert.equal(d.writes.filter(k=>k===peaksKey(452)).length,1);
+    assert.equal(c.records.get('rat-002'),408);
+    assert.equal(d.writes.filter(k=>k===peaksKey(408)).length,1);
     assert.equal(d.files.has(key),false);
   });
 
@@ -537,8 +553,8 @@ test('booking after a confirmed Peaks finish also retries the pending personal t
   const before=a.j.ticket.id;
   assert.equal(a.j.request('race').id,before+1);
   assert.equal(a.exits.length,1);
-  assert.equal(createRaceRecords(d.storage).get('rat-002'),452);
-  assert.equal(d.writes.filter(k=>k===peaksKey(452)).length,1);
+  assert.equal(createRaceRecords(d.storage).get('rat-002'),408);
+  assert.equal(d.writes.filter(k=>k===peaksKey(408)).length,1);
 });
 
 test('a blocked retry followed by a different device result never applies the old crossing',async t=>{
@@ -571,12 +587,12 @@ for(const action of ['booking','page hide'])test('a stale '+action+' cannot publ
   d.recover();
   d.refuseBest();
   const stale=playTimed(t,d);
-  assert.equal(stale.records.get('rat-002'),452);
+  assert.equal(stale.records.get('rat-002'),408);
   assert.equal(stale.records.retained('rat-002'),false);
   d.recover();
   const newer=timingDevice(),b=await paidVisit(t,newer);
   drive(b.game,allJumps);
-  assert.equal(b.records.get('rat-002'),739);
+  assert.equal(b.records.get('rat-002'),2645);
   assert.ok(b.game.enterMap(b.game.courtyardMap.id));
   assert.equal(b.j.request('spectator').phase,'reserved');
   d.files.clear();
@@ -585,7 +601,7 @@ for(const action of ['booking','page hide'])test('a stale '+action+' cannot publ
   assert.equal(action==='booking'?stale.j.request('race'):stale.j.persist(),false);
   assert.deepEqual(d.writes.slice(start),[]);
   assert.deepEqual([...d.files],[...newer.files]);
-  assert.equal(playTimed(t,d).records.get('rat-002'),739);
+  assert.equal(playTimed(t,d).records.get('rat-002'),2645);
 });
 
 for(const denied of ['timing evidence','personal time'])test('recovery after a new booking retries the unavailable '+denied,async t=>{
@@ -609,8 +625,8 @@ for(const denied of ['timing evidence','personal time'])test('recovery after a n
   assert.equal(d.files.has('max.local-demo.peaks-time-retry.v1'),false);
   const reopened=playTimed(t,d);
   assert.equal(reopened.j.pendingResume,true);
-  assert.equal(reopened.records.get('rat-002'),452);
-  assert.equal(d.writes.filter(key=>key===peaksKey(452)).length,1);
+  assert.equal(reopened.records.get('rat-002'),408);
+  assert.equal(d.writes.filter(key=>key===peaksKey(408)).length,1);
 });
 
 for(const receipt of [false,true])test('a second personal-time attempt retires the '+(receipt?'receipt':'main')+' retry before a new booking',async t=>{
@@ -628,17 +644,17 @@ for(const receipt of [false,true])test('a second personal-time attempt retires t
   const write=d.storage.setItem;
   let attempts=0;
   d.storage.setItem=(k,v)=>{
-    if(k===peaksKey(452) && ++attempts===1)throw Error('Transient refusal');
+    if(k===peaksKey(408) && ++attempts===1)throw Error('Transient refusal');
     write(k,v);
   };
   const booked=a.j.request('spectator');
   assert.equal(booked.phase,'reserved');
   assert.equal(attempts,2);
-  assert.equal(d.files.get(peaksKey(452)),'1');
+  assert.equal(d.files.get(peaksKey(408)),'1');
   assert.equal(d.files.has(key),false);
   assert.equal(a.exits.length,0);
   const reopened=playTimed(t,d);
   assert.equal(reopened.j.pendingResume,true);
-  assert.equal(reopened.records.get('rat-002'),452);
-  assert.equal(d.writes.filter(k=>k===peaksKey(452)).length,1);
+  assert.equal(reopened.records.get('rat-002'),408);
+  assert.equal(d.writes.filter(k=>k===peaksKey(408)).length,1);
 });

@@ -38,7 +38,7 @@ function sample(t,direction='right'){
   const variant={format:'max-movement-variant',version:1,id:'variant-7',name:'Earlier revision',
     revision:7,origin:'spring',source,sourceDigest:replayDigest(JSON.stringify(source))};
   const reference=nativeTrialReference(scene);
-  function comparison(last,programs=['runner',variant]){
+  function comparison(last,programs=['spring',variant]){
     const run=compareNativeVariants(scene,programs,{last}),text=JSON.stringify(run);
     const id=prefix+reference+'/'+run.first+'-'+run.last+'-'+replayDigest(text);
     return {id,text,run,entry:{key:id,category,group:reference}};
@@ -320,8 +320,8 @@ test('ordinary Saved work retains and reopens comparisons only after the matchin
   selectSceneFile(JSON.stringify(f.scene),'matching.json');
   assert.equal((await receiver.list())[0].id,entry.key);
   openDevelopmentCommands(ctx(dest));await press('native-trials');await press('kept');await press('kept-0');
-  assert.match(page.title,/Plate Runner.*tick 1/);
-  press('next');press('variant');assert.match(page.title,/Spring.*tick 2/);
+  assert.match(page.title,/Spring Step.*tick 1/);
+  press('next');press('variant');assert.match(page.title,/Teleport Only.*tick 2/);
   await press('retain');
   assert.deepEqual(await dest.archive.list(category),[entry]);
   assert.equal(await dest.archive.get(entry.key),bytes);assert.equal(dest.values.size,0);

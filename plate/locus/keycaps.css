@@ -41,6 +41,35 @@
   }
 }
 button[data-wire-key] { position: relative; }
+/* The switches stay on the original rectangular hit grid. Only the
+   keytops and legends tilt. Give each bank a shallow thumb-side slope,
+   with the home row at the low point and raised outer columns. */
+@media (forced-colors: none) {
+  .command-board .cb-grid .cb-row:nth-child(1) { --row-tip: 12deg; }
+  .command-board .cb-grid .cb-row:nth-child(2) { --row-tip: 10deg; }
+  .command-board .cb-grid .cb-row:nth-child(3) { --row-tip: 7deg; }
+  .command-board .cb-grid .cb-row:nth-child(4) { --row-tip: 2deg; }
+  .command-board .cb-grid .cb-row:nth-child(5) { --row-tip: -3deg; }
+  .command-board .cb-grid .cb-row:nth-child(6) { --row-tip: -6deg; }
+  .command-board .cb-row > .cb-key:has(> .wire-cap) {
+    --column: clamp(-5, calc(6.5 - var(--cb-x) - var(--cb-width)/2), 5);
+    --reach: max(var(--column), calc(-1 * var(--column)));
+    --key-roll: calc(var(--column) * 2deg);
+    --key-tilt: calc(var(--row-tip, 0deg) + var(--reach) * .7deg);
+    --key-depth: calc(-10px + 1.6px * var(--reach) - var(--cap-travel));
+    --key-top: translateY(var(--cap-travel)) translateZ(var(--key-depth)) rotateX(var(--key-tilt)) rotateY(var(--key-roll));
+    perspective: 250px;
+  }
+  .command-board .cb-key:has(> .wire-cap) > :is(.wire-cap,kbd,.cb-key-name) {
+    transform: var(--key-top);
+  }
+  @media (max-width: 539px), (max-width: 899px) and (min-height: 486px) {
+    .command-board[data-tour] .cb-row > .cb-key:has(> .wire-cap) {
+      --column: calc(4.5 - 3 * var(--fold-x, 0));
+      --row-tip: calc(9deg - var(--fold-y, 0) * 10deg);
+    }
+  }
+}
 .wire-cap {
   display: block;
   position: absolute;

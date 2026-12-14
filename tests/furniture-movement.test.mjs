@@ -1,3 +1,4 @@
+import {recordedRunner} from '../plate/archived-runner.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {compileMovement,MOVEMENT_COMPONENTS,PLATE_SCALE,spawnPlateBody} from '../plate/plate-movement.js';
@@ -7,7 +8,7 @@ import {createFurnitureEconomy} from '../plate/furniture-economy.js';
 import {createPlateGame} from '../plate/plate-runtime.js';
 import {createWorldSandbox} from '../plate/world-sandbox.js';
 
-const scale=PLATE_SCALE,runner=compileMovement(MOVEMENT_COMPONENTS.runner);
+const scale=PLATE_SCALE,runner=recordedRunner;
 function scenario(){
   const slab={id:'housing-yard',minX:-150,maxX:150,minZ:-150,maxZ:150,floor:100,thickness:10};
   const map={platforms:[],space:{plates:[slab],floor:100,spawnZ:0,radius:4,solids:[]}};

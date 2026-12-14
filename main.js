@@ -42,7 +42,7 @@ function setShellLaunched(launched) {
     // Only the normal entrance restores the slot. Direct World links bypass it.
     const build = document.body.dataset?.titleBuild;
     const demoSlot = player && build ? import('/plate/demo-save.js')
-        .then(({demoSave}) => demoSave(build, undefined, '99bdea205d74'))
+        .then(({demoSave}) => demoSave(build, undefined, '8a6fea737ae3'))
         .catch(() => null) : null;
 
     async function mountGame() {

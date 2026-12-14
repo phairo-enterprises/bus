@@ -1,3 +1,4 @@
+import {startRace} from './start-race.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {RAT_MAPS} from '../plate/rat-maps.js';
@@ -6,7 +7,7 @@ import {createPlateGame} from '../plate/plate-runtime.js';
 const course=RAT_MAPS.find(map=>map.name==='Hard to Believe');
 function start() {
   const game=createPlateGame(null,{maps:RAT_MAPS,requestFrame:()=>0,cancelFrame:()=>{}});
-  game.start({mode:'play',mapId:course.id});
+  startRace(game,course.id);
   return game;
 }
 
@@ -23,17 +24,21 @@ function until(game,predicate) {
 test('seven ordinary jumps land on each shrinking target and finish at Exactly',()=>{
   const game=start();
   const targets=course.platforms.slice(0,8);
+  const hops=[[226,115,27],[171,126,27],[177,117,27],[145,122,27],
+    [149,94,27],[183,99,27],[126,75,27]];
   for(let i=1;i<targets.length;i++){
     const [left,,width]=targets[i-1], [next,top,nextWidth]=targets[i];
     assert.ok(nextWidth<width);
-    game.press('right');
-    until(game,({actor})=>actor.x>=left+width-45);
+    const [walk,flight,coast]=hops[i-1];
+    game.press('right');game.step(walk);
+    const launch=game.getState().actor;
+    assert.ok(launch.grounded && launch.x>=left && launch.x<=left+width);
     game.press('jump');game.step();game.press('jump',false);
-    // Land short of the finish trigger so the last target is checked as well.
-    const aim=i===targets.length-1?next+8:next+nextWidth/2;
-    until(game,({actor})=>actor.x>=aim);
-    game.press('right',false);
-    const {actor}=until(game,({actor})=>actor.grounded);
+    assert.equal(game.getState().actor.grounded,false);
+    game.step(flight-1);
+    game.press('right',false);game.step(coast);
+    const {actor}=game.getState();
+    assert.ok(actor.grounded);
     assert.equal(actor.y,top);
     assert.ok(actor.x>=next && actor.x<=next+nextWidth);
   }

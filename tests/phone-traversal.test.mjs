@@ -1,3 +1,4 @@
+import {recordedRunner} from '../plate/archived-runner.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {lookupDriveAnchor,readPhoneTraversal} from '../plate/phone-traversal.js';
@@ -15,7 +16,7 @@ test('derived observations fit real native inputs on a turn and a stop', () => {
   const {legs,maxError} = readPhoneTraversal(file(samples)).segments[0];
   assert.ok(maxError<10);
   const map={platforms:[[-10000,0,20000]],space:{spawnZ:0,minX:-10000,minZ:-10000,maxZ:10000,floor:0,radius:0,solids:[]}};
-  const body=spawnPlateBody(0,0,map), plan=compileMovement(MOVEMENT_COMPONENTS.runner);
+  const body=spawnPlateBody(0,0,map), plan=recordedRunner;
   for (const [i,leg] of legs.entries()) {
     for (let n=0;n<leg.ticks;n++) stepPlateBody(body,{stick:leg.stick},plan,map,10000*PLATE_SCALE);
     const mm=1000/(PLATE_SCALE*unitsPerMetre),target=samples[i+1];

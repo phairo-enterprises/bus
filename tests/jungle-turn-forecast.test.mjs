@@ -1,3 +1,4 @@
+import {startRace} from './start-race.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createPlateGame} from '../plate/plate-runtime.js';
@@ -10,11 +11,11 @@ function preview(t,{tree=false,prepare=()=>{},select=()=>{},choice='continue',ab
   const game=createPlateGame(null,{maps:[race],monkeyUnlocked:tree,
     requestFrame:f=>{frame=f;return 1;},cancelFrame(){},readBudgetPressure:()=>pressure});
   t.after(()=>game.destroy());
-  game.start({mode:'play',mapId:race.id});
+  startRace(game,race.id);
   function move(key,n){game.press(key);game.step(n);game.press(key,false);}
   if(tree){
-    move('right',30);move('forward',22);assert.ok(game.interact());
-    move('forward',52);game.step(5);
+    move('right',195);game.step(30);move('forward',162);game.step(30);assert.ok(game.interact());
+    move('forward',261);game.step(45);
   }
   prepare(game,move);
   pressure={interval:500,waiting:true};frame(0);
@@ -43,15 +44,15 @@ function preview(t,{tree=false,prepare=()=>{},select=()=>{},choice='continue',ab
   return game.getState();
 }
 
-test('a planned Jungle jump predicts the same four poses as Plate Runner without story upgrades',t=>{
+test('a planned Jungle jump predicts the same four poses as Gravy Guy without story upgrades',t=>{
   const result=preview(t,{ability:'jump'});
-  assert.equal(result.actor.y,399.625);
+  assert.equal(result.actor.y,392.125);
   preview(t,{select(g){g.press('right');g.press('jump');}});
 });
 test('a directional Jungle dash forecasts the existing earned stride and respects an unavailable Dash',t=>{
   for(const earned of [true,false]){
     const result=preview(t,{prepare:g=>g.setHasDash(earned),select(g){g.press('right');g.press('dash');}});
-    assert.equal(result.actor.x,earned?2146:2014);
+    assert.equal(result.actor.x,earned?1953.07958984375:1857.4375);
   }
 });
 test('a depth-course stick follows the same directional cutoff during preview and playback',t=>{
@@ -87,7 +88,7 @@ test('clearing the board during a planning hold discards the partially displayed
   const game=createPlateGame(null,{maps:[race],requestFrame:f=>{frame=f;return 1;},
     cancelFrame(){},readBudgetPressure:()=>({interval:500})});
   t.after(()=>{turns.reset();game.destroy();});
-  game.start({mode:'play',mapId:race.id});
+  startRace(game,race.id);
   frame(0);game.press('right');
   function paint(at){
     turns.prepare(game.getState(),at,game);
@@ -108,11 +109,11 @@ test('clearing the board during a planning hold discards the partially displayed
 test('a paused forecast yields no further positions for a replaced Jungle command',t=>{
   for(const cancel of [
     g=>g.press('right',false),g=>g.press('jump'),g=>g.setHasDash(true),g=>g.clearInput(),
-    g=>g.enterMap(race.id),g=>g.setPaused(true),g=>g.start({mode:'play',mapId:race.id})
+    g=>g.enterMap(race.id),g=>g.setPaused(true),g=>startRace(g,race.id)
   ]){
     const game=createPlateGame(null,{maps:[race]});
     t.after(()=>game.destroy());
-    game.start({mode:'play',mapId:race.id});
+    startRace(game,race.id);
     game.press('right');game.step(4);
     const forecast=game.turnPredictions();
     assert.deepEqual(forecast.next(),{value:null,done:false});
@@ -124,7 +125,7 @@ function localRaceTurn(t){
   let frame,now=0;
   const game=createPlateGame(null,{maps:[race],requestFrame:f=>{frame=f;return 1;},cancelFrame(){}});
   t.after(()=>game.destroy());
-  const start=()=>game.start({mode:'play',mapId:race.id});
+  const start=()=>startRace(game,race.id);
   const paint=ms=>frame(now+=ms);
   function plan(){
     paint(20);
@@ -157,7 +158,9 @@ test('a fresh Jungle run cannot automatically play the previous unsubmitted turn
     paint(16);paint(8.334);
     const s=game.getState();
     assert.equal(game.playTurn.phase,'playback');
-    assert.deepEqual([s.actor.x,s.actor.y],[race.spawn[0]+2.75,race.spawn[1]],exit);
+    assert.deepEqual([s.actor.x,s.actor.y],[race.spawn[0],race.spawn[1]],exit);
+    paint(50);
+    assert.ok(game.getState().actor.x>race.spawn[0],exit);
     assert.deepEqual(game.turnDraft,original);
   }
 });
