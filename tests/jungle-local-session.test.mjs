@@ -57,20 +57,35 @@ test('two synthetic runners move on the T only in the local race phase',t=>{
   assert.equal(pair.length,2);
   assert.ok(pair.every(p=>p.strawman && !p.name && !p.badge && p.kind==='strawman'));
   const previous=structuredClone(pair);
-  for(let tick=1;tick<=288;tick++){
+  // The unchanged T coordinates now use the real Gravy gearbox. Observe
+  // two complete laps of each patrol, including the brake at each corner.
+  const corners=[
+    [[125,418,-6630],[228,418,-6586],[349,473,-6586],[452,473,-6630],[900,473,-6630]],
+    [[89,572,-6619],[165,572,-6586],[257,539,-6586],[333,539,-6619],[669,539,-6619]]
+  ];
+  const moving=[0,0],idle=[0,0];
+  for(let tick=1;tick<=900;tick++){
     if(tick===34)assert.ok(game.setRaceExteriorVisible(false));
     game.step();
     const now=runners();
     for(let i=0;i<2;i++){
       const p=now[i];
       assert.equal(p.id,pair[i].id);
-      assert.ok(Math.hypot(p.x-previous[i].x,p.z-previous[i].z)>0);
-      assert.equal(Math.hypot(p.x-previous[i].x,p.z-previous[i].z),2.75);
+      const distance=Math.hypot(p.x-previous[i].x,p.z-previous[i].z);
+      if(distance){moving[i]++;idle[i]=0;}else idle[i]++;
+      assert.ok(distance<.59 && idle[i]<=16);
+      if(tick===14)assert.equal(distance,.125);
+      if(tick===30)assert.ok(distance>.4);
+      if(tick===corners[i][0]?.[0]){
+        assert.deepEqual([tick,p.x,p.z],corners[i].shift());
+        if(p.x===pair[i].x && p.z===pair[i].z)assert.deepEqual(p,pair[i]);
+      }
       assert.ok(!p.name && !p.vehicle);
       previous[i]=p;
     }
   }
-  assert.deepEqual(previous,pair);
+  assert.deepEqual(corners,[[],[]]);
+  assert.deepEqual(moving,[845,777]);
   const end=game.getState().actor;
   for(const key of ['x','y','z'])assert.equal(end[key],original[key]);
   assert.ok(game.setRatRaceActive(false));
