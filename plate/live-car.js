@@ -48,6 +48,9 @@ export function acceptAndroidPort(browser,event){
   port.onmessage=({data})=>{
     const next=JSON.parse(data);
     if(next.car){
+      // Only the transferred port feeds the measurement clock. Preserve
+      // notifications for listeners without accepting page events as input.
+      feeds.get(browser)?.receive(next.car);
       browser.dispatchEvent(new CustomEvent('max-android-car',{detail:next.car}));
       return;
     }
@@ -103,7 +106,7 @@ export function watchLiveCar(browser,initial={}){
   function configure(){
     if(native)native.send('car.watch',{enabled:enabled&&!doc.hidden,details});
     if(!enabled){cursor=null;last=null;lose('idle');}
-    else if(doc.hidden&&input)stale('stale');
+    else if(doc.hidden&&(input||state==='connecting'))stale('stale');
   }
   doc.addEventListener('wf-comma-config',({detail:config})=>{
     const next=config.enabled!==false,more=config.details===true;
@@ -114,46 +117,69 @@ export function watchLiveCar(browser,initial={}){
   function connect(){
     if(native || !phones.has(browser))return;
     native=phones.get(browser);
-    browser.addEventListener('max-android-car',({detail:data})=>{
-      if(!enabled || doc.hidden)return;
-      if(data?.state!=='frame'){
-        if(data?.state==='disconnected' && state==='idle')return;
-        if(['disconnected','permission','waiting','stale'].includes(data?.state))stale(data.state);
-        return;
-      }
-      try{
-        const age=now()-data.observedAtMs;
-        if(!Number.isSafeInteger(data.observedAtMs)||age<0||age>=lifetime)return stale('stale');
-        const result=latestCommaInput(data.frame,cursor);
-        if(result.waiting)return stale('waiting');
-        if(!result.input)return;
-        cursor=result.cursor;
-        deliverCommaInput(doc,{...result.input,observedAtMs:data.observedAtMs});
-      }catch{stale('stale');}
-    });
     configure();
   }
+  function receive(data){
+    if(!enabled || doc.hidden)return;
+    if(data?.state!=='frame'){
+      if(data?.state==='disconnected' && state==='idle')return;
+      if(['disconnected','permission','waiting','stale'].includes(data?.state))stale(data.state);
+      return;
+    }
+    try{
+      const age=now()-data.observedAtMs;
+      if(!Number.isSafeInteger(data.observedAtMs)||age<0||age>=lifetime)return stale('stale');
+      const result=latestCommaInput(data.frame,cursor);
+      if(result.waiting)return stale('waiting');
+      if(!result.input)return;
+      cursor=result.cursor;
+      deliverCommaInput(doc,{...result.input,observedAtMs:data.observedAtMs});
+    }catch{stale('stale');}
+  }
   const feed={
-    get state(){return state;},
+    get state(){return state==='live' && !this.current?'stale':state;},
+    connecting(){
+      if(!enabled || doc.hidden || this.current)return;
+      lose('connecting');
+      // A history-only bridge can acknowledge a connection indefinitely.
+      // Acknowledgements never extend the 1.5 second measurement window.
+      timer=browser.setTimeout(()=>{
+        if(state==='connecting')lose('waiting');
+      },lifetime);
+    },
+    disconnected(){if(enabled)stale('disconnected');},
     get current(){
       if(!input)return null;
       const remaining=expiry-now();
       return remaining>0 && remaining<=lifetime?input:null;
     },
     get active(){return enabled;},
+    get direct(){return Boolean(native);},
     authorize(){native?.send('car.permission');}
   };
-  feeds.set(browser,{feed,connect});
+  feeds.set(browser,{feed,connect,receive});
   if(phones.has(browser))connect();
   else configure();
   return feed;
+}
+
+// Both connection panels use the same native status. The Android shell
+// stays on the public origin, so the browser-only page QR is unnecessary.
+export function directCarGuidance(browser){
+  const feed=feeds.get(browser)?.feed;
+  if(!feed?.direct)return '';
+  if(!feed.active)return 'Car input off · Enable Car mode in MAX.';
+  const status=carSignalText(feed.state);
+  if(status && feed.state!=='disconnected')return status;
+  return (status?status+'. ':'')+'While parked, scan Join trail Wi-Fi on Comma, then return to MAX.';
 }
 
 export function carSignalText(state){
   switch(state){
     case 'live':return 'Live · Local origin';
     case 'stale':return 'Stale · Last measured position';
-    case 'disconnected':return 'Comma disconnected';
+    case 'disconnected':return 'Offline · Comma disconnected';
+    case 'connecting':return 'Connecting to Comma';
     case 'waiting':return 'Waiting for live motion';
     case 'permission':return 'Wi-Fi permission required';
     default:return '';
@@ -171,7 +197,7 @@ export function mountCarEntry(browser,enter){
   box.id='live-car-entry';box.hidden=true;action.type='button';status.setAttribute('role','status');
   box.append(action,status);doc.body.append(box);
   action.onclick=()=>{
-    if(feed.state==='permission')feed.authorize();
+    if(feed.state==='permission'){feed.connecting();feed.authorize();}
     else if(feed.current)enter();
   };
   function draw(){

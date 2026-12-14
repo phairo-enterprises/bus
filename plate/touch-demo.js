@@ -27,7 +27,7 @@ export function locateTarget(basis,p){
 
 // The resident World, live inputs, ticket clocks and files never enter this
 // simulation. Render the very same stage and use the existing visibility pass.
-export function createTouchDemo({root,canvas,renderer,local,deck,leave,canPlay,
+export function createTouchDemo({root,canvas,renderer,local,deck,leave,canPlay,present,
   observationMap,paintObservationPanes,palette,reducedMotion}){
   const hud=make('div','demo-caption'),name=make('strong','demo-name'),role=make('span','demo-role');
   const task=make('div','demo-task'),route=make('div','demo-route'),lens=make('div','demo-lens');
@@ -193,10 +193,13 @@ export function createTouchDemo({root,canvas,renderer,local,deck,leave,canPlay,
       carry+=Math.max(0,Math.min(dt,100))*PLATE_HZ/1000;
       const n=Math.floor(carry);carry-=n;traffic.tick(n);
     }
-    const state=traffic.frame(local()),tick=traffic.clock;
-    state.demoCamera=camera.frame(state.actor,tick);
-    const pick=camera.selection(),cam=state.demoCamera;
-    write(lens,(pick==='auto'?'Auto · ':'')+cam.name);
+    const resident=local(),demo=traffic.frame(resident),tick=traffic.clock;
+    const pick=camera.selection(),cam=demo.demoCamera=camera.frame(demo.actor,tick);
+    // A local observation can temporarily borrow the viewport. Traffic,
+    // camera selection, paused clock and pending orders stay on the Demo.
+    const state=present?.(demo,resident)??demo,borrowed=state!==demo;
+    write(lens,borrowed?(state.drivingBodies.camera==='director'?'Cinematic car':'Follow car'):
+      (pick==='auto'?'Auto · ':'')+cam.name);
     let mapWork;
     const paintStart=performance.now();
     renderer.draw(state,{openingCamera:cam.view==='director',projection:!commands.split,avatarHud:false,
@@ -208,6 +211,7 @@ export function createTouchDemo({root,canvas,renderer,local,deck,leave,canPlay,
       mapWork,activity:traffic.status(),camera:cam,projection:renderer.opticalBasis()});
   }
   return {start,exit,draw,context,get active(){return !!traffic;},
+    repaint(){wake=panesChanged=true;},
     resumeClock(){gesture=null;previous=null;wake=true;},
     nextLens(){commands?.nextLens();},rotate(dx,dy){camera?.rotate(dx,dy);wake=true;}};
 }

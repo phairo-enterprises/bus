@@ -31,7 +31,9 @@ test('the local shell keeps one translucent opacity throughout external follow a
     assert.ok(exterior>0);
   }
   assert.equal(body.mesh.rotation.z,state.actor.lookRoll);
-  for(const [s,v] of [[state,'first'],[{...state,drivingBodies:{}},'follow'],[{actor:{hollowSoulTraveler:true}},'follow']]){
+  const withCar={...state,drivingBodies:{manual:state.actor,car:{kind:'vehicle'}}};
+  assert.equal(avatarEyeOpacity(withCar,'follow',camera,eye,2),avatarEyeOpacity(state,'follow',camera,eye,2));
+  for(const [s,v] of [[state,'first'],[withCar,'first'],[{actor:{hollowSoulTraveler:true}},'follow']]){
     assert.equal(avatarEyeOpacity(s,v,camera,eye,2),0);
   }
 });

@@ -60,6 +60,9 @@ function setShellLaunched(launched) {
         // Reuse the same game markup as the standalone OBS program. The
         // document, bumper and input focus continue to belong to this shell.
         const game = document.importNode(plate, true);
+        // A first visit through View Car opens the resident World directly.
+        // A later visit must preserve the running Demo and its selected bot.
+        if (pendingCarEntry) game.dataset.initialCar = 'true';
         // The shell's Menu command lives on the shared keyboard.
         const cornerMenu=game.querySelector?.('#menu');
         if(cornerMenu && window.MAXCommandBoard){cornerMenu.hidden=true;cornerMenu.disabled=true;}

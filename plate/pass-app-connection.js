@@ -1,6 +1,7 @@
 import {COMMA_DIRECT_ORIGIN,isCommaLocalOrigin} from './comma-input.js';
 import {localPair,acceptsChunk,receivePairedDrive,importCommaDeviceDrive} from './comma-trail-panel.js';
 import {createPhoneHandoffLink} from './comma-phone-handoff.js';
+import {directCarGuidance} from './live-car.js';
 
 const item=(id,label,run)=>({id,label,run});
 let connection;
@@ -14,17 +15,31 @@ export function discoverPairedCar(browser,available){
   if(!pair||pair.opener.closed)return;
   function receive(event){
     const msg=event.data,caps=msg?.capabilities;
-    if(event.source!==pair.opener || event.origin!==pair.origin || msg?.pair!==pair.pair ||
+    if(pair.opener.closed || event.source!==pair.opener || event.origin!==pair.origin || msg?.pair!==pair.pair ||
         msg.type!=='wf.comma.capabilities' || caps?.schema!=='wf.comma.capabilities.v1' ||
         caps.transport!=='bridge' || caps.chunk?.schema!=='wf.comma.trail.v1' ||
         caps.chunk.ack!==true || caps.chunk.liveHintMs!==1500)return;
     browser.removeEventListener('message',receive);
-    available(()=>{
+    const connect=()=>{
       const source=pairedSource();
       if(source.pair?.opener!==pair.opener || source.pair.origin!==pair.origin || source.pair.pair!==pair.pair)
         throw Error('Reopen MAX from the Comma Wi-Fi page.');
       if(!source.active)source.toggle();
-    });
+    };
+    available(connect);
+    // A closed source cannot renew a connection. No network probes or retries
+    // against the local address originate from the public page.
+    if(browser.setInterval){
+      const timer=browser.setInterval(()=>{
+        if(!pair.opener.closed)return;
+        browser.clearInterval(timer);
+        if(connection?.pair?.opener===pair.opener && connection.active)connection.toggle();
+        available(null);
+      },1000);
+      browser.addEventListener('pagehide',({persisted})=>{
+        if(!persisted)browser.clearInterval(timer);
+      },{once:true});
+    }
   }
   browser.addEventListener('message',receive);
   pair.opener.postMessage({type:'wf.comma.discover',pair:pair.pair},pair.origin);
@@ -63,7 +78,7 @@ function pairedSource(){
 }
 
 export function openPassConnection(ctx,back){
-  const link=pairedSource(),refresh=()=>openPassConnection(ctx,back);
+  const link=pairedSource(),native=directCarGuidance(window),refresh=()=>openPassConnection(ctx,back);
   const items=[];
   async function archives(offset=0){
     if(!isCommaLocalOrigin(location))throw Error('Open the nearby Comma to view local archives.');
@@ -84,13 +99,13 @@ export function openPassConnection(ctx,back){
   }
   if(link.pair)items.push(item('pair',link.active?'Disconnect Comma':'Connect paired Comma',()=>{link.toggle();refresh();}));
   if(isCommaLocalOrigin(location))items.push(item('archives','Drives on the Comma',()=>archives()));
-  else if(!link.pair)items.push(item('nearby','Open nearby Comma',()=>{location.assign(COMMA_DIRECT_ORIGIN+'/');}));
+  else if(!link.pair && !native)items.push(item('nearby','Open nearby Comma',()=>{location.assign(COMMA_DIRECT_ORIGIN+'/');}));
   items.push(item('foot','Continue on foot',()=>{
     if(link.handoff.hidden)throw Error('A fresh parked observation is required.');
     link.handoff.click();
     if(link.handoff.hidden)throw Error('Parked observation expired.');
   }),item('refresh','Refresh connection',refresh));
-  ctx.show({id:'passapp-source',title:'Comma connection',description:link.status||(
+  ctx.show({id:'passapp-source',title:'Comma connection',description:link.status||native||(
     link.pair?'Paired source · '+link.pair.origin:isCommaLocalOrigin(location)?'On the Comma Wi-Fi game.':
       'Join the parked Comma Wi-Fi, then open the nearby game.'),items,back});
 }

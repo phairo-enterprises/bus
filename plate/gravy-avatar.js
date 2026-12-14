@@ -60,7 +60,7 @@ export function createGravyAvatar(T,own,tint=surface.color){
 }
 
 export function avatarEyeOpacity(state,view,camera,eye){
-  if(view==='first' || state.drivingBodies || state.actor.hollowSoulTraveler)return 0;
+  if(view==='first' || state.actor.hollowSoulTraveler)return 0;
   // Looking out from inside the shell is first person. From every external
   // lens the same translucent surface shows the ground through the player.
   return camera.position.distanceToSquared(eye)>radius*radius ? .32 : 0;
