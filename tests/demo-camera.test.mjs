@@ -46,15 +46,25 @@ function framed(camera,{x,y,z}){
   }
 }
 
-test('the real starting T, drop and marked slope use four stationary eyes with two-second minimum dwell',()=>{
+test('the real starting T, drop and marked slope favor fixed rear views with two-second minimum dwell',()=>{
   const landscape=scene(1280/720),portrait=scene(390/844),director=createDemoCamera();
   const traffic=createDemoTraffic(map,93);
   const cuts=[];
+  let behind=0;
   for(let tick=0;tick<=2840;tick++){
     const a=traffic.status(),actor={...a.pose,id:a.id};
     const info=director.frame(actor,tick),{shot}=info;
     if(cuts.at(-1)?.id!==shot.id)cuts.push({tick,id:shot.id,eye:shot.eye});
     assert.deepEqual(shot.eye,cuts.at(-1).eye);
+    const {x,y,z}=shot.eye;
+    const dot=(x-actor.x)*actor.lookX+(z-actor.z)*actor.lookZ;
+    if(dot<0)behind++;
+    else assert.ok(actor.y-y<200 || Math.hypot(x-actor.x,z-actor.z)<240);
+    if([304,931,1484,2391].includes(tick)){
+      const copy=createDemoCamera();
+      copy.restore(structuredClone(director.snapshot()));
+      assert.deepEqual(copy.frame(actor,tick),info);
+    }
     clear(shot.eye,actor);
     for(const view of [landscape,portrait]){
       assert.equal(view.draw(actor,info),shot);
@@ -62,9 +72,28 @@ test('the real starting T, drop and marked slope use four stationary eyes with t
     }
     traffic.tick();
   }
-  assert.deepEqual(cuts.map(c=>c.id),stands.map(([id])=>'demo/'+id));
+  assert.deepEqual(cuts.map(c=>c.id.slice(5)),['tee/0','tee/1','tee/0','rows/0','slope/0','turn/0']);
+  assert.ok(behind>2840*.90);
   assert.ok(cuts.every(({tick},i)=>!i||tick-cuts[i-1].tick>=2*PLATE_HZ));
   assert.equal(traffic.metrics().blocked,0);
+});
+
+test('the opposite views keep the cast in sight through the reverse lower-row pass',()=>{
+  const traffic=createDemoTraffic(map,93),views=new Map(),shots=new Set();
+  const view=scene(390/844);
+  for(let time=0;time<=2100;time+=12){
+    const {actor,peers}=traffic.frame(state);
+    for(const a of [actor,...peers]){
+      if(!views.has(a.id))views.set(a.id,createDemoCamera());
+      const info=views.get(a.id).frame(a,time);
+      const shot=view.draw(a,info);
+      shots.add(shot.id);
+      clear(shot.eye,a);framed(view.camera,a);
+    }
+    traffic.tick(12);
+  }
+  assert.equal(views.size,30);
+  for(const [id] of stands)for(const end of [0,1])assert.ok(shots.has('demo/'+id+'/'+end),id+' '+end);
 });
 
 test('automatic acquisition at every station and directed path has an unobstructed center ray',()=>{

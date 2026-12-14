@@ -16,6 +16,19 @@ export const demoLenses=[
   ['follow','Third person'],['shoulder','Shoulder'],['close','Close'],['wide','Wide']
 ];
 const point=([x,y,z])=>({x,y,z});
+// Low, fixed views from opposite ends of each section. Prefer a position
+// behind the actual bearing. A sideways glance cannot reverse a shot.
+const anglesBySection=[
+  [[563,-394,-6434],[326,-475,-6704]],
+  [[0,-316,-6640],[20,-130,-5498]],
+  [[2,-94,-5830],[120,-145,-5090]],
+  [[36,15,-5366],[313,189,-4650]]
+];
+function bearing(section,end,a){
+  const [x,,z]=anglesBySection[section][end],dx=x-a.x,dz=z-a.z;
+  return ((a.lookX||0)*dx+(a.lookZ||0)*dz)/(1024*Math.hypot(dx,dz)||1);
+}
+const rear=(i,a)=>bearing(i,1,a)<bearing(i,0,a)?1:0;
 const gates=[-6472,-5660,-5116];
 // The landing and the T share Z. A ground-level return uses the rows
 // stand. Reserve the opening stand for the upper stem and first descent.
@@ -38,7 +51,7 @@ function around(at,{yaw,pitch,arm}){
 }
 
 export function createDemoCamera(){
-  let lens='auto',index,subject,last,changed,aim,previous,turn,offsetX=0,offsetY=0;
+  let lens='auto',index,end=0,subject,last,changed,aim,previous,turn,offsetX=0,offsetY=0;
   const selection=()=>lens;
   function select(id){
     if(!demoLenses.some(([key])=>key===id)&&!stands.some(([key])=>key===id))return false;
@@ -64,7 +77,7 @@ export function createDemoCamera(){
   function frame(actor,tick){
     const at=centre(actor),fresh=last===undefined||subject!==actor.id||tick<last;
     if(fresh){
-      index=site(actor);
+      index=site(actor);end=rear(index,actor);
       aim=at;changed=last=tick;subject=actor.id;
     }
     const mix=1-Math.exp(-(tick-last)/20);
@@ -83,15 +96,16 @@ export function createDemoCamera(){
       const auto=lens==='auto';
       if(auto&&tick-changed>=2*PLATE_HZ){
         const next=site(actor);
-        const passed=next>index?actor.z>=gates[index]+10:next<index&&actor.z<=gates[index-1]-42;
-        if(passed){index=next;changed=tick;}
+        const passed=next>index ? actor.z>=gates[index]+10 || (index===0 && actor.x<312 && actor.z>=-6521)
+          : next<index && (actor.z<=gates[index-1]-42 && (next!==0 || actor.x>=355));
+        if(passed){index=next;end=rear(index,actor);changed=tick;}
+        else if(bearing(index,end,actor)>.48 && bearing(index,1-end,actor)<-.30){
+          end=1-end;changed=tick;
+        }
       }
       const [id,name,eye,target]=auto?stands[index]:stands.find(([key])=>key===lens);
-      // A pinned physical position retains its authored composition. Auto
-      // makes one damped pan on the selected stand, never a heading cut.
-      const weight=index===0 ? .60 : .69;
-      previous={id:'demo/'+id,name,eye:point(eye),stand:true,adjustable:false,
-        target:point(auto?target.map((v,i)=>v*(1-weight)+aim[i]*weight):target)};
+      previous={id:'demo/'+id+(auto?'/'+end:''),name,stand:true,adjustable:false,
+        eye:point(auto?anglesBySection[index][end]:eye),target:point(auto?aim:target)};
     }
     return {view:'director',zoom:1,shot:previous,name:previous.name};
   }
@@ -102,9 +116,9 @@ export function createDemoCamera(){
     if(turn&&t&&Number.isFinite(t.yaw+t.pitch+t.arm)&&t.arm>0)turn=t;
     if(lens==='auto'&&stands[value.index]&&Array.isArray(value.aim)&&value.aim.length===3&&
         value.aim.every(Number.isFinite)&&Number.isSafeInteger(value.last)&&Number.isSafeInteger(value.changed)){
-      ({subject,last,index,aim,changed}=value);
+      ({subject,last,index,aim,changed}=value);end=value.end===1?1:0;
     }
   }
   return {selection,select,rotate,frame,restore,
-    snapshot:()=>({lens,turn,offsetX,offsetY,subject,last,index,aim,changed})};
+    snapshot:()=>({lens,turn,offsetX,offsetY,subject,last,index,end,aim,changed})};
 }
