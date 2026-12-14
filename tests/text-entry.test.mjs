@@ -105,7 +105,19 @@ test('the public text URL opens the text view only after the courtyard has mount
   assert.deepEqual(entry.menus,[]);
 });
 
-test('Start consumes title Space and Enter once and releases both at the mounted scene',async t=>{
+test('rapid activation while opening starts exactly one mount and one Demo',async t=>{
+  const entry=createTitle();
+  entry.ready();
+  entry.click('immersion-prompt');
+  entry.click('immersion-prompt');
+  entry.key('Enter');
+  entry.key('Space');
+  await t.waitFor(()=>assert.ok(entry.playing));
+  assert.equal(entry.fetches,1);
+  assert.equal(entry.menus.length,1);
+});
+
+test('the title consumes Space and Enter once and releases both at the mounted scene',async t=>{
   for(const code of ['Space','Enter']){
     const entry=createTitle();
     entry.ready();
@@ -117,8 +129,12 @@ test('Start consumes title Space and Enter once and releases both at the mounted
   }
 });
 
-test('the cave presents Start and only the active game receives the game lettering and shell styles', async t => {
-  assert.match(title, /<div id="shell-overlay">\s*<button id="immersion-prompt" type="button">Start<\/button>/);
+test('the cave presents Initiate Immersion and only the active game receives the game lettering and shell styles', async t => {
+  const prompt=title.match(/<div id="shell-overlay">\s*<button id="immersion-prompt" type="button" aria-label="Initiate Immersion">([\s\S]+?)<\/button>/)[1];
+  const words=prompt.match(/class="entry-words">(.+)<\/span>/)[1];
+  assert.equal(words.replace(/<[^>]+>/g,''),'Initiate Immersion');
+  assert.equal((words.match(/class="entry-initial">I<\/span>/g)||[]).length,2);
+  assert.match(title, /<p id="entry-signal" role="status" hidden>II, captain<\/p>/);
   assert.doesNotMatch(title, /id="open-game"|class="locus-entry"|src="\/plate\/plate-logo\.png"/);
   const themeLinks = [...title.matchAll(/<link\b[^>]*href="([^"]*locus[^"]*)"[^>]*>/g)];
   assert.equal(themeLinks.length, 3);

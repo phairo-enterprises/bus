@@ -10,7 +10,8 @@ const desktop = immersionEntry && [0,2160,4320].includes(desktopHeight);
 let pageSuspended = false;
 let caveBoard;
 const isActive = () => (immersionEntry ? !document.body.classList.contains('paused') : document.body.classList.contains('launched')) &&
-    !document.body.classList.contains('playing') && !document.hidden && !pageSuspended;
+    !document.body.classList.contains('playing') && !document.body.classList.contains('loading-game') &&
+    !document.hidden && !pageSuspended;
 function entryActions() {
     const actions = [];
     const entry = immersionEntry && document.getElementById('immersion-prompt');

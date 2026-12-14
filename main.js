@@ -1,11 +1,19 @@
 // main.js - v0.10
 
+function labelEntry(prompt, paused = false) {
+    const resume = document.getElementById('entry-resume');
+    const continuing = document.getElementById('new-demo')?.hidden === false;
+    if (resume) resume.hidden = !paused && !continuing;
+    prompt.setAttribute?.('aria-label', paused ? 'Resume' :
+        continuing ? 'Initiate Immersion · Resume' : 'Initiate Immersion');
+}
+
 function setShellLaunched(launched) {
     document.body.classList.toggle('launched', launched);
     document.body.classList.toggle('paused', !launched);
     const prompt = document.getElementById('immersion-prompt');
     if (prompt) {
-        prompt.textContent = launched ? 'Start' : 'Resume';
+        labelEntry(prompt, !launched);
         if (!launched) prompt.focus({ preventScroll: true });
     }
     document.dispatchEvent(new Event('shellstatechange'));
@@ -28,6 +36,10 @@ function setShellLaunched(launched) {
     const gameThemes = document.querySelectorAll('link[data-game-theme]');
     const plateDocument = document.currentScript.dataset.plateDocument;
     const plateModule = document.currentScript.dataset.plateModule;
+    // Load the presentation in parallel. A slow or missing effect must never
+    // delay the first input, the World download or a launcher retry.
+    const intro = player && immersionPrompt?.animate ?
+        import('/plate/immersion.js').catch(() => null) : null;
     let gameModule;
     let loadAttempt = 0;
     const route = new URLSearchParams(location.search);
@@ -45,8 +57,8 @@ function setShellLaunched(launched) {
     const demoSlot = player && build ? import('/plate/demo-save.js').then(({demoSave}) => {
         const slot = demoSave(build);
         if (slot.read() && !document.body.classList.contains('launched') && newDemo) {
-            immersionPrompt.textContent = 'Resume';
             newDemo.hidden = false;
+            labelEntry(immersionPrompt);
         }
         return slot;
     }).catch(() => null) : null;
@@ -121,6 +133,9 @@ function setShellLaunched(launched) {
 
     async function enter() {
         if (!player && window.backupStratsRendererUnavailable) return;
+        const modes = document.body.classList;
+        if (modes.contains('loading-game')) return;
+        if (player && !modes.contains('playing')) modes.add('loading-game');
         setShellLaunched(true);
         if (!player) return;
         if (document.body.classList.contains('playing')) {
@@ -129,13 +144,19 @@ function setShellLaunched(launched) {
             else document.dispatchEvent(new Event('max-platform-menu'));
             return;
         }
-        if (document.body.classList.contains('loading-game')) return;
-        document.body.classList.add('loading-game');
+        let transition, opening = true;
         // Keep the entrance in place. A retry clears only the previous error.
         if (status.textContent) setEntryStatus('');
         try {
+            if (!pendingWorldEntry && !pendingTextEntry && !pendingCarEntry && !fresh) {
+                intro?.then(module => {
+                    if (opening) transition = module?.playImmersion(immersionPrompt);
+                });
+            }
             gameModule ??= mountGame();
             await gameModule;
+            opening = false;
+            if (transition?.beat) await transition.beat;
             document.body.classList.add('playing');
             setEntryStatus('');
             syncGameVisibility();
@@ -149,9 +170,17 @@ function setShellLaunched(launched) {
             gameModule = null;
             player.replaceChildren();
             setEntryStatus((/WebGL|3D rendering/i.test(error?.message) ? '3D rendering is unavailable. ' : '') +
-                'World’s Fastest could not open. Select Start to retry.');
+                'World’s Fastest could not open. Select Initiate Immersion to retry.');
         } finally {
-            document.body.classList.remove('loading-game');
+            opening = false;
+            transition?.close();
+            modes.remove('loading-game');
+            if (!modes.contains('playing')) {
+                modes.remove('launched');
+                labelEntry(immersionPrompt);
+                document.dispatchEvent(new Event('shellstatechange'));
+                immersionPrompt?.focus({preventScroll:true});
+            }
         }
     }
 
