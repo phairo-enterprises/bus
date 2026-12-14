@@ -65,14 +65,15 @@ function confirmation() {
 export function playImmersion(button) {
   const sky = document.getElementById('entry-sky');
   const signal = document.getElementById('entry-signal');
-  const initials = button.querySelectorAll('.entry-initial');
-  if (!sky || !signal || initials.length !== 2) return;
+  if (!sky || !signal || !button || button.hasAttribute('data-entering')) return;
+  const label = button.textContent;
   const animations = [];
   let closed = false, disconnect;
   function close() {
     closed = true;
     disconnect?.();
     for (const animation of animations) animation.cancel();
+    button.textContent = label;
     button.removeAttribute('data-entering');
     button.removeAttribute('aria-busy');
     sky.hidden = signal.hidden = true;
@@ -82,7 +83,9 @@ export function playImmersion(button) {
     stars(sky);
     const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const middle = rect => rect.left + rect.width/2;
-    const center = middle(button.getBoundingClientRect());
+    const rect = button.getBoundingClientRect();
+    const center = middle(rect);
+    const ink = getComputedStyle(button).color;
     button.setAttribute('data-entering', reduced ? 'still' : 'moving');
     button.setAttribute('aria-busy','true');
     sky.hidden = false;
@@ -90,6 +93,14 @@ export function playImmersion(button) {
       signal.hidden = false;
       return {close};
     }
+    // Keep the original plain button until activation. A narrow screen
+    // may wrap at the spaces, so align the two initials on both axes.
+    button.innerHTML = '<span class="entry-frame" aria-hidden="true"></span>' +
+      '<span class="entry-tail">//</span> ' +
+      '<span class="entry-word"><span class="entry-initial">I</span><span class="entry-tail">NITIATE</span></span> ' +
+      '<span class="entry-word"><span class="entry-initial">I</span><span class="entry-tail">MMERSION</span></span> ' +
+      '<span class="entry-tail">//</span>';
+    const initials = button.querySelectorAll('.entry-initial');
     function channel(element, value) {
       const frames = immersionFrames.map(frame => ({
         offset:frame[0]/duration, easing:'steps(1, end)', ...value(frame)
@@ -101,8 +112,8 @@ export function playImmersion(button) {
     channel(button.querySelector('.entry-frame'), f => ({
       transform:'scale('+f[1]/100+','+f[2]/100+')', opacity:f[3]/100
     }));
-    for (const tail of button.querySelectorAll('.entry-tail,#entry-resume')) {
-      if (!tail.hidden) channel(tail, f => ({opacity:f[4]/100}));
+    for (const tail of button.querySelectorAll('.entry-tail')) {
+      channel(tail, f => ({opacity:f[4]/100}));
     }
     // Close the gap about the midpoint of the two original capitals first.
     // Center the pair separately so both letters move even on a symmetric font.
@@ -111,9 +122,11 @@ export function playImmersion(button) {
     const recenter = center-midpoint;
     initials.forEach((glyph, i) => {
       const travel = midpoint - middle(boxes[i]) + (i-.5)*boxes[i].width;
+      const rise = rect.top + rect.height/2 - boxes[i].top - boxes[i].height/2;
       channel(glyph, f => ({
-        transform:'translateX('+Math.round((travel*f[5]+recenter*f[10])/100)+'px) scaleY('+f[6]/100+')',
-        opacity:f[7]/100, color:f[9] ? '#fff' : '#d9ffff',
+        transform:'translateX('+Math.round((travel*f[5]+recenter*f[10])/100)+'px) ' +
+          'translateY('+Math.round(rise*f[5]/100)+'px) scaleY('+f[6]/100+')',
+        opacity:f[7]/100, color:f[9] ? '#fff' : ink,
         textShadow:f[9] ? '0 0 5px #63fff9' : 'none'
       }));
     });
