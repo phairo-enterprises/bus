@@ -1,5 +1,6 @@
 import {PLATE_SCALE as unit} from './plate-movement.js';
-import {distance,startBody,stride,measureLine,sameFoot} from './demo-paths.js';
+import {startBody,stride,measureLine,measureBends,sameFoot} from './demo-paths.js';
+import {rowBearing,steer} from './demo-steering.js';
 import {feet} from './runner-forecast.js';
 import {surveyedTerrain} from './recovered-terrain.js';
 import {survey} from './recovered-blocks.js';
@@ -66,13 +67,35 @@ export function pickWalk(graph,basis,u,v){
   return hit&&[...graph.values()].some(p=>p.support===hit.support)?hit:null;
 }
 
+// Convert the optical hit to native units once. Candidate ranking and
+// acceptance compare exact squared distances. Contact IDs break ties.
+function squared(a,b){
+  const x=(a.x-b.x)*unit,z=(a.z-b.z)*unit;
+  if(Math.abs(x)>2**26-1||Math.abs(z)>2**26-1)return Number.MAX_SAFE_INTEGER;
+  return x*x+z*z;
+}
+function byFoot(p){
+  return (a,b)=>squared(a,p)-squared(b,p)||
+    (a.number!==undefined?a.number-b.number:a.id<b.id?-1:a.id>b.id?1:0);
+}
+
+function detour(parts,straight,plate,map){
+  if(parts.length!==2)return straight;
+  const [first,last]=parts.map(([source,steps])=>({steps,bends:measureBends(map,source,steps)}));
+  const into=steer(first,undefined,last,plate);
+  return into.concat(steer(last,rowBearing(into.at(-1)),null,plate));
+}
+
 // Only a user request compiles a detour. Preflight uses a private copy of the
 // Runner. Forward and return commands are retained separately because uphill
 // contact need not be symmetric. A failed tap cannot move an actor.
 export function planDetour(map,graph,hit){
-  if(!hit||![hit.x,hit.y,hit.z].every(Number.isFinite))return;
-  const choices=[...graph.values()].filter(p=>p.support===hit.support&&distance(p,hit)<=360)
-    .sort((a,b)=>distance(a,hit)-distance(b,hit));
+  if(!hit)return;
+  const [x,y,z]=[hit.x,hit.y,hit.z].map(v=>Number.isFinite(v)?Math.round(v*unit):NaN);
+  if(![x,y,z].every(Number.isSafeInteger))return;
+  hit={x:x/unit,y:y/unit,z:z/unit,support:hit.support};
+  const choices=[...graph.values()].filter(p=>p.support===hit.support&&squared(p,hit)<=(360*unit)**2)
+    .sort(byFoot(hit));
   for(const p of choices.slice(0,4)){
     const dx=Math.round((hit.x-p.x)*unit/stride),dz=Math.round((hit.z-p.z)*unit/stride);
     const moves=[[dx<0?1:2,Math.abs(dx)],[dz<0?4:8,Math.abs(dz)]].filter(([,n])=>n);
@@ -80,21 +103,22 @@ export function planDetour(map,graph,hit){
     for(const order of [moves,[...moves].reverse()]){
       const run=order.concat([...order].reverse().map(([m,n])=>[m===1?2:m===2?1:m===4?8:4,n]));
       let b=first,point=feet(b),valid=true;
-      const out=[],back=[];
+      const out=[],back=[],there=[],returning=[];
       for(const [i,[mask,count]] of run.entries()){
         const line=measureLine(map,b,mask,count);
         if(!line||line.plate!==p.support){valid=false;break;}
+        (i<order.length?there:returning).push([b,line.steps]);
         (i<order.length?out:back).push(...line.steps);
         b=line.body;
         if(i+1===order.length)point=feet(b);
       }
       // Reject underside picks and targets behind a different layer.
-      if(valid&&sameFoot(first,b)&&distance(point,hit)<=2&&Math.abs(point.y-hit.y)<=10){
+      if(valid&&sameFoot(first,b)&&squared(point,hit)<=(2*unit)**2&&Math.abs(point.y-hit.y)<=10){
         const nearest=map.sharedJungle.lineup.seats.filter(s=>s.support===p.support)
-          .sort((a,b)=>distance(a,point)-distance(b,point))[0];
+          .sort(byFoot(point))[0];
         const label=nearest?'Near '+nearest.number:p.label;
-        const {x,y,z,support}=hit;
-        return {node:p.id,label,point:{...point,support:p.support},out,back,hit:{x,y,z,support}};
+        return {node:p.id,label,point:{...point,support:p.support},hit,out,back,
+          outbound:detour(there,out,p.support,map),inbound:detour(returning,back,p.support,map)};
       }
     }
   }

@@ -49,7 +49,7 @@ test('Repeated client closures keep the current goal separate from its replaceme
 
 test('Selection, partial local witness and one counted proof survive restart without duplicating credit',()=>{
   let a=createDemoTraffic(map,2376);a.follow('demo-mica');
-  for(const [mode,n] of [['strawman',37],['exact',93],['strawman',141],['auto',129]]){
+  for(const [mode,n] of [['strawman',37],['exact',93],['strawman',141],['auto',177]]){
     a.fidelity(mode);advance(a,n);a=reopen(a);
   }
   const id=a.status().mark.witness;

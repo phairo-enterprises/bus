@@ -5,9 +5,10 @@ import assert from 'node:assert/strict';
 import {createPlateGame} from '../plate/plate-runtime.js';
 import {sharedJungleWorld} from '../plate/shared-jungle-world.js';
 import {PLATE_SCALE as unit} from '../plate/plate-movement.js';
+import {span} from '../plate/demo-steering.js';
 import {crossSection} from '../plate/survey-support.js';
 import {feet,registeredFooting} from '../plate/runner-forecast.js';
-import {stride,alphabet,startBody,registration,measureLine,straight,findPath,decodeRoutes,exactStep,forecastStep}
+import {stride,alphabet,startBody,registration,measureBends,measureLine,straight,findPath,decodeRoutes,exactStep,forecastStep}
   from '../plate/demo-paths.js';
 
 // Grid in native input strides, relative to the first landing. Every point
@@ -82,7 +83,19 @@ try{
       assert.equal(hit,row[8]);
       assert.deepEqual(approx,sim,from+' to '+to+' native step '+(i+1));
     }
-    paths.push([from,to,run.steps.map(encode).join('')]);
+    const bends=measureBends(map,src,run.steps);
+    for(const [index,arc] of bends.entries()){
+      if(!arc)continue;
+      const route=index<2?arc.concat(run.steps.slice(span)):run.steps.slice(0,-span).concat(arc);
+      const real={...src},prediction={...src};
+      for(const [i,row] of route.entries()){
+        assert.equal(exactStep(map,real,row[0],i+1,row[9]),row[8]);
+        forecastStep(prediction,row,i+1);
+        assert.deepEqual(prediction,real,from+' to '+to+' bend '+index+' native step '+(i+1));
+      }
+      assert.deepEqual(feet(real),feet(run.body));
+    }
+    paths.push([from,to,run.steps.map(encode).join(''),...bends.map(arc=>arc?.map(encode).join('')||'')]);
   }
   connect('stage','landing',descent);
   for(const list of [both,down])for(const chain of list){
