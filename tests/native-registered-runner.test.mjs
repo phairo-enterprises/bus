@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createPlateGame} from '../plate/plate-runtime.js';
 import {sharedJungleWorld} from '../plate/shared-jungle-world.js';
-import {MOVEMENT_COMPONENTS,compileMovement,GRAVY_PHYSICS_REVISION} from '../plate/plate-movement.js';
+import {PLATE_SCALE,spawnPlateBody,stepPlateBody,MOVEMENT_COMPONENTS,compileMovement,GRAVY_PHYSICS_REVISION} from '../plate/plate-movement.js';
 import {nativeMovementHistory} from '../plate/native-movement-history.js';
 import {createSavedSceneRecording} from '../plate/saved-scene-recording.js';
 import {inspectNativeReplay} from '../plate/native-replay-analysis.js';
@@ -26,18 +26,25 @@ function open(t,{registered=true,intercept}={}){
   return {game,history,after,scene};
 }
 
-test('registered World records exact steps through Runner, exterior and Gravy switches',t=>{
-  const {game,after,history,scene}=open(t);
-  game.step(4);
-  assert(game.setRatRaceActive(true));
-  game.press('left',true);game.press('backward',true);
-  game.step(8);
-  assert(game.setRaceExteriorVisible(false));
-  game.step(10);
-  game.setHasDash(true);game.step(2);
-  assert(game.setRaceExteriorVisible(true));
-  game.step(3);
-  assert(game.setRatRaceActive(false));game.step(5);
+test('the archived R11 Gravy → Runner → Gravy recording still decodes at every tick',t=>{
+  const {game,after,history}=open(t),map=game.courtyardMap;
+  const body=spawnPlateBody(...map.spawn,map),basis=game.eyeBasis();
+  const maxX=Math.max(...map.platforms.map(([x,,w])=>x+w))*PLATE_SCALE;
+  // Reconstruct the component track recorded before phase and equipment
+  // became independent. Equipping an item today resets velocity explicitly.
+  for(let tick=1;tick<=32;tick++){
+    const oldRace=tick>4 && tick<=27;
+    const plan=compileMovement(oldRace?MOVEMENT_COMPONENTS.runner:MOVEMENT_COMPONENTS.gravy);
+    const skills=oldRace?tick>22:{groundJump:true,airJump:true,groundDash:true,airDash:true};
+    const input={left:tick>4,backward:tick>4};
+    const sample=history.prepare(body,plan,map,maxX,skills,basis,tick-1,tick);
+    stepPlateBody(body,input,plan,map,maxX,skills,basis,tick-1,tick);
+    after.set(tick,copy(body));history.record(tick,body,input,sample);
+  }
+  // Full body sequence captured from the unmodified #269 runtime.
+  assert.equal(replayDigest(JSON.stringify([...after.values()])),
+    '074c0742350768f248f8673ffdb0086ddf81613a10c05b8be6482392c5719339');
+  const scene=()=>JSON.parse(history.serializeScene({app:{room:'world'},session:{tick:32}}));
   const saved=scene(),raw=saved.sharedPlate.nativeRecording;
   assert.deepEqual(raw,copy(history.save()));
   const h=nativeMovementHistory(copy(raw)),analysis=inspectNativeReplay(saved);
@@ -59,6 +66,7 @@ test('registered World records exact steps through Runner, exterior and Gravy sw
 
 test('registered Runner retains locked and unlocked ability evidence in saved trials',t=>{
   const {game,scene}=open(t);
+  assert(game.setMovement('runner'));
   assert(game.setRatRaceActive(true));
   for(const unlocked of [false,true]){
     game.setHasDash(unlocked);
@@ -77,6 +85,7 @@ test('registered Runner retains locked and unlocked ability evidence in saved tr
 
 test('missing or changed Runner identity cannot pass a stationary proof',t=>{
   const {game,scene}=open(t);
+  assert(game.setMovement('runner'));
   assert(game.setRatRaceActive(true));game.step(4);
   for(const change of [
     s=>{delete s.component;},s=>{s.component=null;},s=>{s.component.revision++;},
@@ -110,6 +119,7 @@ test('recording stays closed outside the registered world or on a changed plan',
     a=>{a[4]={groundJump:true};return a;}
   ]){
     const {game,history}=open(t,{intercept});
+    assert(game.setMovement('runner'));
     assert(game.setRatRaceActive(true));game.step();
     assert.match(history.replay(1).dependency,/Unsupported movement component runner/);
   }
@@ -120,6 +130,7 @@ test('recording stays closed outside the registered world or on a changed plan',
 
 test('rolling and reopened five-second windows retain the exact Runner pre-step seed',t=>{
   const {game,after,history}=open(t);
+  assert(game.setMovement('runner'));
   assert(game.setRatRaceActive(true));
   history.retention(5);game.step(120);
   game.press('left',true);game.step(24);game.press('left',false);game.step(480);

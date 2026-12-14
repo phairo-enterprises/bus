@@ -27,6 +27,7 @@ function fixture(t,fromDisk=null,options={},storage){
   t.after(()=>game.destroy());
   const world=createWorldPlay(game,()=>null,m=>messages.push(m));
   game.start({mode:'play'});
+  assert.ok(game.setMovement('runner'));
   game.setRatRaceActive(true);
   const hub=game.courtyardMap,c=hub.sharedJungle;
   const earned=createJungleSchedule(c);

@@ -1,3 +1,4 @@
+import {startRunner} from './recorded-runner.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
@@ -17,7 +18,7 @@ function section(start,end){
 function runner(t,groundDash,commandBoard=true){
   const game=createPlateGame(null,{maps:[jungleRace]}),inputs=[],touchDemo={active:false};
   t.after(()=>game.destroy());
-  const start=game.start({mode:'play',mapId:jungleRace.id,storyFile:{abilities:{groundDash}}});
+  const start=startRunner(game,jungleRace.id,{abilities:{groundDash}});
   assert.equal(start.hasDash,groundDash);
   const keyboard=runInNewContext([
     section('const bindings = new Map','function clearMovementInputs('),

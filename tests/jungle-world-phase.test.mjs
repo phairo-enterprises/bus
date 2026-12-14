@@ -43,6 +43,7 @@ async function cabinet(game){
   assert.equal(game.getState().race,null);
   assert.equal(await game.prepareMap('rat-001'),course);
   assert.ok(game.selectDevice('subgame-2'));
+  assert.ok(game.setMovement('runner'));
   assert.ok(game.interact());
   const chamber=game.getState().map;
   assert.ok(chamber.cabinetExhibit);
@@ -166,6 +167,7 @@ function drive(game,sequence){
 }
 test('one step before landing on Block 1, a World save keeps the exact go-frame result',t=>{
   const {game}=start(t),world=createWorldPlay(game,()=>null,()=>{});
+  assert.ok(game.setMovement('runner'));
   assert.equal(world.jungle.request('race').number,1);
   assert.equal(world.jungle.request('race'),false);
   drive(game,[...approach,['',2643],['j',69]]);
@@ -197,6 +199,7 @@ test('one step before landing on Block 1, a World save keeps the exact go-frame 
 
 test('disconnect on the last airborne frame, land at Go and rejoin the same paid clock',async t=>{
   const {game}=start(t),world=createWorldPlay(game,()=>null,()=>{});
+  assert.ok(game.setMovement('runner'));
   await world.jungle.prepare();
   assert.equal(world.jungle.request('race').number,1);
   drive(game,[...approach,['',2643],['j',69]]);
@@ -232,6 +235,7 @@ test('disconnect on the last airborne frame, land at Go and rejoin the same paid
 for(const [name,ticks,place,coins] of [['direct',18067,1,75],['optional',29226,100,1000]]){
   test('scheduled field from the T through the three paid gates · '+name,async t=>{
     const {game,raceRecords,finishes}=start(t);
+    assert.ok(game.setMovement('runner'));
     const world=createWorldPlay(game,()=>null,()=>{});
     await world.jungle.prepare();
     assert.equal(world.jungle.request('race').remaining,3600);
@@ -297,6 +301,7 @@ function file(){
 }
 function restoredCourt(t,storage){
   const {game,raceRecords,finishes}=start(t),alerts=[];
+  assert.ok(game.setMovement('runner'));
   const world=createWorldPlay(game,()=>null,value=>alerts.push(value));
   world.openJungleDevice(storage);
   assert.ok(game.setRatRaceActive(true));

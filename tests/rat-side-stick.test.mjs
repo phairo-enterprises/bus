@@ -1,3 +1,4 @@
+import {startRunner} from './recorded-runner.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createPlateGame} from '../plate/plate-runtime.js';
@@ -9,7 +10,7 @@ function sideRace(t,map=courses[0]){
   const game=createPlateGame(null,{maps:[map],requestFrame:f=>{frame=f;return 1;},
     cancelFrame(){},readBudgetPressure:()=>pressure});
   t.after(()=>game.destroy());
-  game.start({mode:'play',mapId:map.id});
+  startRunner(game,map.id);
   function plan(){pressure={interval:500};frame(0);pressure=null;}
   function play(){
     const first=game.playTurn.nextAt;

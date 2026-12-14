@@ -1,3 +1,4 @@
+import {startRunner} from './recorded-runner.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createPlateGame} from '../plate/plate-runtime.js';
@@ -29,7 +30,7 @@ function driver(t,at,{deferred=false,held=false}={}){
     requestFrame:fn=>{callback=fn;return 1;},cancelFrame(){},readBudgetPressure:()=>link,
     onTurnPlayback:turn=>plays.push(turn.remaining),onExit:(id,result)=>exits.push({id,...result})});
   t.after(()=>game.destroy());
-  game.start({mode:'play',mapId:race.id});
+  startRunner(game,race.id);
   approachTo(game,at);
   game.setLocalStepAdmission((map,pose,tick)=>{admitted.push([map.id,tick]);return true;});
   callback(0);link={waiting:true,interval:500};callback(25);
@@ -122,7 +123,7 @@ test('the first turn after the green crossing uses race inputs only',t=>{
     }
     const gate=game.getState();
     assert.equal(exhibitGate(gate.map,gate.actor),'enter');
-    game.clearInput();game.takeControl();game.enterMap(race.id);
+    game.clearInput();game.takeControl();assert.ok(game.setMovement('runner'));game.enterMap(race.id);
     if(right)game.press('right');
     const s=play();
     assert.deepEqual([s.mapTick,s.actor.x,s.actor.y,s.actor.z,s.actor.grounded,s.race.coins],
@@ -133,7 +134,7 @@ test('the first turn after the green crossing uses race inputs only',t=>{
 for(const mode of ['start','reenter','courtyard']){
   test('fresh Jungle '+mode+' does not collect coins with an earlier direction',t=>{
     const {game,play}=firstTurn(t);
-    const start=()=>game.start({mode:'play',mapId:mode==='courtyard'?'backup-strats':race.id});
+    const start=()=>startRunner(game,mode==='courtyard'?null:race.id);
     start();
     game.press('right');game.step(2);game.press('right',false);
     if(mode==='start')start();else game.enterMap(race.id);
@@ -163,7 +164,7 @@ test('a live frame stops at the Jungle finish before the board releases the old 
         game.clearInput();
       }});
     t.after(()=>game.destroy());
-    game.start({mode:'play',mapId:race.id});
+    startRunner(game,race.id);
     approachTo(game,974);
     game.press('right');
     for(let i=0;i<=hz && !exits.length;i++)frame(i*1000/hz);

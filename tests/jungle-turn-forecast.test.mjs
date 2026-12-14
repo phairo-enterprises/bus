@@ -1,3 +1,4 @@
+import {startRunner} from './recorded-runner.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createPlateGame} from '../plate/plate-runtime.js';
@@ -10,7 +11,7 @@ function preview(t,{tree=false,prepare=()=>{},select=()=>{},choice='continue',ab
   const game=createPlateGame(null,{maps:[race],monkeyUnlocked:tree,
     requestFrame:f=>{frame=f;return 1;},cancelFrame(){},readBudgetPressure:()=>pressure});
   t.after(()=>game.destroy());
-  game.start({mode:'play',mapId:race.id});
+  startRunner(game,race.id);
   function move(key,n){game.press(key);game.step(n);game.press(key,false);}
   if(tree){
     move('right',30);move('forward',22);assert.ok(game.interact());
@@ -87,7 +88,7 @@ test('clearing the board during a planning hold discards the partially displayed
   const game=createPlateGame(null,{maps:[race],requestFrame:f=>{frame=f;return 1;},
     cancelFrame(){},readBudgetPressure:()=>({interval:500})});
   t.after(()=>{turns.reset();game.destroy();});
-  game.start({mode:'play',mapId:race.id});
+  startRunner(game,race.id);
   frame(0);game.press('right');
   function paint(at){
     turns.prepare(game.getState(),at,game);
@@ -108,11 +109,11 @@ test('clearing the board during a planning hold discards the partially displayed
 test('a paused forecast yields no further positions for a replaced Jungle command',t=>{
   for(const cancel of [
     g=>g.press('right',false),g=>g.press('jump'),g=>g.setHasDash(true),g=>g.clearInput(),
-    g=>g.enterMap(race.id),g=>g.setPaused(true),g=>g.start({mode:'play',mapId:race.id})
+    g=>g.enterMap(race.id),g=>g.setPaused(true),g=>startRunner(g,race.id)
   ]){
     const game=createPlateGame(null,{maps:[race]});
     t.after(()=>game.destroy());
-    game.start({mode:'play',mapId:race.id});
+    startRunner(game,race.id);
     game.press('right');game.step(4);
     const forecast=game.turnPredictions();
     assert.deepEqual(forecast.next(),{value:null,done:false});
@@ -124,7 +125,7 @@ function localRaceTurn(t){
   let frame,now=0;
   const game=createPlateGame(null,{maps:[race],requestFrame:f=>{frame=f;return 1;},cancelFrame(){}});
   t.after(()=>game.destroy());
-  const start=()=>game.start({mode:'play',mapId:race.id});
+  const start=()=>startRunner(game,race.id);
   const paint=ms=>frame(now+=ms);
   function plan(){
     paint(20);

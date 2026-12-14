@@ -1,3 +1,4 @@
+import {startRunner} from './recorded-runner.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createPlateGame} from '../plate/plate-runtime.js';
@@ -22,7 +23,7 @@ function runner(t,records){
   t.after(()=>game.destroy());
   return (delay,best)=>{
     const splits=[];
-    game.start({mode:'play',mapId:race.id});
+    startRunner(game,race.id);
     game.step(delay);
     function advance(count){
       for(let i=0;i<count;i++){
@@ -102,7 +103,7 @@ test('one ranked Jungle run can collect all 27 pickups and climb back from six l
   const exits=[],splits=[];
   const game=createPlateGame(null,{maps:PLATE_MAPS,onExit:(id,result)=>exits.push({id,...result})});
   t.after(()=>game.destroy());
-  game.start({mode:'play',mapId:race.id});
+  startRunner(game,race.id);
   assert.equal(game.getState().race.pickups.length,27);
   for(const [mask,count] of tape){
     for(const [action,bit] of keys)game.press(action,Boolean(mask&bit));

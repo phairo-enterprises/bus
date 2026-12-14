@@ -18,7 +18,10 @@ function session(t,browser,connected){
   const game=createPlateGame(null,{sharedJungleGround:sharedJungleWorld,externalDriver:m=>world?.drives(m)});
   t.after(()=>game.destroy());
   game.start({mode:'play'});
-  if(connected)assert.ok(game.setRatRaceActive(true));
+  if(connected){
+    assert.ok(game.setMovement('runner'));
+    assert.ok(game.setRatRaceActive(true));
+  }
   world=createWorldPlay(game,()=>null,()=>{},browser);
   return {game,world,state:game.getState()};
 }

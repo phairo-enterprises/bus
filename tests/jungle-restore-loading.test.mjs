@@ -65,6 +65,7 @@ test('a cold local reservation reaches Go with the same pose, one ticket and 99 
     t.after(()=>game.destroy());
     game.start({mode:'play'});
     const world=createWorldPlay(game,()=>null,()=>{});
+    assert.ok(game.setMovement('runner'));
     assert.ok(game.setRatRaceActive(true));
     return {game,world};
   }

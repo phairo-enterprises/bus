@@ -1,3 +1,4 @@
+import {startRunner} from './recorded-runner.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createPlateGame} from '../plate/plate-runtime.js';
@@ -72,7 +73,7 @@ for(const tape of tapes)for(const mode of ['finish','return','recover']){
   test(tape.id+' '+tape.name+' · '+mode,t=>{
     const exits=[],game=createPlateGame(null,{maps:PLATE_MAPS,onExit:id=>exits.push(id)});
     t.after(()=>game.destroy());
-    game.start({mapId:tape.id,mode:'play'});
+    startRunner(game,tape.id);
     const drive=driver(game,tape,RAT_MAPS.find(m=>m.id===tape.id));
     if(mode==='recover')drive.recover();
     else {

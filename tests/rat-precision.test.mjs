@@ -1,3 +1,4 @@
+import {startRunner} from './recorded-runner.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {RAT_MAPS} from '../plate/rat-maps.js';
@@ -6,7 +7,7 @@ import {createPlateGame} from '../plate/plate-runtime.js';
 const course=RAT_MAPS.find(map=>map.name==='Hard to Believe');
 function start() {
   const game=createPlateGame(null,{maps:RAT_MAPS,requestFrame:()=>0,cancelFrame:()=>{}});
-  game.start({mode:'play',mapId:course.id});
+  startRunner(game,course.id);
   return game;
 }
 

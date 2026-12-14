@@ -143,7 +143,7 @@ export function createPlateGame(canvas, options={}) {
   let map=hub, actor=spawnPlateBody(...hub.spawn,hub),bonus=null;
   // The phase owns the rules and presentation. Both phases use the same World
   // and its resident ground, including terrain arrivals and workshop edits.
-  let ratRaceActive=false,raceExteriorVisible=true,worldMovement=null;
+  let ratRaceActive=false,raceExteriorVisible=true;
   const raceScene=()=>ratRaceActive?hub.sharedJungle:map;
   const driving=createDrivingAvatars(options.drivingPreferences);
   let loadingMap=null,failedMap=null;
@@ -318,9 +318,8 @@ export function createPlateGame(canvas, options={}) {
     return true;
   }
   function switchRacePhase(enabled){
-    if(enabled)worldMovement=movement;
-    movement=enabled?runnerPlan:(worldMovement??movement);
-    if(!enabled)worldMovement=null;
+    // The race owns admission, gates and visibility. The player keeps the
+    // equipped component and every in-flight gear register on the same body.
     ratRaceActive=enabled;
     finishReported=false;
     monkey.reset();
@@ -363,16 +362,16 @@ export function createPlateGame(canvas, options={}) {
     // Rebooking after a finish or forfeit starts with the current body.
     // The new attempt begins only after the next start signal.
     if(!scheduled && (!ratRaceActive || !running || finishReported))return null;
-    // A registered Runner can be one step from landing on the signal. Keep
-    // native motion in the existing body format, discarding held buttons.
-    const body=(movement===runnerPlan || detached) && readBotBody(writeBotBody(actor),movement,map);
+    // Keep the actual component's admitted motion, including pending gear
+    // blends. The live keyboard and unadmitted stick remain outside the save.
+    const body=readBotBody(writeBotBody(actor),movement,map,true);
     return {version:1,course:hub.sharedJungle.raceRecordId,position:[actor.x,actor.y,actor.z],
       ...(detached?{connected:false}:{}),
       ...(body?{body:structuredClone(writeBotBody(body))}:{}),
       ...(running?.ticket?{ticket:running.ticket}:{}),
       elapsedTicks:running?tick-running.start:0,gateIndex:running?.gateIndex??0,found:[...(running?.found??[])],
       exterior:raceExteriorVisible,movement:structuredClone(sources.get(movement)),
-      freeMovement:structuredClone(sources.get(worldMovement??movement))};
+      freeMovement:structuredClone(sources.get(movement))};
   }
   // Decode completely before leaving the active scene. A local checkpoint
   // can retain an attempted run but cannot supply a ranked finish.
@@ -399,15 +398,19 @@ export function createPlateGame(canvas, options={}) {
     const [x,y,z]=saved.position;
     let body;
     if(saved.body!==undefined){
-      body=(!connected || plan===runnerPlan) && readBotBody(saved.body,plan,hub);
-      if(!body || body.x!==x || body.y!==y || body.z!==z || (connected && body.motion) ||
+      body=readBotBody(saved.body,plan,hub,true);
+      if(!body || body.x!==x || body.y!==y || body.z!==z ||
           body.dashTicks<0 || body.dashTicks>12 || body.coyote<0 || body.coyote>5 ||
           [body.vx,body.vy,body.vz].some(v=>!Number.isSafeInteger(v*scale)))
         throw Error('Invalid saved runner motion.');
     }
     return {position:{x:x/scale,y:y/scale,z:z/scale},apply(){
       if(connected!==ratRaceActive)switchRacePhase(connected);
-      movement=plan;worldMovement=connected?free:null;
+      // Older connected checkpoints parked the equipped World component
+      // behind an automatic Runner. Decode that body's original format but
+      // resume live control with the parked kit. An explicitly equipped
+      // Runner records Runner in both slots. Archived inputs keep their plan.
+      movement=connected && plan===runnerPlan ? free : plan;
       if(body){
         Object.assign(actor,body,{logicTick:movementTick});
         if(body.motion){
@@ -499,7 +502,10 @@ export function createPlateGame(canvas, options={}) {
     return map.campaign==='Rat Race' && !map.depthCourse && !map.space;
   }
   function applyCourseStick(input){
-    if(!input.stick || (map.sharedJungle && !ratRaceActive) || (!map.depthCourse && !sideRace()))return;
+    // The registered World shares its stick and gears across the race line.
+    // Side courses and the historic digital Runner keep their sector input.
+    if(!input.stick || (map.sharedJungle && (!ratRaceActive || usesWorldDrive(currentMovement(),map))) ||
+        (!map.depthCourse && !sideRace()))return;
     // On a side course the same stick supplies only Left or Right. A held
     // key still owns that axis in Both mode.
     const {x,z}=input.stick, threshold=courseStickThreshold(input.stick);
@@ -838,7 +844,6 @@ export function createPlateGame(canvas, options={}) {
     worldFlight=false;
     if(map.componentRoute)movement=plateMovementPlan(map.componentRoute.start);
     else if (bonus || map.campaign==='Subgame Zero') movement=gravyPlan;
-    else if (map.campaign==='Rat Race') movement=runnerPlan;
     limitX=Math.max(1,...map.platforms.map(([x,,w])=>x+w),map.exit?.[0]??0)*scale;
     if(jungle){
       // The cabinet starts a run at the registered point on the World.
@@ -1594,7 +1599,7 @@ export function createPlateGame(canvas, options={}) {
     discardRaceEdits();
     localJungle?.depart();
     clearInput(); parked=null; bonus=null; map=hub;
-    ratRaceActive=false;raceExteriorVisible=true;worldMovement=null;
+    ratRaceActive=false;raceExteriorVisible=true;
     equipment.restore(storyFile?.equipment);
     actorName=name; selected=findDevice(deviceId)??registeredDevices()[0];
     actor=spawnPlateBody(...hub.spawn,hub);

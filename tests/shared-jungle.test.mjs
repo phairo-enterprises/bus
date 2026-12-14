@@ -1,3 +1,4 @@
+import {startRunner} from './recorded-runner.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createRequire} from 'node:module';
@@ -110,7 +111,7 @@ test('ordinary jumps clear all three race gates on the direct coin line',()=>{
 test('talk, jump the tree branches, and return to unlock Monkey Ball without clearing a gate',()=>{
   let unlocks=0;
   const game=createPlateGame(null,{maps:PLATE_MAPS,onMonkeyUnlock:()=>unlocks++});
-  game.start({mode:'play',mapId:race.id});
+  startRunner(game,race.id);
   walk(game,'right',s=>s.actor.x>=1930);
   walk(game,'forward',s=>s.actor.z<=-58);
   assert.equal(game.interact(),true);

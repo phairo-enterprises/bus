@@ -1,3 +1,4 @@
+import {startRunner} from './recorded-runner.mjs';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
@@ -46,7 +47,7 @@ test('Jungle Cliffside can reach Peaks from the downloaded chunk when storage an
     return answer(body(reference),options);
   });
   const {game,exits,settled}=mount(loadCourse);
-  game.start({mode:'play',mapId:cliff.id});
+  startRunner(game,cliff.id);
   assert.equal((await settled()).mapId,cliff.id);
   crossCliff(game);
   const finish=game.getState();

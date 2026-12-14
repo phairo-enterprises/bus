@@ -1,3 +1,4 @@
+import {startRunner} from './recorded-runner.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createPlateGame} from '../plate/plate-runtime.js';
@@ -10,7 +11,7 @@ function runner(t,owned=false){
   const game=createPlateGame(null,{maps:PLATE_MAPS,raceRecords:records,monkeyUnlocked:owned,
     onMonkeyUnlock:()=>unlocks.push(game.getState().tick),onExit:(id,result)=>exits.push({id,...result})});
   t.after(()=>game.destroy());
-  game.start({mode:'play',mapId:race.id});
+  startRunner(game,race.id);
   const state=()=>game.getState();
   function move(chord,n=1){
     for(const key of chord)game.press(keys[key]);
