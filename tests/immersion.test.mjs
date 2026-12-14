@@ -19,7 +19,7 @@ function fixture(t,reduced) {
   let clears=0;
   const box=(name,left,width=16)=>({
     hidden:false,
-    getBoundingClientRect:()=>({left,width}),
+    getBoundingClientRect:()=>({left,width,top:name==='first'?8:name==='second'?32:20,height:24}),
     animate(steps,time){
       poses.push({name,steps,time});
       return {finished:Promise.resolve(),cancel(){clears++;}};
@@ -30,13 +30,16 @@ function fixture(t,reduced) {
   sky.hidden=signal.hidden=true;
   nodes.set('entry-sky',sky);nodes.set('entry-signal',signal);
   const button=Object.assign(box('button',100,400),{
+    textContent:'// INITIATE IMMERSION //',
+    hasAttribute:k=>attrs.has(k),
     querySelectorAll:selector=>selector==='.entry-initial' ?
-      [box('first',156),box('second',300)] : [box('word1',172),box('word2',316),box('resume',260)],
+      [box('first',156),box('second',300)] : [box('prefix',120),box('word1',172),box('word2',316),box('suffix',450)],
     querySelector:()=>box('border',100),
     setAttribute:(k,v)=>attrs.set(k,v),removeAttribute:k=>attrs.delete(k)
   });
   for (const [key,value] of Object.entries({
     innerWidth:960,innerHeight:540,document:{getElementById:k=>nodes.get(k)},
+    getComputedStyle:()=>({color:'rgba(0, 255, 255, 0.7)'}),
     matchMedia:query=>({matches:reduced && query==='(prefers-reduced-motion: reduce)'})
   })) {
     const old=Object.getOwnPropertyDescriptor(globalThis,key);
@@ -45,6 +48,8 @@ function fixture(t,reduced) {
   }
   const result=playImmersion(button);
   assert.ok(result);
+  assert.equal(playImmersion(button),undefined);
+  if(!reduced)assert.equal(button.innerHTML.replace(/<[^>]*>/g,''),button.textContent);
   assert.equal(sky.hidden,false);
   assert.ok(stamps.length>10);
   return {sky,signal,poses,attrs,result,clears:()=>clears};
@@ -52,7 +57,7 @@ function fixture(t,reduced) {
 
 test('two original initials move, meet at one glyph spacing, and disappear on release', async t=>{
   const {poses,result,signal,sky,attrs,clears}=fixture(t,false);
-  assert.equal(poses.length,7);
+  assert.equal(poses.length,8);
   assert.equal(signal.hidden,true);
   for (const {steps,time} of poses){
     assert.equal(time.duration,frames.at(-1)[0]);
@@ -61,6 +66,9 @@ test('two original initials move, meet at one glyph spacing, and disappear on re
   const travel=poses.slice(-2).map(({steps})=>steps.map(k=>Number(k.transform.match(/translateX\((-?\d+)px/)[1])));
   assert.ok(travel.every(values=>values.some(Boolean)));
   assert.equal(300+travel[1].at(-1)-(156+travel[0].at(-1)),16);
+  const settled=poses.slice(-2).map(p=>p.steps.find(row=>row.offset===320/448));
+  assert.deepEqual(settled.map(k=>k.transform.match(/translateY\((-?\d+)px/)[1]),['12','-12']);
+  assert.equal(poses.at(-1).steps[0].color,'rgba(0, 255, 255, 0.7)');
   await result.beat;
   assert.equal(signal.hidden,false);
   result.close();

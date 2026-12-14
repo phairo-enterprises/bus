@@ -4,7 +4,7 @@ import {replayDigest} from './replay-digest.js';
 const key='max:demo:continuation';
 const format=1;
 const limit=192*1024;
-export function demoSave(build,storage){
+export function demoSave(build,storage,previousBuild){
   let prior=null,disabled=false;
   try{
     storage??=globalThis.localStorage;
@@ -16,7 +16,8 @@ export function demoSave(build,storage){
       const {data,digest}=JSON.parse(prior);
       if(typeof data!=='string'||replayDigest(data)!==digest)return;
       const record=JSON.parse(data);
-      if(record.format===format&&record.build===build&&record.session?.traffic)
+      const compatible=record.build===build || (previousBuild && record.build===previousBuild);
+      if(record.format===format&&compatible&&record.session?.traffic)
         return record.session;
     }catch{}
   }

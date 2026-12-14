@@ -83,3 +83,25 @@ test('Local slot rejects corrupt or incompatible sessions, refuses stale owners 
   const denied=demoSave('entry',{getItem(){throw Error('Storage denied');}});
   assert.equal(denied.write({traffic:a.snapshot()}),false);
 });
+
+test('the restored title accepts only the designated previous release and protects the saved clock',()=>{
+  let value=null;
+  const storage={getItem:()=>value,setItem:(k,v)=>{value=v;}};
+  const traffic=createDemoTraffic(map,77);
+  traffic.tick(8);
+  const previous='99bdea205d74', old=demoSave(previous,storage);
+  const prior={traffic:traffic.snapshot()};
+  assert.ok(old.write(prior));
+  const untouched=value;
+  assert.equal(demoSave('current',storage,'unrelated').read(),undefined);
+  const updated=demoSave('current',storage,previous);
+  const saved=updated.read();
+  assert.equal(value,untouched);
+  assert.equal(saved.traffic.clock,8);
+  const resumed=createDemoTraffic(map,saved.traffic.seed,{checkpoint:saved.traffic});
+  assert.deepEqual(resumed.snapshot(),prior.traffic);
+  assert.ok(updated.write({traffic:resumed.snapshot()}));
+  assert.equal(old.clear(),false);
+  assert.equal(demoSave(previous,storage).read(),undefined);
+  assert.equal(demoSave('current',storage).read().traffic.clock,8);
+});
