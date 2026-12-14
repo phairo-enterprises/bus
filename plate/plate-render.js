@@ -1680,12 +1680,13 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       }
       return sphereComparison.draw(lens,camera,canvas.width,canvas.height,paintInward,revision);
     }
-    // With projection active, actual sky/geometry fragments cover the hologram.
-    // The ordinary field clear and rear backing write holes in the foreground.
-    // No pixel-color key or duplicate silhouette approximation is involved.
-    const background=scene.background,alpha=renderer.getClearAlpha();
+    // A Demo stand can face the rear of the avatar's sight field. The
+    // depthless sky shell must not cover the registered projection there.
+    // Keep the stars, solid sight, occlusion and eye depth on the same lens.
+    const background=scene.background,alpha=renderer.getClearAlpha(),skyVisible=sky.visible;
     const projection=Boolean(options.projection && !options.compareFrame);
     if(projection){
+      if(detached && state.demoCamera?.shot?.stand && map.sharedJungle)sky.visible=false;
       scene.background=null;renderer.setClearAlpha(0);
       for(const m of [cut.material,deck.material]){
         m.transparent=true;m.blending=T.NoBlending;m.opacity=0;m.color.setHex(0);
@@ -1725,6 +1726,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     }
     }finally{
       if(projection){
+        sky.visible=skyVisible;
         scene.background=background;renderer.setClearAlpha(alpha);
         for(const m of [cut.material,deck.material]){
           m.transparent=false;m.blending=T.NormalBlending;m.opacity=1;m.color.copy(background);

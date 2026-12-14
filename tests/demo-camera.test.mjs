@@ -90,6 +90,29 @@ test('automatic acquisition at every station and directed path has an unobstruct
   assert.deepEqual([routes,steps],[123,5428]);
 });
 
+test('each fixed stand frames actual unobstructed grid marks and racers in single and split views',()=>{
+  const demo=createDemoTraffic(map,93).frame(state);
+  for(const aspect of [1120/632,390/844,470/632,390/354]){
+    const lens=createDemoCamera(),view=scene(aspect);
+    for(const [id,,eye] of stands){
+      assert.ok(lens.select(id));
+      const info=lens.frame(demo.actor,0);
+      assert.equal(info.shot.stand,true);
+      assert.equal(view.draw(demo.actor,info),info.shot);
+      const visible=point=>{
+        const [x,y,z]=point;
+        const p=new T.Vector3(x,-y,z).project(view.camera);
+        if(p.z>=1 || p.z<0 || Math.abs(p.x)>.94 || Math.abs(p.y)>.84)return false;
+        return !nearestSurface(eye,point.map((v,i)=>v-eye[i]),.9998);
+      };
+      const racers=[demo.actor,...demo.peers].filter(a=>visible([a.x,a.y-16,a.z]));
+      const marks=map.sharedJungle.lineup.seats.filter(s=>visible(s.surface));
+      assert.ok(racers.length>=2,id+' racers at '+aspect);
+      assert.ok(marks.length>=8,id+' numbered marks at '+aspect);
+    }
+  }
+});
+
 test('fixed stands and manual orbit choices survive motion and redraw, without rebinding original stations',()=>{
   const lens=createDemoCamera(),view=scene(16/9);
   const actor=state.actor;

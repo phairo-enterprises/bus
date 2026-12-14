@@ -947,9 +947,15 @@
         return node;
       }));
       trail.removeAttribute('data-below');
+      let visible=0;
       for(const [code,{cap}] of caps){
         const item=table.get(code);
         cap.hidden=!item;
+        if(item){
+          cap.style.setProperty('--fold-x',visible%4);
+          cap.style.setProperty('--fold-y',Math.floor(visible/4));
+          visible++;
+        }
         cap.removeAttribute('data-loadout-key');
         delete cap.dataset.qkey;
         paintKey(code,item,'key',false);

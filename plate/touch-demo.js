@@ -38,6 +38,7 @@ export function createTouchDemo({root,canvas,renderer,local,deck,leave,canPlay,p
   reward.setAttribute('role','status');
   let traffic,camera,commands,previous,carry=0,gesture,prepare,signature,viewport;
   let wake=true,panesChanged=true,timeout,held=false;
+  let insetProjection;
   const ready=()=>!!traffic&&canPlay();
   function layout(){
     const split=commands.split;
@@ -123,6 +124,7 @@ export function createTouchDemo({root,canvas,renderer,local,deck,leave,canPlay,p
     if(!traffic)return;
     clearTimeout(timeout);
     root.demoSlot?.clear();
+    insetProjection?.remove();insetProjection=null;
     traffic=camera=commands=gesture=previous=prepare=null;
     hud.remove();lens.remove();mark.remove();reward.replaceChildren();reward.remove();
     delete root.dataset.demo;delete root.dataset.demoView;
@@ -168,17 +170,32 @@ export function createTouchDemo({root,canvas,renderer,local,deck,leave,canPlay,p
   for(const event of ['pointerup','pointercancel','lostpointercapture'])root.addEventListener(event,lift,true);
   function mapFrame(state,time){
     const snapshot=renderer.fields.mapFrame();
+    const stand=Boolean(state.demoCamera?.shot?.stand);
+    if(insetProjection && !(commands.split && stand && snapshot?.primary && snapshot.cameraBasis)){
+      insetProjection.remove();insetProjection=null;
+    }
     if(!snapshot?.primary||!snapshot.cameraBasis){
       ObservationMap.hide(observationMap);
       return {visionOpacity:1};
     }
     const {normal,hologram}=ObservationMap.layers[0];
     const solids=(bounds,filter,metrics)=>renderer.fields.mapSolids(state.selectedDeviceId,bounds,filter,metrics);
-    if(!commands.split){
-      const space=state.map.space;
-      return paintObservationPanes(snapshot,{feeds:[],normal,time,projection:true,cinematic:true,
-        scene:state.map,hidePortrait:true,terrain:space?.plates,terrainPreview:space?.terrainPreview,
-        readSolids:solids},false,hologram);
+    const space=state.map.space;
+    const projection={feeds:[],normal,time,projection:true,cinematic:true,
+      scene:state.map,stand,hidePortrait:true,terrain:space?.plates,
+      terrainPreview:space?.terrainPreview,readSolids:solids};
+    if(!commands.split)return paintObservationPanes(snapshot,projection,false,hologram);
+    // The dock belongs to the enlarged map. Keep the same sight-gap pass
+    // under the smaller fixed view, registered to the smaller lens.
+    if(stand){
+      if(!insetProjection){
+        insetProjection=make('canvas','demo-projection');
+        insetProjection.setAttribute('aria-hidden','true');
+        canvas.before(insetProjection);
+      }
+      const {clientWidth:width,clientHeight:height}=surface();
+      insetProjection.style.opacity=String(hologram);
+      ObservationMap.draw(insetProjection,snapshot,{...projection,palette,viewport:{width,height}});
     }
     prepare??=createPinMapFrame(globalThis.THREE);
     const angle=minimapPins.angle(state.mapId),basis=ObservationMap.cameraFor(snapshot,false,angle);
@@ -223,7 +240,7 @@ export function createTouchDemo({root,canvas,renderer,local,deck,leave,canPlay,p
       (pick==='auto'?'Auto · ':'')+cam.name);
     let mapWork;
     const paintStart=performance.now();
-    renderer.draw(state,{openingCamera:cam.view==='director',projection:!commands.split,avatarHud:false,
+    renderer.draw(state,{openingCamera:cam.view==='director',projection:!commands.split||!!state.demoCamera?.shot?.stand,avatarHud:false,
       reducedMotion:reducedMotion.matches,wakeMap:panesChanged,drawMap:()=>mapWork=mapFrame(state,time)});
     wake=panesChanged=false;
     caption();marker();

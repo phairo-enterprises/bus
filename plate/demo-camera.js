@@ -6,10 +6,10 @@ import {nearestSurface} from './demo-target.js';
 // The four stands are in registered World coordinates (positive Y down).
 // The eye stays on the stand, independent of the direction of a button press.
 export const stands=[
-  ['tee','Starting T',[30,-490,-6100],[226,-262,-6531]],
-  ['rows','Upper rows',[-50,-530,-5870],[91,-28,-5988]],
-  ['slope','Lower rows',[310,-312,-5264],[145,97,-5470]],
-  ['turn','Last turn',[240,-196,-4660],[287,211,-5015]]
+  ['tee','Starting T',[225,-850,-6020],[291,-255,-6510]],
+  ['rows','Upper rows',[150,-750,-5700],[100,-106,-6100]],
+  ['slope','Lower rows',[242,-570,-5070],[145,54,-5500]],
+  ['turn','Last turn',[221,-437,-4590],[238,221,-4895]]
 ];
 export const demoLenses=[
   ['auto','Auto'],['orbit','Orbit'],['sky','Sky'],['first','First person'],
@@ -90,7 +90,7 @@ export function createDemoCamera(){
       // A pinned physical position retains its authored composition. Auto
       // makes one damped pan on the selected stand, never a heading cut.
       const weight=index===0 ? .60 : .69;
-      previous={id:'demo/'+id,name,eye:point(eye),adjustable:false,
+      previous={id:'demo/'+id,name,eye:point(eye),stand:true,adjustable:false,
         target:point(auto?target.map((v,i)=>v*(1-weight)+aim[i]*weight):target)};
     }
     return {view:'director',zoom:1,shot:previous,name:previous.name};
