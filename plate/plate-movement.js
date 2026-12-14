@@ -105,9 +105,6 @@ const gravyScript=[
     ['handling', {turnTicks:12, carryDescent:true,ledgeSpeed:3,clutch:true}]
 ];
 export const MOVEMENT_COMPONENTS = Object.freeze({
-  runner: {id:'runner', name:'Plate Runner', script:[
-    ['stride', 44], ['leap', 106], ['gravity', 3], ['blink', 96]
-  ]},
   gravy: {id:'gravy', name:'Gravy Guy', script:gravyScript},
   janky: {id:'janky', name:'Janky Jai', color:'#ca99dc', script:[...gravyScript,['pace',12]]},
   dicey: {id:'dicey', name:'Dicey Dive', color:'#82bde6', script:[...gravyScript,['puffs',10]]},
@@ -155,7 +152,14 @@ function compileGears(rows) {
     return Object.freeze({at:row.at, add:row.add, limit:row.limit, coast, brake,every});
   }));
 }
+// The old preset can still occur in saved equipment or downloaded files.
+// Keep the reserved identity out of new movement programs and libraries.
+export function retiredRunner(source) {
+  return source==='runner' || source?.id==='runner' ||
+    (typeof source?.name==='string' && source.name.trim().toLowerCase()==='plate runner');
+}
 export function compileMovement(component) {
+  if(retiredRunner(component))throw new TypeError('Retired movement component.');
   if (!component || typeof component !== 'object' || Array.isArray(component) ||
       typeof component.name !== 'string' || !component.name.trim()) throw new TypeError('Movement needs a name');
   const tint=typeof component.color==='string' && /^#[0-9a-f]{6}$/i.test(component.color)
@@ -497,6 +501,27 @@ function gearEffort(body, side, depth, basis, plan, tick, stick, turnTicks,world
   motion.remainderX -= x*divisor;
   motion.remainderZ -= z*divisor;
   return [x,z];
+}
+
+function accountTravel(m,dx,dz){
+  // Count actual forward displacement after collision, never wall time.
+  const along=dx*(m.lineX??0)+dz*(m.lineZ??0);
+  if((m.steering || m.launchSpin) && along>0 && along*along >= (dx*dx+dz*dz)*straightCosine*straightCosine){
+    m.straight=Math.min(straightRun,(m.straight??0)+Math.floor(along/BASIS_SCALE));
+    if(m.straight>=straightRun && m.speed>=fourthSpeed)m.gear=4;
+  }else m.straight=0;
+  // Angle is an integer rolling distance divided by the sphere radius.
+  // A braking blend at the dash boundary is stationary before the downshift.
+  if(m.speed>WORLD_DASH_SPEED || (m.speed===WORLD_DASH_SPEED && (m.launchSpin || m.steering))){
+    m.spinTravel=(m.spinTravel??0)+planarSpeed(dx,dz);
+  }
+}
+
+// Advance only the World gearbox on a previously measured full-traction
+// route. No gravity, position integration, collision or award in this path.
+export function forecastWorldDrive(body,plan,basis,stick,tick,dx,dz){
+  gearEffort(body,0,0,basis,plan,tick,stick,plan.handling.turnTicks,true,false);
+  accountTravel(body.motion,dx,dz);
 }
 
 // Character programs request a planar velocity. Contact or the surrounding
@@ -1012,20 +1037,7 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
   const joined=support && (destinations.includes(support) ? support :
     destinations.find(p=>walkAcrossSeam(support,p,body.x,previousZ,x,body.z)));
   const dx=x-body.x,dz=body.z-previousZ;
-  if(world && body.motion && !clutch && !input.teleport){
-    const m=body.motion;
-    // Count actual forward displacement after collision, never wall time.
-    const along=dx*(m.lineX??0)+dz*(m.lineZ??0);
-    if((m.steering || m.launchSpin) && along>0 && along*along >= (dx*dx+dz*dz)*straightCosine*straightCosine){
-      m.straight=Math.min(straightRun,(m.straight??0)+Math.floor(along/BASIS_SCALE));
-      if(m.straight>=straightRun && m.speed>=fourthSpeed)m.gear=4;
-    }else m.straight=0;
-    // Angle is an integer rolling distance divided by the sphere radius.
-    // A braking blend at the dash boundary is stationary before the downshift.
-    if(m.speed>WORLD_DASH_SPEED || (m.speed===WORLD_DASH_SPEED && (m.launchSpin || m.steering))){
-      m.spinTravel=(m.spinTravel??0)+planarSpeed(dx,dz);
-    }
-  }
+  if(world && body.motion && !clutch && !input.teleport)accountTravel(body.motion,dx,dz);
   const compound=plan.handling?.clutch && support?.gradeX && support.gradeZ;
   const axis=compound ? firstPlateRimAxis(support,body.x,previousZ,dx,dz) : support?.gradeZ?'z':'x';
   const start=axis==='x'?body.x:previousZ, end=axis==='x'?x:body.z;

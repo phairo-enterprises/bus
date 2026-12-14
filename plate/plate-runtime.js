@@ -7,7 +7,8 @@ export {PLATE_DEVICES} from './plate-devices.js';
 import {createDrivingAvatars} from './driving-avatars.js';
 import {createPlayTurnClock} from './play-turn-clock.js';
 import {turnChoices,turnPlateInput,reactionChoice} from './strawman-turn.js';
-import { PLATE_HZ, PLATE_SCALE, BASIS_SCALE, usesWorldDrive, MOVEMENT_COMPONENTS, compileMovement, spawnPlateBody, stepPlateBody, teleportBody, resetPlateMotion, setPlateClutchForced, bodyInVoid, restsOnSurface, wireSlopeContact, canAdmitDirection, releasePlateSteering } from './plate-movement.js?v=void-20261202-1';
+import { PLATE_HZ, PLATE_SCALE, BASIS_SCALE, usesWorldDrive, retiredRunner, MOVEMENT_COMPONENTS, compileMovement, spawnPlateBody, stepPlateBody, teleportBody, resetPlateMotion, setPlateClutchForced, bodyInVoid, restsOnSurface, wireSlopeContact, canAdmitDirection, releasePlateSteering } from './plate-movement.js?v=void-20261202-1';
+import {recordedRunner} from './archived-runner.js';
 import { PLATE_UNITS_PER_METRE } from './plate-fields.js?v=void-20261202-1';
 import {stepFurnitureCarrier} from './furniture-movement.js';
 import {court, courtPlate, sharedGameStart, deviceSolid} from './arcade-court.js?v=void-20261202-1';
@@ -67,16 +68,16 @@ const gravyPlan = compileMovement(MOVEMENT_COMPONENTS.gravy);
 const cityGravyPlan=Object.freeze({...gravyPlan,worldDrive:false});
 const storyMovement = createStoryMovement(gravyPlan);
 const jumpOnly = Object.freeze({groundJump:true});
-const runnerPlan = compileMovement(MOVEMENT_COMPONENTS.runner);
-const monkeyBurstPlan=Object.freeze({...runnerPlan,stride:Math.round(runnerPlan.stride*1.5)});
+// The earned five-second Monkey Ball burst keeps its original fixed values.
+const monkeyBurstPlan=compileMovement({id:'monkey-burst',name:'Monkey Ball',
+  script:[['stride',66],['leap',106],['gravity',3],['blink',96]]});
 const worldFlightSource={id:'world-flight',name:'World flight',script:[['stride',80],['lift',80]]};
 const worldFlightPlan=compileMovement(worldFlightSource);
-const sources = new WeakMap([[gravyPlan,'gravy'],[runnerPlan,'runner'],[worldFlightPlan,worldFlightSource]]);
+const sources = new WeakMap([[gravyPlan,'gravy'],[worldFlightPlan,worldFlightSource]]);
 function plateMovementPlan(source) {
   const preset=typeof source==='string';
   const component=preset && Object.hasOwn(MOVEMENT_COMPONENTS,source) ? MOVEMENT_COMPONENTS[source] : source;
   if(component===MOVEMENT_COMPONENTS.gravy)return gravyPlan;
-  if(component===MOVEMENT_COMPONENTS.runner)return runnerPlan;
   const plan=compileMovement(component);
   sources.set(plan,preset ? source : structuredClone(component));
   return plan;
@@ -344,7 +345,7 @@ export function createPlateGame(canvas, options={}) {
     if (!map.componentRoute && map.campaign!=='Dev Spiral' && map.campaign!=='Rat Race') return;
     // Restarting a body on Peaks cannot restart a running match.
     if(localJungle?.peaksResult)return;
-    race={start:localJungle?.peaksStart??tick,ranked:controller==='play' && (movement===gravyPlan || movement===runnerPlan),gateIndex:0,coins:0,found:new Set()};
+    race={start:localJungle?.peaksStart??tick,ranked:controller==='play' && movement===gravyPlan,gateIndex:0,coins:0,found:new Set()};
     if(map.componentRoute){
       race.ranked=controller==='play';
       race.components=new Set([map.componentRoute.start]);race.switchAt=tick;
@@ -394,7 +395,12 @@ export function createPlateGame(canvas, options={}) {
       coins+=course.coins[i].value;
     }
     for(let i=0;i<gateIndex;i++)if(coins<course.checkpoints[i].requiredCoins)throw Error('Invalid saved gate.');
-    const plan=plateMovementPlan(saved.movement),free=plateMovementPlan(saved.freeMovement);
+    // Check the body against the program that actually produced the file.
+    // A parked free kit wins over the historical automatic race selection.
+    const archived=retiredRunner(saved.movement);
+    const plan=archived?recordedRunner:plateMovementPlan(saved.movement);
+    const free=retiredRunner(saved.freeMovement)||(archived&&saved.freeMovement==null)
+      ?gravyPlan:plateMovementPlan(saved.freeMovement);
     const [x,y,z]=saved.position;
     let body;
     if(saved.body!==undefined){
@@ -406,11 +412,7 @@ export function createPlateGame(canvas, options={}) {
     }
     return {position:{x:x/scale,y:y/scale,z:z/scale},apply(){
       if(connected!==ratRaceActive)switchRacePhase(connected);
-      // Older connected checkpoints parked the equipped World component
-      // behind an automatic Runner. Decode that body's original format but
-      // resume live control with the parked kit. An explicitly equipped
-      // Runner records Runner in both slots. Archived inputs keep their plan.
-      movement=connected && plan===runnerPlan ? free : plan;
+      movement=archived?free:plan;
       if(body){
         Object.assign(actor,body,{logicTick:movementTick});
         if(body.motion){
@@ -503,7 +505,7 @@ export function createPlateGame(canvas, options={}) {
   }
   function applyCourseStick(input){
     // The registered World shares its stick and gears across the race line.
-    // Side courses and the historic digital Runner keep their sector input.
+    // Side courses and digital kits keep their sector input.
     if(!input.stick || (map.sharedJungle && (!ratRaceActive || usesWorldDrive(currentMovement(),map))) ||
         (!map.depthCourse && !sideRace()))return;
     // On a side course the same stick supplies only Left or Right. A held
@@ -617,7 +619,7 @@ export function createPlateGame(canvas, options={}) {
       const slab=space?.plates?.find(s=>s.id===place.id);
       if (![x,y,z,y+body.vy].every(Number.isSafeInteger) || !withinCity(place,slab,{x,y,z},space)) return false;
     }
-    try { plateMovementPlan(body.movement); return true; } catch { return false; }
+    try { if(!retiredRunner(body.movement))plateMovementPlan(body.movement); return true; } catch { return false; }
   }
   function installPlateBody(place,pose,plan) {
     if (map.id!==hubId || (place?.type!=='city' && !place?.exampleId) || !withinCity(place,placeFoundation(place),pose)) return false;
@@ -651,7 +653,7 @@ export function createPlateGame(canvas, options={}) {
   function resumePlateBody(place,body) {
     if (!place || !validPlateBody(body,place)) return false;
     return installPlateBody(place,{...body,x:Math.round(place.x*scale)+body.x,y:Math.round(place.y*scale)+body.y,
-      z:Math.round(place.z*scale)+body.z},plateMovementPlan(body.movement));
+      z:Math.round(place.z*scale)+body.z},retiredRunner(body.movement)?gravyPlan:plateMovementPlan(body.movement));
   }
   function onBeforePlateDeparture(callback,current) {
     beforeDeparture=callback;
@@ -1048,7 +1050,7 @@ export function createPlateGame(canvas, options={}) {
   }
   function setMovement(id) {
     const component=typeof id==='string' ? (Object.hasOwn(MOVEMENT_COMPONENTS,id) ? MOVEMENT_COMPONENTS[id] : null) : id;
-    if (!component || bonus || map.campaign==='Subgame Zero') return false;
+    if (!component || retiredRunner(component) || bonus || map.campaign==='Subgame Zero') return false;
     if(race?.components){
       if(!race.components.has(id))return false;
       if(movement.id===id)return true;
@@ -1292,7 +1294,7 @@ export function createPlateGame(canvas, options={}) {
       return;
     }
     const sourceMap=map, generation=predictionRevision, plan=currentMovement(), skills=currentAbilities();
-    // Plate Runner uses the same built-in jump and earned dash as live play.
+    // Forecast with the equipped kit and the same ability gates as play.
     const course=raceScene(),racing=course.campaign==='Rat Race';
     const projectedSkills=racing?stepAbilities(skills):skills;
     const candidates=[...new Set([draft.choice,...turnChoices])].map(choice=>({

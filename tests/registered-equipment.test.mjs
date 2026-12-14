@@ -1,3 +1,6 @@
+import {readFileSync} from 'node:fs';
+import {recordedRunner,recordedRunnerSource} from '../plate/archived-runner.js';
+import {MOVEMENT_COMPONENTS,compileMovement} from '../plate/plate-movement.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createPlateGame} from '../plate/plate-runtime.js';
@@ -5,6 +8,9 @@ import {sharedJungleWorld} from '../plate/shared-jungle-world.js';
 import {createWorldPlay} from '../plate/world-play.js';
 import {nativeMovementHistory} from '../plate/native-movement-history.js';
 import {occupiesStartingBlock} from '../plate/jungle-lineup.js';
+
+// Unmodified #269 native capture. Includes locked and unlocked Runner steps.
+const archive=JSON.parse(readFileSync(new URL('./fixtures/archived-runner-r11.json',import.meta.url),'utf8'));
 
 function open(t){
   const game=createPlateGame(null,{sharedJungleGround:sharedJungleWorld});
@@ -67,7 +73,8 @@ test('sub-sector stick input and pending gear changes reopen at the same speed a
 
 test('the registered handoff retains intentional components and decodes a formerly parked kit',t=>{
   const game=open(t);
-  for(const name of ['gravy','janky','dicey','spring','teleport','runner']){
+  assert.deepEqual(Object.keys(MOVEMENT_COMPONENTS).sort(),['dicey','gravy','janky','spring','teleport']);
+  for(const name of Object.keys(MOVEMENT_COMPONENTS)){
     assert.ok(game.setMovement(name));
     assert.ok(game.setRatRaceActive(true));
     assert.equal(game.getMovementSource(),name);
@@ -78,12 +85,29 @@ test('the registered handoff retains intentional components and decodes a former
     const reopened=open(t);
     reopened.readRegisteredRace(save,0).apply();
     assert.equal(reopened.getMovementSource(),name);
-    if(name==='runner'){
-      const old={...save,freeMovement:'gravy'};
-      reopened.readRegisteredRace(old,0).apply();
-      assert.equal(reopened.getMovementSource(),'gravy');
-      assert.equal(old.movement,'runner');
-    }
+  }
+});
+
+test('no retired component selection, including imports and saved equipment',t=>{
+  const game=open(t);
+  assert.ok(game.setMovement('dicey'));
+  for(const value of ['runner',recordedRunner,recordedRunnerSource,
+    {...recordedRunnerSource,name:'Custom'},{...recordedRunnerSource,id:'custom'}]){
+    assert.equal(game.setMovement(value),false);
+    assert.throws(()=>compileMovement(value));
+    assert.equal(game.getMovementSource(),'dicey');
+  }
+  for(const freeMovement of [undefined,'runner','gravy','spring','janky','dicey','teleport']){
+    const saved={...archive.save,freeMovement};
+    const expected=freeMovement && freeMovement!=='runner'?freeMovement:'gravy';
+    const player=open(t);
+    const before=structuredClone(saved);
+    player.readRegisteredRace(saved,18).apply();
+    assert.equal(player.getMovementSource(),expected);
+    assert.deepEqual(saved,before);
+    assert.equal(player.captureRegisteredRace().movement,expected);
+    assert.ok(player.setRatRaceActive(false));
+    assert.equal(player.getMovementSource(),expected);
   }
 });
 

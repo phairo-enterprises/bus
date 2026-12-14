@@ -65,14 +65,14 @@ test('a cold local reservation reaches Go with the same pose, one ticket and 99 
     t.after(()=>game.destroy());
     game.start({mode:'play'});
     const world=createWorldPlay(game,()=>null,()=>{});
-    assert.ok(game.setMovement('runner'));
+    assert.equal(game.getMovementSource(),'gravy');
     assert.ok(game.setRatRaceActive(true));
     return {game,world};
   }
   const a=start();
   await a.world.jungle.prepare();
   assert.equal(a.world.jungle.request('race').number,1);
-  for(const [keys,n] of [[['left','backward'],196],[['backward'],440],[['right','backward'],102],[[],2861]]){
+  for(const [keys,n] of [[['left','backward'],283],[['backward'],538],[['right','backward'],122],[[],2656]]){
     for(const k of keys)a.game.press(k);
     a.game.step(n);
     for(const k of keys)a.game.press(k,false);

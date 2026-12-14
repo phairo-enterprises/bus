@@ -1,3 +1,5 @@
+import {readFileSync} from 'node:fs';
+import {recordedRunner} from '../plate/archived-runner.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createPlateGame} from '../plate/plate-runtime.js';
@@ -10,9 +12,11 @@ import {compareNativeVariants,readNativeTrials} from '../plate/native-movement-t
 import {inspectSceneDependencies} from '../plate/scene-dependency-inspection.js';
 import {replayDigest} from '../plate/replay-digest.js';
 
+// Unmodified #269 native capture. Includes locked and unlocked Runner steps.
+const archive=JSON.parse(readFileSync(new URL('./fixtures/archived-runner-r11.json',import.meta.url),'utf8'));
 const copy=value=>JSON.parse(JSON.stringify(value));
 const runner={id:'runner',revision:GRAVY_PHYSICS_REVISION,
-  definition:replayDigest(JSON.stringify(compileMovement(MOVEMENT_COMPONENTS.runner)))};
+  definition:replayDigest(JSON.stringify(recordedRunner))};
 function open(t,{registered=true,intercept}={}){
   const game=createPlateGame(null,registered?{sharedJungleGround:sharedJungleWorld}:{});
   t.after(()=>game.destroy());
@@ -34,7 +38,7 @@ test('the archived R11 Gravy → Runner → Gravy recording still decodes at eve
   // became independent. Equipping an item today resets velocity explicitly.
   for(let tick=1;tick<=32;tick++){
     const oldRace=tick>4 && tick<=27;
-    const plan=compileMovement(oldRace?MOVEMENT_COMPONENTS.runner:MOVEMENT_COMPONENTS.gravy);
+    const plan=oldRace?recordedRunner:compileMovement(MOVEMENT_COMPONENTS.gravy);
     const skills=oldRace?tick>22:{groundJump:true,airJump:true,groundDash:true,airDash:true};
     const input={left:tick>4,backward:tick>4};
     const sample=history.prepare(body,plan,map,maxX,skills,basis,tick-1,tick);
@@ -64,29 +68,38 @@ test('the archived R11 Gravy → Runner → Gravy recording still decodes at eve
   assert.deepEqual(refs.map(r=>[r.tick,r.error]),[[5,undefined],[23,undefined]]);
 });
 
-test('registered Runner retains locked and unlocked ability evidence in saved trials',t=>{
-  const {game,scene}=open(t);
-  assert(game.setMovement('runner'));
-  assert(game.setRatRaceActive(true));
-  for(const unlocked of [false,true]){
-    game.setHasDash(unlocked);
-    game.press('backward',true);game.press('dash',true);game.step(2);
-    game.press('dash',false);game.step(5);
-  }
-  const saved=scene(),trials=compareNativeVariants(saved,['runner']);
-  assert.deepEqual(trials.actions[0].component,{...runner,abilities:false});
-  assert.deepEqual(trials.actions[7].component,{...runner,abilities:true});
+test('a retained R11 trial reopens locked and unlocked inputs without offering a new Runner trial',()=>{
+  const {scene,trial}=archive;
+  const trials=readNativeTrials(scene,copy(trial));
+  assert.deepEqual(trials,trial);
+  assert.deepEqual(trials.actions[4].component,{...runner,abilities:false});
+  assert.deepEqual(trials.actions[11].component,{...runner,abilities:true});
   assert.deepEqual(trials.trials[0].trajectory,trials.original.trajectory);
   assert.deepEqual(trials.trials[0].events,trials.original.events);
-  assert.deepEqual(readNativeTrials(saved,copy(trials)),trials);
+  assert.throws(()=>compareNativeVariants(scene,['runner']));
   trials.actions[6].component.abilities=true;
-  assert.throws(()=>readNativeTrials(saved,trials),/differs/);
+  assert.throws(()=>readNativeTrials(scene,trials),/differs/);
 });
 
+// Exercise historical decoding without installing a retired kit on a player.
+function oldSteps(t,count,{registered=true,intercept}={}){
+  const {game,history,after}=open(t,{registered}),map=game.courtyardMap;
+  const body=spawnPlateBody(...map.spawn,map),basis=game.eyeBasis();
+  const maxX=Math.max(...map.platforms.map(([x,,w])=>x+w))*PLATE_SCALE;
+  history.retention(5);
+  for(let tick=1;tick<=count;tick++){
+    const input={left:tick>120 && tick<=144};
+    const args=[body,recordedRunner,map,maxX,false,basis,tick-1,tick];
+    const sample=history.prepare(...(intercept?intercept(args):args));
+    stepPlateBody(body,input,recordedRunner,map,maxX,false,basis,tick-1,tick);
+    after.set(tick,copy(body));history.record(tick,body,input,sample);
+  }
+  const scene=()=>JSON.parse(history.serializeScene({app:{room:'world'},session:{tick:count}}));
+  return {scene,history,after};
+}
+
 test('missing or changed Runner identity cannot pass a stationary proof',t=>{
-  const {game,scene}=open(t);
-  assert(game.setMovement('runner'));
-  assert(game.setRatRaceActive(true));game.step(4);
+  const {scene}=oldSteps(t,4);
   for(const change of [
     s=>{delete s.component;},s=>{s.component=null;},s=>{s.component.revision++;},
     s=>{s.component.definition='changed';},s=>{s.component.abilities=true;},
@@ -118,22 +131,15 @@ test('recording stays closed outside the registered world or on a changed plan',
     a=>{a[1]={...a[1],speed:101};return a;},
     a=>{a[4]={groundJump:true};return a;}
   ]){
-    const {game,history}=open(t,{intercept});
-    assert(game.setMovement('runner'));
-    assert(game.setRatRaceActive(true));game.step();
+    const {history}=oldSteps(t,1,{intercept});
     assert.match(history.replay(1).dependency,/Unsupported movement component runner/);
   }
-  const {game,history}=open(t,{registered:false});
-  assert(game.setMovement('runner'));game.step();
+  const {history}=oldSteps(t,1,{registered:false});
   assert.match(history.replay(1).dependency,/Unsupported movement component runner/);
 });
 
 test('rolling and reopened five-second windows retain the exact Runner pre-step seed',t=>{
-  const {game,after,history}=open(t);
-  assert(game.setMovement('runner'));
-  assert(game.setRatRaceActive(true));
-  history.retention(5);game.step(120);
-  game.press('left',true);game.step(24);game.press('left',false);game.step(480);
+  const {after,history}=oldSteps(t,624);
   const saved=history.save();
   assert.equal(saved.details.length,600);
   assert.equal(saved.details[0][0],25);

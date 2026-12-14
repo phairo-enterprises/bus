@@ -1,3 +1,5 @@
+import {peaksFast,peaksSteps,peaksWalk,dashStory} from './start-race.mjs';
+import {recordedRunner} from '../plate/archived-runner.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createPlateGame} from '../plate/plate-runtime.js';
@@ -19,7 +21,7 @@ const opening='rat-001/super-s9-r8-1';
 const chamberCourse='rat-001/super-s9-r9-1';
 const ridgeCourse='rat-001/super-s9-r10-1';
 const record='rat-001/super-s9-r11-1';
-function start(t){
+function start(t,storyFile){
   const raceRecords=new Map([['rat-001',45],[jungleRace.raceRecordId,65],[previous,2746],[interim,4976],[opening,18954],[chamberCourse,30113],[ridgeCourse,18954]]),finishes=[];
   const game=createPlateGame(null,{maps:[jungleRace,RAT_MAPS[1],RAT_MAPS[2]],raceRecords,
     sharedJungleGround:sharedJungleWorld,onExit:(id,result)=>finishes.push({id,...result}),
@@ -31,7 +33,7 @@ function start(t){
     }
   });
   t.after(()=>game.destroy());
-  game.start({mode:'play'});
+  game.start({mode:'play',storyFile});
   return {game,raceRecords,finishes};
 }
 function walk(game,key,ticks){
@@ -43,7 +45,7 @@ async function cabinet(game){
   assert.equal(game.getState().race,null);
   assert.equal(await game.prepareMap('rat-001'),course);
   assert.ok(game.selectDevice('subgame-2'));
-  assert.ok(game.setMovement('runner'));
+  assert.equal(game.getMovementSource(),'gravy');
   assert.ok(game.interact());
   const chamber=game.getState().map;
   assert.ok(chamber.cabinetExhibit);
@@ -64,10 +66,11 @@ async function cabinet(game){
 }
 // Reconstructed digital controls from the registered T. Both routes reach
 // the first starting block under native physics, without placing the actor.
-const approach=[["as",15],["a",174],["ds",19],["s",164],["ds",12],["s",72],["ds",19],["s",89],["ds",38],["s",50],["ds",35],["s",76],["dsj",1],["ds",12],["s",58],["ds",21],["s",20],["",12]];
+const archivedApproach=[["as",15],["a",174],["ds",19],["s",164],["ds",12],["s",72],["ds",19],["s",89],["ds",38],["s",50],["ds",35],["s",76],["dsj",1],["ds",12],["s",58],["ds",21],["s",20],["",12]];
+const approach=[['as',283],['s',538],['ds',122]];
 const inputs={
-  direct:[["ds",44],["as",501],["a",13],["as",112],["a",10],["as",204],["s",110],["as",727],["a",619],["as",418],["a",190],["s",3642],["ds",685],["s",4209],["as",458],["a",2022],["as",1030],["s",3076]],
-  optional:[["ds",44],["as",501],["a",13],["as",112],["a",10],["as",204],["s",110],["as",727],["a",619],["as",418],["a",190],["s",1943],["d",485],["w",1942],["as",686],["s",1618],["as",458],["a",162],["s",1700],["dw",686],["w",971],["s",970],["ds",686],["s",4209],["aw",456],["a",2185],["ds",914],["d",810],["a",1295],["as",1029],["s",3076]]
+  direct:[["ds",40],["as",820],["s",276],["as",888],["a",761],["as",516],["a",230],["sh",1],["s",984],["ds",183],["s",1127],["as",117],["a",553],["as",268],["s",834]],
+  optional:[["ds",40],["as",820],["s",276],["as",888],["a",761],["as",516],["a",230],["",18],["s",2412],["",18],["d",645],["",18],["w",2419],["",18],["as",883],["",18],["s",2022],["",18],["a",243],["",18],["as",599],["",18],["s",2123],["",18],["dw",879],["",18],["w",1232],["",18],["s",1230],["",18],["ds",880],["",18],["s",5188],["",18],["aw",601],["",18],["a",2714],["",18],["ds",1159],["",18],["d",1035],["",18],["a",1628],["",18],["as",1301],["",18],["s",3802]]
 };
 for(const [name,commands] of Object.entries(inputs)){
   test('World cabinet to measured Jungle Cliffside and Peaks · '+name,async t=>{
@@ -75,8 +78,8 @@ for(const [name,commands] of Object.entries(inputs)){
     await cabinet(game);
     const gates=[];
     let ticks=0;
-    for(const [chord,count] of [...approach,...commands]){
-      const keys=[...chord].map(c=>({w:'forward',a:'left',s:'backward',d:'right',j:'jump'})[c]);
+    for(const [chord,count] of [...approach,['',18],...commands]){
+      const keys=[...chord].map(c=>({w:'forward',a:'left',s:'backward',d:'right',j:'jump',h:'dash'})[c]);
       for(const key of keys)game.press(key);
       for(let i=0;i<count;i++){
         game.step();ticks++;
@@ -101,7 +104,7 @@ for(const [name,commands] of Object.entries(inputs)){
       for(const key of keys)game.press(key,false);
     }
     assert.deepEqual(gates,name==='direct'?[25,50,75]:[250,600,1000]);
-    assert.equal(ticks,name==='direct'?18954:30113);
+    assert.equal(ticks,name==='direct'?8559:37845);
     assert.equal(game.getState().mapId,'rat-002');
     assert.equal(game.getState().ratRaceActive,false);
     assert.deepEqual(finishes,[{id:'rat-001',ticks,bestTicks:ticks,gateCount:3,ranked:true}]);
@@ -119,9 +122,9 @@ for(const [name,commands] of Object.entries(inputs)){
 test('a descending foot meets the higher measured strip with no snap across open gaps',t=>{
   const map=start(t).game.courtyardMap,scale=PLATE_SCALE;
   const b=spawnPlateBody(...map.spawn,map),limit=map.space.width*scale;
-  const plan=compileMovement(MOVEMENT_COMPONENTS.runner);
+  const plan=recordedRunner;
   let frame=0;
-  for(const [chord,count] of approach){
+  for(const [chord,count] of archivedApproach){
     for(let i=0;i<count;i++){
       const input={left:chord.includes('a'),right:chord.includes('d'),backward:chord.includes('s'),
         jump:i===0 && chord.includes('j')};
@@ -157,7 +160,7 @@ test('a descending foot meets the higher measured strip with no snap across open
 });
 function drive(game,sequence){
   for(const [chord,count] of sequence){
-    const keys=[...chord].map(c=>({w:'forward',a:'left',s:'backward',d:'right',j:'jump'})[c]);
+    const keys=[...chord].map(c=>({w:'forward',a:'left',s:'backward',d:'right',j:'jump',h:'dash'})[c]);
     for(const key of keys)game.press(key);
     game.step();
     if(keys.includes('jump'))game.press('jump',false);
@@ -167,13 +170,13 @@ function drive(game,sequence){
 }
 test('one step before landing on Block 1, a World save keeps the exact go-frame result',t=>{
   const {game}=start(t),world=createWorldPlay(game,()=>null,()=>{});
-  assert.ok(game.setMovement('runner'));
+  assert.equal(game.getMovementSource(),'gravy');
   assert.equal(world.jungle.request('race').number,1);
   assert.equal(world.jungle.request('race'),false);
-  drive(game,[...approach,['',2643],['j',69]]);
+  drive(game,[...approach,['',2586],['j',70]]);
   const before=game.getState();
   assert.equal(before.tick,3599);
-  assert.equal(before.actor.vy,6.3125);
+  assert.equal(before.actor.vy,6.375);
   assert.equal(before.actor.grounded,false);
   const save=parseSceneSnapshot(world.capture({asText:true}));
   const b=start(t),after=createWorldPlay(b.game,()=>null,()=>{});
@@ -199,10 +202,10 @@ test('one step before landing on Block 1, a World save keeps the exact go-frame 
 
 test('disconnect on the last airborne frame, land at Go and rejoin the same paid clock',async t=>{
   const {game}=start(t),world=createWorldPlay(game,()=>null,()=>{});
-  assert.ok(game.setMovement('runner'));
+  assert.equal(game.getMovementSource(),'gravy');
   await world.jungle.prepare();
   assert.equal(world.jungle.request('race').number,1);
-  drive(game,[...approach,['',2643],['j',69]]);
+  drive(game,[...approach,['',2586],['j',70]]);
   assert.equal(game.getState().tick,3599);
   assert.ok(game.setRatRaceActive(false));
   const b=start(t),after=createWorldPlay(b.game,()=>null,()=>{});
@@ -211,7 +214,7 @@ test('disconnect on the last airborne frame, land at Go and rejoin the same paid
   const saved=snapshot();
   assert.equal(saved.sharedPlate.registeredRace.connected,false);
   assert.ok(after.restore(saved));
-  assert.equal(b.game.getState().actor.vy,6.3125);
+  assert.equal(b.game.getState().actor.vy,6.375);
   for(const trial of [game,b.game]){
     trial.step(31);
     assert.equal(trial.getState().ratRaceActive,false);
@@ -232,10 +235,10 @@ test('disconnect on the last airborne frame, land at Go and rejoin the same paid
   assert.equal(after.jungle.status.globs,0);
 });
 
-for(const [name,ticks,place,coins] of [['direct',18067,1,75],['optional',29226,100,1000]]){
+for(const [name,ticks,place,coins] of [['direct',7598,1,75],['optional',36886,100,1000]]){
   test('scheduled field from the T through the three paid gates · '+name,async t=>{
     const {game,raceRecords,finishes}=start(t);
-    assert.ok(game.setMovement('runner'));
+    assert.equal(game.getMovementSource(),'gravy');
     const world=createWorldPlay(game,()=>null,()=>{});
     await world.jungle.prepare();
     assert.equal(world.jungle.request('race').remaining,3600);
@@ -250,7 +253,7 @@ for(const [name,ticks,place,coins] of [['direct',18067,1,75],['optional',29226,1
       const seat=seats[i+1];
       assert.deepEqual([p.x,p.y,p.z],[seat.x,seat.y,seat.z]);
     }
-    drive(game,[...approach,['',2713]]);
+    drive(game,[...approach,['',2657]]);
     assert.equal(world.jungle.ticket.phase,'racing');
     assert.deepEqual(rows(),seated);
     const watch=world.localRaceSample();
@@ -299,9 +302,9 @@ function file(){
   const data=new Map([['max.local-demo.player-scene.v1','parked scene']]);
   return {getItem:key=>data.get(key)??null,setItem:(key,value)=>data.set(key,value),removeItem:key=>data.delete(key),data};
 }
-function restoredCourt(t,storage){
-  const {game,raceRecords,finishes}=start(t),alerts=[];
-  assert.ok(game.setMovement('runner'));
+function restoredCourt(t,storage,storyFile){
+  const {game,raceRecords,finishes}=start(t,storyFile),alerts=[];
+  assert.equal(game.getMovementSource(),'gravy');
   const world=createWorldPlay(game,()=>null,value=>alerts.push(value));
   world.openJungleDevice(storage);
   assert.ok(game.setRatRaceActive(true));
@@ -312,7 +315,7 @@ for(const [source,best] of [[opening,18954],[chamberCourse,30113],[ridgeCourse,1
 test(source+' local entry resumes on the R11 grid without changing the original ticket or best',t=>{
   const storage=file(),a=restoredCourt(t,storage);
   a.world.jungle.request('race');
-  drive(a.game,[...approach,['',2643],['j',69]]);
+  drive(a.game,[...approach,['',2586],['j',70]]);
   assert.ok(a.world.jungle.persist());
   const saved=JSON.parse(storage.getItem(jungleKey));
   function identify(key){
@@ -347,13 +350,13 @@ test(source+' local entry resumes on the R11 grid without changing the original 
 });
 
 test('a paid local restart keeps the ticket and original file until explicit resume',async t=>{
-  const storage=file(),a=restoredCourt(t,storage);
+  const storage=file(),a=restoredCourt(t,storage,dashStory);
   assert.equal(storage.data.size,1);
   await a.world.jungle.prepare();
   a.world.jungle.request('race');
-  drive(a.game,[...approach,['',2643],['j',69]]);
+  drive(a.game,[...approach,['',2586],['j',70]]);
   assert.equal(a.world.jungle.persist(),true);
-  const b=restoredCourt(t,storage);
+  const b=restoredCourt(t,storage,dashStory);
   assert.equal(b.world.jungle.pendingResume,true);
   assert.equal(b.world.jungle.status.globs,0);
   b.game.step(140);
@@ -363,13 +366,13 @@ test('a paid local restart keeps the ticket and original file until explicit res
   await b.world.jungle.prepare();
   assert.ok(b.world.jungle.resume());
   assert.equal(b.world.jungle.pendingResume,false);
-  assert.equal(b.game.getState().actor.vy,6.3125);
+  assert.equal(b.game.getState().actor.vy,6.375);
   b.game.step();
   assert.equal(b.world.jungle.ticket.phase,'racing');
   assert.equal(b.game.getState().race.elapsedTicks,0);
   drive(b.game,inputs.direct.slice(0,6));
   assert.ok(b.world.jungle.persist());
-  const c=restoredCourt(t,storage);
+  const c=restoredCourt(t,storage,dashStory);
   await c.world.jungle.prepare();
   assert.ok(c.world.jungle.resume());
   assert.deepEqual(c.game.getState().race,b.game.getState().race);
@@ -378,12 +381,12 @@ test('a paid local restart keeps the ticket and original file until explicit res
   drive(c.game,inputs.direct.slice(6));
   await new Promise(setImmediate);
   const win=c.world.jungle.status;
-  assert.equal(win.ticket.ticks,18067);
+  assert.equal(win.ticket.ticks,7598);
   assert.equal(win.ticket.place,1);
   assert.deepEqual(playerResult?.sharedPlate.jungleSchedule,win);
   assert.equal(playerResult.sharedPlate.registeredRace,undefined);
   assert.equal(playerResult.app.results.filter(row=>row.outcome==='Place 1').length,1);
-  const d=restoredCourt(t,storage);
+  const d=restoredCourt(t,storage,dashStory);
   assert.equal(d.world.jungle.pendingResume,false);
   assert.deepEqual(d.world.jungle.status,win);
   const current=d.world.capture({portable:false});
@@ -401,12 +404,12 @@ test('a paid local restart keeps the ticket and original file until explicit res
     const platforms=d.game.getState().map.platforms;
     assert.equal(platforms.length,10);
     for(let i=0;i<platforms.length;i++){
-      if(i)drive(d.game,[['dj',1],['d',47],['',33]]);
+      if(i)drive(d.game,peaksSteps[i-1]);
       const {actor,race}=d.game.getState(),[left,top,width]=platforms[i];
       assert.ok(actor.grounded && actor.y===top && actor.x>=left && actor.x<=left+width);
       assert.equal(race,null);
     }
-    walk(d.game,'right',10);
+    walk(d.game,'right',peaksWalk);
   }
   await j.prepare('spectator');
   const watching=j.request('spectator');
@@ -418,7 +421,7 @@ test('a paid local restart keeps the ticket and original file until explicit res
   assert.equal(visible().length,100);
   assert.ok(visible().every(p=>p.x===49 && p.y===454 && p.z===0));
   const seated=storage.getItem(jungleKey);
-  walk(d.game,'right',76); // Walk off the first shelf into the gap.
+  walk(d.game,'right',259); // Walk off the first shelf into the gap.
   assert.deepEqual([d.game.getState().actor.x,d.game.getState().actor.y],[49,454]);
   assert.equal(j.watching,true);
   assert.equal(d.game.getState().race,null);
@@ -447,17 +450,17 @@ test('a paid local restart keeps the ticket and original file until explicit res
   assert.equal(j.watching,false);
   assert.equal(d.game.getState().race.elapsedTicks,0);
   assert.equal(visible().length,99);
-  drive(d.game,[['dj',63],['dj',54],['dj',55],['',8],['d',70],['dj',63],['dj',54],['d',75],['',2],['d',8]]);
+  drive(d.game,peaksFast);
   assert.equal(d.game.mapId,'rat-003');
-  assert.equal(d.raceRecords.get('rat-002'),452);
-  assert.deepEqual(d.finishes,[{id:'rat-002',ticks:452,bestTicks:452,gateCount:0,ranked:true,place:1}]);
+  assert.equal(d.raceRecords.get('rat-002'),408);
+  assert.deepEqual(d.finishes,[{id:'rat-002',ticks:408,bestTicks:408,gateCount:0,ranked:true,place:1}]);
   assert.equal(j.status.peaks.holder,'Local player');
   assert.equal(j.status.peaks.winner,'Local player');
   assert.equal(j.ticket.phase,'finished');
   assert.equal(j.ticket.place,1);
   assert.equal(j.ticket.full,true);
   assert.deepEqual([j.status.globs,j.status.banked,j.status.claims],[0,75,0]);
-  const e=restoredCourt(t,storage);
+  const e=restoredCourt(t,storage,dashStory);
   assert.deepEqual(e.world.jungle.status,j.status);
   assert.equal(e.world.jungle.status.holder,'Local player');
   assert.equal(e.world.jungle.request('advance'),false);
@@ -613,7 +616,7 @@ for(const phase of ['forfeit','finished'])test('a refused Jungle result survives
   const j=world.jungle;
   await j.prepare();
   const paid=j.request('race');
-  if(phase==='finished')drive(game,[...approach,['',2713]]);
+  if(phase==='finished')drive(game,[...approach,['',2657]]);
   const earlier=storage.getItem(jungleKey);
   const stale=restoredCourt(t,storage);
   storage.setItem=(key,value)=>{
@@ -642,7 +645,7 @@ for(const phase of ['forfeit','finished'])test('a refused Jungle result survives
   if(phase==='finished'){
     assert.equal(copy.status.globs,75);
     assert.equal(copy.status.claims,1);
-    assert.equal(copy.status.ticket.ticks,18067);
+    assert.equal(copy.status.ticket.ticks,7598);
     assert.equal(fresh.world.capture({portable:false}).app.houseOwner,'Local player');
     await copy.prepare('advance');
     assert.equal(copy.request('advance').id,paid.id+1);
@@ -738,7 +741,7 @@ test('a new ticket after a false start uses the same stage and an independent si
   assert.equal(next.remaining,3600);
   assert.deepEqual(game.getState().actor,before);
   assert.equal(world.jungle.status.globs,0);
-  drive(game,[['as',196],['s',440],['ds',102],['',2862]]);
+  drive(game,[...approach,['',2657]]);
   assert.equal(world.jungle.ticket.phase,'racing');
   assert.equal(game.getState().race.elapsedTicks,0);
   const restarted=restoredCourt(t,storage);

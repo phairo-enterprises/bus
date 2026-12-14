@@ -76,7 +76,7 @@ test('courtyard and cabinet use the Gravy component and preserve the parked avat
   const fresh=game.getState();
   for (const key of ['jump','dash','teleport']) {game.press(key); game.step(); game.press(key,false);}
   assert.deepEqual(game.getState().actor,fresh.actor);
-  assert.equal(game.setMovement('runner'),false);
+  assert.equal(game.setMovement('spring'),false);
   walkUntil(game,'right',s=>!s.actor.grounded && s.actor.y>fresh.actor.y);
   game.enterMap('backup-strats');
   assert.deepEqual(game.getState().actor,parked);

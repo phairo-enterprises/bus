@@ -1,6 +1,6 @@
 import {PLATE_SCALE as unit} from './plate-movement.js';
 import {startBody,stride,measureLine,measureBends,sameFoot} from './demo-paths.js';
-import {rowBearing,steer} from './demo-steering.js';
+import {variant} from './demo-steering.js';
 import {feet} from './runner-forecast.js';
 import {surveyedTerrain} from './recovered-terrain.js';
 import {survey} from './recovered-blocks.js';
@@ -79,15 +79,18 @@ function byFoot(p){
     (a.number!==undefined?a.number-b.number:a.id<b.id?-1:a.id>b.id?1:0);
 }
 
-function detour(parts,straight,plate,map){
-  if(parts.length!==2)return straight;
-  const [first,last]=parts.map(([source,steps])=>({steps,bends:measureBends(map,source,steps)}));
-  const into=steer(first,undefined,last,plate);
-  return into.concat(steer(last,rowBearing(into.at(-1)),null,plate));
+function detour(parts,map){
+  const route=parts.map(([,line])=>({mask:line.mask,count:line.count,steps:line.steps}));
+  if(parts.length===2){
+    const order=[4,2,8,1],side=(order.indexOf(route[1].mask)-order.indexOf(route[0].mask)+4)%4===1?1:-1;
+    route[0].arcs=measureBends(map,...parts[0],variant(0,side));
+    route[1].arcs=measureBends(map,...parts[1],variant(-side,0));
+  }
+  return route;
 }
 
 // Only a user request compiles a detour. Preflight uses a private copy of the
-// Runner. Forward and return commands are retained separately because uphill
+// equipped body. Forward and return commands are retained separately because uphill
 // contact need not be symmetric. A failed tap cannot move an actor.
 export function planDetour(map,graph,hit){
   if(!hit)return;
@@ -107,7 +110,7 @@ export function planDetour(map,graph,hit){
       for(const [i,[mask,count]] of run.entries()){
         const line=measureLine(map,b,mask,count);
         if(!line||line.plate!==p.support){valid=false;break;}
-        (i<order.length?there:returning).push([b,line.steps]);
+        (i<order.length?there:returning).push([b,line]);
         (i<order.length?out:back).push(...line.steps);
         b=line.body;
         if(i+1===order.length)point=feet(b);
@@ -118,7 +121,7 @@ export function planDetour(map,graph,hit){
           .sort(byFoot(point))[0];
         const label=nearest?'Near '+nearest.number:p.label;
         return {node:p.id,label,point:{...point,support:p.support},hit,out,back,
-          outbound:detour(there,out,p.support,map),inbound:detour(returning,back,p.support,map)};
+          outbound:detour(there,map),inbound:detour(returning,map)};
       }
     }
   }

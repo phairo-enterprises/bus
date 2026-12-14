@@ -1,4 +1,5 @@
 import {compileMovement,MOVEMENT_COMPONENTS,PLATE_HZ} from './plate-movement.js';
+import {recordedRunner,recordedRunnerSource} from './archived-runner.js';
 import {poseKeys,stepNativeReplay} from './native-exact-replay.js';
 import {nativeLayouts,readNativeGeometry} from './native-replay-geometry.js';
 import {acceptedInput} from './native-movement-history.js';
@@ -80,10 +81,18 @@ export function nativeTrialReference(scene){
 // A trial is an independent value. No game, recorder, library or live actor
 // is required. All paths use one immutable sequence of actual admissions.
 export function compareNativeVariants(scene,variants,range={}){
+  return compare(scene,variants,range,false);
+}
+function compare(scene,variants,range,archive){
   const report=inspectNativeReplay(scene);
   const first=range.first??report.starts[0],last=confirmed(report,first,range.last);
   if(!Array.isArray(variants) || !variants.length || variants.length>8)throw Error('Choose one to eight native movement variants.');
-  const programs=variants.map(nativeVariant);
+  const programs=variants.map(value=>{
+    if(!archive || value!=='runner')return nativeVariant(value);
+    const source=recordedRunnerSource,plan=recordedRunner;
+    return {plan,component:{id:plan.id,name:plan.name,source,sourceDigest:digest(source),
+      definition:digest(plan),preset:'runner',revision:null}};
+  });
   const record=scene.sharedPlate.nativeRecording;
   const rows=new Map(record.details.map(row=>[row[0],row]));
   const steps=new Map(record.exact.steps.map(step=>[step.tick,step]));
@@ -126,7 +135,7 @@ export function readNativeTrials(scene,saved){
   if(item?.format!==format || item.reference!==nativeTrialReference(scene))throw Error('Movement trials require their original recording.');
   if(!Array.isArray(item.trials) || !item.trials.length || item.trials.length>8 ||
       !Array.isArray(item.actions) || item.actions.length>PLATE_HZ*30)throw Error('Invalid native trial length.');
-  const checked=compareNativeVariants(scene,item.trials.map(restoreVariant),item);
+  const checked=compare(scene,item.trials.map(restoreVariant),item,true);
   if(digest(checked)!==digest(item))throw Error('Retained movement trial differs from its replay.');
   return checked;
 }

@@ -19,14 +19,14 @@ function session(t,browser,connected){
   t.after(()=>game.destroy());
   game.start({mode:'play'});
   if(connected){
-    assert.ok(game.setMovement('runner'));
+    assert.equal(game.getMovementSource(),'gravy');
     assert.ok(game.setRatRaceActive(true));
   }
   world=createWorldPlay(game,()=>null,()=>{},browser);
   return {game,world,state:game.getState()};
 }
 const point=b=>[b.x,b.y,b.z,b.vx,b.vy,b.vz,b.grounded];
-for(const connected of [true,false])test('T descent, Spiral and Rat Race viewing stop · '+(connected?'Runner':'Gravy'),t=>{
+for(const connected of [true,false])test('T descent, Spiral and Rat Race viewing stop · '+(connected?'race':'free'),t=>{
   const browser=local(),{state}=session(t,browser,connected);
   const demo=createWorldDemo(browser);
   demo.start(state);
@@ -48,7 +48,7 @@ for(const connected of [true,false])test('T descent, Spiral and Rat Race viewing
     if(arrivals===2 && !b.vx && !b.vz && Math.hypot(b.x-watch.x,b.z-watch.z)<12)stopped++;
     prior=b;
   }
-  assert.equal(first,connected?1982:2401);
+  assert.equal(first,2401);
   assert.equal(arrivals,4);
   assert.ok(stopped>=60);
   assert.equal(browser.disk.get(oldBot),'preserved bot');
@@ -59,8 +59,8 @@ test('an interrupted Demo resumes midjump and takeover keeps the observed positi
   const browser=local(),a=session(t,browser,true);
   const watch=(s,n)=>{s.game.step(n);return s.world.view(s.game.getState());};
   a.world.beginDemo();
-  for(let i=0;i<10;i++)watch(a,100);
-  const airborne=watch(a,15);
+  for(let i=0;i<12;i++)watch(a,100);
+  const airborne=watch(a,75); // The Gravy descent is in flight at tick 1275.
   assert.equal(airborne.demoSource,'bot');
   assert.equal(airborne.actor.grounded,false);
   a.world.takeOver();
@@ -72,10 +72,10 @@ test('an interrupted Demo resumes midjump and takeover keeps the observed positi
   assert.deepEqual(point(resumed.actor),point(airborne.actor));
   const reference=createWorldDemo(local());
   reference.start(a.state);
-  for(let i=1;i<=10;i++)reference.view({...a.state,tick:a.state.tick+i*100});
-  reference.view({...a.state,tick:a.state.tick+1015});
+  for(let i=1;i<=12;i++)reference.view({...a.state,tick:a.state.tick+i*100});
+  reference.view({...a.state,tick:a.state.tick+1275});
   for(let i=1;i<=12;i++){
-    const expected=reference.view({...a.state,tick:a.state.tick+1015+i*100});
+    const expected=reference.view({...a.state,tick:a.state.tick+1275+i*100});
     assert.deepEqual(point(watch(b,100).actor),point(expected.actor));
   }
   assert.equal(browser.disk.get(oldBot),'preserved bot');
@@ -102,10 +102,10 @@ for(const mode of ['reserved','racing','spectator','retry'])test('Demo keeps the
       a.game.step(ticks);
       for(const code of codes)a.game.press(code,false);
     };
-    move(['left','backward'],196);
-    move(['backward'],440);
-    move(['right','backward'],102);
-    a.game.step(2862);
+    move(['left','backward'],283);
+    move(['backward'],538);
+    move(['right','backward'],122);
+    a.game.step(2657);
     assert.equal(j.ticket.phase,'racing');
     move(['forward'],46);
     assert.equal(a.game.captureRegisteredRace().elapsedTicks,46);
@@ -144,7 +144,11 @@ for(const mode of ['reserved','racing','spectator','retry'])test('Demo keeps the
   // and the elapsed race clock still belong to the departure frame.
   const normalized=r=>({...r,body:{dashDescending:false,...r.body}});
   const expected=normalized(departure);
-  expected.body.logicTick=b.game.getState().tick;
+  const shift=b.game.getState().tick-expected.body.logicTick;
+  expected.body.logicTick+=shift;
+  expected.body.motion.nextAdmission+=shift;
+  expected.body.motion.retainUntil+=shift;
+  for(const input of expected.body.motion.pending)input.at+=shift;
   assert.deepEqual(normalized(b.game.captureRegisteredRace()),expected);
   b.game.step(1);
   if(mode==='racing')assert.equal(b.game.captureRegisteredRace().elapsedTicks,47);

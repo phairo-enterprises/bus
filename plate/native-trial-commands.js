@@ -18,7 +18,7 @@ function programs(ctx,store){
     const suffix=revision?' · r'+revision.revision+' · '+revision.id.slice(-8):preset?' · built-in':' · '+definition.slice(0,8);
     choices.set(id,{name:name+suffix,value:!revision && preset?preset:structuredClone(value)});
   }
-  for(const name of ['runner','spring','teleport','gravy'])add(name);
+  for(const name of ['spring','teleport','gravy'])add(name);
   for(const row of ctx.movementLibrary?.list()??[]){
     try{add(row.format?row:row.source);}catch(error){unavailable.push(error.message);}
   }

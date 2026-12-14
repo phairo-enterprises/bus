@@ -110,11 +110,11 @@ test('missing dependencies, unsupported component, retention holes and explicit 
   assert.equal(gap.inspect(14).mode,'exact');
   assert.equal(gap.inspect(15).mode,'gap');assert.match(gap.inspect(15).dependency,/tick 15/);
   assert.match(gap.inspect(16).dependency,/retention gap/);
-  assert.ok(game.setMovement('runner'));game.step(3);
+  assert.ok(game.setMovement('spring'));game.step(3);
   assert.ok(game.setMovement('gravy'));game.step(5);
   const replay=createSavedSceneRecording(save());
   assert.equal(replay.inspect(25).mode,'exact');
-  assert.match(replay.inspect(26).dependency,/Unsupported movement component runner/);
+  assert.match(replay.inspect(26).dependency,/Unsupported movement component spring/);
   assert.match(replay.inspect(33).label,/ticks 29–33/);
 });
 

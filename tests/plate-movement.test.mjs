@@ -1,3 +1,4 @@
+import {recordedRunner} from '../plate/archived-runner.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {BASIS_SCALE, MOVEMENT_COMPONENTS, PLATE_HZ, PLATE_SCALE, compileMovement, resetPlateMotion,
@@ -322,7 +323,7 @@ test('camera-relative diagonals keep their subpixel remainder and replay produce
 
 test('backpedal and strafes keep the avatar facing the camera heading', () => {
   const basis={rightX:0,rightZ:BASIS_SCALE};
-  const runner=compileMovement(MOVEMENT_COMPONENTS.runner);
+  const runner=recordedRunner;
   for (const [action,dx,dz] of [['forward',1,0],['backward',-1,0],['left',0,-1],['right',0,1]]) {
     for (const component of [plan,runner]) {
       const body=fresh(court);
@@ -593,7 +594,7 @@ test('courtyard contact supplies traction while a removed fluid leaves the airbo
 });
 
 test('the same stride request gives distinct integer reactions in vacuum, a thin fluid and full traction',()=>{
-  const bodyPlan=compileMovement(MOVEMENT_COMPONENTS.runner);
+  const bodyPlan=recordedRunner;
   for(const traction of [0,BASIS_SCALE/4,BASIS_SCALE]) {
     const map={platforms:[],space:{...court.space,plates:[],gravityFluid:{bottom:300,traction}}};
     const actor=spawnPlateBody(100,100,map);
@@ -651,7 +652,7 @@ test('the original Safeside input tape collects the same nine Globs at its origi
 });
 
 test('legacy stride, portable gear files and teleport-only movement retain their entry points', () => {
-  const legacy = compileMovement(MOVEMENT_COMPONENTS.runner);
+  const legacy = recordedRunner;
   const a = fresh();
   run(a,{right:true,jump:true},1,floor,false,legacy);
   assert.equal(a.vx/scale,44/16);

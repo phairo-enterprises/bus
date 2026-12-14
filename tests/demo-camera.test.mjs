@@ -50,7 +50,7 @@ test('the real starting T, drop and marked slope use four stationary eyes with t
   const landscape=scene(1280/720),portrait=scene(390/844),director=createDemoCamera();
   const traffic=createDemoTraffic(map,93);
   const cuts=[];
-  for(let tick=0;tick<=1060;tick++){
+  for(let tick=0;tick<=2840;tick++){
     const a=traffic.status(),actor={...a.pose,id:a.id};
     const info=director.frame(actor,tick),{shot}=info;
     if(cuts.at(-1)?.id!==shot.id)cuts.push({tick,id:shot.id,eye:shot.eye});
@@ -87,7 +87,7 @@ test('automatic acquisition at every station and directed path has an unobstruct
     assert.equal(a.z,graph.get(edge.to).z);
     routes++;
   }
-  assert.deepEqual([routes,steps],[123,5428]);
+  assert.deepEqual([routes,steps],[123,14265]);
 });
 
 test('each fixed stand frames actual unobstructed grid marks and racers in single and split views',()=>{
@@ -166,13 +166,13 @@ test('one touch basis round trips a real marked target through the nested Demo k
     assert.ok(item,id);
     item.run();
   };
-  for(let tick=0;tick<392;tick+=4){
+  for(let tick=0;tick<960;tick+=4){
     lens.frame(traffic.frame(state).actor,tick);
     traffic.tick(4);
   }
   run('pause');
   const actor=traffic.frame(state).actor;
-  view.draw(actor,lens.frame(actor,392));
+  view.draw(actor,lens.frame(actor,960));
   const cam=view.camera,els=cam.projectionMatrix.elements;
   const axis=i=>Object.fromEntries(['x','y','z'].map((key,j)=>[key,cam.matrixWorld.elements[4*i+j]*(i===2?-1:1)]));
   const basis={eye:cam.position,right:axis(0),up:axis(1),forward:axis(2),projection:{x:els[0],y:els[5],offsetX:els[8],offsetY:els[9]}};
@@ -196,7 +196,7 @@ test('one touch basis round trips a real marked target through the nested Demo k
   controller.face().back();run('lens-sky');
   assert.equal(lens.selection(),'sky');
   traffic.tick(100);
-  assert.equal(traffic.clock,392);
+  assert.equal(traffic.clock,960);
   run('pause');traffic.tick(10);
   assert.equal(traffic.status().mode,'strawman');
   assert.equal(traffic.status().control,true);

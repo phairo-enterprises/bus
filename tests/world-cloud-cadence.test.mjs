@@ -19,7 +19,7 @@ test('crowded region ends six metres from the gate and its shared cadence contin
   const rat=WORLD_PLACES.find(p=>p.id==='rat');
   world.action('load:crowded');
   world.go(rat);
-  game.setMovement('runner');
+  game.setMovement('spring');
   assert.ok(world.actions.some(([,command])=>command==='limitBreak'));
   game.press('right');
   const x=()=>game.getState().actor.x;

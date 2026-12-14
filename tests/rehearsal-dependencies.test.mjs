@@ -12,7 +12,7 @@ import {createRehearsals} from '../plate/rehearsal-store.js';
 
 const pose=(x,y,z)=>({x,y,z,facing:1,lookX:1024,lookZ:0});
 function draft(map,actor=pose(390,430,116),target=462){
-  const row=rehearsalDraft({map,actor,abilities:{}},'runner');
+  const row=rehearsalDraft({map,actor,abilities:{}},'spring');
   row.name='Local route';row.route=[rehearsalPoint(map,target,actor.z)];
   return row;
 }

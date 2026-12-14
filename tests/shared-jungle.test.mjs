@@ -1,4 +1,4 @@
-import {startRunner} from './recorded-runner.mjs';
+import {startRace} from './start-race.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createRequire} from 'node:module';
@@ -111,23 +111,23 @@ test('ordinary jumps clear all three race gates on the direct coin line',()=>{
 test('talk, jump the tree branches, and return to unlock Monkey Ball without clearing a gate',()=>{
   let unlocks=0;
   const game=createPlateGame(null,{maps:PLATE_MAPS,onMonkeyUnlock:()=>unlocks++});
-  startRunner(game,race.id);
-  walk(game,'right',s=>s.actor.x>=1930);
-  walk(game,'forward',s=>s.actor.z<=-58);
+  startRace(game,race.id);
+  function drive(key,ticks){game.press(key);game.step(ticks);game.press(key,false);}
+  drive('right',195);game.step(30);
+  drive('forward',162);game.step(30);
   assert.equal(game.interact(),true);
   assert.equal(game.getState().monkey.phase,'climb');
-  walk(game,'forward',s=>s.actor.z<=-146);
-  const bounce=()=>{game.press('jump');game.step();game.press('jump',false);};
-  bounce();game.step(140);
+  drive('forward',207);game.step(30);
+  drive('jump',1);game.step(90);
   assert.equal(game.getState().actor.y,414);
-  bounce();walk(game,'forward',s=>s.actor.z<=-209);game.step(140);
-  if(game.getState().actor.y!==294){
-    bounce();walk(game,'forward',s=>s.actor.z<=-245);game.step(140);
-    bounce();walk(game,'backward',s=>s.actor.z>=-210);game.step(140);
+  for(const [dir,steps,flight,y] of [['forward',60,92,374],['forward',11,126,334],['backward',40,97,294]]){
+    drive(dir,steps);
+    game.press(dir);drive('jump',1);game.step(flight);game.press(dir,false);game.step(27);
+    assert.equal(game.getState().actor.y,y);
   }
   assert.equal(game.getState().actor.y,race.jungleTree.crown);
   assert.equal(game.getState().monkey.phase,'return');
-  walk(game,'backward',s=>s.actor.z>=-58);game.step(160);
+  drive('backward',266);game.step(46);
   assert.equal(game.interact(),true);
   assert.equal(unlocks,1);
   assert.equal(game.getState().race.gateIndex,0);
@@ -136,7 +136,7 @@ test('talk, jump the tree branches, and return to unlock Monkey Ball without cle
   assert.equal(game.getState().monkey.equipped,true);
   assert.equal(game.getState().race.ranked,false);
   // Approach the trunk under the branches, climb slowly, and release in mid-climb.
-  walk(game,'forward',s=>s.actor.z<=-202);game.step(5);
+  drive('forward',261);game.step(45);
   const baseY=game.getState().actor.y;
   game.press('jump');game.step(40);
   assert.equal(game.getState().actor.y,baseY-20);

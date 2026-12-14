@@ -79,9 +79,9 @@ test('unchanged Gravy retains the original World gearbox across save and exchang
   await f.open();press('save');enter('Courtyard');
   assert.equal(f.rows[0].preset,'gravy');
   press('export');const text=await f.blob.text();
-  f.data.clear();game.setMovement('runner');await f.open();
+  f.data.clear();game.setMovement('spring');await f.open();
   press('import');f.input.files=[{size:text.length,text:async()=>text}];await f.input.onchange();
-  assert.equal(game.getMovementSource(),'runner');
+  assert.equal(game.getMovementSource(),'spring');
   press('apply');assert.equal(game.getMovementSource(),'gravy');
   press('property');press('blink');press('propose');enter('75');
   press('save');enter('Short');press('fork');
@@ -104,9 +104,9 @@ test('original movement file loader rejects conflicts and expired picks before e
   current=true;
   assert.equal((await load(lift)).saved,true);
   assert.deepEqual(game.getMovementSource(),lift);
-  game.setMovement('runner');
+  game.setMovement('spring');
   await assert.rejects(load({...lift,name:'Other'}),{code:'conflict'});
-  assert.equal(game.getMovementSource(),'runner');
+  assert.equal(game.getMovementSource(),'spring');
   assert.deepEqual(lib.variants()[0].source,lift);
   await load({...MOVEMENT_COMPONENTS.janky,color:'#010203'});
   assert.equal(game.getMovementSource().color,'#010203');
@@ -149,9 +149,9 @@ test('Saved work previews, saves without applying, reloads, equips and exchanges
   await f.open();press('components');press('variant-'+first.id);
   press('apply');assert.deepEqual(game.getMovementSource(),first.source);
   press('export');const text=await f.blob.text();
-  f.data.clear();game.setMovement('runner');await f.open();
+  f.data.clear();game.setMovement('spring');await f.open();
   press('import');f.input.files=[{size:text.length,text:async()=>text}];await f.input.onchange();
-  assert.equal(game.getMovementSource(),'runner');
+  assert.equal(game.getMovementSource(),'spring');
   assert.deepEqual(f.rows,[first]);
   press('apply');assert.deepEqual(game.getMovementSource(),first.source);
   press('property');press('blink');press('propose');enter('70');

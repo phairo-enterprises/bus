@@ -6,11 +6,10 @@ import {captureNativeWindow,nativeLayouts,readNativeGeometry,requireNativeWindow
 const plan=compileMovement(MOVEMENT_COMPONENTS.gravy);
 const abilities={groundJump:true,airJump:true,groundDash:true,airDash:true};
 const planText=JSON.stringify(plan),abilityText=JSON.stringify(abilities);
-const runner=compileMovement(MOVEMENT_COMPONENTS.runner);
+import {recordedRunner as runner,runnerScene} from './archived-runner.js';
 const runnerText=JSON.stringify(runner),runnerDefinition=replayDigest(runnerText);
-// A World recording can cross the Rat Race phase boundary in either direction.
-// Gravy is the original implicit component. Runner uses the boolean ability
-// argument passed by the live controller, including a locked Dash.
+// An old World recording can cross the race phase in either direction.
+// Its boolean Dash ability and definition must match before decoding.
 export function runnerReplayComponent(dash){
   if(typeof dash==='boolean')return {id:runner.id,revision:GRAVY_PHYSICS_REVISION,definition:runnerDefinition,abilities:dash};
 }
@@ -243,7 +242,7 @@ export function nativeExactReplay(saved,details,inputFromRow) {
     for(let at=start;at<=tick;at++){
       const step=steps.get(at), prior=verified.get(at-1);
       try{
-        if(foreign && at<=foreign.through)throw Error(foreign.reason);
+        if(foreign && !foreign.readable && at<=foreign.through)throw Error(foreign.reason);
         if(step.boundary)throw Error(step.boundary);
         if(!step.seed && prior?.dependency){verified.set(at,prior);continue;}
         if(!step.seed && !prior)throw Error('Missing seed or retention gap after tick '+(at-1)+'.');
@@ -317,7 +316,11 @@ export function nativeExactReplay(saved,details,inputFromRow) {
         const step=steps.get(tick);
         if(step?.boundary!==problem || step.collision || step.proof || step.seed)through=tick;
       }
-      foreign={identity:structuredClone(exact?.identity),reason:problem,through};
+      // The preceding R11 sampler stored every collision window and input.
+      // Accept only its exact scene and the same physics, scale and timebase.
+      // Keep the file's original identity. No new live proofs under that key.
+      const readable=same(exact?.identity,{...identity,environment:{...identity.environment,revision:runnerScene}});
+      foreign={identity:structuredClone(exact?.identity),reason:problem,through,readable};
     }
   }
   function snapshot(){
