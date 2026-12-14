@@ -66,42 +66,63 @@ export function createTouchDemo({root,canvas,renderer,local,deck,leave,canPlay,p
   function caption(){
     if(!traffic)return;
     const a=traffic.status(),paused=traffic.paused;
-    const place=a.goal,travel=a.activity==='Ready'||a.blocked?'':' → '+place;
+    // While paused, show the accepted order even during the short return
+    // to the last junction. Keep the actual movement key and live leg intact.
+    const order=paused&&!!traffic.pin()&&['Go here','Stand watch'].includes(a.taskName);
+    const place=order?a.path[0]:a.goal,travel=!order&&a.activity==='Ready'||a.blocked?'':' → '+place;
     write(name,a.name);
     write(role,'Demo bot · '+(a.mode==='exact'?'Exact':'Strawman')+(a.control?' · Directing':''));
-    write(task,(paused?'Paused · ':'')+(direction[a.key]?direction[a.key]+' ':'')+a.activity+travel);
+    write(task,(paused?'Paused · ':'')+(!order&&direction[a.key]?direction[a.key]+' ':'')+(order?a.taskName:a.activity)+travel);
     write(route,a.blocked??commands.caption(a));
     const key=[a.id,a.activity,a.taskName,!!a.key,a.mark?.witness,a.mark?.proved,a.control,paused].join('/');
     if(key!==signature){signature=key;deck.refresh();}
   }
+  let savedTick=-1,savedPoint=-1;
+  function save(){
+    if(!traffic||!root.demoSlot)return;
+    // Limit attempts even when storage is full or has been revoked.
+    savedTick=traffic.clock;savedPoint=traffic.status().checkpoint.tick;
+    root.demoSlot.write({traffic:traffic.snapshot(),camera:camera.snapshot(),display:commands.snapshot()});
+  }
+  window.addEventListener('pagehide',save);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)save();});
   function change(){
     if(!traffic)return;
     if(held!==traffic.paused){held=traffic.paused;previous=null;}
     signature=null;wake=true;panesChanged=true;
-    layout();caption();
+    layout();caption();save();
   }
   function context(){
     return {id:'arcade',inputContext:'touch-demo',keys:[],demo:commands.face(),blocked:!canPlay()};
   }
-  function start(){
+  function start({fresh=false}={}){
     if(traffic)return true;
     const state=local();
-    const entropy=crypto.getRandomValues(new Uint32Array(1))[0];
-    traffic=createDemoTraffic(state.map,entropy);
+    let prior=!fresh&&root.demoSlot?.read();
+    if(prior){
+      try{
+        const checkpoint=prior.traffic;
+        traffic=createDemoTraffic(state.map,checkpoint.seed,{checkpoint});
+      }catch{prior=null;}
+    }
+    traffic??=createDemoTraffic(state.map,crypto.getRandomValues(new Uint32Array(1))[0]);
     camera=createDemoCamera();
     commands=createDemoCommands(traffic,camera,{change,exit,celebrate,
       hasActivePins:()=>minimapPins.forMap(state.mapId).some(pin=>pin.enabled!==false)});
-    previous=null;carry=0;gesture=null;held=false;wake=true;signature=null;panesChanged=true;
+    camera.restore(prior?.camera);
+    commands.restore(prior?.display);
+    previous=null;carry=0;gesture=null;held=traffic.paused;wake=true;signature=null;panesChanged=true;
     attr(root,'demo','true');
     root.append(hud,lens,mark,reward);
     mark.hidden=true;
     renderer.clearAvatarHud?.();
-    layout();
+    layout();save();
     return true;
   }
   function exit(){
     if(!traffic)return;
     clearTimeout(timeout);
+    root.demoSlot?.clear();
     traffic=camera=commands=gesture=previous=prepare=null;
     hud.remove();lens.remove();mark.remove();reward.replaceChildren();reward.remove();
     delete root.dataset.demo;delete root.dataset.demoView;
@@ -206,6 +227,7 @@ export function createTouchDemo({root,canvas,renderer,local,deck,leave,canPlay,p
       reducedMotion:reducedMotion.matches,wakeMap:panesChanged,drawMap:()=>mapWork=mapFrame(state,time)});
     wake=panesChanged=false;
     caption();marker();
+    if(!traffic.paused&&(tick-savedTick>=2*PLATE_HZ||traffic.status().checkpoint.tick!==savedPoint))save();
     globalThis.maxDesktopBenchmarkFrame?.({time,cost:performance.now()-paintStart,mode:'demo',mapId:state.mapId,
       adapter:renderer.graphicsDevice?.()??'Canvas 2D',x:state.actor.x,y:state.actor.y,z:state.actor.z,
       mapWork,activity:traffic.status(),camera:cam,projection:renderer.opticalBasis()});

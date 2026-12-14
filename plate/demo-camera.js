@@ -95,5 +95,16 @@ export function createDemoCamera(){
     }
     return {view:'director',zoom:1,shot:previous,name:previous.name};
   }
-  return {selection,select,rotate,frame};
+  function restore(value){
+    if(!value||!select(value.lens))return;
+    if(Number.isFinite(value.offsetX+value.offsetY)){offsetX=value.offsetX;offsetY=value.offsetY;}
+    const t=value.turn;
+    if(turn&&t&&Number.isFinite(t.yaw+t.pitch+t.arm)&&t.arm>0)turn=t;
+    if(lens==='auto'&&stands[value.index]&&Array.isArray(value.aim)&&value.aim.length===3&&
+        value.aim.every(Number.isFinite)&&Number.isSafeInteger(value.last)&&Number.isSafeInteger(value.changed)){
+      ({subject,last,index,aim,changed}=value);
+    }
+  }
+  return {selection,select,rotate,frame,restore,
+    snapshot:()=>({lens,turn,offsetX,offsetY,subject,last,index,aim,changed})};
 }

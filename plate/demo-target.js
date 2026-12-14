@@ -93,7 +93,8 @@ export function planDetour(map,graph,hit){
         const nearest=map.sharedJungle.lineup.seats.filter(s=>s.support===p.support)
           .sort((a,b)=>distance(a,point)-distance(b,point))[0];
         const label=nearest?'Near '+nearest.number:p.label;
-        return {node:p.id,label,point:{...point,support:p.support},out,back};
+        const {x,y,z,support}=hit;
+        return {node:p.id,label,point:{...point,support:p.support},out,back,hit:{x,y,z,support}};
       }
     }
   }

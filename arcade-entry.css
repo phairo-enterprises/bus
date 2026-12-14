@@ -30,6 +30,21 @@ html, body { width: 100%; height: 100%; }
 .single-shell #immersion-prompt:is(:focus-visible,:hover) {
     background: #0a303c;
 }
+.single-shell #new-demo {
+    position:absolute;
+    top:calc(73% + clamp(38px, 7vh, 68px));
+    left:50%;
+    transform:translateX(-50%);
+    min-width:9em;
+    min-height:44px;
+    font:700 16px monospace;
+    color:#bcfaf6;
+    background:#050c1ef2;
+    border:1px solid #328b92;
+    touch-action:manipulation;
+    pointer-events:auto;
+}
+.single-shell:is(.playing,.loading-game,.qwerty-visible,.paused) #new-demo { display:none; }
 .single-shell #entry-status {
     position: absolute;
     top: max(8px, env(safe-area-inset-top));

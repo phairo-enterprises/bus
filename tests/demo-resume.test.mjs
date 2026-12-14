@@ -1,0 +1,85 @@
+import test,{after} from 'node:test';
+import assert from 'node:assert/strict';
+import {createPlateGame} from '../plate/plate-runtime.js';
+import {sharedJungleWorld} from '../plate/shared-jungle-world.js';
+import {createDemoTraffic} from '../plate/demo-traffic.js';
+import {demoSave} from '../plate/demo-save.js';
+
+const game=createPlateGame(null,{sharedJungleGround:sharedJungleWorld});
+game.start({mode:'play'});game.setRatRaceActive(true);
+const {map}=game.getState();
+after(()=>game.destroy());
+const advance=(a,n)=>{while(n>0){a.tick(Math.min(n,120));n-=120;}};
+const copy=o=>JSON.parse(JSON.stringify(o));
+function reopen(a){
+  const checkpoint=copy(a.snapshot());
+  const b=createDemoTraffic(map,checkpoint.seed,{checkpoint});
+  assert.deepEqual(copy(b.status()),copy(a.status()));
+  assert.deepEqual(copy(b.snapshot()),checkpoint);
+  return b;
+}
+
+test('Paused detour, queue, prior routine, pending native span and pins survive an in-flight restore',()=>{
+  const a=createDemoTraffic(map,91),id=a.status().id;
+  a.tick(15);a.direct();a.fidelity('strawman');
+  const p=a.graph.get('wingT'),q=a.graph.get('railT');
+  const one=a.order({...p,z:p.z+5.5},'watch'),two=a.order({...q,x:q.x+5.5},'then');
+  assert.ok(one&&two);a.tick(46);a.pause(true);
+  const b=reopen(a);
+  assert.ok(b.paused);assert.deepEqual(b.pins(),a.pins());assert.equal(b.status().queued.length,1);
+  b.tick(90);assert.equal(b.clock,a.clock);
+  for(const c of [a,b]){c.pause(false);c.fidelity('exact');c.tick();c.direct();advance(c,490);}
+  assert.deepEqual(copy(b.snapshot()),copy(a.snapshot()));
+  assert.deepEqual(b.inspect(id).events.filter(e=>e.type==='arrived').map(e=>e.id),[one,two]);
+  assert.equal(b.metrics().blocked,0);
+});
+
+test('Repeated client closures keep the current goal separate from its replacement and return',()=>{
+  const a=createDemoTraffic(map,59);
+  a.tick(50);const goal={...a.graph.get('wingT')};goal.z+=11;
+  assert.ok(a.order(goal,'watch'));
+  advance(a,82);
+  const last=a.order(a.graph.get('tipT'),'go');assert.ok(last);
+  let b=reopen(a);
+  for(const span of [21,107,5,25,1,7,41,167,290]){
+    advance(a,span);advance(b,span);assert.deepEqual(copy(b.snapshot()),copy(a.snapshot()));b=reopen(b);
+  }
+  assert.notEqual(b.status().task,last);assert.equal(b.metrics().blocked,0);
+});
+
+test('Selection, partial local witness and one counted proof survive restart without duplicating credit',()=>{
+  let a=createDemoTraffic(map,2376);a.follow('demo-mica');
+  for(const [mode,n] of [['strawman',37],['exact',93],['strawman',141],['auto',129]]){
+    a.fidelity(mode);advance(a,n);a=reopen(a);
+  }
+  const id=a.status().mark.witness;
+  assert.equal(a.audit(id).ok,true);
+  const b=reopen(a);
+  assert.equal(b.audit(id).ok,false);
+  assert.equal(b.metrics().witnessed,1);
+  const c=copy(b.snapshot());c.ledger.entries[0].record.end++;
+  assert.throws(()=>createDemoTraffic(map,c.seed,{checkpoint:c}));
+});
+
+test('Local slot rejects corrupt or incompatible sessions, refuses stale owners and leaves World data alone',()=>{
+  const keys=new Map([['world','prior']]);
+  const storage={getItem:k=>keys.get(k)??null,setItem:(k,v)=>keys.set(k,v),removeItem:k=>keys.delete(k)};
+  const a=createDemoTraffic(map,55);a.tick(1);
+  const one=demoSave('entry',storage);
+  assert.equal(one.write({traffic:a.snapshot()}),true);
+  const pair=demoSave('entry',storage);
+  assert.ok(pair.read());assert.equal(demoSave('new',storage).read(),undefined);
+  const old=pair.read().traffic;old.networkKey='old';
+  assert.throws(()=>createDemoTraffic(map,old.seed,{checkpoint:old}));
+  assert.ok(pair.write({traffic:old}));
+  assert.equal(one.clear(),false);assert.equal(one.write({traffic:a.snapshot()}),false);
+  const key=[...keys.keys()][1],raw=keys.get(key);
+  assert.ok(raw.length<64000);assert.ok(!raw.includes('steps'));
+  for(const bad of [raw.replace('demo-cedar','demo-not-a-bot'),'x'.repeat(200000),'{']){
+    keys.set(key,bad);assert.equal(demoSave('entry',storage).read(),undefined);
+  }
+  assert.equal(demoSave('entry',storage).clear(),true);
+  assert.deepEqual([...keys],[['world','prior']]);
+  const denied=demoSave('entry',{getItem(){throw Error('Storage denied');}});
+  assert.equal(denied.write({traffic:a.snapshot()}),false);
+});

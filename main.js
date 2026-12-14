@@ -37,6 +37,20 @@ function setShellLaunched(launched) {
     let pendingWorldEntry = localCarStart || route.has('store') || route.get('play') === 'online' || route.get('preview') === 'local' ||
         ['hollow-soul','revive','game-museum','comma','car','zero-bonus','runner-profile'].includes(route.get('open'));
 
+    // A normal title click continues a saved tour. Only an explicit New
+    // Demo may replace the existing slot. Direct World links bypass the slot.
+    const newDemo = document.getElementById('new-demo');
+    let fresh = false;
+    const build = document.body.dataset?.titleBuild;
+    const demoSlot = player && build ? import('/plate/demo-save.js').then(({demoSave}) => {
+        const slot = demoSave(build);
+        if (slot.read() && !document.body.classList.contains('launched') && newDemo) {
+            immersionPrompt.textContent = 'Resume';
+            newDemo.hidden = false;
+        }
+        return slot;
+    }).catch(() => null) : null;
+
     async function mountGame() {
         await globalThis.mapStreamReady;
         // An earlier cached title can load this entry without either release
@@ -63,6 +77,9 @@ function setShellLaunched(launched) {
         // A first visit through View Car opens the resident World directly.
         // A later visit must preserve the running Demo and its selected bot.
         if (pendingCarEntry) game.dataset.initialCar = 'true';
+        game.directWorld = pendingTextEntry || pendingWorldEntry;
+        game.demoSlot = await demoSlot;
+        game.freshDemo = fresh;
         // The shell's Menu command lives on the shared keyboard.
         const cornerMenu=game.querySelector?.('#menu');
         if(cornerMenu && window.MAXCommandBoard){cornerMenu.hidden=true;cornerMenu.disabled=true;}
@@ -161,6 +178,12 @@ function setShellLaunched(launched) {
             if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); immersionPrompt.click(); }
         });
         immersionPrompt.addEventListener('click', enter);
+        newDemo?.addEventListener('click', () => {
+            if (!newDemo.hidden && !document.body.classList.contains('loading-game')) {
+                fresh = true;
+                enter();
+            }
+        });
         // Title Space and Enter belong to Start before the cave can consume
         // either key. Leave focused links, forms and the open keyboard alone.
         window.addEventListener('keydown', event => {
