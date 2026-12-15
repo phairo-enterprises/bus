@@ -873,7 +873,9 @@ function openDrivingTrails(){
 // A confirmed connection offers travel. Only an explicit press requests it.
 let carPage=null,shortcut=null,carFeed=null,pairedCar=null,requestedCar=false;
 let laVisit=null,laRequest=null,laMap=null,laPath=null;
-function closeLA(){
+let laReturn;
+function closeLA(avatar=false){
+  laReturn=avatar?laMap?.recordings():undefined;
   laMap?.close();laMap=null;
   laVisit=laRequest=null;
   delete root.dataset.cabinetMap;
@@ -908,7 +910,8 @@ async function openLATrail(group,current){
     laVisit=enterLACabinet(game,{recorded:true,connectScreen:bindLAScreen});
     if(!laVisit)throw Error('LA cabinet unavailable.');
     root.dataset.cabinetMap=laVisit.id;
-    laMap=mountLAStart(root,null,updateDrivingControls,{notify:toast,ghost});
+    laMap=mountLAStart(root,null,updateDrivingControls,{notify:toast,ghost,resume:laReturn});
+    laReturn=undefined;
     shortcut?.taken();
     updateDrivingControls();canvas.focus({preventScroll:true});
   }catch(error){
@@ -930,12 +933,17 @@ async function openLA(){
     if(touchDemo?.active)touchDemo.exit();
     if(s.mode==='demo')takeControl();
     releaseInputs();game.clearInput();
-    laVisit=enterLACabinet(game,{connectScreen:bindLAScreen});
+    const replay=laVisit && laMap?.recorded;
+    if(replay){
+      if(!laVisit.locateCar())return;
+    }else laVisit=enterLACabinet(game,{connectScreen:bindLAScreen});
     if(laVisit){
       root.dataset.cabinetMap=laVisit.id;
       laPath??=createLAPath();
       laPath.observe(carFeed.current);
-      laMap=mountLAStart(root,laPath,updateDrivingControls,{notify:toast});
+      if(replay)laMap.addCar(laPath);
+      else laMap=mountLAStart(root,laPath,updateDrivingControls,{notify:toast,resume:laReturn});
+      laReturn=undefined;
       selectCarCamera('follow');
       canvas.focus({preventScroll:true});
     }else selectCarCamera('director');
@@ -956,7 +964,7 @@ function authorizeCar(){
 }
 function selectCarCamera(mode){
   requestedCar=false;
-  if(!mode)closeLA();
+  if(!mode)closeLA(true);
   if(game.driving.selectCamera(mode) && mode)shortcut?.taken();
   touchDemo?.repaint();
   updateDrivingControls();
@@ -1050,8 +1058,10 @@ function showCarPage(ctx,{visible,permission,visit,enterPlay,showRide,canView,la
   const add=(id,label,run)=>items.push({id,label,run});
   const act=run=>()=>{closeDialog();return run();};
   if(visible && (d.camera || laVisit))add('avatar',label,act(()=>selectCarCamera(null)));
-  else if(visible && permission)add('allow','Allow Comma Wi-Fi',authorizeCar);
-  else if(visible && (canView || pairedCar))add('view','View Car',act(viewCar));
+  if(visible && !d.camera){
+    if(!laVisit && permission)add('allow','Allow Comma Wi-Fi',authorizeCar);
+    else if(canView || (!laVisit && pairedCar))add('view','View Car',act(viewCar));
+  }
   if(visible && d.camera)add('lens',d.camera==='director'?'Follow car':'Cinematic car',
     act(()=>selectCarCamera(d.camera==='director'?'follow':'director')));
   if(visit)add('teleport','Teleport near car',act(()=>visitCar('teleport')));

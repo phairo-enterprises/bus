@@ -26,6 +26,18 @@ test('Car mode uses the command keyboard for viewing, supported seats, local fal
   flags.nearby=flags.visit=false;state.mounted=true;paint();
   assert.ok(!page.items.some(item=>['teleport','ride','nearby'].includes(item.id)));
   run('dismount');assert.equal(calls.at(-1),'dismount');
+  // A recording can be open before a verified local car becomes available.
+  env.laVisit={};env.laMap={recorded:true};state.mounted=false;state.camera=null;
+  const priorCalls=calls.length;
+  flags.canView=false;paint();
+  assert.ok(page.items.some(i=>i.id==='avatar'));
+  assert.ok(!page.items.some(i=>i.id==='view'));
+  flags.canView=true;paint();
+  assert.equal(page.items.filter(i=>i.id==='view').length,1);
+  assert.ok(page.items.some(i=>i.id==='avatar'));
+  assert.equal(calls.length,priorCalls);
+  run('view');assert.equal(calls.at(-1),'view');
+  state.camera='follow';paint();assert.ok(!page.items.some(i=>i.id==='view'));
   assert.doesNotMatch(ui,/driving-controls|driving-avatar-switch|la-start-map|car-options|driving-vehicle-readout/);
 });
 

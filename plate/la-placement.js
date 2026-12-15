@@ -7,7 +7,7 @@ const mint='#89ffe2',gold='#fecc76',blue='#65d9e6';
 
 // Attach the city and its independent route clocks to the cabinet's own face.
 // The backing canvas is never attached to the page or used for input.
-export function mountLAStart(host,path,changed,{notify,ghost}={}){
+export function mountLAStart(host,path,changed,{notify,ghost,resume=[]}={}){
   const doc=host.ownerDocument,win=doc.defaultView;
   const base=doc.createElement('canvas'),track=base.getContext('2d',{alpha:false});
   const screens=new Set(),layers=path?[{path}]:[];
@@ -21,7 +21,7 @@ export function mountLAStart(host,path,changed,{notify,ghost}={}){
   function choose(layer){
     active=layer;mode='start';dirty=true;refresh();changed();
   }
-  function add(next){
+  function recording(next){
     let layer=layers.find(item=>item.ghost?.id===next.id);
     if(layer){
       next.path.copyPlacement(layer.path);
@@ -32,8 +32,9 @@ export function mountLAStart(host,path,changed,{notify,ghost}={}){
     }else{
       layer={ghost:next,path:next.path};layers.push(layer);
     }
-    choose(layer);
+    return layer;
   }
+  function add(next){choose(recording(next));}
   function marker(ctx,x,y,color,r,filled=true){
     ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);
     if(filled){ctx.fillStyle=color;ctx.fill();}
@@ -144,8 +145,12 @@ export function mountLAStart(host,path,changed,{notify,ghost}={}){
     refresh();
   }
   doc.addEventListener('visibilitychange',refresh);
-  if(ghost){active={ghost,path:ghost.path};layers.push(active);}
+  // A lens change releases every drawing surface. Only the detached playback
+  // objects return, already suspended at the last displayed source times.
+  for(const prior of resume)recording(prior);
+  if(ghost)active=recording(ghost);
   return {refresh,add,caption,place,connectScreen,
+    recordings:()=>layers.filter(layer=>layer.ghost).map(layer=>layer.ghost),
     get mode(){return mode;},
     get canFinish(){return canFinish();},
     setMode(value){
@@ -163,11 +168,22 @@ export function mountLAStart(host,path,changed,{notify,ghost}={}){
     toggle(){if(!closed && active?.ghost){active.ghost.toggle();refresh();}},
     get recorded(){return layers.some(layer=>layer.ghost);},
     get selectedReplay(){return Boolean(active?.ghost);},
+    addCar(route){
+      if(closed || !route)return;
+      let car=layers.find(layer=>!layer.ghost);
+      if(!car){car={path:route};layers.push(car);}
+      choose(car);
+    },
     removeCar(){
       const at=layers.findIndex(layer=>!layer.ghost);
       if(at<0 || layers.length<2)return;
       const [car]=layers.splice(at,1);
-      choose(active===car?layers[0]:active);
+      if(active===car)choose(layers[0]);
+      else{
+        // Losing a parked placeholder must leave the selected replay and
+        // the pending endpoint edit intact.
+        dirty=true;refresh();changed();
+      }
     },
     close(){
       closed=true;suspend();
