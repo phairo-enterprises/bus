@@ -13,7 +13,7 @@ const ui=readFileSync(new URL('../plate/plate-ui.js',import.meta.url),'utf8');
 const section=(start,end)=>ui.slice(ui.indexOf(start),ui.indexOf(end,ui.indexOf(start)));
 
 // A single reusable framebuffer changes immediately after each callback.
-function fixture(){
+function fixture(behindDock=false){
   let page,editing,outer=true,draws=0,download,blocked=false,fail=false;
   const doc={body:{dataset:{titleBuild:'title-fixture'}},createElement(tag){
     const node={style:{},ownerDocument:doc,setAttribute(){},append(){},click(){if(tag==='a')download=this.href;}};
@@ -75,13 +75,20 @@ function fixture(){
       root:{dataset:{titleBuild:'plate-fixture'}},devicePixelRatio:1,graphicsEdition:()=> '5.0',centerRasterMode:()=> 'standard',
       worldRasterMode:()=> 'display',lightingMode:idle,cabinetDetail:idle,performance,screenFeeds:{},forecast:null,
       newsroom:{},reducedMotion:{matches:false},program:false,interval:0,transfer:null,openingCamera:false,scoped:false,
-      loadoutRepaint:false,showMap:true,paintedPinRevision:1,minimapPins:{revision:1},drawMap:assert.fail,viewMode:'projection'
+      loadoutRepaint:false,showMap:true,paintedPinRevision:1,minimapPins:{revision:1},drawMap:assert.fail,behindDock,viewMode:behindDock?'second':'projection'
     });
   return {shell,renderer,view,state,browser,press:id=>page.items.find(item=>item.id===id).run(),
     get page(){return page;},get editing(){return editing;},get download(){return download;},
     get draws(){return draws;},get releases(){return releases;},get outer(){return outer;},
     block(){blocked=true;},fail(){fail=true;}};
 }
+
+test('a docked blind-spot view keeps map and projection out of the paired frame buffers',()=>{
+  const f=fixture(true),before=structuredClone(f.state);
+  f.shell.open();f.press('retry');f.shell.paint();
+  assert.equal(f.draws,1);assert.equal(f.releases,1);assert.equal(f.outer,true);
+  assert.equal(f.page.id,'frame-comparison');assert.deepEqual(f.state,before);
+});
 
 test('Camera entry freezes one draw, restores settings and reopens the exact pair from a fresh store',async()=>{
   const f=fixture(),before=structuredClone(f.state);

@@ -39,7 +39,6 @@ export function createTouchDemo({root,canvas,renderer,local,deck,leave,canPlay,p
   reward.setAttribute('role','status');
   let traffic,camera,commands,previous,carry=0,gesture,prepare,signature,viewport;
   let wake=true,panesChanged=true,timeout,held=false;
-  let insetProjection;
   const ready=()=>!!traffic&&canPlay();
   function layout(){
     const split=commands.split;
@@ -134,7 +133,7 @@ export function createTouchDemo({root,canvas,renderer,local,deck,leave,canPlay,p
     if(keepVisit || keepCheckpoint?.())save();
     else root.demoSlot?.clear();
     keepVisit=false;
-    insetProjection?.remove();insetProjection=null;
+    ObservationMap.clearBackdrop(canvas);
     traffic=camera=commands=gesture=previous=prepare=null;
     hud.remove();lens.remove();mark.remove();reward.replaceChildren();reward.remove();
     window.MAXBumper?.tourMouse?.(false);
@@ -187,32 +186,16 @@ export function createTouchDemo({root,canvas,renderer,local,deck,leave,canPlay,p
   function mapFrame(state,time,inset){
     const snapshot=renderer.fields.mapFrame();
     const stand=Boolean(state.demoCamera?.shot?.stand);
-    if(insetProjection && !(inset && snapshot?.primary && snapshot.cameraBasis)){
-      insetProjection.remove();insetProjection=null;
-    }
+    if(!(inset && snapshot?.primary && snapshot.cameraBasis))ObservationMap.clearBackdrop(canvas);
     if(!snapshot?.primary||!snapshot.cameraBasis){
       ObservationMap.hide(observationMap);
       return {visionOpacity:1};
     }
     const {normal,hologram}=ObservationMap.layers[0];
     const solids=(bounds,filter,metrics)=>renderer.fields.mapSolids(state.selectedDeviceId,bounds,filter,metrics);
-    const space=state.map.space;
-    const projection={feeds:[],normal,time,projection:true,cinematic:true,
-      scene:state.map,stand,hidePortrait:true,terrain:space?.plates,
-      terrainPreview:space?.terrainPreview,readSolids:solids};
+    const projection=ObservationMap.blindSpots(state.map,solids,time,{stand,normal});
     if(!commands.split)return paintObservationPanes(snapshot,projection,false,hologram);
-    // The dock holds the independent map. Reuse the full-view sight mask
-    // under the smaller camera, registered to the same avatar and lens.
-    if(inset){
-      if(!insetProjection){
-        insetProjection=make('canvas','demo-projection');
-        insetProjection.setAttribute('aria-hidden','true');
-        canvas.before(insetProjection);
-      }
-      const {clientWidth:width,clientHeight:height}=surface();
-      insetProjection.style.opacity=String(hologram);
-      ObservationMap.draw(insetProjection,snapshot,{...projection,palette,viewport:{width,height}});
-    }
+    if(inset)ObservationMap.drawBackdrop(canvas,surface(),snapshot,projection,hologram,palette);
     prepare??=createPinMapFrame(globalThis.THREE);
     const angle=minimapPins.angle(state.mapId),basis=ObservationMap.cameraFor(snapshot,false,angle);
     const actorColor=state.actor.color,pins=minimapPins.forMap(state.mapId);

@@ -54,6 +54,10 @@ test('initial and restored minimaps measure the visible pane rectangles before p
   assert.ok(canvases.every(pane=>!pane.hidden));
 });
 
+const emptyFrame=()=>({primary:{x:0,y:0,z:0},cameraBasis:{
+  eye:{x:0,y:25,z:-100},right:{x:1,y:0,z:0},up:{x:0,y:1,z:0},forward:{x:0,y:0,z:1},
+  projection:{x:1,y:2,offsetX:0,offsetY:0}}});
+
 function displayFixture(){
   const idle=()=>{},off=()=>false,on=()=>true,identity=value=>value;
   const scene={mapId:'backup-strats',map:{},mode:'play',actor:{}};
@@ -70,7 +74,7 @@ function displayFixture(){
   // Exercise the real display loop, including the idle timer and input wakeup.
   const renderer={
     viewState:()=>lens,viewAngles:()=>[lens.view,lens.pitch,lens.zoom],setCinematic:idle,overviewProgress:()=>0,
-    mapAnchor:idle,fields:{displayState:()=>({outer:1}),inspect:()=>({configured:{outer:1}}),farResolution:()=>1,mapFrame:idle},
+    mapAnchor:idle,fields:{displayState:()=>({outer:1}),inspect:()=>({configured:{outer:1}}),farResolution:()=>1,mapFrame:idle,mapSolids:()=>[]},
     draw(_scene,{drawMap}){
       submissions.push(Boolean(drawMap));
       if(drawMap)mapCanvas.hidden=false;
@@ -78,7 +82,7 @@ function displayFixture(){
   };
   const runtime={
     traversalScene:createTraversalScene(()=>scene),effectiveRenderingLabel,
-    graphicsEdition:()=>'5.0',root:{dataset:{}},renderer,panel,performance,advanceCabinetTurn:idle,showTurnForecast:idle,isOpeningWalk:off,
+    graphicsEdition:()=>'5.0',root:{dataset:{},querySelector:()=>null},renderer,panel,performance,advanceCabinetTurn:idle,showTurnForecast:idle,isOpeningWalk:off,
     createTurnRendering:()=>({prepare:()=>({hold,paint:false}),painted:idle,reset:idle}),
     extraViewVisible:true,statusVisible:true,commandBoard:{loadoutVisible:id=>allowed[id]},
     turnPanelKey:'old',turnNotice:{hidden:false,replaceChildren:()=>cleared++},$:()=>toast,toastTimer:null,clearTimeout,
@@ -89,9 +93,11 @@ function displayFixture(){
     world:{tick:time=>ticks.push(time),view:identity,live:off,status:idle,waitRooms:{state:()=>({})}},
     game:{getState:()=>scene,notePaint:(_time,_cost,_gap,_budget,active)=>activePaints.push(active),driving:{view:identity}},playBudget:()=>({rendering:false}),gauge:{syncScope:idle},
     revive:{getState:()=>({})},hollowScene:{getState:()=>({})},lessonOpen:false,lastLessonRoom:null,
-    canvas:{clientWidth:960,clientHeight:540},devicePixelRatio:1,screenFeeds:{hasSources:off},
+    canvas:{clientWidth:960,clientHeight:540,before(el){this.underlay=el;},
+      ownerDocument:{createElement(){return {style:{},setAttribute(){},remove(){this.removed=true;},
+        getContext:()=>({clearRect(){}})};}}},devicePixelRatio:1,screenFeeds:{hasSources:off},
     heldSources:new Map(),flightStick:{x:0,y:0},
-    reducedMotion:{matches:false},ObservationMap:{mode:'second',visibility:0,layer:{normal:1,hologram:.74},hide:canvas=>{canvas.hidden=true;}},
+    arcadeColors:{},reducedMotion:{matches:false},ObservationMap:{clearBackdrop:globalThis.ObservationMap.clearBackdrop,mode:'second',visibility:0,layer:{normal:1,hologram:.74},hide:canvas=>{canvas.hidden=true;}},
     worldRasterMode:idle,centerRasterMode:idle,outlineMode:idle,cabinetDetail:idle,textViewActive:off,pendingFrameComparison:false,
     avatarHud:{update:idle},newsroom:{view:idle},reviveOptics:{draw:idle},tutorialRoomAt:idle,renderTutorialCaptions:idle,
     renderSpiralMarker:idle,updateHud:idle,isHollowSoul:off,reviveActive:off,localCourtyard:on,
@@ -226,7 +232,7 @@ test('holographic view coasts at courtyard cadence, survives first person and pa
   assert.equal(f.releases,1);
 });
 
-test('cinematic fills the scene outside the live vision, then clears before returning the mixed dock',()=>{
+test('the same blind-spot projection survives takeover and stays registered below the mixed dock',()=>{
   const {frame,runtime,renderer,lens,mapCanvas,panes}=displayFixture();
   const calls=[],scene=runtime.game.getState(),handoff=[];
   const createPane=()=>({style:{},clientWidth:390,clientHeight:844,setAttribute(){},getAttribute(){}});
@@ -248,7 +254,8 @@ test('cinematic fills the scene outside the live vision, then clears before retu
   renderer.fields.mapFrame=()=>snapshot;
   renderer.fields.mapSolids=()=>{surveys++;return [];};
   renderer.draw=(_,options)=>{
-    assert.equal(options.projection,live);
+    assert.equal(options.projection,true);
+    if(live)assert.ok(!runtime.canvas.underlay || runtime.canvas.underlay.removed);
     assert.equal(options.drawMap().visionOpacity,1);
   };
   runtime.dockViews={draw:list=>{feeds=list;}};
@@ -273,6 +280,16 @@ test('cinematic fills the scene outside the live vision, then clears before retu
   frame(1);
   assert.equal(runtime.root.dataset.viewLayout,'second');
   assert.deepEqual(settings,[1,'first','regular']);assert.equal(panes.length,3);
+  const behind=runtime.canvas.underlay;
+  assert.equal(behind.style.opacity,'0.74');
+  assert.equal(calls[1].projection,true);assert.equal(calls[1].cinematic,true);
+  assert.equal(calls[1].terrain,calls[0].terrain);
+  assert.equal(calls[1].selection,undefined);
+  assert.equal(calls[1].normal,1);
+  assert.equal(calls[1].hidePortrait,true);
+  assert.equal(calls[1].viewport.width,960);
+  assert.equal(calls[1].viewport.height,540);
+  assert.equal(surveys,2);
   assert.equal(calls.at(-1).compact,true);assert.equal(calls.at(-1).angle,.75);
   assert.equal(feeds[0].source,'first');assert.equal(feeds[1].source,'regular');
   runtime.ObservationMap.automatic=false;
@@ -281,6 +298,7 @@ test('cinematic fills the scene outside the live vision, then clears before retu
   assert.equal(panes.length,1);
   assert.equal(calls.at(-1).projection,true);
   assert.equal(calls.at(-1).angle,undefined);
+  assert.equal(behind.removed,true);
   lens.view='follow';live=false;frame(3);
   assert.equal(panes.length,3);assert.equal(calls.at(-1).compact,true);
 });
@@ -462,7 +480,7 @@ test('a fitted minimap restores the measured scene before the first mixed paint 
     Object.assign(dock,{hasAttribute:key=>key===custom,getBoundingClientRect:()=>({bottom:h-3,top:custom?h/2:h-3-.1*h})});
     Object.assign(lens,{sightline:'elevated',cameraHeight:0,zoom:1});
     renderer.setCinematic=active=>{lens.view=active?'director':'follow';};
-    renderer.fields.mapFrame=()=>({primary:{},cameraBasis:{}});
+    renderer.fields.mapFrame=emptyFrame;
     r.rearDeckHeight=()=>space;
     r.ObservationMap={...globalThis.ObservationMap,automatic:true,mode:'second',size:'small',panes:[1]};
     r.minimapPins={revision:0,angle:()=>0,forMap:()=>[]};
@@ -508,7 +526,7 @@ test('moving a compact dock without resizing restores the same scene on the firs
       return {top:center-height/2,bottom:center+height/2};
     }});
   Object.assign(lens,{sightline:'elevated',cameraHeight:0,zoom:1});
-  renderer.fields.mapFrame=()=>({primary:{},cameraBasis:{}});
+  renderer.fields.mapFrame=emptyFrame;
   r.rearDeckHeight=()=>w===411?209:156;
   r.ObservationMap={...globalThis.ObservationMap,mode:'second',size:'small',panes:[1]};
   r.minimapPins={revision:0,angle:()=>0,forMap:()=>[]};

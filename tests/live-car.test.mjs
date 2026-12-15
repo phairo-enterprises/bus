@@ -243,7 +243,7 @@ test('Exit Demo preserves a confirmed car visit across loss and resets protectio
   game.start({mode:'play'});
   const element=()=>Object.assign(new EventTarget(),{dataset:{},append(){},setAttribute(){},remove(){},replaceChildren(){}});
   doc.createElement=element;
-  for(const [key,value] of Object.entries({window:browser,document:doc,ObservationMap:{hide(){}}})){
+  for(const [key,value] of Object.entries({window:browser,document:doc,ObservationMap:{hide(){},clearBackdrop(){}}})){
     const prior=Object.getOwnPropertyDescriptor(globalThis,key);
     Object.defineProperty(globalThis,key,{configurable:true,value});
     t.after(()=>{if(prior)Object.defineProperty(globalThis,key,prior);else delete globalThis[key];});
