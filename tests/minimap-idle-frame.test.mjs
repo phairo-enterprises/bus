@@ -86,7 +86,7 @@ function displayFixture(){
     createTurnRendering:()=>({prepare:()=>({hold,paint:false}),painted:idle,reset:idle}),
     extraViewVisible:true,statusVisible:true,commandBoard:{loadoutVisible:id=>allowed[id]},
     turnPanelKey:'old',turnNotice:{hidden:false,replaceChildren:()=>cleared++},$:()=>toast,toastTimer:null,clearTimeout,
-    shortcut:null,laVisit:null,touchDemo:null,touchDeck:{pageId:'minimap-pin-position-1'},releaseInputs:()=>releases++,closeDialog:()=>closed++,
+    shortcut:null,carFeed:null,laVisit:null,touchDemo:null,touchDeck:{pageId:'minimap-pin-position-1'},releaseInputs:()=>releases++,closeDialog:()=>closed++,
     preparePinMap:()=>{},lastPinSample:{},observationMap:mapCanvas,minimapPins:{revision:0},courtyardCadence,hubId:scene.mapId,originalCourtyard:true,terrainPaint:idle,
     shellActive:on,savedSceneHolds:new Set(),document:{},currentDialog:'settings',controlsBlocked:off,commandsBlocked:false,pollPad:idle,
     isMapWalk:off,freeFlight:off,courtyardTour:null,program:false,raceSpectator:null,spiralPortals:{},transfer:null,
@@ -109,6 +109,31 @@ function displayFixture(){
   return {frame,sync,runtime,renderer,lens,mapCanvas,panel,panes,allowed,toast,submissions,ticks,activePaints,
     hold:()=>{hold=true;},get releases(){return releases;},get closed(){return closed;},get cleared(){return cleared;}};
 }
+
+test('the live deadline runs before the driving view, even on a pending timeout',()=>{
+  const {frame,runtime}=displayFixture(),order=[];
+  runtime.carFeed={expireIfDue(){order.push('deadline');}};
+  runtime.game.driving.view=state=>{order.push('view');return state;};
+  frame(0);
+  assert.deepEqual(order,['deadline','view']);
+  runtime.document.hidden=true;
+  frame(10);
+  assert.deepEqual(order,['deadline','view']);
+});
+
+test('a paused Demo checks the receiver before drawing the shortcut or a borrowed lens',()=>{
+  const {frame,runtime,ticks}=displayFixture(),order=[];
+  runtime.carFeed={expireIfDue(){order.push('deadline');}};
+  runtime.shortcut={draw(){order.push('shortcut');}};
+  runtime.touchDemo={active:true,paused:true,draw(){order.push('demo');}};
+  runtime.savedSceneHolds.add('replay');
+  frame(0);
+  assert.deepEqual(order,[]);
+  runtime.savedSceneHolds.clear();
+  frame(10);
+  assert.deepEqual(order,['deadline','shortcut','demo']);
+  assert.deepEqual(ticks,[]);
+});
 
 test('Demo owns only the displayed frames while the local World and live player stay parked',()=>{
   const {frame,runtime,submissions,ticks}=displayFixture();

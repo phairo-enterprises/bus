@@ -134,6 +134,34 @@ test('only accepted waiting replies renew a parked offer, even on a delayed even
   frame(packet(2));assert.equal(feed.current.sample.tMs,200);
 });
 
+test('the first due frame expires a parked body or measured preview without replacing the pending timer',()=>{
+  for(const waiting of [true,false]){
+    const {browser,doc,frame,send,pending}=setup();
+    const feed=watchLiveCar(browser,{details:true});
+    let transitions=0;
+    doc.addEventListener('max-car-state',()=>transitions++);
+    const clock=browser.Date.now;
+    if(waiting)send({state:'waiting'});
+    else frame({...packet(1),ageMs:200,preview:{path:[[0,0,0],[0,200,0]],lanes:[]}},300);
+    const [[id,alarm]]=pending;
+    assert.equal(alarm.deadline,clock()+(waiting?1500:1000));
+    assert.equal(transitions,1);
+    browser.Date.now=()=>alarm.deadline-1;
+    feed.expireIfDue();feed.expireIfDue();
+    assert.equal(feed.canView,true);assert.equal(transitions,1);
+    if(!waiting)assert.equal(feed.current.preview.path.length,2);
+    assert.deepEqual([...pending.keys()],[id]);
+    browser.Date.now=()=>alarm.deadline;
+    feed.expireIfDue();
+    assert.equal(feed.canView,false);assert.equal(feed.current,null);
+    assert.equal(feed.state,waiting?'disconnected':'stale');
+    assert.equal(pending.size,0);assert.equal(transitions,2);
+    alarm.cb();feed.expireIfDue();assert.equal(transitions,2);
+    browser.Date.now=clock;
+    assert.equal(feed.canView,false);
+  }
+});
+
 test('detailed legacy replies keep cabin annotations outside the game and page events',()=>{
   const {browser,frame}=setup(),feed=watchLiveCar(browser,{details:true});
   const payload=packet(1,{telemetry:{gear:'park',standstill:true,pitchMrad:0,speedMmps:0,cabin:{state:'observed',x:.2,y:0}}});

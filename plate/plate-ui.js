@@ -4502,6 +4502,8 @@ if(sandbox)demoSave.start(sandbox,priorPlayer=>{
 function frame(time) {
   displayFrame=null;
   if(savedSceneHolds.size || !shellActive() || document.hidden) return;
+  // Demo and ordinary play share the receiver deadline, even during a paused visit.
+  carFeed?.expireIfDue();
   if(touchDemo?.active){
     // Pausing the Demo stops the simulation clock, never the receiver clock.
     shortcut?.draw();

@@ -92,16 +92,16 @@ export function watchLiveCar(browser,initial={}){
     const remaining=confirmedUntil-now();
     return state==='parked' && remaining>0 && remaining<=lifetime;
   }
-  function check(){
+  function check(schedule=true){
     if(state==='parked'){
       if(!confirmed())lose('disconnected');
-      else timer=browser.setTimeout(check,confirmedUntil-now());
+      else if(schedule)timer=browser.setTimeout(check,confirmedUntil-now());
       return;
     }
     if(!input)return;
     const remaining=expiry-now();
     if(remaining<=0 || remaining>lifetime)stale('stale');
-    else timer=browser.setTimeout(check,remaining);
+    else if(schedule)timer=browser.setTimeout(check,remaining);
   }
   doc.addEventListener('wf-comma-stale',event=>{
     if(!enabled)return lose('idle');
@@ -167,6 +167,9 @@ export function watchLiveCar(browser,initial={}){
     }catch{stale('stale');}
   }
   const feed={
+    // A frame can run before the queued timeout. Reuse its deadline without
+    // moving the clock or scheduling a second notification.
+    expireIfDue(){check(false);},
     get state(){
       if(state==='parked' && !confirmed())return 'disconnected';
       return state==='live' && !this.current?'stale':state;
