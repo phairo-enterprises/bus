@@ -64,8 +64,6 @@ const inputNames = new Set(['left','right','forward','backward','jump','dive','t
 const cleanInput = () => ({left:false,right:false,forward:false,backward:false,jump:false,dive:false,teleport:false,dash:false,clutch:false,crawl:false});
 const noOp = () => {};
 const gravyPlan = compileMovement(MOVEMENT_COMPONENTS.gravy);
-// Attached city bodies share the authority's original Gravy component.
-const cityGravyPlan=Object.freeze({...gravyPlan,worldDrive:false});
 const storyMovement = createStoryMovement(gravyPlan);
 const jumpOnly = Object.freeze({groundJump:true});
 // The earned five-second Monkey Ball burst keeps its original fixed values.
@@ -472,7 +470,6 @@ export function createPlateGame(canvas, options={}) {
   }
   function currentMovement() {
     if(worldFlight)return worldFlightPlan;
-    if(movement===gravyPlan && map.id===hubId && attachedPlace())return cityGravyPlan;
     return map.tagPad ? storyMovement(cast.active,abilities) : movement;
   }
   function hasClutch(plan=currentMovement()) {

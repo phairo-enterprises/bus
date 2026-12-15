@@ -287,3 +287,43 @@ test('a rolling unsupported interval preserves one stop reason across incrementa
   assert.deepEqual(b.save(),a.save());
   assert.equal(JSON.stringify(record),original);
 });
+
+test('retained World inputs keep the source revision across a compatible Gravy handoff',async t=>{
+  const {pairedEnvironment}=await import('../plate/world-drive-history.js');
+  const {game,world,save}=run(t);
+  world.recorder.history.retention(5);
+  game.step(25);
+  const scene=save(),before=scene.sharedPlate.nativeRecording;
+  const active=before.exact.identity.environment,prior=pairedEnvironment(active);
+  assert.ok(prior);
+  before.exact.identity.environment=prior;
+  const original=structuredClone(before);
+  assert.ok(world.restore(scene));
+  game.press('right');game.step(21);game.press('right',false);game.step(12);
+  const captured=save(),record=captured.sharedPlate.nativeRecording;
+  assert.deepEqual(before,original);
+  assert.deepEqual(record.exact.identity,before.exact.identity);
+  assert.deepEqual(record.exact.steps.slice(0,25),before.exact.steps);
+  assert.equal(record.exact.steps[25].sourceScene,active.revision);
+  const restored=nativeMovementHistory(record);
+  for(let tick=1;tick<=58;tick++)assert.ok(restored.replay(tick).body,'reopen '+tick);
+  for(const revision of ['missing',prior.revision,undefined]){
+    const altered=structuredClone(record),step=altered.exact.steps[25];
+    if(revision)step.sourceScene=revision;else delete step.sourceScene;
+    const invalid=nativeMovementHistory(altered);
+    assert.ok(invalid.replay(25).body);
+    assert.ok(invalid.replay(26).dependency);
+  }
+  assert.ok(world.restore(captured));
+  game.step(566);
+  const edge=save();
+  assert.equal(edge.sharedPlate.nativeRecording.details[0][0],25);
+  assert.ok(nativeMovementHistory(edge.sharedPlate.nativeRecording).replay(25).body);
+  assert.ok(world.restore(edge));
+  game.step(4);
+  const next=save().sharedPlate.nativeRecording,history=nativeMovementHistory(next);
+  assert.equal(next.details[0][0],29);
+  assert.deepEqual(next.exact.identity.environment,active);
+  assert.ok(history.replay(29).body);
+  assert.ok(history.replay(628).body);
+});

@@ -1,4 +1,5 @@
 import {demoNetwork} from './demo-network.js';
+import {pairedEnvironment} from './world-drive-history.js';
 import {decodeRoutes,registration,startBody,exactStep} from './demo-paths.js';
 import {previousNetwork,previousSource as previous,priorEdge,decodeStep} from './demo-archive.js';
 import {bearing,steer} from './demo-steering.js';
@@ -8,6 +9,17 @@ import {replayDigest} from './replay-digest.js';
 
 export const signature=value=>replayDigest(JSON.stringify(value));
 export const networkKey=signature(demoNetwork);
+// Recompute the old digest from the full measured table with only the
+// paired simulator stamp. Changed steering or even a single stride fails.
+const paired=pairedEnvironment({mapId:demoNetwork.source.map,revision:demoNetwork.source.scene});
+const pairedSource=paired&&{...demoNetwork.source,scene:paired.revision};
+let pairedKey;
+export function matchesGravyNetwork(key){
+  if(key===networkKey)return true;
+  if(!pairedSource)return false;
+  pairedKey??=signature({...demoNetwork,source:pairedSource});
+  return key===pairedKey;
+}
 export const openNetwork=map=>decodeRoutes(map,demoNetwork);
 export const watchTicks=PLATE_HZ/2;
 
@@ -77,7 +89,8 @@ export function auditCycle(map,record,seal){
       !counted(record.visit)||!counted(record.start)||!counted(record.end))return fail('Unwitnessed start');
   const old=record.version===1;
   if(old ? !previousNetwork(record.network)||!same(record.source,previous)
-         : record.network!==networkKey||!same(record.source,registration(map)))return fail('Different map or CMC');
+         : !matchesGravyNetwork(record.network)||!same(registration(map),demoNetwork.source)||
+           !same(record.source,record.network===networkKey?demoNetwork.source:pairedSource))return fail('Different map or CMC');
   if(!Array.isArray(record.legs)||record.legs.length!==4)return fail('Incomplete circuit');
   const graph=openNetwork(map),cells=compileVortex(graph);
   const spawn=graph.get(circuit[0]);

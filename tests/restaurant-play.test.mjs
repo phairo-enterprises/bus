@@ -85,7 +85,8 @@ test('host-owned Halo movement reaches the restaurant and stops a sphere radius 
   let seq=0;
   for(let time=0;time<=3500;time+=50){
     const x=(seat.plateRun?.body.x??0)/PLATE_SCALE;
-    const approach=x<stop.x-place.x-12;
+    // Allow for the next 50 ms command and the turn at fourth-gear speed.
+    const approach=x<stop.x-place.x-36;
     const cmd=parseWorldCommand({seq:++seq,x:approach?1:0,z:approach?0:1,jump:false,action:time?'':'platePlay:halo'});
     assert.equal(applyPlateParticipation(seat,cmd,time,false,catalog.version,()=>catalog),undefined);
     assert.ok(applyWorldCommand(seat,cmd,time));

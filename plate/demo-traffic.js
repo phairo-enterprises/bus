@@ -1,7 +1,7 @@
 import {PLATE_HZ,PLATE_SCALE as unit} from './plate-movement.js';
 import {feet,registeredFooting} from './runner-forecast.js';
 import {forecastStep,startBody,findPath,exactStep,sameFoot} from './demo-paths.js';
-import {choose,compileVortex,cycleLedger,matchesLeg,networkKey,openNetwork,signature} from './demo-vortex.js';
+import {choose,compileVortex,cycleLedger,matchesLeg,matchesGravyNetwork,networkKey,openNetwork,signature} from './demo-vortex.js';
 import {previousNetwork,reopenClip} from './demo-archive.js';
 import {bearing,walk,steer,steeringTable} from './demo-steering.js';
 import {planDetour} from './demo-target.js';
@@ -376,7 +376,7 @@ export function createDemoTraffic(map,seed,options={}){
     const valid=ok=>{if(!ok)throw Error('Incompatible Demo checkpoint');};
     const count=v=>Number.isSafeInteger(v)&&v>=0;
     const legacy=previousNetwork(saved.networkKey);
-    valid((legacy||saved.networkKey===networkKey)&&saved.seed===seed&&count(saved.clock)&&
+    valid((legacy||matchesGravyNetwork(saved.networkKey))&&saved.seed===seed&&count(saved.clock)&&
       typeof saved.paused==='boolean'&&byId.has(saved.selected)&&saved.actors.length===actors.length&&
       ['auto','strawman'].includes(saved.preference));
     const target=hit=>{

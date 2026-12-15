@@ -137,3 +137,51 @@ test('the committed support edit, replay, late reader, and shared rider use the 
   }
   assert.equal(p.seat.actor.x,14000);
 });
+
+for(const path of ['clear','tower'])test('Gravy on a '+path+' line agrees in free, attached, resumed and host frames',t=>{
+  const p=participant('gearbox'),blocked=path==='tower';
+  const axis=blocked?'z':'x',direction=blocked?'forward':'left';
+  p.send(0,{action:'platePlay:halo'});
+  p.send(0,{[axis]:1});
+  function start(){
+    const game=createPlateGame(null);
+    t.after(()=>game.destroy());
+    game.start({mode:'play'});
+    const world=createWorldPlay(game,()=>null,()=>{});
+    // The idle host catalogue has generic towers. Match the collision
+    // layout for the head-on test. The transverse line clears both layouts.
+    if(blocked)assert.ok(world.setCityExamples([],world.plateScope));
+    return {game,world};
+  }
+  const local=start(),resumed=start(),travel=start();
+  assert.ok(local.world.enterPlate('halo'));
+  assert.ok(resumed.world.restore(JSON.parse(JSON.stringify(local.world.capture()))));
+  assert.equal(resumed.world.activePlateId,'halo');
+  assert.ok(travel.world.go(travel.world.places.find(place=>place.id==='halo')));
+  const shifts=[],riders=[local,resumed,travel];
+  for(const {game} of riders){
+    assert.equal(game.getState().movement,'gravy');
+    game.press(direction);
+  }
+  for(let tick=1;tick<=128;tick++){
+    for(const {game} of riders){
+      if(tick===93)game.press(direction,false);
+      game.step();
+    }
+    const {actor,gear}=local.game.getState(),wire=p.send(Math.ceil(tick*1000/120),{[axis]:tick<92?1:0});
+    const expected=plateToWorld(actor.x,actor.y,actor.z);
+    assert.equal(wire.plateId,'halo');
+    for(const k of ['x','y','z']){
+      assert.equal(wire.actor[k],Math.round(expected[k]*1000),'shared '+k+' at '+tick);
+      assert.equal(resumed.game.getState().actor[k],actor[k],'resume '+k+' at '+tick);
+      assert.equal(travel.game.getState().actor[k],actor[k],'free '+k+' at '+tick);
+    }
+    if(tick<=92&&actor['v'+axis]&&gear>shifts.length)shifts.push(tick);
+    if(tick===92){
+      if(blocked)assert.deepEqual([actor.z,actor.vz],[828,0]);
+      else assert.equal(actor.vx*120,270);
+    }
+  }
+  assert.deepEqual(shifts,[4,8,29,62]);
+  assert.equal(local.game.getState().actor['v'+axis],0);
+});

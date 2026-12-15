@@ -1,6 +1,7 @@
 import {PLATE_HZ,PLATE_SCALE as scale,BASIS_SCALE,GRAVY_PHYSICS_REVISION,MOVEMENT_COMPONENTS,
   spawnPlateBody,compileMovement,restsOnSurface} from './plate-movement.js?v=void-20261202-1';
 import {sceneEnvironment} from './scene-environment.js';
+import {pairedEnvironment} from './world-drive-history.js';
 import {movementReference,sceneDigest} from './scene-dependencies.js';
 import {TERRAIN_CELL_SIZE,TERRAIN_CELLS,TERRAIN_OVERVIEW} from './courtyard-catalog.js';
 import {workshopVerticalSpan} from './workshop-contacts.js';
@@ -147,7 +148,9 @@ export function readRehearsal(row,map){
   if(row?.format!=='max-rehearsal-actor'||row.version!==1||!rehearsalId(row.id)||
     typeof row.name!=='string'||!row.name.trim()||row.name.length>80||/[\x00-\x1f]/.test(row.name)||
     !natural(row.revision)||!row.revision)throw Error('Choose a valid rehearsal name and saved revision.');
-  if(!equal(row.environment,environment)||typeof row.layout!=='string'||!/^[a-f0-9]{64}$/.test(row.layout))
+  const supported=equal(row.environment,environment) ||
+    (row.environment && equal(row.environment,pairedEnvironment(environment)));
+  if(!supported || typeof row.layout!=='string'||!/^[a-f0-9]{64}$/.test(row.layout))
     throw Error('Rehearsal environment changed. Reopen the original courtyard.');
   if(!matchesLayout(map,row.layout))
     throw new RehearsalLayoutUnavailable('Rehearsal geometry changed. Reopen the original courtyard layout.');
@@ -163,7 +166,7 @@ export function readRehearsal(row,map){
   if(row.route.length>65536||JSON.stringify(row.route).length>65536)throw Error('Rehearsal route exceeds 64 KiB.');
   const route=Array.from(row.route,p=>checkPoint(p,map.space));
   return {format:row.format,version:1,id:row.id,name:row.name.trim(),revision:row.revision,
-    environment:{...environment},layout:row.layout,component,abilities,seed,route};
+    environment:{...row.environment},layout:row.layout,component,abilities,seed,route};
 }
 
 // A single body owns its simulation clock. Neither wall time, the main

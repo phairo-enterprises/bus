@@ -2,6 +2,7 @@ import {dependencyContent,layoutKey,movementReference,resolveWorkshopReference,
   sceneDigest,sceneMap,workshopSourceKey,pinReferences,resolveScenePins,sceneGeometryRevision} from './scene-dependencies.js';
 import {nativeLayouts,readNativeGeometry} from './native-replay-geometry.js';
 import {sceneEnvironment} from './scene-environment.js';
+import {matchesEnvironment,pairedEnvironment} from './world-drive-history.js';
 import {resolvePinSet} from './minimap-pins.js';
 import {MOVEMENT_COMPONENTS,compileMovement} from './plate-movement.js';
 import {nativeRecordingTick} from './native-movement-history.js';
@@ -36,7 +37,8 @@ function recordingReferences(scene,rows){
     rows.push({kind:'historical',id:field+' · '+(ref?.mapId??ref?.id??'native'),
       revision:ref?.revision??(ref?sceneDigest(ref):null),
       detail:'Recorded '+JSON.stringify(ref??null)+' · Supported '+JSON.stringify(actual),
-      error:!equal(ref,actual)?'Unavailable historical '+field:undefined});
+      error:equal(ref,actual) || (field==='environment' && ref && equal(ref,pairedEnvironment(actual)))?
+        undefined:'Unavailable historical '+field});
   }
   const limit=expected.numeric.hz*30;
   if(!Array.isArray(exact?.steps)||!Array.isArray(exact?.collisions)||
@@ -106,7 +108,7 @@ export function inspectSceneDependencies(scene,{movement,library=[]}={}){
   const environment=sceneEnvironment(mapId),layout=layoutKey(scene.app);
   rows.push({kind:'map',id:m.environment?.mapId??mapId,revision:m.environment?.revision,
     detail:'Installed '+mapId+' · '+environment.revision,
-    error:m.environment?.mapId!==mapId||m.environment.revision!==environment.revision?'Unavailable map revision.':undefined});
+    error:!matchesEnvironment(m.environment,environment)?'Unavailable map revision.':undefined});
   rows.push({kind:'layout',id:mapId,revision:m.layout,error:m.layout!==layout?'Changed saved city or plate layout.':undefined,
     detail:'Observed '+layout+' · Gravity '+(m.gravity?'on':'off')+' · Geometry '+sceneGeometryRevision(m)});
   if(typeof m.gravity!=='boolean')rows.push({kind:'manifest',id:'Gravity',error:'Missing gravity setting.'});

@@ -1,5 +1,6 @@
 import {PLATE_HZ,PLATE_SCALE,BASIS_SCALE,GRAVY_PHYSICS_REVISION,MOVEMENT_COMPONENTS,compileMovement,stepPlateBody} from './plate-movement.js';
 import {sceneEnvironment} from './scene-environment.js';
+import {pairedEnvironment} from './world-drive-history.js';
 import {replayDigest} from './replay-digest.js';
 import {captureNativeWindow,nativeLayouts,readNativeGeometry,requireNativeWindow,unsupportedNativeDepth} from './native-replay-geometry.js';
 
@@ -18,6 +19,7 @@ const identity={
   component:{id:plan.id,revision:GRAVY_PHYSICS_REVISION,definition:replayDigest(planText),abilities},
   numeric:{hz:PLATE_HZ,positionScale:PLATE_SCALE,basisScale:BASIS_SCALE}
 };
+const paired=pairedEnvironment(identity.environment);
 export function nativeReplayIdentity(){return structuredClone(identity);}
 export const poseKeys=Object.freeze(['x','y','z','vx','vy','vz','lookX','lookZ']);
 const eyeKeys=['lookX','lookZ','facing','lookPitch','lookRoll','eyeManeuver','clutchForced'];
@@ -82,12 +84,16 @@ function incompatible(value){
 function proof(step,row,before,after){
   const facts=[step.frame,step.worldTick,step.basis,step.nookEngage,step.collision,row,before,after];
   if(Object.hasOwn(step,'component'))facts.push(step.component);
+  if(Object.hasOwn(step,'sourceScene'))facts.push(['scene',step.sourceScene]);
   return replayDigest(JSON.stringify(facts));
 }
 // Both paths enter the same native primitive with private data. The outcome
 // is the runtime contact signal. A landing requires a transition to grounded.
 export function stepNativeReplay(step,row,body,geometry,inputFromRow,component=plan,trial=false){
   if(!geometry)throw Error('Missing collision dependency '+(step.collision??'identity')+'.');
+  if(Object.hasOwn(step,'sourceScene') && (!paired ||
+      step.sourceScene!==identity.environment.revision && step.sourceScene!==paired.revision))
+    throw Error('Unsupported native step environment.');
   let skills=abilities;
   if(Object.hasOwn(step,'component')){
     const spec=runnerReplayComponent(step.component?.abilities);
@@ -145,7 +151,7 @@ export function nativeExactReplay(saved,details,inputFromRow) {
     try{
       const clocks={frame,worldTick,basis:basis && {
         rightX:basis.rightX,rightZ:basis.rightZ,invertedPitch:Boolean(basis.invertedPitch)}};
-      if(foreign)return {...clocks,boundary:foreign.reason};
+      if(foreign && !foreign.compatible)return {...clocks,boundary:foreign.reason};
       if(map.id!==identity.environment.mapId)return {...clocks,boundary:'Unsupported native environment '+map.id+'.'};
       const program=JSON.stringify(component);
       if(program===runnerText && typeof skills==='boolean' && map.worldFoundation===true &&
@@ -209,6 +215,9 @@ export function nativeExactReplay(saved,details,inputFromRow) {
     const {pre,frame,worldTick,basis,geometry}=sample;
     const step={tick,frame,worldTick,basis,nookEngage:Boolean(input.nookEngage),collision:geometry.digest};
     if(sample.component)step.component=sample.component;
+    // Retain the imported identity and proof bytes. During the overlap,
+    // bind each fresh proof to the writing simulator, never the older key.
+    if(foreign?.compatible)step.sourceScene=identity.environment.revision;
     if(!previous || previous.tick+1!==tick)step.seed=JSON.parse(pre);
     else if(previous.frame+1!==frame || previous.worldTick+1!==worldTick)return boundary('Native admission clock changed.');
     else if(previous.after!==pre){
@@ -268,7 +277,7 @@ export function nativeExactReplay(saved,details,inputFromRow) {
     // its old prefix. A local run already has the next pre-step body in RAM.
     const next=steps.get(cutoff);
     if(foreign && cutoff>foreign.through)foreign=null;
-    if(!foreign && next && !next.seed && !next.boundary && steps.has(cutoff-1)){
+    if((!foreign || foreign.compatible) && next && !next.seed && !next.boundary && steps.has(cutoff-1)){
       if(next[rollingSeed])next.seed=JSON.parse(next[rollingSeed]);
       else {
         const last=inspect(cutoff-1);
@@ -308,19 +317,19 @@ export function nativeExactReplay(saved,details,inputFromRow) {
       }
     }else for(const tick of details.keys())retain({tick,boundary:problem??'Missing native replay steps.'});
     if(problem && details.size){
-      // Reopening must not extend the lifetime of an unavailable revision.
-      // New inputs recorded during the wait have only an explicit boundary.
-      // Retain that boundary on replay, but never give it a new proof.
+      // A reload must not extend the old interval. Only the two matching
+      // World builds can append tagged proofs. Other imports still stop
+      // new capture at an explicit boundary until the interval expires.
+      const compatible=Boolean(paired && same(exact?.identity,{...identity,environment:paired}));
       let through=-Infinity;
       for(const tick of details.keys()){
         const step=steps.get(tick);
+        if(compatible && step?.sourceScene===identity.environment.revision)continue;
         if(step?.boundary!==problem || step.collision || step.proof || step.seed)through=tick;
       }
-      // The preceding R11 sampler stored every collision window and input.
-      // Accept only its exact scene and the same physics, scale and timebase.
-      // Keep the file's original identity. No new live proofs under that key.
-      const readable=same(exact?.identity,{...identity,environment:{...identity.environment,revision:runnerScene}});
-      foreign={identity:structuredClone(exact?.identity),reason:problem,through,readable};
+      // The separate R11 Runner archive remains read-only.
+      const readable=compatible || same(exact?.identity,{...identity,environment:{...identity.environment,revision:runnerScene}});
+      foreign={identity:structuredClone(exact?.identity),reason:problem,through,readable,compatible};
     }
   }
   function snapshot(){

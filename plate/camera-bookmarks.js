@@ -2,6 +2,7 @@ import {cameraModes,hasFollowHeight,followHeightOptions} from './plate-camera.js
 import {eyeHeading} from './avatar-eye.js';
 import {validObservationPose as validPose} from './observation-camera.js';
 import {sceneEnvironment} from './scene-environment.js';
+import {pairedEnvironment} from './world-drive-history.js';
 import {replayDigest} from './replay-digest.js';
 
 const prefix='max.plate.camera-bookmark.v1/';
@@ -40,7 +41,8 @@ function cameraContext({game,world},{renderer,blocked}){
     throw Error('Return to the active scene camera first.');
   const live=world.live(),place=live?world.waitRooms?.place():null;
   if(live&&!place)throw Error('Shared place identity unavailable.');
-  const scene=replayDigest(JSON.stringify([sceneEnvironment(mapId),map.revision,map.room?.signature,
+  const environment=sceneEnvironment(mapId),paired=pairedEnvironment(environment);
+  const stamp=source=>replayDigest(JSON.stringify([source,map.revision,map.room?.signature,
     map.worldLayout?.signature,map.waitRoom?.id,world.activePlateId,world.sharedPlateId,
     world.waitRooms?.state()?.currentId,world.portalState?.realm,live,place,castMember]));
   const view=renderer.viewState(),angles=renderer.viewAngles();
@@ -48,7 +50,7 @@ function cameraContext({game,world},{renderer,blocked}){
   // between a toggle and the next painted fields.
   const observer=angles[6],secondary=observer?
     [observer.x,observer.y,observer.z??0,observer.lookX,observer.lookZ,observer.facing]:null;
-  return {scene,mapId,view,secondary,actor,angles,spatial:renderer.usesBodyLook(map)};
+  return {scene:stamp(environment),priorScene:paired&&stamp(paired),mapId,view,secondary,actor,angles,spatial:renderer.usesBodyLook(map)};
 }
 function basisFor(view,spatial){
   return view==='free'?'free':view==='director'||!spatial?'orbit':'eye';
@@ -68,7 +70,7 @@ function capture(context,renderer){
 function apply(mark,context,{renderer,switchView}){
   const {scene,view,actor,angles,secondary,spatial}=context;
   const {basis,lens,look}=mark;
-  if(mark.scene!==scene||mark.mapId!==context.mapId)throw Error('Scene or layout revision differs. Open the matching scene first.');
+  if((mark.scene!==scene&&mark.scene!==context.priorScene)||mark.mapId!==context.mapId)throw Error('Scene or layout revision differs. Open the matching scene first.');
   if(!same(mark.secondary,secondary))throw Error('Secondary observer differs. Restore the original observer relationship first.');
   if(!view.modes.some(([mode])=>mode===lens.view)||basis!==basisFor(lens.view,spatial))
     throw Error('Camera basis unavailable in the current view.');
