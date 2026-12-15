@@ -121,14 +121,15 @@ globalThis.ObservationMap=(()=>{
   }
   // Only fully covered cells accumulate depth layers. Gaps, silhouettes,
   // lines and portrait transparency cannot hide geometry farther down a ray.
-  // Seven 42%-opaque sheets transmit about 2% of a broad face. In the
-  // courtyard removal replay, retaining two sheets preserved fine outlines.
-  const layerLimit=7,fineLayers=2;
+  // Shared blind-spot budget, in distinct transparent fills per pixel ray.
+  // The coarse rejection below can only skip a fully covered footprint.
+  // Partially covered faces use the same limit in projectionCuts.
+  const layerLimit=8;
   const maxCoverageEvents=4096;
   // The transparent local survey admits all layers and never writes depth.
   const clearGlass={hidden:()=>false,cover:()=>{},occupied:false};
   function coverageBuffer(frame,width,height,opaque=false){
-    const cell=opaque?2:4,cols=Math.ceil(width/cell),rows=Math.ceil(height/cell);
+    const limit=opaque?1:layerLimit,cell=opaque?2:4,cols=Math.ceil(width/cell),rows=Math.ceil(height/cell);
     const size=cols*rows;
     // Keep only the latest panel's workspace. The count is the validity bit
     // for the other arrays, so one byte per cell resets the whole frame.
@@ -138,21 +139,19 @@ globalThis.ObservationMap=(()=>{
     let grid=frame?.grid;
     if(!grid || grid.counts.length!==size){
       grid={counts:new Uint8Array(size),source:new Int32Array(size),
-        lastDepth:new Float64Array(size),fineDepth:new Float64Array(size)};
+        lastDepth:new Float64Array(size)};
       if(frame)frame.grid=grid;
       if(history)history.length=0;
     }else if(!history?.length)grid.counts.fill(0);
-    const {counts,source,lastDepth,fineDepth}=grid;
+    const {counts,source,lastDepth}=grid;
     let saturated=0;
     function hidden(box,near){
       if(!saturated)return false;
-      const fine=box[2]-box[0]<16 && box[3]-box[1]<16;
-      const limit=opaque?1:fine?fineLayers:layerLimit,depth=fine && !opaque?fineDepth:lastDepth;
       const left=Math.max(0,Math.floor((box[0]-1)/cell)),right=Math.min(cols-1,Math.floor((box[2]+1)/cell));
       const top=Math.max(0,Math.floor((box[1]-1)/cell)),bottom=Math.min(rows-1,Math.floor((box[3]+1)/cell));
       for(let y=top;y<=bottom;y++)for(let x=left;x<=right;x++){
         const i=y*cols+x;
-        if(counts[i]<limit || depth[i]>=near)return false;
+        if(counts[i]<limit || lastDepth[i]>=near)return false;
       }
       return true;
     }
@@ -174,11 +173,11 @@ globalThis.ObservationMap=(()=>{
         }
         for(let i=y*cols+lo,end=y*cols+hi;i<=end;i++){
           const n=counts[i];
-          if(n && (n>=(opaque?1:layerLimit) || source[i]===order))continue;
+          if(n && (n>=limit || source[i]===order))continue;
           source[i]=order;
           lastDepth[i]=n?Math.max(lastDepth[i],far):far;
           counts[i]=n+1;
-          if(n+1===(opaque?1:fineLayers)){fineDepth[i]=lastDepth[i];saturated++;}
+          if(n+1===limit)saturated++;
         }
       }
     }
@@ -283,7 +282,7 @@ globalThis.ObservationMap=(()=>{
     // A winning face ahead of a loser at both ends wins throughout.
     const depth=new Float64Array(queue.length),last=new Float64Array(queue.length);
     const wins=new Uint8Array(queue.length);
-    // Keep only the seven nearest at the front. The nearest later paint
+    // Keep the nearest paints at the front. The nearest later paint
     // wins coincident depths, matching the stable native draw order.
     const behind=(a,b)=>depth[a]<depth[b] || (depth[a]===depth[b] && a<b);
     function furthest(){
@@ -455,6 +454,34 @@ globalThis.ObservationMap=(()=>{
     const color='#'+ink.toString(16).padStart(6,'0');
     cache.set(value,color);return color;
   }
+  // The main lens and the dock are independent. An inset Demo camera and
+  // ordinary play both keep the full registered projection under the main
+  // picture while the pin selector draws into the separate dock.
+  const backdrops=new WeakMap();
+  function blindSpots(scene,readSolids,time,{stand=false,normal=1,feeds=[]}={}){
+    return {scene,readSolids,time,stand,normal,feeds,projection:true,cinematic:true,hidePortrait:true,
+      terrain:scene.space?.plates,terrainPreview:scene.space?.terrainPreview};
+  }
+  function clearBackdrop(canvas){
+    const layer=backdrops.get(canvas);
+    if(!layer)return;
+    backdrops.delete(canvas);
+    layer.remove();
+  }
+  function drawBackdrop(canvas,surface,snapshot,projection,opacity,palette){
+    let layer=backdrops.get(canvas);
+    if(!layer){
+      layer=canvas.ownerDocument.createElement('canvas');
+      layer.className='demo-projection';
+      layer.setAttribute('aria-hidden','true');
+      canvas.before(layer);
+      backdrops.set(canvas,layer);
+    }
+    const {clientWidth:width,clientHeight:height}=surface;
+    const alpha=String(opacity);
+    if(layer.style.opacity!==alpha)layer.style.opacity=alpha;
+    return this.draw(layer,snapshot,{...projection,palette,viewport:{width,height}});
+  }
   function draw(canvas,snapshot,{viewport,projection=false,cinematic=false,stand=false,scene,readSolids,terrain=empty,terrainPreview=empty,terrainColor,unitsPerMetre:unit=29,
       actorColor,plainTint=false,hidePortrait=false,normal=1,time,compact=false,scale=1,palette,selection,angle=0}={}){
     if(!snapshot?.primary || !snapshot.cameraBasis || !viewport?.width || !viewport.height){hide(canvas);return;}
@@ -572,7 +599,7 @@ globalThis.ObservationMap=(()=>{
       }
       for(const item of saved.faces){
         if(coverage.hidden(item.box,item.near)){skippedFaces++;continue;}
-        if(!item.line)coverage.cover(item.points,item.box,item.far,sourceOrder,item);
+        if(!item.line && !item.mark)coverage.cover(item.points,item.box,item.far,sourceOrder,item);
         item.sourceOrder=sourceOrder;
         queue.push(item);
       }
@@ -616,7 +643,9 @@ globalThis.ObservationMap=(()=>{
         item.clips.push(projected);
       }else{
         const item={z:clipped.reduce((sum,p)=>sum+p.z,0)/clipped.length,points:projected,color,line,edge,sourceOrder,opacity,mark};
-        if(projection && !compact && !line && occludes && opacity===1){
+        // Even faint non-occluding pin fragments spend a visible layer.
+        // Opaque number strokes, wire edges and portrait cutouts are separate.
+        if(projection && !compact && !line && !mark && opacity>0){
           item.sheet=true;
           for(const vertex of clipped)vertex.screen.iz??=1/vertex.z;
         }
@@ -858,7 +887,8 @@ globalThis.ObservationMap=(()=>{
     ctx.drawImage(source,0,0);
     previousFrames.delete(canvas);copiedFrames.set(canvas,frame);
   }
-  function allocations(panes,visit){
+  function allocations(panes,visit,canvas){
+    if(backdrops.has(canvas))allocations([backdrops.get(canvas)],visit);
     for(const pane of panes){
       visit.image('minimap',pane);
       const frame=previousFrames.get(pane)??copiedFrames.get(pane);
@@ -866,7 +896,7 @@ globalThis.ObservationMap=(()=>{
       if(frame?.grid)for(const data of Object.values(frame.grid))visit.buffer('minimap',data);
     }
   }
-  return Object.freeze({draw,hide,paintFeed,copyFrame,allocations,cameraFor,makeLens,meshLimit,modes,layers,select,moved,maxPanes,addPane,removePane,setPaneScale,get panes(){return panes.slice();},
+  return Object.freeze({layerLimit,blindSpots,clearBackdrop,drawBackdrop,draw,hide,paintFeed,copyFrame,allocations,cameraFor,makeLens,meshLimit,modes,layers,select,moved,maxPanes,addPane,removePane,setPaneScale,get panes(){return panes.slice();},
     sizes,setSize,get size(){return size;},
     cycle(){select(modes[(modes.indexOf(mode)+1)%modes.length]);},
     setVisibility(value){if(Number.isInteger(value) && layers[value])visibility=value;},

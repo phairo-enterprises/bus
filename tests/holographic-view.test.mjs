@@ -198,11 +198,11 @@ test('a single mesh can exceed the shadow budget on only part of a face',()=>{
     });
     return {mesh,material,points,opacityScale:1,color:0x100000*(i+1)};
   }
-  const near=Array.from({length:6},(_,i)=>face(i,2+i));
-  const flat=face(6,12),tilted=face(7,x=>1/(1/12-.05*x));
+  const near=Array.from({length:ObservationMap.layerLimit-1},(_,i)=>face(i,2+i));
+  const flat=face(7,12),tilted=face(8,x=>1/(1/12-.05*x));
   const omitted=(f,x,y)=>f.mask.some(([l,t,w,h])=>x>=l && y>=t && x<l+w && y<t+h);
   paint([flat,tilted,...near]);
-  assert.equal(fills.length,8);
+  assert.equal(fills.length,9);
   assert.equal(stack.length,0);
   assert.ok(fills.every(f=>f.alpha===.42));
   for(let y=0;y<64;y++)for(let x=0;x<64;x++){
@@ -210,18 +210,18 @@ test('a single mesh can exceed the shadow budget on only part of a face',()=>{
     const skips=fills.map((f,i)=>omitted(f,x,y)?i:-1).filter(i=>i>=0);
     assert.deepEqual(skips,[x<32?1:0]);
   }
-  // Opening a gap, sharing one same-ink path, or a faint pin contribution
-  // leaves the original native paint order intact without spending a layer.
+  // Adjacent identical ink paints once. A faint pin still contributes a fill.
   paint([flat,tilted,...near.slice(1)]);
-  assert.equal(fills.length,7);
-  assert.ok(fills.every(f=>!f.mask.length));
-  paint([flat,face(6,12),...near]);
-  assert.equal(fills.length,7);
-  assert.ok(fills.every(f=>!f.mask.length));
-  paint([{...flat,opacityScale:.05},tilted,...near]);
   assert.equal(fills.length,8);
   assert.ok(fills.every(f=>!f.mask.length));
-  paint([flat,face(8,12),...near]);
+  paint([flat,face(7,12),...near]);
+  assert.equal(fills.length,8);
+  assert.ok(fills.every(f=>!f.mask.length));
+  paint([{...flat,opacityScale:.05},tilted,...near]);
+  assert.equal(fills.length,9);
+  assert.ok(fills.some(f=>f.alpha===.42*.05));
+  assert.deepEqual(fills.map(f=>omitted(f,32,24)),[true,false,...near.map(()=>false)]);
+  paint([flat,face(9,12),...near]);
   assert.deepEqual(fills.map(f=>omitted(f,32,24)),[true,false,...near.map(()=>false)]);
 });
 
@@ -248,8 +248,8 @@ test('a held shot reuses coverage memory but never keeps the previous walls or t
   assert.ok(draw(sheets,0).skippedModels>0);
   assert.deepEqual(calls,[]);
   const initial=inventory();
-  assert.equal(initial.length,4);
-  assert.equal(initial.reduce((n,b)=>n+b.byteLength,0),21*(viewport.width/4)*(viewport.height/4));
+  assert.equal(initial.length,3);
+  assert.equal(initial.reduce((n,b)=>n+b.byteLength,0),13*(viewport.width/4)*(viewport.height/4));
   draw(sheets.slice(0,1),110);
   assert.deepEqual(calls,[model]);
   assert.ok(inventory().every((b,i)=>b===initial[i]));

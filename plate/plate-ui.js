@@ -4146,7 +4146,7 @@ function startFeature(title){
   return Object.assign(ctx,{game,world,toast,traversalScene,releaseInputs,navigation:textNavigation,parkSavedScenePlayback,
     returnTo3D:closeDialog,pinsAvailable:()=>extraViewVisible,
     renderingAllocations:()=>renderingResources.inspect(visit=>{
-      ObservationMap.allocations(observationMap.parentElement.children,visit);
+      ObservationMap.allocations(observationMap.parentElement.children,visit,canvas);
       preparePinMap?.allocations(visit);
     }),
     renderingCache(){
@@ -4426,6 +4426,7 @@ function syncDisplayLoadout(){
       while(dock.children.length>1)dock.lastElementChild.remove();
       // A fresh pin selector starts numbering revisions from the beginning.
       ObservationMap.hide(observationMap,true);
+      ObservationMap.clearBackdrop(canvas);
       root.dataset.viewLayout='cinematic';
       const ownsMapPage=id=>/^(?:(?:plate-)?minimap(?:-|$)|observation-map-size$)/.test(id??'');
       if(shellActive()){
@@ -4599,14 +4600,16 @@ function frame(time) {
   // movable dock, its saved pins and per-pane zoom belong to ordinary play.
   // The transparent keyboard owns input. Only a separate screen or lesson hides the director layer.
   const film=!program && !hollow.visible && !panel.open && !lessonOpen && !scoped && !newsroom.expanded &&
-    (mapAvailable || state.mode==='demo') && renderer.viewState().view==='director';
+    (state.mode==='demo' || mapAvailable && extraViewVisible && ObservationMap.mode!=='cinematic' &&
+      (ObservationMap.mode!=='second' || ObservationMap.size!=='off') && ObservationMap.layer.normal && ObservationMap.layer.hologram>0) &&
+    renderer.viewState().view==='director';
   if(root.dataset.cinematicProjection!==String(film)){
     root.dataset.cinematicProjection=String(film);
     lastPinSample=null;loadoutRepaint=true;
   }
   const activeMode=film?'projection':scoped?'second':ObservationMap.mode;
   const viewMode=film || extraViewVisible && mapAvailable && !obscured?activeMode:'cinematic';
-  const {normal,hologram}=scoped || film?ObservationMap.layers[0]:ObservationMap.layer;
+  const {normal,hologram}=scoped || film && state.mode==='demo'?ObservationMap.layers[0]:ObservationMap.layer;
   const dockOff=mapAvailable && !obscured && activeMode==='second' &&
     (!extraViewVisible || ObservationMap.size==='off' || !hologram);
   if(root.dataset.dockOff!==String(dockOff)){
@@ -4615,6 +4618,9 @@ function frame(time) {
   const showMap=!dockOff && viewMode!=='cinematic' && hologram>0;
   // A dimmed or hidden forward layer cannot promote a dock into a projection.
   const layout=showMap?viewMode:'cinematic';
+  // Keep the pin strip and actor vision independent. World only, regular
+  // only, hologram only, scope and disabled docks retain the chosen layer.
+  const behindDock=layout==='second' && normal>0 && !scoped && !lessonOpen && !newsroom.expanded;
   if(root.dataset.viewLayout!==layout){
     // Preserve the full title viewport for the first ordinary follow sample.
     // Both renderers read the scene aspect before drawMap measures the rear deck.
@@ -4637,6 +4643,7 @@ function frame(time) {
   // setting changes. A held turn may have no later paint to correct it.
   const dockChanged=showMap && (loadoutRepaint || paintedDockRatio!==devicePixelRatio ||
     dockCheckPending && dockBounds().some((value,i)=>value!==paintedDockBounds?.[i]));
+  if(!behindDock)ObservationMap.clearBackdrop(canvas);
   dockCheckPending=false;
   if(dockChanged){lastPinSample=null;loadoutRepaint=true;}
   // A hologram-only strip temporarily displaces a fitted dock. Check the
@@ -4655,22 +4662,26 @@ function frame(time) {
     const started=performance.now(),compact=layout==='second';
     const snapshot=renderer.fields.mapFrame();
     if(!snapshot?.primary || !snapshot.cameraBasis){
+      ObservationMap.clearBackdrop(canvas);
       ObservationMap.hide(observationMap);
       return {visionOpacity:normal};
     }
-    if(!compact && film){
-      const space=state.map.space;
+    if(film || behindDock){
       let candidates=0;
-      const result=paintObservationPanes(snapshot,{feeds,normal,time,projection:true,cinematic:true,scene:state.map,hidePortrait:true,
-        terrain:space?.plates,terrainPreview:space?.terrainPreview,
-        readSolids:(bounds,filter)=>{
-          const solids=renderer.fields.mapSolids(local.selectedDeviceId,bounds,filter);
-          candidates=solids.length;
-          return solids;
-        }},false,hologram);
-      mapWork={candidates,drawn:result.drawn,coverageSkipped:result.coverageSkipped,
-        cpuMs:performance.now()-started,reused:!candidates && !result.drawn};
-      return result;
+      const projection=ObservationMap.blindSpots(state.map,(bounds,filter)=>{
+        const solids=renderer.fields.mapSolids(local.selectedDeviceId,bounds,filter);
+        candidates=solids.length;
+        return solids;
+      },time,{normal,feeds});
+      if(behindDock){
+        const surface=root.querySelector('.plate-world-fallback:not([hidden])')??canvas;
+        ObservationMap.drawBackdrop(canvas,surface,snapshot,projection,hologram,arcadeColors);
+      }else{
+        const result=paintObservationPanes(snapshot,projection,false,hologram);
+        mapWork={candidates,drawn:result.drawn,coverageSkipped:result.coverageSkipped,
+          cpuMs:performance.now()-started,reused:!candidates && !result.drawn};
+        return result;
+      }
     }
     if(compact){
       const version=minimapPins.revision,dock=observationMap.parentElement;
@@ -4761,7 +4772,7 @@ function frame(time) {
         reducedMotion:reducedMotion.matches,program,displayGap:interval?displayGap:undefined,cabinetStills:transfer?.stills,
         demoMenu:(currentDialog==='world' && panel.open) || touchDeck?.pageId==='plate-world',
         openingCamera,scoped,wakeMap:loadoutRepaint || showMap && paintedPinRevision!==minimapPins.revision,
-        drawMap:showMap?drawMap:null,projection:showMap && viewMode==='projection'};
+        drawMap:showMap?drawMap:null,projection:behindDock || showMap && viewMode==='projection'};
     if(compare)drawFrameComparison(compare,cameraState,drawOptions);
     else renderer.draw(cameraState,drawOptions);
     if(feeds.length)dockViews.draw(feeds,state,renderer,{screenFeed:screenFeeds.drawable,

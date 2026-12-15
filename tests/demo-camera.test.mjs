@@ -1,3 +1,4 @@
+import '../plate/observation-map.js';
 import test,{after} from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
@@ -245,10 +246,11 @@ test('split Demo keeps the same sight mask under the selected camera and keeps t
     getBoundingClientRect(){return {left:0,top:0,width:this.clientWidth,height:this.clientHeight};}});
   const doc={createElement:node,addEventListener(){}},root=node(),canvas=node(),pane=node(),under=[],calls=[];
   pane.parentElement={children:[pane]};
+  canvas.ownerDocument=doc;
   canvas.before=layer=>under.push(layer);
   const basis={eye:{x:0,y:0,z:0},right:{x:1,y:0,z:0},up:{x:0,y:1,z:0},forward:{x:0,y:0,z:-1},projection:{x:1,y:1,offsetX:0,offsetY:0}};
   const sight={primary:{x:0,y:15,z:0,yaw:0,pitch:0,roll:0},cameraBasis:basis};
-  const mapDraw={layers:[{normal:1,hologram:.51}],hide(){},cameraFor(){return basis;},
+  const mapDraw={...globalThis.ObservationMap,layers:[{normal:1,hologram:.51}],hide(){},cameraFor(){return basis;},
     draw(out,snapshot,o){assert.equal(snapshot,sight);calls.push({out,o});return {drawn:0};}};
   Object.assign(globalThis,{window:{addEventListener(){}},document:doc,ObservationMap:mapDraw,devicePixelRatio:1,THREE:T});
   let opt,borrowed=false,frame=sight;

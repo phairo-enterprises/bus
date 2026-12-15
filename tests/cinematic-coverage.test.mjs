@@ -27,9 +27,9 @@ function rig(){
       unitsPerMetre:1,projection:true,cinematic:true,hidePortrait:true});
     const buffers=[];
     ObservationMap.allocations([pane],{image(){},survey(){},buffer(_name,b){buffers.push(b);}});
-    const [counts,source,last,fine]=buffers;
+    const [counts,source,last]=buffers;
     const active=[];
-    for(let i=0;i<counts.length;i++)if(counts[i])active.push(i,counts[i],source[i],last[i],counts[i]>=2?fine[i]:0);
+    for(let i=0;i<counts.length;i++)if(counts[i])active.push(i,counts[i],source[i],last[i]);
     return {counts,output:{active,commands:events.slice(),drawn:stats.drawn,skipped:stats.skippedModels}};
   }
   return {primary,draw};
