@@ -1,4 +1,4 @@
-// One local measured entity. Player controls, saves and multiplayer keep the
+// One local car. Player controls, saves and multiplayer keep the
 // existing World avatar. Only a deliberate ride attaches the local view to a seat.
 import {stationSeat,stationApproach} from './arcade-district.js';
 import {createCinematicCamera} from './cinematic-camera.js';
@@ -13,6 +13,11 @@ export const cockpitSeatHeight=-stationSeat({form:'cockpit',x:0,y:0,z:0}).y;
 const ticksPerMetre=PLATE_SCALE*PLATE_UNITS_PER_METRE;
 const displacement=millimetres=>Math.round(millimetres*ticksPerMetre/1000);
 const pointKeys=['tMs','xMm','yMm','zMm','yawMrad'];
+function carOrigin(spawn){
+  const norm=Math.hypot(spawn.lookX,spawn.lookZ);
+  return {...stationApproach({...spawn,normalX:norm?spawn.lookX/norm:0,normalZ:norm?spawn.lookZ/norm:-1}),y:spawn.y};
+}
+const carBody={id:'local-comma-car',kind:'vehicle',name:'Comma · Local origin'};
 
 export function createDrivingAvatars(settings) {
   const prefs=settings && typeof settings==='object'?settings:{};
@@ -42,6 +47,19 @@ export function createDrivingAvatars(settings) {
     }
     revision++;
   }
+  // A confirmed connection can precede the first observation. Use the same
+  // local approach as a measured arrival, without inventing an observed
+  // position, heading, trip, preview or clock.
+  function park({actor,map,mapId}){
+    if(!enabled||route||mapId!==hub||map.waitRoom||![actor.x,actor.y,actor.z].every(Number.isFinite))return false;
+    if(!car){
+      const p=carOrigin(actor);
+      const support=supportedPoint(map,p.y,[[p.x,p.z]])??besideCar(map,actor);
+      car={...carBody,...(support??p),grounded:!!support};
+    }
+    if(stale){stale=false;revision++;}
+    return true;
+  }
   function accept({trip,segment,sample,preview:lines}={},spawn) {
     if(!enabled || typeof trip!=='string' || !Number.isSafeInteger(segment) || !sample ||
        !pointKeys.every(k=>Number.isSafeInteger(sample[k])))return false;
@@ -49,8 +67,7 @@ export function createDrivingAvatars(settings) {
     if(sameTrip && (segment<route.segment || (segment===route.segment && sample.tMs<=route.time)))return false;
     if(!anchor || !sameTrip || segment!==route.segment) {
       if(!car && (!spawn || ![spawn.x,spawn.y,spawn.z].every(Number.isFinite)))return false;
-      const norm=spawn?Math.hypot(spawn.lookX,spawn.lookZ):0;
-      const p=car??{...spawn,...stationApproach({...spawn,normalX:norm?spawn.lookX/norm:0,normalZ:norm?spawn.lookZ/norm:-1})};
+      const p=car??carOrigin(spawn);
       anchor={x:Math.round(p.x*PLATE_SCALE),y:Math.round(p.y*PLATE_SCALE),z:Math.round(p.z*PLATE_SCALE),
         forward:sample.xMm,right:sample.yMm,up:sample.zMm};
     }
@@ -58,7 +75,7 @@ export function createDrivingAvatars(settings) {
     const x=anchor.x+displacement(sample.yMm-anchor.right),y=anchor.y-displacement(sample.zMm-anchor.up);
     const z=anchor.z-displacement(sample.xMm-anchor.forward),yaw=sample.yawMrad/1000;
     if(![x,y,z].every(Number.isSafeInteger))return false;
-    car={id:'local-comma-car',kind:'vehicle',name:'Comma · Local origin',x:x/PLATE_SCALE,y:y/PLATE_SCALE,z:z/PLATE_SCALE,
+    car={...carBody,x:x/PLATE_SCALE,y:y/PLATE_SCALE,z:z/PLATE_SCALE,
       lookX:Math.round(Math.sin(yaw)*BASIS_SCALE),lookZ:-Math.round(Math.cos(yaw)*BASIS_SCALE),
       facing:Math.sin(yaw)<0?-1:1,grounded:true};
     route={trip,segment,time:sample.tMs};
@@ -71,7 +88,7 @@ export function createDrivingAvatars(settings) {
     // Only the display and local text navigation receive the seated pose.
     // Keep identity, appearance and control ownership separate from telemetry.
     const actor=mounted?{...state.actor,x:car.x,y:car.y-cockpitSeatHeight,z:car.z,
-      lookX:car.lookX,lookZ:car.lookZ,facing:car.facing,lookPitch:0,lookRoll:0,
+      lookX:car.lookX??state.actor.lookX,lookZ:car.lookZ??state.actor.lookZ,facing:car.facing??state.actor.facing,lookPitch:0,lookRoll:0,
       vx:0,vy:0,vz:0,grounded:true,inVoid:false,eyeManeuver:false}:state.actor;
     return {...state,actor,drivingBodies:{car,manual:actor,mounted,camera},
       commaRoad:details && !stale && preview?{actor:car,preview}:null};
@@ -83,10 +100,19 @@ export function createDrivingAvatars(settings) {
     // cinematic shot out of the car director's independent shot history.
     return view({...demo,actor:resident.actor,peers:[demo.actor,...demo.peers],demoCamera:undefined});
   }
-  return {accept,configure,view,presentDemo,selectCamera,setMounted,markStale(){if(!stale){stale=true;resetDetails();revision++;}},
+  function markStale(){
+    if(stale)return;
+    stale=true;resetDetails();
+    // A parked placeholder has no last measurement. The resident remains on
+    // the supported boarding surface even while the seat supplies the view.
+    if(!route){car=null;camera=null;mounted=false;}
+    revision++;
+  }
+  return {park,accept,configure,view,presentDemo,selectCamera,setMounted,markStale,
     get pose(){return enabled?car:null;},get enabled(){return enabled;},get manual(){return !mounted;},
     get mounted(){return mounted;},get camera(){return camera;},
-    get details(){return details;},get fresh(){return enabled && !!car && !stale;},
+    get details(){return details;},get available(){return enabled && !!car && !stale;},
+    get fresh(){return enabled && !!route && !stale;},
     get reading(){return telemetry;},get revision(){return revision;},
     // A previous view selection never boards or moves the player on reload.
     preferences:()=>({car:enabled,details})};
@@ -152,11 +178,11 @@ export function createCarVisit(game,local){
     if(d.camera && (state.mapId!==hub || state.map.waitRoom))d.selectCamera(null);
   }
   function canVisit(state=game.getState()){
-    return !d.mounted && d.fresh && !state.terrainLoading && available(state);
+    return !d.mounted && d.available && !state.terrainLoading && available(state);
   }
   function canBoard(state=game.getState()){
     const {actor}=state,car=d.pose;
-    return canVisit(state) && actor.grounded && !actor.inVoid &&
+    return canVisit(state) && car.grounded && actor.grounded && !actor.inVoid &&
       Math.hypot(actor.x-car.x,actor.z-car.z)<interactionReach && Math.abs(actor.y-car.y)<=interactionHeight;
   }
   function visit(action){
@@ -166,7 +192,7 @@ export function createCarVisit(game,local){
       if(!d.mounted)return false;
       // If the last sample expired or ended over a gap, the parked body
       // already occupies the previous supported surface.
-      const landing=d.fresh && besideCar(state.map,d.pose);
+      const landing=d.available && besideCar(state.map,d.pose,d.fresh?d.pose:state.actor);
       d.setMounted(false);d.selectCamera(null);game.clearInput();parked=null;
       if(landing)game.placeActor(landing,{arrival:true});
       return true;
@@ -177,28 +203,32 @@ export function createCarVisit(game,local){
       return d.setMounted(true);
     }
     if(action!=='teleport' || !canVisit(state))return false;
-    const landing=besideCar(state.map,d.pose);
-    return Boolean(landing && game.placeActor({...landing,lookX:d.pose.lookX,lookZ:d.pose.lookZ},{arrival:true}));
+    const facing=d.fresh?d.pose:state.actor;
+    const landing=besideCar(state.map,d.pose,facing);
+    return Boolean(landing && game.placeActor({...landing,lookX:facing.lookX,lookZ:facing.lookZ},{arrival:true}));
   }
   return {canVisit,canBoard,visit,sync};
 }
 
-export function besideCar(map,car){
+export function besideCar(map,car,facing=car){
   if(!map?.space?.plates || !car)return null;
-  const {space}=map,{radius}=space;
-  const norm=Math.hypot(car.lookX,car.lookZ);
+  const norm=Math.hypot(facing.lookX,facing.lookZ);
   if(!norm)return null;
-  const rightX=-car.lookZ/norm,rightZ=car.lookX/norm;
+  const rightX=-facing.lookZ/norm,rightZ=facing.lookX/norm;
   // Keep the original 48-unit separation on either side. The cabinet
   // approach provides a third candidate behind the car.
-  const rear=stationApproach({...car,normalX:-car.lookX/norm,normalZ:-car.lookZ/norm});
+  const rear=stationApproach({...car,normalX:-facing.lookX/norm,normalZ:-facing.lookZ/norm});
   const points=[[car.x+48*rightX,car.z+48*rightZ],[car.x-48*rightX,car.z-48*rightZ],[rear.x,rear.z]];
+  return supportedPoint(map,car.y,points);
+}
+function supportedPoint(map,level,points){
+  const {space}=map,{radius}=space;
   for(const [px,pz] of points){
     const x=Math.round(px*PLATE_SCALE)/PLATE_SCALE,z=Math.round(pz*PLATE_SCALE)/PLATE_SCALE;
     const walls=wallProfiles(space,PLATE_SCALE);
     const hits=crossSection(space,x,z);
-    const faces=hits.filter(f=>Math.abs(f.top-car.y)<=interactionHeight)
-      .sort((a,b)=>Math.abs(a.top-car.y)-Math.abs(b.top-car.y));
+    const faces=hits.filter(f=>Math.abs(f.top-level)<=interactionHeight)
+      .sort((a,b)=>Math.abs(a.top-level)-Math.abs(b.top-level));
     for(const {top:y} of faces){
       if(hits.some(h=>h.top<y && h.bottom>y-radius*2))continue;
       if([...solidsInBounds(map,x-radius,x+radius,z-radius,z+radius)].some(s=>

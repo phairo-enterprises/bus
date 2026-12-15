@@ -48,6 +48,10 @@ export function acceptAndroidPort(browser,event){
   port.onmessage=({data})=>{
     const next=JSON.parse(data);
     if(next.car){
+      // Older detailed replies can carry a private cabin annotation. The
+      // transferred JSON is a local copy. No recorder data is rewritten.
+      const rows=next.car.frame?.chunk?.samples;
+      if(Array.isArray(rows))for(const row of rows)if(row?.telemetry)delete row.telemetry.cabin;
       // Only the transferred port feeds the measurement clock. Preserve
       // notifications for listeners without accepting page events as input.
       feeds.get(browser)?.receive(next.car);
@@ -106,6 +110,7 @@ export function watchLiveCar(browser,initial={}){
   function configure(){
     if(native)native.send('car.watch',{enabled:enabled&&!doc.hidden,details});
     if(!enabled){cursor=null;last=null;lose('idle');}
+    else if(doc.hidden&&state==='parked')lose('idle');
     else if(doc.hidden&&(input||state==='connecting'))stale('stale');
   }
   doc.addEventListener('wf-comma-config',({detail:config})=>{
@@ -123,23 +128,32 @@ export function watchLiveCar(browser,initial={}){
     if(!enabled || doc.hidden)return;
     if(data?.state!=='frame'){
       if(data?.state==='disconnected' && state==='idle')return;
+      // CommaReader sends waiting only after discovery and a valid live
+      // endpoint reply. Permission timeouts and old packets cannot park a car.
+      if(data?.state==='waiting' && !last)return lose('parked');
       if(['disconnected','permission','waiting','stale'].includes(data?.state))stale(data.state);
       return;
     }
     try{
-      const age=now()-data.observedAtMs;
-      if(!Number.isSafeInteger(data.observedAtMs)||age<0||age>=lifetime)return stale('stale');
+      // MAX Android 0.5 and 0.7 timestamp the start of the Wi-Fi request.
+      // Include time already spent in the recorder's snapshot window.
+      const beforeRead=data.frame?.ageMs===undefined?0:data.frame.ageMs;
+      const sent=data.observedAtMs;
+      if(!Number.isSafeInteger(sent)||!Number.isSafeInteger(beforeRead)||beforeRead<0)return stale('stale');
+      const observedAtMs=sent-beforeRead,received=now();
+      if(sent>received||received-observedAtMs>=lifetime)return stale('stale');
       const result=latestCommaInput(data.frame,cursor);
       if(result.waiting)return stale('waiting');
       if(!result.input)return;
       cursor=result.cursor;
-      deliverCommaInput(doc,{...result.input,observedAtMs:data.observedAtMs});
+      deliverCommaInput(doc,{...result.input,observedAtMs});
     }catch{stale('stale');}
   }
   const feed={
     get state(){return state==='live' && !this.current?'stale':state;},
+    get canView(){return state==='parked'||Boolean(this.current);},
     connecting(){
-      if(!enabled || doc.hidden || this.current)return;
+      if(!enabled || doc.hidden || this.canView)return;
       lose('connecting');
       // A history-only bridge can acknowledge a connection indefinitely.
       // Acknowledgements never extend the 1.5 second measurement window.
@@ -176,6 +190,7 @@ export function directCarGuidance(browser){
 
 export function carSignalText(state){
   switch(state){
+    case 'parked':return 'Connected · Local origin · Waiting for live motion';
     case 'live':return 'Live · Local origin';
     case 'stale':return 'Stale · Last measured position';
     case 'disconnected':return 'Offline · Comma disconnected';
@@ -186,7 +201,7 @@ export function carSignalText(state){
   }
 }
 
-// The Android-hosted title can receive an observation before the engine loads.
+// The Android-hosted title can receive a reply before the engine loads.
 // Keep normal web visits free of local-network probes and startup work.
 export function mountCarEntry(browser,enter){
   const doc=browser.document;
@@ -198,12 +213,13 @@ export function mountCarEntry(browser,enter){
   box.append(action,status);doc.body.append(box);
   action.onclick=()=>{
     if(feed.state==='permission'){feed.connecting();feed.authorize();}
-    else if(feed.current)enter();
+    else if(feed.canView)enter();
   };
   function draw(){
     const state=feed.state;
     box.hidden=state==='idle';
-    action.hidden=state!=='live' && state!=='permission';
+    box.setAttribute('data-ready',String(feed.canView));
+    action.hidden=!feed.canView && state!=='permission';
     const label=state==='permission'?'Allow Comma Wi-Fi':'View Car';
     if(action.textContent!==label)action.textContent=label;
     const text=carSignalText(state);

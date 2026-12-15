@@ -99,13 +99,21 @@ export function openPassConnection(ctx,back){
   }
   if(link.pair)items.push(item('pair',link.active?'Disconnect Comma':'Connect paired Comma',()=>{link.toggle();refresh();}));
   if(isCommaLocalOrigin(location))items.push(item('archives','Drives on the Comma',()=>archives()));
-  else if(!link.pair && !native)items.push(item('nearby','Open nearby Comma',()=>{location.assign(COMMA_DIRECT_ORIGIN+'/');}));
+  else if(!link.pair && !native){
+    // An early menu visit can precede Android's port offer. Retire the
+    // browser fallback on arrival, including a queued key activation.
+    window.addEventListener('max-android-ready',refresh,{once:true});
+    items.push(item('nearby','Open nearby Comma',()=>{
+      if(!directCarGuidance(window))location.assign(COMMA_DIRECT_ORIGIN+'/');
+    }));
+  }
   items.push(item('foot','Continue on foot',()=>{
     if(link.handoff.hidden)throw Error('A fresh parked observation is required.');
     link.handoff.click();
     if(link.handoff.hidden)throw Error('Parked observation expired.');
   }),item('refresh','Refresh connection',refresh));
-  ctx.show({id:'passapp-source',title:'Comma connection',description:link.status||native||(
+  ctx.show({id:'passapp-source',title:'Comma connection',onClose:()=>window.removeEventListener('max-android-ready',refresh),
+    description:link.status||native||(
     link.pair?'Paired source · '+link.pair.origin:isCommaLocalOrigin(location)?'On the Comma Wi-Fi game.':
       'Join the parked Comma Wi-Fi, then open the nearby game.'),items,back});
 }

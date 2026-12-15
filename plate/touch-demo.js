@@ -28,7 +28,7 @@ export function locateTarget(basis,p){
 
 // The resident World, live inputs, ticket clocks and files never enter this
 // simulation. Render the very same stage and use the existing visibility pass.
-export function createTouchDemo({root,canvas,renderer,local,deck,leave,canPlay,present,
+export function createTouchDemo({root,canvas,renderer,local,deck,leave,canPlay,present,keepCheckpoint,
   observationMap,paintObservationPanes,palette,reducedMotion}){
   const hud=make('div','demo-caption'),name=make('strong','demo-name'),role=make('span','demo-role');
   const task=make('div','demo-task'),route=make('div','demo-route'),lens=make('div','demo-lens');
@@ -88,6 +88,12 @@ export function createTouchDemo({root,canvas,renderer,local,deck,leave,canPlay,p
   }
   window.addEventListener('pagehide',save);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)save();});
+  // A confirmed car visit can outlast a Wi-Fi drop or a background pause.
+  // Remember only the save decision, never a pose, permission or live status.
+  let keepVisit=false;
+  document.addEventListener('max-car-state',()=>{
+    if(traffic && keepCheckpoint?.())keepVisit=true;
+  });
   function change(){
     if(!traffic)return;
     if(held!==traffic.paused){held=traffic.paused;previous=null;}
@@ -113,6 +119,7 @@ export function createTouchDemo({root,canvas,renderer,local,deck,leave,canPlay,p
       hasActivePins:()=>minimapPins.forMap(state.mapId).some(pin=>pin.enabled!==false)});
     camera.restore(prior?.camera);
     commands.restore(prior?.display);
+    keepVisit=Boolean(keepCheckpoint?.());
     previous=null;carry=0;gesture=null;held=traffic.paused;wake=true;signature=null;panesChanged=true;
     attr(root,'demo','true');
     root.append(hud,lens,mark,reward);
@@ -124,7 +131,9 @@ export function createTouchDemo({root,canvas,renderer,local,deck,leave,canPlay,p
   function exit(){
     if(!traffic)return;
     clearTimeout(timeout);
-    root.demoSlot?.clear();
+    if(keepVisit || keepCheckpoint?.())save();
+    else root.demoSlot?.clear();
+    keepVisit=false;
     insetProjection?.remove();insetProjection=null;
     traffic=camera=commands=gesture=previous=prepare=null;
     hud.remove();lens.remove();mark.remove();reward.replaceChildren();reward.remove();
