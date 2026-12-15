@@ -8,6 +8,31 @@ import {coverage,labelDrive,library,matchDrive} from './pass-app-library.js';
 
 const key=(id,label,run,disabled=false)=>({id,label,run,disabled});
 
+// The operating system owns the destination. Neither a browser download
+// request nor a resolved share promise proves that a file was saved.
+async function offerOriginalFile(blob,trip){
+  const name='max-observations-'+trip+'.json';
+  const nav=document.defaultView?.navigator;
+  if(typeof nav?.share==='function' && typeof nav.canShare==='function' && nav.userActivation?.isActive!==false){
+    let data;
+    try{
+      const proposal={files:[new File([blob],name,{type:blob.type})]};
+      if(nav.canShare(proposal)===true)data=proposal;
+    }catch{/* A file probe can fail even when text sharing is available. */}
+    if(data){
+      try{await nav.share(data);return 'Share requested.';}
+      catch(error){return error?.name==='AbortError'?'Share canceled or unavailable.':'Share failed.';}
+    }
+  }
+  try{
+    const url=URL.createObjectURL(blob);
+    try{
+      const link=document.createElement('a');link.href=url;link.download=name;link.click();
+      return 'Download requested.';
+    }finally{setTimeout(()=>URL.revokeObjectURL(url),60000);}
+  }catch{return 'Download unavailable.';}
+}
+
 function importCapture(ctx,done){
   const stillHere=ctx.currentVisit();
   const input=document.createElement('input');
@@ -133,16 +158,20 @@ export function openPassAppCommands(ctx,{savedDrives=false}={}){
     },()=>inspect(group));
     const items=[key('rename','Name drive segment',()=>annotate('name','Device name · up to 80 characters')),
       key('notes','Edit local notes',()=>annotate('notes','Private notes · up to 1200 characters'))];
-    if(group.observed)items.push(key('export-observations','Export original observations',async(active)=>{
-      const current=ctx.currentVisit();
-      if(!active() || !current())return;
-      const {blob}=await exportDrivingObservations(trip);
-      if(!active() || !current())return;
-      const url=URL.createObjectURL(blob);
-      try{
-        const link=document.createElement('a');link.href=url;link.download='max-observations-'+trip+'.json';link.click();
-      }finally{setTimeout(()=>URL.revokeObjectURL(url),60000);}
-      ctx.toast('Download requested · All saved originals · '+trip.slice(0,8));
+    if(group.observed)items.push(key('export-observations','Export original observations',async(active,report)=>{
+      const current=ctx.currentVisit(),present=()=>active() && current();
+      function result(notice){
+        if(!present())return;
+        report(notice+'\nIf linked, Comma Trails → Recorded drive → Download seed. Separate log. No MAX-only data.');
+        ctx.toast(notice);
+      }
+      if(!present())return;
+      let archive;
+      try{archive=await exportDrivingObservations(trip);}
+      catch{return result('Archive preparation failed. No file requested.');}
+      if(!present())return;
+      if(document.hidden)return result('Export interrupted. No file requested.');
+      result(await offerOriginalFile(archive.blob,trip)+' Save unconfirmed.');
     }));
     if(group.replay)items.push(key('export','Export fitted drive',async()=>{
       const rows=(await listDrivingSegments()).filter(r=>r.trip===trip);

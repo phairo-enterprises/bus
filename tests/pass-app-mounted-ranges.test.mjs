@@ -178,6 +178,129 @@ test('the raw download contains the full selected trip, including other segments
   assert.deepEqual(archive.chunks.at(-1),{kind:'end',segments:2,observations:2054});
 });
 
+test('original export checks and shares the exact selected trip file without a second delivery',async t=>{
+  const trip='ec'.repeat(16);
+  await retainDriveObservations([chunk(trip,0,2),chunk(trip,4,1),chunk(trip,0,3,1)],'original export');
+  const f=mount(t);
+  await f.key('drives');await f.key(trip+'/1');
+  const {exportDriveObservations}=await import('../plate/pass-app-observation-archive.js');
+  const raw=async()=>(await exportDriveObservations(trip)).blob.text(),before=await raw();
+  const create=t.mock.method(URL,'createObjectURL',()=>{throw Error('unexpected download');});
+  let checked,shared;
+  Object.assign(f.win.navigator,{
+    canShare:data=>{checked=data;return true;},
+    share:async data=>{shared=data;}
+  });
+  await f.key('export-observations');
+  assert.ok(shared);assert.equal(checked,shared);
+  assert.deepEqual(Object.keys(shared),['files']);
+  const [file]=shared.files;
+  assert.equal(shared.files.length,1);assert.ok(file instanceof File);
+  assert.equal(file.name,'max-observations-'+trip+'.json');assert.equal(file.type,'application/json');
+  assert.equal(await file.text(),before);assert.equal(await raw(),before);
+  assert.deepEqual(JSON.parse(before).chunks.at(-1),{kind:'end',segments:2,observations:6});
+  assert.equal(create.mock.callCount(),0);
+  assert.match(f.notices.at(-1),/Share requested/);
+  assert.match(f.reading(),/Save unconfirmed/);
+  assert.equal(f.board.pageId,'passapp-replay');
+});
+
+test('unsupported or unavailable file sharing retains the original download and separate recovery guidance',async t=>{
+  const trip='ed'.repeat(16);
+  await retainDriveObservations([chunk(trip,0,3)],'fallback');
+  const f=mount(t);
+  await f.key('drives');await f.key(trip+'/0');
+  const nav=f.win.navigator,create=f.doc.createElement;
+  let shares=0,downloads=0,blocked=false;
+  nav.share=async()=>{shares++;};
+  f.doc.createElement=tag=>{
+    const e=create(tag);
+    if(tag==='a')e.click=()=>{downloads++;if(blocked)throw Error('ignored by host');};
+    return e;
+  };
+  const urls=[],clean=[],timer=globalThis.setTimeout;
+  t.mock.method(URL,'createObjectURL',blob=>{assert.equal(blob.type,'application/json');return 'blob:'+urls.push(blob);});
+  t.mock.method(URL,'revokeObjectURL',url=>clean.push(url));
+  t.mock.method(globalThis,'setTimeout',(fn,ms,...args)=>ms===60000?fn():timer(fn,ms,...args));
+  for(const probe of [undefined,()=>false,()=>{throw Error('file check denied');},()=>true]){
+    nav.canShare=probe;
+    nav.userActivation={isActive:downloads!==3};
+    await f.key('export-observations');
+    assert.match(f.reading(),/Download requested.*Save unconfirmed/);
+    assert.match(f.reading(),/Comma Trails → Recorded drive → Download seed/);
+    assert.match(f.reading(),/Separate log\. No MAX-only data/);
+  }
+  blocked=true;
+  await f.key('export-observations');
+  assert.match(f.reading(),/Download unavailable/);
+  assert.match(f.reading(),/Download seed/);
+  assert.equal(shares,0);assert.equal(downloads,5);
+  assert.deepEqual(clean,['blob:1','blob:2','blob:3','blob:4','blob:5']);
+});
+
+test('cancel, refusal and a late file share leave the original page and stored observations intact',async t=>{
+  const trip='ee'.repeat(16);
+  await retainDriveObservations([chunk(trip,0,3)],'share cancellation');
+  const f=mount(t);
+  await f.key('drives');await f.key(trip+'/0');
+  const nav=f.win.navigator;
+  nav.canShare=()=>true;
+  const create=t.mock.method(URL,'createObjectURL',()=>{throw Error('unexpected download');});
+  for(const kind of ['AbortError','NotAllowedError']){
+    nav.share=async()=>{throw new DOMException('private host detail',kind);};
+    await f.key('export-observations');
+    assert.match(f.reading(),kind==='AbortError'?/Share canceled or unavailable/:/Share failed/);
+    assert.match(f.reading(),/Download seed/);
+    assert.doesNotMatch(f.reading(),/private host detail/);
+  }
+  const ready=Promise.withResolvers(),done=Promise.withResolvers();
+  nav.share=()=>{ready.resolve();return done.promise;};
+  const count=f.notices.length;
+  const request=f.key('export-observations');await ready.promise;
+  await f.key('board.back');await f.key(trip+'/0');
+  done.resolve();await request;
+  assert.equal(create.mock.callCount(),0);
+  assert.equal(f.notices.length,count);assert.doesNotMatch(f.reading(),/Share requested|Download seed/);
+  assert.equal(f.board.pageId,'passapp-replay');
+});
+
+test('an interrupted original read sends no file and retains recovery instructions on the same page',async t=>{
+  const trip='ef'.repeat(16);
+  await retainDriveObservations([chunk(trip,0,4)],'interruption');
+  const f=mount(t);
+  await f.key('drives');await f.key(trip+'/0');
+  const nav=f.win.navigator;
+  let shares=0;
+  Object.assign(nav,{canShare:()=>true,share:async()=>{shares++;}});
+  const create=t.mock.method(URL,'createObjectURL',()=>{throw Error('unexpected download');});
+  const delay=delayRead(t),ready=delay('segments,samples'),request=f.key('export-observations'),finish=await ready;
+  f.doc.hidden=true;finish();await request;f.doc.hidden=false;
+  assert.match(f.reading(),/Export interrupted.*No file requested/);
+  const tx=IDBDatabase.prototype.transaction;
+  const failure=t.mock.method(IDBDatabase.prototype,'transaction',function(names,...options){
+    if(String(names)==='segments,samples')throw Error('storage refused');
+    return tx.call(this,names,...options);
+  });
+  await f.key('export-observations');
+  assert.match(f.reading(),/Archive preparation failed.*No file requested/);
+  assert.match(f.reading(),/Download seed/);
+  assert.equal(create.mock.callCount(),0);assert.equal(shares,0);
+  failure.mock.restore();
+  await f.key('export-observations');
+  assert.equal(shares,1);assert.match(f.reading(),/Share requested/);
+  assert.doesNotMatch(f.reading(),/Archive preparation failed/);
+  await f.key('board.back');
+  const failPreview=t.mock.method(IDBDatabase.prototype,'transaction',function(names,...options){
+    if(String(names)==='samples')throw Error('Preview refused');
+    return tx.call(this,names,...options);
+  });
+  await f.key(trip+'/0');failPreview.mock.restore();
+  assert.equal(f.board.pageId,'passapp-replay-error');
+  await f.key('export-observations');
+  assert.equal(shares,2);assert.match(f.reading(),/Share requested/);
+  assert.match(f.reading(),/Download seed/);
+});
+
 test('a browser accepting a fitted download request supplies no file delivery receipt',async t=>{
   const trip='f1'.repeat(16);
   await appendTrailChunk({schema:'wf.comma.trail.v1',...chunk(trip,0,3)});
