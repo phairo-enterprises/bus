@@ -114,19 +114,21 @@ function enclosure(T,small,colorset,detailed,glazed) {
   }
   const width=small?56:48,screen=small?29:37,cy=small?49:75,top=small?69.5:99;
   const sh=screen/cabinetScreenAspect;
+  // Both enamel profiles sit at the glass envelope's local floor, even
+  // when the cabinet is unselected and the focus pad is hidden.
   if(!detailed) {
-    if(small)casing([[1,10,10,0],[29,10,10,0,dark]],dark);
+    if(small)casing([[0,10,10,0],[29,10,10,0,dark]],dark);
     else {
-      casing([[2,39,30,0],[42,41,31,0,enamel]],dark);
+      casing([[0,39,30,0],[42,41,31,0,enamel]],dark);
       casing([[42,51,34,4],[49.5,51,34,4,edge]],enamel);
     }
     casing([[small?28:49,width-2,22,0],[top,width-2,22,0,enamel]],edge);
     panel(0,top-3,11.1,width-6,2,accent);
   } else {
     if(small) {
-      casing([[1,12,11,0],[3,12,11,0,edge],[4,9,9,0,dark],[28,9,9,0,enamel]],dark);
+      casing([[0,12,11,0],[3,12,11,0,edge],[4,9,9,0,dark],[28,9,9,0,enamel]],dark);
     } else {
-      casing([[2,39,30,0],[5,41,32,0,dark],[7,38,29,0,edge],[39,40,30,0,enamel],
+      casing([[0,39,30,0],[5,41,32,0,dark],[7,38,29,0,edge],[39,40,30,0,enamel],
         [42,41,31,0,dark]],shadow,3);
       // The original projecting control shelf gets a rolled nose and two
       // inset stations. The switches sit below the monitor's bottom edge.
