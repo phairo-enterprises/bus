@@ -111,6 +111,17 @@ button[data-wire-key] { position: relative; }
   @media (max-width: 680px) {
     & .command-board .cb-row .cb-key kbd[data-short] { font-size: 0; }
   }
+  @media (max-height: 480px) {
+    & .command-board .cb-row .cb-key { padding-block: 1px; gap: 1px; }
+  }
+  @media (max-width: 680px), (max-height: 480px) {
+    @container cap (width < 81px) {
+      & .command-board .cb-row .cb-key[data-code=Backspace] kbd[data-short] { font-size: 0; }
+      & .command-board .cb-row .cb-key[data-code=Backspace] kbd[data-short]::after {
+        content: attr(data-short); font: 600 10px/1 var(--key-legend);
+      }
+    }
+  }
   & .command-board .cb-key:is([data-code=KeyF], [data-code=KeyJ])::after {
     content: "";
     position: absolute;

@@ -1,8 +1,10 @@
-import {deliverCommaInput,latestCommaInput,verifiedCommaInput} from './comma-input.js';
+import {COMMA_LIVE_MS as lifetime,commaObservedAt,deliverCommaInput,latestCommaInput,verifiedCommaInput} from './comma-input.js';
 
 // One input path for the title and mounted game. Only an advancing observation
 // can renew the live interval. Stored drives never enter this clock.
-const lifetime=1500,feeds=new WeakMap(),phones=new WeakMap();
+const feeds=new WeakMap(),phones=new WeakMap();
+// Session-local copy choice only. A prior reply can never grant travel or refresh a sample.
+const familiar=new WeakSet();
 
 // WebView.postWebMessage transfers a port from native code to the top-level
 // document. No UA flag, URL parameter or public window property grants access.
@@ -76,17 +78,26 @@ export function watchLiveCar(browser,initial={}){
   const doc=browser.document,now=()=>browser.Date?.now()??Date.now();
   let native=null;
   let enabled=initial.enabled!==false,details=initial.details===true;
-  let input=null,last=null,state='idle',timer,expiry=0,cursor=null;
+  let input=null,last=null,state='idle',timer,expiry=0,confirmedUntil=0,cursor=null;
   const signal=()=>doc.dispatchEvent(new Event('max-car-state'));
   function lose(reason){
-    browser.clearTimeout(timer);input=null;
+    browser.clearTimeout(timer);input=null;confirmedUntil=0;
     if(state===reason)return;
     state=reason;signal();
   }
   function stale(reason){
     doc.dispatchEvent(new CustomEvent('wf-comma-stale',{detail:{reason}}));
   }
+  function confirmed(){
+    const remaining=confirmedUntil-now();
+    return state==='parked' && remaining>0 && remaining<=lifetime;
+  }
   function check(){
+    if(state==='parked'){
+      if(!confirmed())lose('disconnected');
+      else timer=browser.setTimeout(check,confirmedUntil-now());
+      return;
+    }
     if(!input)return;
     const remaining=expiry-now();
     if(remaining<=0 || remaining>lifetime)stale('stale');
@@ -105,7 +116,7 @@ export function watchLiveCar(browser,initial={}){
     if(last?.trip===trip && (segment<last.segment || (segment===last.segment && sample.tMs<=last.time)))return;
     last={trip,segment,time:sample.tMs};
     browser.clearTimeout(timer);
-    input=reading;expiry=stamp+lifetime;state='live';check();signal();
+    confirmedUntil=0;input=reading;expiry=stamp+lifetime;state='live';check();signal();
   });
   function configure(){
     if(native)native.send('car.watch',{enabled:enabled&&!doc.hidden,details});
@@ -130,28 +141,37 @@ export function watchLiveCar(browser,initial={}){
       if(data?.state==='disconnected' && state==='idle')return;
       // CommaReader sends waiting only after discovery and a valid live
       // endpoint reply. Permission timeouts and old packets cannot park a car.
-      if(data?.state==='waiting' && !last)return lose('parked');
+      if(data?.state==='waiting' && !last){
+        // The signed reader polls an idle source every 500 ms. Only another
+        // authenticated reply renews this offer. No motion timestamp is implied.
+        familiar.add(browser);
+        const renewal=confirmed();
+        browser.clearTimeout(timer);
+        confirmedUntil=now()+lifetime;
+        state='parked';check();
+        if(!renewal)signal();
+        return;
+      }
       if(['disconnected','permission','waiting','stale'].includes(data?.state))stale(data.state);
       return;
     }
     try{
-      // MAX Android 0.5 and 0.7 timestamp the start of the Wi-Fi request.
-      // Include time already spent in the recorder's snapshot window.
-      const beforeRead=data.frame?.ageMs===undefined?0:data.frame.ageMs;
-      const sent=data.observedAtMs;
-      if(!Number.isSafeInteger(sent)||!Number.isSafeInteger(beforeRead)||beforeRead<0)return stale('stale');
-      const observedAtMs=sent-beforeRead,received=now();
-      if(sent>received||received-observedAtMs>=lifetime)return stale('stale');
+      const observedAtMs=commaObservedAt(data.observedAtMs,data.frame?.ageMs,now());
+      if(observedAtMs===null)return stale('stale');
       const result=latestCommaInput(data.frame,cursor);
       if(result.waiting)return stale('waiting');
       if(!result.input)return;
       cursor=result.cursor;
+      familiar.add(browser);
       deliverCommaInput(doc,{...result.input,observedAtMs});
     }catch{stale('stale');}
   }
   const feed={
-    get state(){return state==='live' && !this.current?'stale':state;},
-    get canView(){return state==='parked'||Boolean(this.current);},
+    get state(){
+      if(state==='parked' && !confirmed())return 'disconnected';
+      return state==='live' && !this.current?'stale':state;
+    },
+    get canView(){return confirmed()||Boolean(this.current);},
     connecting(){
       if(!enabled || doc.hidden || this.canView)return;
       lose('connecting');
@@ -166,6 +186,13 @@ export function watchLiveCar(browser,initial={}){
       if(!input)return null;
       const remaining=expiry-now();
       return remaining>0 && remaining<=lifetime?input:null;
+    },
+    get signalAgeMs(){
+      if(input?.recorderAgeMs==null)return null;
+      // Expiry already includes recorder age and delivery. Replayed chunks
+      // cannot refresh the clock without an advancing measurement.
+      const age=lifetime-(expiry-now());
+      return age>=0 && age<lifetime ? age : null;
     },
     get active(){return enabled;},
     get direct(){return Boolean(native);},
@@ -185,7 +212,9 @@ export function directCarGuidance(browser){
   if(!feed.active)return 'Car input off · Enable Car mode in MAX.';
   const status=carSignalText(feed.state);
   if(status && feed.state!=='disconnected')return status;
-  return (status?status+'. ':'')+'While parked, scan Join trail Wi-Fi on Comma, then return to MAX.';
+  const join=familiar.has(browser)?'While parked, join the network saved for Comma in phone Wi-Fi settings.':
+    'While parked, join the network in phone Wi-Fi settings. First setup only · Join trail Wi-Fi on Comma.';
+  return (status?status+'. ':'')+join+' Return to MAX.';
 }
 
 export function carSignalText(state){
@@ -195,36 +224,56 @@ export function carSignalText(state){
     case 'stale':return 'Stale · Last measured position';
     case 'disconnected':return 'Offline · Comma disconnected';
     case 'connecting':return 'Connecting to Comma';
-    case 'waiting':return 'Waiting for live motion';
+    case 'waiting':return 'Waiting for a live connection';
     case 'permission':return 'Wi-Fi permission required';
     default:return '';
   }
 }
 
-// The Android-hosted title can receive a reply before the engine loads.
-// Keep normal web visits free of local-network probes and startup work.
-export function mountCarEntry(browser,enter){
+// Share a one-key view of the ordinary command board across the title and MAX.
+// A saved pairing, a request for permission, or an old reading cannot open it.
+const shortcuts=new WeakMap();
+export function carShortcut(browser,feed){
+  if(shortcuts.has(browser))return shortcuts.get(browser);
   const doc=browser.document;
+  let keyboard,entry,game,taken=false;
+  const offer={
+    title(run){entry=run;draw();},
+    mounted(run,visible){game={run,visible};draw();},
+    taken(){taken=true;draw();},
+    draw
+  };
+  function target(){
+    if(doc.hidden || !feed.canView || taken)return;
+    if(doc.body.classList.contains('loading-game'))return;
+    if(doc.body.classList.contains('paused') || !game)return entry;
+    return game.visible()?game.run:undefined;
+  }
+  const command={id:'app.car.visit',label:'View Car · LA VT',title:'Teleport to LA VT cabinet',run(){
+    const action=target();
+    if(!action)return;
+    if(action===entry)keyboard.show(null);
+    action();
+  }};
+  function draw(){
+    if(!feed.canView)taken=false;
+    if(!target()){keyboard?.show(null);return;}
+    if(!keyboard){
+      keyboard=browser.MAXCommandBoard?.spawnTrimmed(doc.body,'Space');
+      if(!keyboard)return;
+      keyboard.panel.id='live-car-entry';
+      keyboard.panel.setAttribute('aria-label',command.title);
+    }
+    keyboard.show(command);
+  }
+  shortcuts.set(browser,offer);
+  for(const name of ['max-car-state','shellstatechange','visibilitychange'])doc.addEventListener(name,draw);
+  return offer;
+}
+
+export function mountCarEntry(browser,enter){
   let preferences;
   try{preferences=JSON.parse(browser.localStorage.getItem('max-level-madness.plate.v1'))?.driving;}catch{}
   const feed=watchLiveCar(browser,{enabled:preferences?.car,details:preferences?.details});
-  const box=doc.createElement('div'),action=doc.createElement('button'),status=doc.createElement('span');
-  box.id='live-car-entry';box.hidden=true;action.type='button';status.setAttribute('role','status');
-  box.append(action,status);doc.body.append(box);
-  action.onclick=()=>{
-    if(feed.state==='permission'){feed.connecting();feed.authorize();}
-    else if(feed.canView)enter();
-  };
-  function draw(){
-    const state=feed.state;
-    box.hidden=state==='idle';
-    box.setAttribute('data-ready',String(feed.canView));
-    action.hidden=!feed.canView && state!=='permission';
-    action.setAttribute('aria-description',feed.canView?'Teleport to LA VT cabinet':'');
-    const label=state==='permission'?'Allow Comma Wi-Fi':'View Car';
-    if(action.textContent!==label)action.textContent=label;
-    const text=carSignalText(state);
-    if(status.textContent!==text)status.textContent=text;
-  }
-  doc.addEventListener('max-car-state',draw);draw();
+  carShortcut(browser,feed).title(enter);
 }

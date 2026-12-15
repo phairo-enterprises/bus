@@ -44,20 +44,24 @@ window.MAXKeyboardLayout = (() => {
   }
 
   const width = 18.5;
-  function buildGrid(grid) {
+  function buildGrid(grid,only) {
     const doc=grid.ownerDocument;
     const createElement=(tag,cls)=>Object.assign(doc.createElement(tag),{className:cls});
-    grid.style.setProperty('--cb-units',width);
+    const crop=only && rows.flat().find(key=>key.code===only);
+    if(only && !crop)throw Error('Unknown keyboard key.');
+    grid.style.setProperty('--cb-units',crop?crop.width:width);
     const caps=new Map();
     for(const keys of rows) {
+      if(crop && !keys.includes(crop))continue;
       const row=createElement('div','cb-row');
       for(const physicalKey of keys) {
+        if(crop && physicalKey!==crop)continue;
         const {code,label,x,width}=physicalKey;
         const cap=createElement('button','cb-key');
         cap.type='button';
         cap.dataset.code=code;
         if(width>1)cap.dataset.profile='wide';
-        cap.style.setProperty('--cb-x',x);
+        cap.style.setProperty('--cb-x',crop?0:x);
         cap.style.setProperty('--cb-width',width);
         const legend=doc.createElement('kbd');
         legend.textContent=label;

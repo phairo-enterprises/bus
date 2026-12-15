@@ -2,6 +2,7 @@
 // existing World avatar. Only a deliberate ride attaches the local view to a seat.
 import {stationSeat,stationApproach} from './arcade-district.js';
 import {createCinematicCamera} from './cinematic-camera.js';
+import {createCameraViewState} from './plate-camera.js';
 import {crossSection} from './survey-support.js';
 import {solidsInBounds} from './tectonic-plates.js';
 import {wallProfiles,wallsAt} from './chamber-collision.js';
@@ -24,9 +25,39 @@ export function createDrivingAvatars(settings) {
   let enabled=prefs.car!==false, mounted=false, camera=null;
   let details=prefs.details===true, car=null, anchor=null, route=null, stale=true, preview=null, telemetry=null;
   let revision=0;
+  // A mounted renderer supplies the same state used by pinch, wheel,
+  // keyboard, bumper and the camera page. Standalone playback has no renderer.
+  let lens=null,activeCamera=null,bearing=0,pan=0,tilt=0;
+  function bindCamera(read){activeCamera=read;}
   function selectCamera(next){
     if(next!==null && (!enabled || !car || (stale && !camera) || !['director','follow'].includes(next)))return false;
-    if(next!==camera){camera=next;revision++;}
+    if(next!==camera){
+      if(activeCamera){
+        if(!next)lens?.focusVehicle(null);
+        else {
+          const current=activeCamera();
+          if(lens && lens!==current)lens.focusVehicle(null);
+          current.focusVehicle(next);
+          lens=current;
+        }
+        if(!next)lens=null;
+      }else lens=next?createCameraViewState(next):null;
+      camera=next;
+      pan=tilt=0;revision++;
+    }
+    return true;
+  }
+  function orbitCamera(dx,dy){
+    if(!camera)return false;
+    if(Number.isFinite(dx))pan=(pan-dx*.008)%(Math.PI*2);
+    if(Number.isFinite(dy))tilt=(tilt+dy*.006)%(Math.PI*2);
+    revision++;return true;
+  }
+  function zoomCamera(value){
+    if(!lens)return false;
+    const before=lens.zoom;
+    lens.setZoom(value);
+    if(before!==lens.zoom)revision++;
     return true;
   }
   function setMounted(next){
@@ -38,7 +69,7 @@ export function createDrivingAvatars(settings) {
   function configure(changes) {
     if(typeof changes.car==='boolean' && changes.car!==enabled) {
       enabled=changes.car;anchor=null;stale=true;resetDetails();
-      if(!enabled){mounted=false;camera=null;car=null;route=null;}
+      if(!enabled){mounted=false;selectCamera(null);car=null;route=null;}
     }
     if(typeof changes.manual==='boolean')selectCamera(changes.manual?null:'director');
     if(typeof changes.details==='boolean'){
@@ -56,6 +87,9 @@ export function createDrivingAvatars(settings) {
       const p=carOrigin(actor);
       const support=supportedPoint(map,p.y,[[p.x,p.z]])??besideCar(map,actor);
       car={...carBody,...(support??p),grounded:!!support};
+      // Before the first fix, retain the resident's viewing direction
+      // without adding a heading to the unmeasured body.
+      bearing=Math.atan2(-actor.lookX,-actor.lookZ)||0;
     }
     if(stale){stale=false;revision++;}
     return true;
@@ -75,6 +109,7 @@ export function createDrivingAvatars(settings) {
     const x=anchor.x+displacement(sample.yMm-anchor.right),y=anchor.y-displacement(sample.zMm-anchor.up);
     const z=anchor.z-displacement(sample.xMm-anchor.forward),yaw=sample.yawMrad/1000;
     if(![x,y,z].every(Number.isSafeInteger))return false;
+    bearing=-yaw;
     car={...carBody,x:x/PLATE_SCALE,y:y/PLATE_SCALE,z:z/PLATE_SCALE,
       lookX:Math.round(Math.sin(yaw)*BASIS_SCALE),lookZ:-Math.round(Math.cos(yaw)*BASIS_SCALE),
       facing:Math.sin(yaw)<0?-1:1,grounded:true};
@@ -90,7 +125,8 @@ export function createDrivingAvatars(settings) {
     const actor=mounted?{...state.actor,x:car.x,y:car.y-cockpitSeatHeight,z:car.z,
       lookX:car.lookX??state.actor.lookX,lookZ:car.lookZ??state.actor.lookZ,facing:car.facing??state.actor.facing,lookPitch:0,lookRoll:0,
       vx:0,vy:0,vz:0,grounded:true,inVoid:false,eyeManeuver:false}:state.actor;
-    return {...state,actor,drivingBodies:{car,manual:actor,mounted,camera},
+    return {...state,actor,drivingBodies:{car,manual:actor,mounted,camera,
+      zoom:lens?.zoom,yaw:camera==='follow'?bearing+pan:pan,pitch:tilt},
       commaRoad:details && !stale && preview?{actor:car,preview}:null};
   }
   function presentDemo(demo,resident){
@@ -105,7 +141,7 @@ export function createDrivingAvatars(settings) {
     stale=true;resetDetails();
     // A parked placeholder has no last measurement. The resident remains on
     // the supported boarding surface even while the seat supplies the view.
-    if(!route){car=null;camera=null;mounted=false;}
+    if(!route){car=null;selectCamera(null);mounted=false;}
     revision++;
   }
   // Change only the local presentation origin. The next relative delta,
@@ -117,7 +153,8 @@ export function createDrivingAvatars(settings) {
     car={...car,x,y,z,grounded:true};revision++;
     return true;
   }
-  return {park,accept,configure,view,presentDemo,selectCamera,setMounted,markStale,locate,
+  return {park,accept,configure,view,presentDemo,bindCamera,selectCamera,setMounted,markStale,locate,orbitCamera,zoomCamera,
+    get cameraZoom(){return lens?.zoom;},
     get pose(){return enabled?car:null;},get enabled(){return enabled;},get manual(){return !mounted;},
     get mounted(){return mounted;},get camera(){return camera;},
     get details(){return details;},get available(){return enabled && !!car && !stale;},
@@ -140,7 +177,7 @@ export function drivingLens(state,options){
   const bodies=state.drivingBodies;
   if(!bodies?.camera || options.opticalEye || options.newsroomExpanded || options.scoped ||
       options.program || state.demoCamera)return null;
-  return {view:bodies.camera,zoom:1,target:bodies.car};
+  return {view:bodies.camera,zoom:bodies.zoom??1,yaw:bodies.yaw??0,pitch:bodies.pitch??0,target:bodies.car};
 }
 // Keep automatic cuts separate from the resident director's pinned station
 // and orbit. Only the shot solver sees a different subject on this frame.
@@ -150,6 +187,7 @@ export function createCarDirector(){
   return (lens,camera,center,map,aspect)=>{
     if(map!==scene){scene=map;director.mount(scene,[]);}
     const car=lens.target;
+    director.restore(lens.yaw??0,lens.pitch??0);
     const shot=director.frame(camera,center,{map,actor:car},'auto',false,aspect);
     // Keep the selected station, but aim at the measured seat. A station's
     // authored area target can leave the car behind the touch controls.

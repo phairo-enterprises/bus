@@ -1,4 +1,4 @@
-import {createTrailPlayback} from './comma-trail-view.js';
+import {createTrailPlayback,motionReading} from './comma-trail-view.js';
 import {createCommaTrailPanel} from './comma-trail-panel.js';
 import {createPhoneHandoffLink} from './comma-phone-handoff.js';
 
@@ -12,7 +12,8 @@ export function vehicleDetailText(data, {pedals = true, reverse = true} = {}) {
     }
     if (Number.isInteger(data.commandAccelMmps2)) {
       const request=data.commandAccelMmps2<0?'Decel request':'Accel request';
-      labels.push(request+' '+(Math.abs(data.commandAccelMmps2)/1000).toFixed(2)+' m/s²');
+      const precision=data.commandAccelMmps2%10===0?2:3;
+      labels.push(request+' '+(Math.abs(data.commandAccelMmps2)/1000).toFixed(precision)+' m/s²');
     }
   }
   if (reverse) {
@@ -22,6 +23,12 @@ export function vehicleDetailText(data, {pedals = true, reverse = true} = {}) {
     else labels.push('Reverse motion unavailable');
   }
   return labels.join(' · ');
+}
+
+export function liveMotionReading(sample) {
+  if(!sample)return '';
+  const controls=sample.telemetry?vehicleDetailText(sample.telemetry):'';
+  return [motionReading(sample),controls].filter(Boolean).join(' · ');
 }
 
 export function createDrivingSession() {

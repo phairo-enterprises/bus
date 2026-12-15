@@ -28,7 +28,7 @@ export function locateTarget(basis,p){
 
 // The resident World, live inputs, ticket clocks and files never enter this
 // simulation. Render the very same stage and use the existing visibility pass.
-export function createTouchDemo({root,canvas,renderer,local,deck,leave,canPlay,present,keepCheckpoint,
+export function createTouchDemo({root,canvas,renderer,local,deck,leave,canPlay,present,keepCheckpoint,orbitCar,
   observationMap,paintObservationPanes,palette,reducedMotion}){
   const hud=make('div','demo-caption'),name=make('strong','demo-name'),role=make('span','demo-role');
   const task=make('div','demo-task'),route=make('div','demo-route'),lens=make('div','demo-lens');
@@ -168,8 +168,12 @@ export function createTouchDemo({root,canvas,renderer,local,deck,leave,canPlay,p
     e.preventDefault();e.stopImmediatePropagation();
     if(!g.drag&&Math.hypot(e.clientX-g.startX,e.clientY-g.startY)<6)return;
     g.drag=true;
-    camera.rotate(e.clientX-g.x,e.clientY-g.y);wake=true;
+    rotate(e.clientX-g.x,e.clientY-g.y);
     g.x=e.clientX;g.y=e.clientY;
+  }
+  function rotate(dx,dy){
+    if(!orbitCar?.(dx,dy))camera?.rotate(dx,dy);
+    wake=true;
   }
   function lift(e){
     const g=gesture;
@@ -252,5 +256,5 @@ export function createTouchDemo({root,canvas,renderer,local,deck,leave,canPlay,p
   return {start,exit,draw,context,get active(){return !!traffic;},
     repaint(){wake=panesChanged=true;},
     resumeClock(){gesture=null;previous=null;wake=true;},
-    nextLens(){commands?.nextLens();},rotate(dx,dy){camera?.rotate(dx,dy);wake=true;}};
+    nextLens(){commands?.nextLens();},rotate};
 }

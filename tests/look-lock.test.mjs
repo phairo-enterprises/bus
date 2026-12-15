@@ -1,6 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createLookLock} from '../plate/look-lock.js';
+import {createLookLock,bindLookPointers} from '../plate/look-lock.js';
+
+test('only an active LA cabinet touch requests a screen-only pick outside the look strip',()=>{
+  const canvas=new EventTarget(),strip=new EventTarget(),pick=[];
+  let active=false;
+  canvas.ownerDocument={pointerLockElement:null};
+  canvas.closest=selector=>active && selector==='#plate[data-cabinet-map="la-cabinet"]'?{}:null;
+  strip.getBoundingClientRect=()=>({left:0,top:100,right:300,bottom:200});
+  const remove=bindLookPointers(canvas,strip,(event,request)=>pick.push(request),()=>{},()=>{});
+  const start=(target,y,kind='touch')=>target.dispatchEvent(Object.assign(new Event('pointerdown'),{pointerType:kind,clientX:50,clientY:y}));
+  start(canvas,50);active=true;
+  start(canvas,50);start(canvas,150);start(strip,50);start(canvas,50,'mouse');
+  canvas.ownerDocument.pointerLockElement=canvas;start(canvas,50);
+  remove();start(canvas,50);
+  assert.deepEqual(pick,[false,'la-cabinet',false,false,true,false]);
+});
 
 function fixture() {
   const doc=new EventTarget(),changes=[],motion=[],notices=[];

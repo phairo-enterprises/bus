@@ -6,6 +6,8 @@ import {runInNewContext} from 'node:vm';
 import 'fake-indexeddb/auto';
 import {createFeatureKeyboard} from '../plate/feature-keyboard.js';
 import {retainDriveObservations} from '../plate/pass-app-observations.js';
+import {loadLAGhost} from '../plate/la-ghost.js';
+import {appendTrailChunk} from '../plate/comma-trail-store.js';
 
 // Reuse the event DOM without registering the movement suite. Keep the actual
 // viewer and range reader. Its draw target is inert in these keyboard tests.
@@ -28,9 +30,35 @@ try{
   ({openPassAppCommands}=await import('../plate/pass-app-commands.js'));
 }finally{hooks.deregister();}
 
-function mount(t){
+test('the one-key Comma offer shares the canonical board without changing held actions, layouts or navigation',()=>{
+  const memory=customHud(),{win,doc,root,board,panel,cap,keys}=fixture(memory);
+  const saved=[...memory.entries()];
+  const action=win.MAXCommandBoard.spawnTrimmed(root,'Space');
+  assert.equal(action.panel.parentElement,undefined);
+  let visits=0;
+  const item={id:'app.car.visit',label:'View Car · LA VT',run:()=>visits++};
+  action.show(item);
+  const [b]=action.panel.querySelectorAll('button');
+  assert.equal(action.panel.querySelectorAll('button').length,1);
+  assert.equal(b.dataset.code,'Space');assert.equal(b.dataset.command,item.id);
+  assert.notEqual(cap('Space'),b);
+  action.panel.contains=target=>target===b;
+  const press=()=>action.panel.emit('pointerdown',{target:b,pointerId:19});
+  const end=target=>{doc.hit=target;win.emit('pointerup',{pointerId:19});};
+  press();end(cap('Space'));assert.equal(visits,0);
+  press();win.emit('pointercancel',{pointerId:19});end(b);assert.equal(visits,0);
+  press();action.show(null);end(b);assert.equal(visits,0);
+  assert.equal(action.panel.parentElement,null);
+  action.show(item);press();action.show(item);end(b);assert.equal(visits,1);
+  action.show(null);action.panel.emit('click',{target:b});assert.equal(visits,1);
+  assert.deepEqual([...memory.entries()],saved);
+  assert.deepEqual(keys,[]);board.openApps();assert.equal(board.visible,true);
+  assert.equal(root.querySelector('.command-board'),panel);
+});
+
+function mount(t,openLATrail){
   const notices=[],frames=new Set(),pending=[];
-  const app={id:'comma',label:'PassApp',run:()=>openPassAppCommands({...feature.begin('PassApp'),toast:m=>notices.push(m)})};
+  const app={id:'comma',label:'PassApp',run:()=>openPassAppCommands({...feature.begin('PassApp'),openLATrail,toast:m=>notices.push(m)})};
   const f=fixture(customHud(),undefined,[app]),{board,panel,win,doc,root}=f,grid=panel.querySelector('.cb-grid');
   const feature=createFeatureKeyboard(root,()=>board,m=>notices.push(m));
   const previous=globalThis.document;
@@ -98,6 +126,110 @@ const chunk=(trip,start,count=512,segment=0)=>({trip,segment,start,
 async function sparse(trip){
   for(const start of [0,570,1082,1594,2106])await retainDriveObservations([chunk(trip,start,start===2106?3:512)],'keyboard range');
 }
+
+test('Replay in LA uses the entire chosen drive from a 512-point view',async t=>{
+  const trip='f7'.repeat(16);
+  await sparse(trip);
+  let ghost;
+  const f=mount(t,async (group,active)=>{ghost=await loadLAGhost(group,active);});
+  const consolePage=()=>f.root.querySelector('.plate-feature-content').getAttribute('data-feature-id');
+  assert.equal(consolePage(),'passapp');
+  await f.key('drives');
+  assert.equal(consolePage(),'passapp-drives');
+  assert.match(f.reading(),/Select a segment → Export original observations for the full trip/);
+  await f.key(trip+'/0');
+  assert.equal(consolePage(),'passapp-replay');
+  assert.match(f.reading(),/Original offsets 0–511/);
+  await f.key('replay-la');
+  assert.deepEqual(f.notices,[]);
+  assert.equal(ghost.path.points.length,2051);
+  assert.equal(ghost.path.points.at(-1).tMs,2108*50);
+  assert.equal(ghost.path.points[512].move,true);
+});
+
+test('the raw download contains the full selected trip, including other segments and gaps',async t=>{
+  const trip='f9'.repeat(16);
+  await sparse(trip);
+  await retainDriveObservations([chunk(trip,0,3,1),chunk('fa'.repeat(16),0,4)],'keyboard range');
+  const f=mount(t,async()=>{});
+  await f.key('drives');await f.key(trip+'/0');
+  assert.match(f.reading(),/Original offsets 0–511/);
+  let filename,raw;
+  t.mock.method(URL,'createObjectURL',blob=>{raw=blob;return 'blob:local';});
+  const create=f.doc.createElement;
+  f.doc.createElement=tag=>{
+    const node=create(tag);
+    if(tag==='a')node.click=()=>{filename=node.download;};
+    return node;
+  };
+  const timer=globalThis.setTimeout;
+  t.mock.method(globalThis,'setTimeout',(fn,ms,...args)=>ms===60000?undefined:timer(fn,ms,...args));
+  await f.key('export-observations');
+  assert.equal(filename,'max-observations-'+trip+'.json');
+  assert.match(f.notices.at(-1),/Download requested/);
+  const archive=JSON.parse(await raw.text());
+  assert.equal(archive.schema,'wf.max.passapp.observations.v1');
+  const segments=archive.chunks.filter(entry=>entry.kind==='segment');
+  assert.deepEqual(segments.map(r=>[r.meta.trip,r.meta.segment]),[[trip,0],[trip,1]]);
+  const samples=archive.chunks.flatMap(entry=>entry.rows??[]);
+  assert.equal(samples[512].index,570);
+  assert.equal(samples[2050].index,2108);
+  assert.equal(samples[2051].index,0);
+  assert.deepEqual(archive.chunks.at(-1),{kind:'end',segments:2,observations:2054});
+});
+
+test('a browser accepting a fitted download request supplies no file delivery receipt',async t=>{
+  const trip='f1'.repeat(16);
+  await appendTrailChunk({schema:'wf.comma.trail.v1',...chunk(trip,0,3)});
+  const f=mount(t,async()=>{});
+  await f.key('drives');await f.key(trip+'/0');
+  let requested;
+  const create=f.doc.createElement;
+  f.doc.createElement=tag=>{
+    const node=create(tag);
+    if(tag==='a')node.click=()=>{requested=node.download;};
+    return node;
+  };
+  const timer=globalThis.setTimeout;
+  t.mock.method(globalThis,'setTimeout',(fn,ms,...args)=>ms===60000?undefined:timer(fn,ms,...args));
+  t.mock.method(URL,'createObjectURL',()=> 'blob:request');
+  await f.key('export');
+  assert.match(requested,/^max-replay-[0-9a-f]{12}\.json$/);
+  assert.match(f.notices.at(-1),/^Download requested · Fitted drive · SHA-256 [0-9a-f]{64}$/);
+});
+
+test('leaving the viewer before its full-trip read completes cancels the download',async t=>{
+  const trip='fb'.repeat(16);
+  await sparse(trip);
+  const f=mount(t,async()=>{}),delay=delayRead(t);
+  await f.key('drives');await f.key(trip+'/0');
+  const create=t.mock.method(URL,'createObjectURL',()=>{throw Error('discarded export');});
+  const pending=delay('segments,samples'),request=f.key('export-observations'),resume=await pending;
+  const listing=delay('labels'),back=f.key('board.back'),release=await listing;
+  resume();await request;
+  assert.equal(create.mock.callCount(),0);
+  release();await back;
+  assert.equal(f.board.pageId,'passapp-drives');
+  assert.deepEqual(f.notices,[]);
+});
+
+test('Back cancels the pending LA visit before a delayed drive list appears',async t=>{
+  const trip='f8'.repeat(16);
+  await sparse(trip);
+  let arrived=false;
+  const f=mount(t,async (group,active)=>{
+    try{if(await loadLAGhost(group,active))arrived=true;}
+    catch(error){if(error.name!=='AbortError')throw error;}
+  }),delay=delayRead(t);
+  await f.key('drives');await f.key(trip+'/0');
+  const pending=delay('samples'),opening=f.key('replay-la'),resume=await pending;
+  const listing=delay('labels'),back=f.key('board.back'),release=await listing;
+  resume();await opening;
+  assert.equal(arrived,false);
+  release();await back;
+  assert.equal(f.board.pageId,'passapp-drives');
+  assert.deepEqual(f.notices,[]);
+});
 
 for(const [id,request] of [['d3','range read'],['d4','bookmark read'],['d5','next-range'],['d6','find-offset']]){
   test('Back to Saved drives supersedes a pending '+request+' on the mounted keyboard',async t=>{

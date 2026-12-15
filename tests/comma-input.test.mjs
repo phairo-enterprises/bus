@@ -11,10 +11,41 @@ test('only current comma samples advance an avatar, even after a suspended tab',
   assert.deepEqual(result.input.sample,sample(9024));
   assert.deepEqual(latestCommaInput(burst,result.cursor),{});
   assert.equal(latestCommaInput(packet(0,1,1),result.cursor).input.segment,1);
+  assert.deepEqual(latestCommaInput(burst,latestCommaInput(packet(0,1,1)).cursor),{});
   assert.throws(()=>latestCommaInput(burst.chunk));
   assert.throws(()=>latestCommaInput({...burst,next:123}));
   assert.throws(()=>latestCommaInput(packet(0,33)));
   assert.deepEqual(latestCommaInput({schema:'wf.comma.live.v1',state:'waiting'}),{waiting:true});
+});
+
+test('the direct game spends the request delay and recorder age once, retaining the cursor on signal loss',async()=>{
+  let now=30000,seq=0;
+  const doc=new EventTarget(),browser=new EventTarget(),timers=new Map(),requests=[],inputs=[],losses=[];
+  Object.assign(browser,{document:doc,location:{origin:COMMA_DIRECT_ORIGIN},Date:{now:()=>now},
+    setTimeout:(run,delay)=>{timers.set(++seq,{run,delay});return seq;},clearTimeout:key=>timers.delete(key),
+    fetch:path=>new Promise(resolve=>requests.push({resolve,path}))});
+  doc.addEventListener('wf-comma-input',e=>inputs.push(e.detail));
+  doc.addEventListener('wf-comma-stale',e=>losses.push(e.detail.reason));
+  attachCommaInput(browser);
+  async function respond(index,ageMs){
+    const req=requests.at(-1);
+    now+=310;
+    req.resolve({ok:true,json:async()=>({...packet(index,1),ageMs})});
+    await new Promise(resolve=>setImmediate(resolve));
+  }
+  function poll(){
+    const [key,task]=[...timers].find(([,t])=>t.delay===250);
+    timers.delete(key);now+=task.delay;task.run();
+  }
+  await respond(0,1189);
+  assert.equal(inputs[0].observedAtMs,now-1499);
+  poll();await respond(1,1190);
+  assert.equal(inputs.length,1);assert.deepEqual(losses,['stale']);
+  poll();assert.match(requests.at(-1).path,/next=2/);
+  await respond(2,0);
+  assert.equal(inputs[1].observedAtMs,now-310);
+  browser.dispatchEvent(new Event('pagehide'));
+  assert.equal(timers.size,0);
 });
 
 test('the public site never probes a local network and the direct game suspends motion reads when disabled',async()=>{

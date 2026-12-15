@@ -9,7 +9,7 @@ import {listDriveObservations} from './pass-app-observations.js';
 import {listDrivingSegments} from './comma-replay-client.js';
 import {observationRevision, retainCorrection, currentEvent, consumedEvent, retainPrediction, predictionRequests} from './pass-app-predictions.js';
 import {readVehicle} from './pass-app-vehicle-store.js';
-import {createTrailPlayback} from './comma-trail-view.js';
+import {createTrailPlayback,motionReading} from './comma-trail-view.js';
 import {createSavedTrailRecord,recordedControls as measuredControls} from './pass-app-trail-record.js';
 import {readSavedDrive} from './pass-app-trail-load.js';
 import {createSavedTrailRenderer} from './saved-trail-renderer.js';
@@ -26,6 +26,8 @@ function reading(frame,rangeInfo) {
   if (observed) lines.push('Observed at ' + seconds(observed.tMs) + ' · ' + position(observed) + ' · offset ' + observation.index);
   else if (observation) lines.push('Observed at ' + seconds(observation.point.tMs) + ' · position unavailable');
   else lines.push('No observation at this clock position.');
+  if(observation)lines.push('Sample age '+(Math.floor(frame.time)-observation.point.tMs)+' ms · '+motionReading(observation.point,true));
+  if(frame.interpolated)lines.push('Interpolated position · '+position(frame.car));
   for (const supplement of observation?.supplements??[])
     lines.push('Additional measurements · '+(supplement.source??'unknown source')+' · '+supplement.fields.join(', '));
   for (const alt of observation?.alternatives??[]) {

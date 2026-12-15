@@ -86,7 +86,7 @@ function displayFixture(){
     createTurnRendering:()=>({prepare:()=>({hold,paint:false}),painted:idle,reset:idle}),
     extraViewVisible:true,statusVisible:true,commandBoard:{loadoutVisible:id=>allowed[id]},
     turnPanelKey:'old',turnNotice:{hidden:false,replaceChildren:()=>cleared++},$:()=>toast,toastTimer:null,clearTimeout,
-    laVisit:null,touchDemo:null,touchDeck:{pageId:'minimap-pin-position-1'},releaseInputs:()=>releases++,closeDialog:()=>closed++,
+    shortcut:null,laVisit:null,touchDemo:null,touchDeck:{pageId:'minimap-pin-position-1'},releaseInputs:()=>releases++,closeDialog:()=>closed++,
     preparePinMap:()=>{},lastPinSample:{},observationMap:mapCanvas,minimapPins:{revision:0},courtyardCadence,hubId:scene.mapId,originalCourtyard:true,terrainPaint:idle,
     shellActive:on,savedSceneHolds:new Set(),document:{},currentDialog:'settings',controlsBlocked:off,commandsBlocked:false,pollPad:idle,
     isMapWalk:off,freeFlight:off,courtyardTour:null,program:false,raceSpectator:null,spiralPortals:{},transfer:null,

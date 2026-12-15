@@ -7,7 +7,7 @@
   const layout = window.MAXKeyboardLayout;
   const physical = layout.rows.flat();
   const keyNames = new Map(physical.map(key=>[key.code,key.label]));
-  const reserved = new Set(['Escape','F2','F3','F4','Tab','MetaLeft','MetaRight','AltLeft','AltRight','ControlLeft','ControlRight','ContextMenu','PrintScreen','ScrollLock','Pause']);
+  const reserved = new Set(['Escape','Backspace','F2','F3','F4','Tab','MetaLeft','MetaRight','AltLeft','AltRight','ControlLeft','ControlRight','ContextMenu','PrintScreen','ScrollLock','Pause']);
   const originalSlots = [...alphaRows.flat(),...digits,'Space','ShiftLeft','Enter','ArrowLeft','ArrowDown','ArrowUp','ArrowRight'];
   const slots = [...new Set([...originalSlots,...physical.map(key=>key.code).filter(code=>!reserved.has(code))])];
   const slotSet = new Set(slots);
@@ -20,7 +20,7 @@
   const shortCaption = {up:'\u2191',down:'\u2193',left:'\u2190',right:'\u2192',warp:'Warp',jump:'Jump',launch:'Go',use:'Use'};
   const captions = {up:'Forward',down:'Back',left:'Left',right:'Right',warp:'Warp forward',jump:'Jump',dash:'Dash',use:'Use',launch:'Start'};
   let loadout;
-  function createKeyboard(options) {
+  function createKeyboard(options,trim) {
     let {root,canvas,readContext,actions={},apps=[],tasks,isActive=()=>true,onKeyboardChange,onStick,mode,rawActions} = options;
     const doc = root.ownerDocument, win = doc.defaultView;
     const createElement = (tag,cls) => Object.assign(doc.createElement(tag),{className:cls});
@@ -35,11 +35,11 @@
     const savedFields=new Map(),pendingFields=new Map();
     let prefs={};
     try {
-      prefs=readProfile(stored());
+      if(!trim)prefs=readProfile(stored());
       for(const [key,value] of Object.entries(prefs))savedFields.set(key,JSON.stringify(value));
     } catch {}
     let previousMovement;
-    try {previousMovement=JSON.parse(win.localStorage.getItem('max.touch-controls.v2'))?.movementMode;} catch {}
+    try {if(!trim)previousMovement=JSON.parse(win.localStorage.getItem('max.touch-controls.v2'))?.movementMode;} catch {}
     const movementModes=['keys','stick','both'];
     const previousMode=previousMovement==='buttons'?'keys':previousMovement;
     const defaultMovementMode=movementModes.includes(previousMode)?previousMode:'keys';
@@ -83,21 +83,26 @@
     const stickThumb=createElement('span','cb-stick-thumb');
     stickThumb.setAttribute('aria-hidden','true');
     stick.append(stickThumb);
-    inputs.append(grid,stick);
+    if(trim)inputs.append(grid);
+    else inputs.append(grid,stick);
     const feedback=createElement('div','cb-feedback');
     feedback.setAttribute('role','status');
     const trail=createElement('div','cb-history');
     trail.setAttribute('role','group');
     trail.setAttribute('aria-label','Keyboard path');
     trail.hidden=true;
-    panel.append(inputs,feedback,trail);
-    root.append(panel);
-    const caps=layout.buildGrid(grid);
+    if(trim){
+      panel.dataset.trim=trim;
+      panel.append(inputs);
+    }else{
+      panel.append(inputs,feedback,trail);
+      root.append(panel);
+    }
+    const caps=layout.buildGrid(grid,trim);
     // Widget controls dispatch into the same command tables and token map.
     // Keep the keyboard slots intact, including hidden and unavailable keys.
     const widgets=createElement('div','cb-widgets');
-    const space=caps.get('Space').cap;
-    space.parentElement.append(fieldSlot);
+    if(!trim)caps.get('Space').cap.parentElement.append(fieldSlot);
     const spaceKey=physical.find(key=>key.code==='Space');
     fieldSlot.style.setProperty('--cb-x',spaceKey.x);
     fieldSlot.style.setProperty('--cb-width',spaceKey.width);
@@ -123,7 +128,7 @@
     const appList=()=>typeof apps==='function'?apps():apps;
     const tool=(id,label,run,code)=>builtin('board.'+id,label,run,code);
     const gameContext=()=>readContext?.()||{id:mode==='cave'?'cave':'game',keys:[]};
-    const hud=win.MAXControlLayout({doc,mount:()=>mount,prefs,save,extraKeys:scope=>Object.keys(bindingsFor(scope)).filter(id=>id.startsWith('app.')),
+    const hud=trim?null:win.MAXControlLayout({doc,mount:()=>mount,prefs,save,extraKeys:scope=>Object.keys(bindingsFor(scope)).filter(id=>id.startsWith('app.')),
       keyFor:loadoutKey,ownerFor:(profile,code)=>liveKeys(profile)?.get(code)?.id,
       editBoard,changed:profile=>{if(profile===loadout?.profile)syncLoadout(profile);},
       finish:()=>{refresh(true);canvas.focus({preventScroll:true});},
@@ -138,7 +143,7 @@
       const table=liveKeys(profile);
       if(table)for(const [code,item] of table)if(item.id===id)return code;
       const scope='play.'+(profile==='entrance'?'cave':profile.startsWith('course')?'course':profile==='revive'?'revive':'arcade');
-      const binding=bindingsFor(scope)[id],code=movementSlots[id.slice(5)];
+      const saved=bindingsFor(scope)[id],binding=slotSet.has(saved)?saved:undefined,code=movementSlots[id.slice(5)];
       // Keep an unavailable member's place in a crop when its default key was swapped.
       // Resolve it in place of its sibling without changing the live dispatch table.
       if(!binding&&code&&table?.has(code)&&table.get(code).code!==code){
@@ -197,6 +202,7 @@
       const assigned=new Map(), used=new Set();
       const choices=bindingsFor(scope);
       function reserve(item,code) {
+        if(code==='Escape'||code==='Backspace')return;
         if(skip.has(code)||!(slotSet.has(code) || (mode==='cave'&&reserved.has(code)&&code===item.code))||assigned.has(code)||used.has(item.id))return;
         assigned.set(code,item);used.add(item.id);
       }
@@ -231,7 +237,7 @@
     function releaseAll(preserve=null) {
       for(const token of [...held.keys()])if(token!==preserve)release(token);
       pending.clear();clearLegend();
-      win.MAXBumper?.cancelShortcuts?.(preserve);
+      if(!trim)win.MAXBumper?.cancelShortcuts?.(preserve);
       if(preserve!=='stick')releaseStick();
     }
     function releaseStick() {
@@ -282,7 +288,7 @@
       win.addEventListener(type,event=>{if(stickPointer===event.pointerId)releaseStick();});
     }
     // History is a list of labels, never commands, live forms or saved inputs.
-    // Escape and the existing Back key retain the live page's own navigation.
+    // The Back command follows the live page, never a recorded destination.
     let crumbs=[],lost='',owner='',scrollPath=false;
     const boardRoot={key:'play',label:'Keyboard'},menuRoot={key:'apps',label:'Menu'};
     function forgetPath(reason=''){
@@ -751,8 +757,9 @@
     }
     function utilities() {
       const list=[];
-      if(view!=='play' || full)list.push(tool('back',view==='remap'?'Cancel':'Back',back,'Escape'));
+      // Editing owns deletion. A closed play board has no Back action.
       if(view==='field')return list;
+      if((view!=='play' || full)&&!typingMode())list.push(tool('back',view==='remap'?'Cancel':'Back',back,'Backspace'));
       if(!scopedSearch && view!=='remap' && view!=='layouts' && activeTable.size && !(mode==='cave' && !full) && !typingMode())list.push(tool('remap','Remap keys',openRemap,'F2'));
       if(view==='remap' && !remap.destination)list.push(tool('key-layouts','Key layouts',openKeyLayouts,'F3'));
       if(view==='search')list.push(tool('typing',typingMode()?'Results':'Type query',toggleTyping,'F3'));
@@ -777,11 +784,18 @@
       bounds??=hud.extent();
       const {w:width,h:height}=bounds;
       const box=hud.box(currentProfile(),'keyboard',undefined,bounds);
-      const w=width*box.w,h=height*box.h;
+      const w=width*box.w;
+      let h=height*box.h;
       const dock=win.MAXBumper?.dock(w,h);
       const rect=dock && mount.getBoundingClientRect();
       const left=dock?dock.left-rect.left:width*box.x-w/2;
-      const top=dock?dock.top-rect.top:height*box.y-h/2;
+      let top=dock?dock.top-rect.top:height*box.y-h/2;
+      // A short landscape viewport can put F2 above the glass. Only the
+      // automatic dock may fit an unedited keyboard into the space above it.
+      if(dock?.autoAbove && !hud.entries(currentProfile()).keyboard && !prefs.board?.[win.innerWidth<win.innerHeight?'portrait':'landscape']){
+        const edge=trail.hidden?0:32;
+        if(top<edge && top+h>edge){h+=top-edge;top=edge;}
+      }
       Object.assign(panel.style,{width:w+'px',height:h+'px',maxHeight:'none',
         left:left+'px',top:top+'px',bottom:'auto',transform:'none'});
       if(!trail.hidden){
@@ -905,7 +919,7 @@
       openPage({id:'observation-map-size',title:'Map size',items,back:backTo});
     }
     let resizePending=false;
-    win.addEventListener('resize',()=>{
+    if(!trim)win.addEventListener('resize',()=>{
       // Pointer targets can move under a pressed finger. A viewport resize
       // does not release the hardware keyboard or change its input owner.
       for(const token of [...held.keys(),...pending.keys()]){
@@ -915,8 +929,8 @@
       resizePending=true;
       releaseStick();hud.resize();refresh(true);positionBoard();
     });
-    if(win.ResizeObserver)new win.ResizeObserver(()=>positionBoard()).observe(panel);
-    win.addEventListener('max:bumper-layout',()=>positionBoard());
+    if(!trim && win.ResizeObserver)new win.ResizeObserver(()=>positionBoard()).observe(panel);
+    if(!trim)win.addEventListener('max:bumper-layout',()=>positionBoard());
     // Demo borrows a compact face of the single keyboard. The same keys,
     // physical dispatch, tap cancellation and accessible activation are used.
     // No transient face writes a play layout or edits an offscreen key.
@@ -1168,7 +1182,7 @@
     }
     for(const host of [panel,widgets])host.addEventListener('pointerdown',e=>{
       const b=e.target.closest('button[data-code]');
-      if(hud.editing||!b||b.disabled||b.hidden||b.dataset.qkey||e.button!==0||host.hidden||b.hasAttribute('data-concealed'))return;
+      if(hud?.editing||!b||b.disabled||b.hidden||b.dataset.qkey||e.button!==0||host.hidden||b.hasAttribute('data-concealed'))return;
       e.preventDefault();
       try{host.setPointerCapture(e.pointerId);}catch{}
       const token='pointer:'+e.pointerId;
@@ -1186,19 +1200,21 @@
       const token='pointer:'+e.pointerId, cmd=pending.get(token);
       // Commit a tap only if it ends on the same key, even after pointer capture.
       const end=cmd&&doc.elementFromPoint(e.clientX,e.clientY)?.closest?.('button[data-code]');
-      finish(token,!!end && end.dataset.code===cmd.code && end.dataset.kind===cmd.kind);
+      finish(token,!!end && end.dataset.code===cmd.code && end.dataset.kind===cmd.kind &&
+        (trim?panel.contains(end):!end.closest('.command-board[data-trim]')));
     });
     for(const type of ['pointercancel','lostpointercapture'])win.addEventListener(type,e=>finish('pointer:'+e.pointerId,false));
     for(const host of [panel,widgets])host.addEventListener('click',e=>{
       const b=e.target.closest('button[data-code]');
-      if(hud.editing||!b||b.hidden||b.disabled||b.dataset.qkey||e.detail!==0||e.pointerType||host.hidden||b.hasAttribute('data-concealed'))return;
+      if(hud?.editing||!b||b.hidden||b.disabled||b.dataset.qkey||e.detail!==0||e.pointerType||host.hidden||b.hasAttribute('data-concealed'))return;
       press(b.dataset.code,b.dataset.kind,'assistive');finish('assistive',true);
     });
     function ownsCode(code) {
       return !!activeTable.has(code) || (view==='play'&&currentItems.some(item=>item.code===code));
     }
     function keyEvent(e,down) {
-      const code=e.code,token='key:'+code;
+      if(e.code==='Escape'||e.key==='Escape')return;
+      const code=e.key==='Backspace'&&(!e.code||e.code==='Unidentified')?'Backspace':e.code,token='key:'+code;
       if(hud.editing){
         if(down && hud.keyEvent(e)){e.preventDefault();e.stopImmediatePropagation();}
         return;
@@ -1208,7 +1224,8 @@
         if(e.metaKey||e.ctrlKey||e.altKey||e.isComposing)return;
         const face=gameContext().demo;
         if(!face)return;
-        if(code==='Escape'){
+        if(code==='Backspace'){
+          if(face.id==='main')return;
           e.preventDefault();e.stopImmediatePropagation();
           if(down&&!e.repeat)face.back();
           return;
@@ -1233,6 +1250,7 @@
       if((view!=='remap'||remap.destination) && (code==='Space'||code==='Enter') && e.target.closest?.('button,a[href]'))return;
       const editing=e.target.matches?.('input,textarea,select,[contenteditable=true]');
       const tool=toolTable.get(code);
+      if(code==='Backspace' && (e.altKey||!tool||(editing&&view!=='search')))return;
       if(view==='search'&&code==='Enter'&&(e.target===searchField||typingMode()&&!editing)){
         e.preventDefault();e.stopImmediatePropagation();
         if(!e.repeat)finishSearch();
@@ -1266,8 +1284,10 @@
       press(code,kind,token);
       if(!held.has(token)) finish(token,true);
     }
-    win.addEventListener('keydown',e=>keyEvent(e,true),true);
-    win.addEventListener('keyup',e=>keyEvent(e,false),true);
+    if(!trim){
+      win.addEventListener('keydown',e=>keyEvent(e,true),true);
+      win.addEventListener('keyup',e=>keyEvent(e,false),true);
+    }
     bindSearch.addEventListener('input',()=>{pageIndex=0;refresh(true);});
     searchField.addEventListener('input',()=>{query=searchField.value;searchFinished=false;pageIndex=0;refresh(true);});
     function suspend(){
@@ -1321,6 +1341,23 @@
     win.addEventListener('blur',clearPhysical);
     win.addEventListener('pagehide',clearPhysical);
     doc.addEventListener('visibilitychange',()=>{if(doc.hidden)clearPhysical();});
+    // A transient crop borrows the real layout, painter, press tokens and
+    // cancellation rules without replacing the current document keyboard.
+    if(trim){
+      panel.hidden=true;
+      return {
+        panel,
+        show(item){
+          if((item??undefined)===activeTable.get(trim))return;
+          clearPhysical();activeTable.clear();
+          if(item)activeTable.set(trim,item);
+          paintKey(trim,item,'key',false);
+          panel.hidden=!item;
+          if(!item)panel.remove();
+          else if(panel.parentElement!==mount)mount.append(panel);
+        }
+      };
+    }
     refresh();
     return {attach,setMount,bumperCommands,bumperInput,back,openFull,toggleKeys,toggleFull:()=>expanded()?close():openFull(),toggleMenu:()=>expanded()?close():openApps(),openMenu:openApps,openApps,openSearch,openTasks,
       openRemap,openPage,openField,locateCommand,openLayout,openMapSize,close,refresh,suspend,ownsCode,releaseInputs:releaseAll,
@@ -1361,7 +1398,7 @@
     handle.refresh();
     return handle;
   }
-  window.MAXCommandBoard={create,current(doc){
+  window.MAXCommandBoard={create,spawnTrimmed:(root,code)=>createKeyboard({root},code),current(doc){
     const shared=keyboards.get(doc);
     return shared && shared.owner.isActive?.()!==false?shared.keyboard:null;
   },get editing(){return !!loadout?.editing();},loadoutVisible:id=>loadout?.visible(id)??true,

@@ -1,12 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
-import {vehicleDetailText} from '../plate/comma-trail-session.js';
+import {vehicleDetailText, liveMotionReading} from '../plate/comma-trail-session.js';
 import {createTrailPlayback, createTrailGpu, createTrailCanvas, trailStrokes} from '../plate/comma-trail-view.js';
 
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
 const sample=(tMs,xMm,yMm=0,zMm=0,yawMrad=0)=>({tMs,xMm,yMm,zMm,yawMrad});
 const event=(samples,fields={})=>({trip:'test',segment:0,samples,live:false,...fields});
+
+test('the live readout separates measured motion, control requests and unavailable channels',()=>{
+  const point={yawMrad:-22,telemetry:{standstill:false,speedMmps:-1,pitchMrad:0,gear:'reverse',
+    steeringMdeg:0,accelMmps2:0,commandAccelMmps2:-1,brakePressed:false}};
+  const original=structuredClone(point);
+  const line=liveMotionReading(point);
+  for(const term of ['Relative yaw -22 mrad','Speed -0.001 m/s','Acceleration 0 m/s²','Pitch 0 mrad',
+      'Standstill no','gear reverse','steering angle 0°','Decel request 0.001 m/s²',
+      'Gas pedal unavailable','Brake pedal released','Moving in reverse'])assert.ok(line.includes(term),term);
+  assert.deepEqual(point,original);
+  assert.equal(liveMotionReading(null),'');
+  assert.equal(liveMotionReading({yawMrad:0}),'Relative yaw 0 mrad · Vehicle data unavailable');
+});
 
 test('replay follows timestamps, crosses the heading wrap through the short arc and resumes without a background jump',()=>{
   const playback=createTrailPlayback();
@@ -39,6 +52,35 @@ test('live tail deduplicates replayed chunks, ages out the preview and starts a 
   const reset=playback.frame(2900);
   assert.equal(reset.start,1000000);assert.equal(reset.samples.length,1);
   playback.receive(null);assert.equal(playback.frame(4000),null);
+});
+
+test('invalid live ages cannot certify a fresh road overlay',()=>{
+  for(const ageMs of [null,-1,NaN,Infinity,'10',1500]){
+    const run=createTrailPlayback();
+    run.receive(event([sample(100,9)],{live:true,ageMs,preview:{lanes:[],path:[[0,0,0],[1,0,0]]}}),500);
+    const still=run.frame(500);
+    assert.equal(still.stale,true);assert.equal(still.car.xMm,9);assert.equal(still.preview,null);
+  }
+});
+
+test('a retry or late fit cannot restart the live clock, restore a road or rewind an earlier segment',()=>{
+  const run=createTrailPlayback(), plan={lanes:[],path:[[0,0,0],[800,0,0]]};
+  const frame=event([sample(100,7)],{live:true,segment:1,preview:plan,ageMs:1300});
+  run.receive(frame,400);
+  assert.equal(run.frame(599).stale,false);
+  assert.equal(run.frame(600).stale,true);
+  run.receive({...frame,append:true,ageMs:0},601);
+  run.receive({...frame,append:true,samples:[],ageMs:0},602);
+  run.receive({...frame,append:true,segment:0,samples:[sample(200,8)],ageMs:0},603);
+  const still=run.frame(604);
+  assert.equal(still.samples.length,1);assert.equal(still.car.xMm,7);
+  assert.equal(still.stale,true);assert.equal(still.preview,null);
+  run.receive({...frame,append:true,samples:[sample(350,11)],ageMs:0},605);
+  assert.equal(run.frame(606).stale,false);
+  assert.equal(run.frame(606).samples.length,2);
+  run.receive(event([sample(0,9)]),607);
+  assert.equal(run.frame(1800).live,false);
+  assert.equal(run.frame(1800).car.xMm,9);
 });
 
 test('body-frame prediction stays anchored to its measured heading and expires after one second of replay',()=>{

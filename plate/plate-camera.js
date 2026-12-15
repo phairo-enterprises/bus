@@ -192,6 +192,14 @@ export function stabilizeFollowFrame(camera,body,{zoom,arm,advance,lift,neutralP
 // keeps its own zoom and restores the previous rail on return.
 export function createCameraViewState(savedMode,onChange=()=>{}){
   let view=cameraModes.some(([id])=>id===savedMode)?savedMode:'follow';
+  // The car borrows the current camera. Its temporary zoom stays separate
+  // from the underlying avatar, opening and free-camera return stops.
+  let vehicle;
+  function focusVehicle(mode){
+    if(!mode){vehicle=null;return;}
+    if(mode!=='follow' && mode!=='director')return;
+    vehicle={mode,zoom:vehicle?.zoom??(borrowed()?openingZoom:zoom)};
+  }
   let zoom=initialZoom(view),returnView,returnZoom,cinematic=false,opening=false,openingZoom=1;
   function select(mode){
     if(mode===view || !cameraModes.some(([id])=>id===mode))return;
@@ -203,6 +211,10 @@ export function createCameraViewState(savedMode,onChange=()=>{}){
   const minimum=()=>view==='free'?1:view==='director'?2**-20:Number.EPSILON;
   function setZoom(value){
     if(!Number.isFinite(value))return;
+    if(vehicle){
+      vehicle.zoom=Math.max(vehicle.mode==='director'?2**-20:Number.EPSILON,Math.min(5,value));
+      return;
+    }
     if(opening&&borrowed()){
       // Pulling the opening lens back never writes to the gameplay rail.
       openingZoom=Math.max(2**-20,Math.min(5,value));return;
@@ -213,12 +225,16 @@ export function createCameraViewState(savedMode,onChange=()=>{}){
   // A macro borrows the cinematic lens for its fixed simulation ticks. Keep
   // the selected lens and zoom intact, including the full first-person stop.
   const borrowed=()=>opening || cinematic && view!=='director' && view!=='free';
-  return {select,setZoom,setCinematic(active,demo=false){
+  return {select,setZoom,focusVehicle,get vehicle(){return vehicle?.mode;},setCinematic(active,demo=false){
       cinematic=Boolean(active);opening=cinematic&&Boolean(demo);
       if(!opening)openingZoom=1;
     },
-    get view(){return borrowed()?'director':view;},get zoom(){return borrowed()?openingZoom:zoom;},
-    get minZoom(){return opening&&borrowed()?2**-20:minimum();}};
+    get view(){return vehicle?.mode??(borrowed()?'director':view);},
+    get zoom(){return vehicle?.zoom??(borrowed()?openingZoom:zoom);},
+    get minZoom(){
+      if(vehicle)return vehicle.mode==='director'?2**-20:Number.EPSILON;
+      return opening&&borrowed()?2**-20:minimum();
+    }};
 }
 
 // The observer can orbit the avatar's field from either side. The optical

@@ -8,6 +8,11 @@ const pending=new WeakMap();
 
 export async function openSavedDrivePage(ctx,group,back,extraActions,range=longSegment(group)?{}:null,selection={}){
   const {trip,segment}=group.observed??group.replay;
+  // The raw export covers the whole local trip, even if the preview is
+  // paged or unavailable. Keep the existing command ID and custom bindings.
+  const originals=extraActions.filter(action=>action.id==='export-observations').map(action=>({
+    ...action,run:()=>action.run(()=>!returning && !pending.has(ctx))
+  }));
   const title=(group.label?.name?group.label.name+' · ':'')+'Drive '+trip.slice(0,8)+' · segment '+segment;
   const visit=ctx.currentVisit?.(),load=new AbortController();
   pending.get(ctx)?.abort();
@@ -39,7 +44,7 @@ export async function openSavedDrivePage(ctx,group,back,extraActions,range=longS
     if(!current())return;
     show({id:'passapp-replay-error',title,description:error.message,
       items:[key('retry','Retry viewer',()=>open(range)),
-        key('first','First range',()=>open())]});
+        key('first','First range',()=>open()),...originals]});
     return;
   }finally{
     if(pending.get(ctx)===load)pending.delete(ctx);
@@ -59,7 +64,12 @@ export async function openSavedDrivePage(ctx,group,back,extraActions,range=longS
     },()=>open(range))),
     key('full-segment','Open complete segment and simulation',()=>open(null))
   ]:longSegment(group)?[key('ranges',group.observed?'Browse original ranges':'Browse fitted ranges',()=>open({}))]:[];
-  const items=[...ranges,key('play','Play / pause',viewer.toggle),
+  const items=[key('play',window?'Play / pause range':'Play / pause',viewer.toggle),
+    ...(ctx.openLATrail?[key('replay-la','Replay in LA',()=>{
+      const active=ctx.currentVisit();
+      return ctx.openLATrail(group,()=>!returning && !pending.has(ctx) && active());
+    })]:[]),
+    ...originals,...ranges,
     key('previous','Previous sample',viewer.previous),key('next','Next sample',viewer.next),
     key('orbit-left','Orbit left',()=>viewer.orbit(-turn,0)),key('orbit-right','Orbit right',()=>viewer.orbit(turn,0)),
     key('orbit-up','Orbit up',()=>viewer.orbit(0,turn)),key('orbit-down','Orbit down',()=>viewer.orbit(0,-turn)),
@@ -85,7 +95,7 @@ export async function openSavedDrivePage(ctx,group,back,extraActions,range=longS
     key('compare-drivers','Compare and save drivers',viewer.analysis.compare),
     key('read-comparison','Open next comparison',viewer.analysis.reopen),
     key('older-forecast','Previous prediction',()=>viewer.history(-1)),
-    key('newer-forecast','Next prediction',()=>viewer.history(1))]),...extraActions];
+    key('newer-forecast','Next prediction',()=>viewer.history(1))]),...extraActions.filter(action=>action.id!=='export-observations')];
   show({id:'passapp-replay',title,content:viewer.element,items,onClose:viewer.dispose,
     description:[trip+'/'+segment,group.label?.notes,group.observed?.sources?.join(' · ')].filter(Boolean).join('\n')});
 }

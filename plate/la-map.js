@@ -58,20 +58,3 @@ export function drawLAPreview(ctx,width,height){
   const v=viewport(width,height,cityView.x,cityView.y,Math.min(width/72000,height/69000));
   overview(ctx,v,width<160);
 }
-
-// Preserve the expanded cabinet's north-up overview independently of any
-// local motion. A relative sample has no street coordinates to mark here.
-export function mountLAOverview(T,stage,own,doc,station){
-  const canvas=doc.createElement('canvas');
-  canvas.width=1024;canvas.height=512;
-  const c=canvas.getContext('2d',{alpha:false});
-  c.scale(2,2);
-  overview(c,viewport(512,256,cityView.x,cityView.y,Math.min(512/86500,256/73500)));
-  const screen=own(new T.CanvasTexture(canvas));
-  screen.magFilter=T.NearestFilter;
-  const geometry=own(new T.PlaneGeometry(376,188,4,2));
-  const panel=new T.Mesh(geometry,own(new T.MeshBasicMaterial({map:screen})));
-  panel.userData.cabinetScreen=true;
-  panel.position.set(station.x,94-station.y,station.z-140);
-  stage.add(panel);
-}

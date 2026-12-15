@@ -1,4 +1,4 @@
-@import url('./plate/locus/keycaps.css?asset=cdfd184b69d07e9b0683e01cbc1861b744724394059c102f2c17d393dcfa20f8');
+@import url('./plate/locus/keycaps.css?asset=3a3c678e5b72eebbfa5da9c5cc9a30eb877d6f8f6028b46688236c9291897520');
 .plate-feature-content {
   position: absolute;
   z-index: 10;
@@ -203,7 +203,24 @@
   .command-board .cb-row kbd[data-short] { font-size: 0; }
   .command-board .cb-row kbd[data-short]::after { content: attr(data-short); font: 600 12px/1 var(--locus-display, "Locus Bitmap", "Locus Text", monospace); }
 }
-/* Narrow keys use short legends and clip long captions within the same face. */
+/* Keep the physical legend and existing miniature signs. A pointer hold on
+   a menu key shows the complete action on the existing history strip. */
+@media (max-width: 680px), (max-height: 480px) {
+  @container cap (max-width: 36px) {
+    .command-board:not([data-tour]) .cb-row .cb-key-name {
+      text-overflow: clip;
+      min-width: 1ch;
+      /* Locus Text uses a fixed advance. Show whole characters only. */
+      max-width: max(1ch, round(down, 100cqi, max(1px, 1ch)));
+    }
+    .cb-row .cb-key:is([data-command="play.clutch"],[data-command="play.crawl"],
+      [data-command="play.mapVisibility"],[data-command="play.camera"]) .cb-key-name { display: none; }
+  }
+  @container cap (width < 25px) {
+    .cb-row .cb-key[data-command="play.mapFocus"] .cb-key-name { display: none; }
+  }
+}
+/* Preserve the existing miniature signs on the other commands. */
 @container cap (max-width: 36px) {
   .cb-row .cb-key-name {
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -248,7 +265,7 @@
 @media (max-height: 480px) {
   .command-board { --cb-gap: 2px; }
   .command-board .cb-row .cb-key { gap: 1px; padding-block: 1px; }
-  .command-board .cb-row .cb-key-name { font-size: 10px; }
+  .command-board .cb-row .cb-key-name { font-size: var(--cb-caption-size,10px); }
 }
 
 :root .command-board .cb-row > [data-loadout-key],:root .command-board[data-layout-edit] .cb-row > .cb-key {

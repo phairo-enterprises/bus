@@ -53,7 +53,7 @@ function keyboard({workshop}){
   const app=runInNewContext(script,{
     workshop,featureKeyboard,world,commandBoard:true,panel:{open:false},window:{},
     game:{getState:()=>({actor:{x:40,y:430,z:50}})},closeDialog:deck.openApps,
-    traversalScene:null,textNavigation:null,parkSavedScenePlayback(){},toast:assert.fail,
+    traversalScene:null,textNavigation:null,parkSavedScenePlayback(){},openLATrail:assert.fail,toast:assert.fail,
     editorBuilds:{replace(rows){parts=structuredClone(rows);}},releaseInputs(){},
     backgroundWorkshopRead(){},openAdvancedWorkshop:assert.fail,
     withWorkshopLock:run=>withWorkshopLock(run,null),

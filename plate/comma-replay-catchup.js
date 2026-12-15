@@ -72,11 +72,14 @@ export function createCommaReplayCatchup(browser, {
     if (signal.aborted) return;
     const receipt = await append(chunk);
     const end = start + chunk.samples.length;
+    // The worker can also confirm a previously retained suffix. A legacy
+    // receipt with no separate fit cursor only confirms the requested range.
+    const confirmed = receipt?.replayNext === undefined ? end : receipt.replayNext;
     if (receipt?.trip !== job.trip || receipt.segment !== job.segment || !validHash(receipt.replayHash) ||
-        !validCount(receipt.next) || receipt.next < end)
+        !validCount(receipt.next) || !validCount(confirmed) || confirmed < end || confirmed > receipt.next)
       throw Error('The movement replay did not confirm the requested recording window.');
-    positions.set(job.key, end);
-    if (end >= job.count) jobs.delete(job.key);
+    positions.set(job.key, confirmed);
+    if (confirmed >= job.count) jobs.delete(job.key);
     else { job.failures = 0; job.due = now() + 50; }
     browser.document.dispatchEvent(new CustomEvent('wf-comma-replay-saved', {detail:receipt}));
   }
@@ -91,7 +94,8 @@ export function createCommaReplayCatchup(browser, {
     let job;
     try {
       if (!initialized) {
-        for (const row of await list()) if (validHash(row.replayHash) && validCount(row.replayNext))
+        for (const row of await list()) if (validHash(row.replayHash) && validCount(row.replayNext) &&
+            validCount(row.next) && row.replayNext <= row.next)
           positions.set(segmentKey(row.trip, row.segment), row.replayNext);
         initialized = true;
       }

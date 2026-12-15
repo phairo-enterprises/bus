@@ -1,4 +1,4 @@
-import {COMMA_DIRECT_ORIGIN, deliverCommaInput, isCommaLocalOrigin} from './comma-input.js';
+import {COMMA_DIRECT_ORIGIN, commaObservedAt, deliverCommaInput, isCommaLocalOrigin, motionSample} from './comma-input.js';
 import {importTrailStream} from './comma-trail-import.js';
 import {cleanPreview, parseTrailChunk, trailObservationContext} from './comma-trail-store.js';
 import {appendDrivingChunk, exportDrivingReplay, importDrivingFile, listDrivingSegments, readDrivingPages, readDrivingSamples} from './comma-replay-client.js';
@@ -27,7 +27,7 @@ export function localPair(fragment, opener) {
 }
 
 export function acceptsChunk(link, event) {
-  return Boolean(link && event.origin === link.origin && event.source === link.opener
+  return Boolean(link && !link.opener.closed && event.origin === link.origin && event.source === link.opener
     && event.data?.type === 'wf.comma.chunk' && event.data.pair === link.pair);
 }
 
@@ -109,23 +109,82 @@ async function* responseText(response) {
   }
 }
 
-export async function importCommaDeviceDrive(trip){
+// These phases describe the selected transfer. Even a complete archive can
+// be a snapshot of an active drive. Silence never confirms a trip ending.
+export async function importCommaDeviceDrive(trip,report){
   if(!isCommaLocalOrigin(location)||!/^[a-f0-9]{32}$/.test(trip))throw Error('Open a recorded drive on the nearby Comma.');
-  const result=await fetch('/wf-trails/archive?trip='+encodeURIComponent(trip),{mode:'same-origin',cache:'no-store'});
-  if(!result.ok)throw Error('The drive could not be read from the comma.');
-  return importTrailStream(responseText(result),appendDrivingChunk);
+  let saved={trip};
+  report?.({...saved,phase:'begin'});
+  try{
+    const result=await fetch('/wf-trails/archive?trip='+encodeURIComponent(trip),
+      {mode:'same-origin',cache:'no-store',redirect:'error'});
+    if(!result.ok)throw Error('The drive could not be read from the comma.');
+    const transfer=await importTrailStream(responseText(result),async(chunk,context)=>{
+      if(chunk.trip!==trip)throw Error('The Comma returned a different drive.');
+      const receipt=await appendDrivingChunk(chunk,context);
+      saved={trip,segment:receipt.segment,next:receipt.replayNext};
+      report?.({...saved,phase:'progress'});
+      return receipt;
+    });
+    report?.({...saved,phase:'final'});
+    return transfer;
+  }catch(error){
+    report?.({...saved,phase:'interrupted'});
+    throw error;
+  }
 }
 
 export async function receivePairedDrive(data){
   const chunk=parseTrailChunk(data.chunk);
-  const age=Date.now()-data.observedAtMs;
-  const fresh=data.live===true && Number.isSafeInteger(data.observedAtMs) && age>=0 && age<=1500;
+  const fresh=data.live===true && commaObservedAt(data.observedAtMs)!==null;
   if(fresh)deliverCommaInput(document,{
-    trip:chunk.trip,segment:chunk.segment,sample:chunk.samples.at(-1),preview:cleanPreview(data.preview),observedAtMs:data.observedAtMs
+    trip:chunk.trip,segment:chunk.segment,sample:motionSample(chunk),preview:cleanPreview(data.preview),observedAtMs:data.observedAtMs
   });
   const handoff = trailObservationContext(data);
   if (typeof data.live === 'boolean') handoff.live = data.live;
   return {chunk,fresh,result:await appendDrivingChunk(data.chunk, {handoff})};
+}
+
+// The transfer page sends one unacknowledged chunk at a time. A prior
+// visit can finish its own write after disconnect, but cannot claim the
+// next visit's first packet, refresh its display or acknowledge a new send.
+export function createPairedTransfer(browser, link, saved, failed) {
+  let active = null;
+  const send = (type, extra = {}) => link.opener.postMessage({type,pair:link.pair,...extra},link.origin);
+  if (link) browser.addEventListener('message',async event=>{
+    const visit=active;
+    if (!visit || visit.busy || !acceptsChunk(link,event)) return;
+    const current=()=>active===visit && !link.opener.closed;
+    visit.busy=true;
+    let receipt;
+    try {
+      const packet=await receivePairedDrive(event.data);
+      if (!current()) return;
+      const {chunk,result}=packet;
+      receipt={trip:chunk.trip,segment:chunk.segment,next:result.next};
+      await saved(packet,event.data,current);
+    } catch(error) {
+      if (!current()) return;
+      failed(error);
+      if (!receipt) send('wf.comma.error',{message:error.message});
+    } finally {
+      visit.busy=false;
+      if (current() && receipt) send('wf.comma.ack',receipt);
+    }
+  });
+  return {
+    get active(){return active!==null;},
+    begin(){
+      if (!link || link.opener.closed) throw Error('Reopen the game from the Comma Wi-Fi page.');
+      active={busy:false};
+      send('wf.comma.ready');
+    },
+    disconnect(){
+      if (!active) return;
+      active=null;
+      browser.document.dispatchEvent(new CustomEvent('wf-comma-stale',{detail:{reason:'disconnected'}}));
+    }
+  };
 }
 
 function deviceArchives(imported, status) {
@@ -139,7 +198,10 @@ function deviceArchives(imported, status) {
     if (!list.value) return;
     load.disabled = true;
     try {
-      const saved = await importCommaDeviceDrive(list.value);
+      const saved = await importCommaDeviceDrive(list.value,event=>{
+        if (event.phase==='progress') status.textContent='Saved through point '+event.next.toLocaleString()+
+          ' · '+event.trip.slice(0,8)+' · Segment '+(event.segment+1);
+      });
       await imported(key(saved.trip,saved.segment));
       status.textContent = saved.added.toLocaleString() + ' observations fitted. Select a segment to replay.';
     } catch (error) {
@@ -195,7 +257,7 @@ export function createCommaTrailPanel() {
   const notice = element('p', 'The car starts at a local origin after each signal break. Saved replays use fitted movement controls. PassApp keeps original observations separately.');
   const embedded = new URLSearchParams(location.hash.slice(1)).get('mode') === 'embedded' && window.parent !== window;
   const link = localPair(location.hash, embedded ? window.parent : window.opener);
-  let connected = false, busy = false, follow = true, showing = '', shownNext = 0, revision = 0, listRevision = 0;
+  let follow = true, showing = '', shownNext = 0, revision = 0, listRevision = 0;
   const summaries = new Map();
 
   let replayKey = '', replayPart = 0;
@@ -305,7 +367,7 @@ export function createCommaTrailPanel() {
       download.download = 'max-replay-' + hash.slice(0,12) + '.json';
       download.click();
       setTimeout(() => URL.revokeObjectURL(url), 60000);
-      status.textContent = 'Exported MAX replay · SHA-256 ' + hash;
+      status.textContent = 'Download requested · MAX replay · SHA-256 ' + hash;
     } catch (error) { handle(error); }
     finally { exportButton.disabled = false; }
   });
@@ -330,67 +392,53 @@ export function createCommaTrailPanel() {
     } finally { file.value = ''; file.disabled = false; }
   });
 
-  const send = (type, extra = {}) => link.opener.postMessage({type, pair:link.pair, ...extra}, link.origin);
   const pairing = button('Connect to this comma', () => {
     if (!link || link.opener.closed) { status.textContent = 'Reopen the game from the comma Wi-Fi page.'; return; }
-    connected = true;
     follow = true;
     showing = '';
     revision++;
-    send('wf.comma.ready');
+    transfer.begin();
     status.textContent = 'Waiting for the selected drive from ' + link.origin + '.';
   });
 
   const disconnect = button('Disconnect phone link', () => {
-    connected = false;
+    transfer.disconnect();
     revision++;
     showing = '';
     status.textContent = 'Disconnected. Fitted replays are saved.';
     emit(null);
   });
 
-  window.addEventListener('message', async event => {
-    if (!connected || !acceptsChunk(link, event) || busy) return;
-    busy = true;
-    let receipt;
-    try {
-      const {chunk,fresh,result}=await receivePairedDrive(event.data);
-      if (!connected) return;
-      receipt = {trip:chunk.trip,segment:chunk.segment,next:result.next};
-      const id = key(chunk.trip,chunk.segment);
-      let old = summaries.get(id)?.row;
-      if (!old && (chunk.start !== 0 || result.next !== chunk.samples.length)) {
-        await refreshList();
-        old = summaries.get(id)?.row;
-      }
-      if (!old || result.next > old.next) updateOption({...result,
-        firstMs:old?.firstMs ?? chunk.samples[0].tMs, lastMs:chunk.samples.at(-1).tMs});
-      status.textContent = 'Saved through point ' + result.next.toLocaleString() + ' · ' + chunk.trip.slice(0,8) +
-        ' · Segment ' + (chunk.segment + 1);
-      if (!connected || !follow || !fresh) return;
-      const ticket = revision;
-      const append = showing === id;
-      // Joining an existing capture displays a recent window. The full segment stays available for replay.
-      const start = append ? shownNext : Math.max(0, result.next - 2048);
-      const end = result.next;
-      const samples = start === chunk.start && end === start + chunk.samples.length ? chunk.samples
-        : await loadPages(chunk.trip,chunk.segment,start,end);
-      if (ticket !== revision || !connected || !follow) return;
-      if (!samples.length && end !== chunk.start + chunk.samples.length) return;
-      const preview = end === chunk.start + chunk.samples.length ? cleanPreview(event.data.preview) : null;
-      showing = id;
-      shownNext = end;
-      pick.value = id;
-      setParts();
-      emit({trip:chunk.trip,segment:chunk.segment,samples,preview,live:true,append});
-    } catch (error) {
-      handle(error);
-      if (connected && !receipt) send('wf.comma.error', {message:status.textContent});
-    } finally {
-      busy = false;
-      if (connected && receipt) send('wf.comma.ack', receipt);
-    }
-  });
+  const transfer = createPairedTransfer(window,link,async ({chunk,fresh,result},data,current) => {
+    const id = key(chunk.trip,chunk.segment);
+    // The confirmed range can include a tail recovered from an earlier
+    // transfer. Its clock and length both belong to the durable receipt.
+    const old = summaries.get(id)?.row;
+    if (!old || result.next > old.next) updateOption(result);
+    status.textContent = 'Saved through point ' + result.next.toLocaleString() + ' · ' + chunk.trip.slice(0,8) +
+      ' · Segment ' + (chunk.segment + 1);
+    // A retry can acknowledge an already saved suffix. Never present
+    // newer historical points as part of the incoming live observation.
+    if (!follow || !fresh || result.next !== chunk.start + chunk.samples.length) return;
+    const ticket = revision;
+    const append = showing === id;
+    if (append && result.next <= shownNext) return;
+    // Joining an existing capture displays a recent window. The full segment stays available for replay.
+    const start = append ? shownNext : Math.max(0, result.next - 2048);
+    const end = result.next;
+    const samples = start === chunk.start && end === start + chunk.samples.length ? chunk.samples
+      : await loadPages(chunk.trip,chunk.segment,start,end);
+    if (ticket !== revision || !current() || !follow) return;
+    // Disk and worker latency consume the same interval as transmission.
+    const now = Date.now(), observed = commaObservedAt(data.observedAtMs, 0, now);
+    if (!samples.length || observed === null) return;
+    const preview = cleanPreview(data.preview);
+    showing = id;
+    shownNext = end;
+    pick.value = id;
+    setParts();
+    emit({trip:chunk.trip,segment:chunk.segment,samples,preview,live:true,append,ageMs:now-observed});
+  },handle);
   if (link) {
     root.append(element('p', 'Wi-Fi source ' + link.origin), pairing, disconnect);
   } else if (isCommaLocalOrigin(location)) {

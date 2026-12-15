@@ -171,6 +171,47 @@ test('proof-course directions follow the projected grid even when the camera is 
   assert.ok(guidance.forward>0 && Math.abs(guidance.right)<0.001);
 });
 
+test('parked View Car keeps text movement and player identity through boarding, live recovery and stale exit',async t=>{
+  const {game,navigation,carVisit,state,timers}=play(t);
+  const d=game.driving,person=navigation.read();
+  assert.equal(d.park(game.getState()),true);
+  const parked=structuredClone(d.pose);
+  assert.equal(navigation.read().controls.find(c=>c.id==='car-avatar').label,'View Car');
+  await navigation.act('car-avatar');
+  assert.equal(d.camera,'director');assert.equal(state.prepared,0);
+  assert.deepEqual(navigation.read().position,person.position);
+  await navigation.act('right');game.step(24);
+  for(const end of [...timers.values()])end();
+  game.clearInput();
+  const after=navigation.read();
+  assert.ok(after.position.x>person.position.x);
+  assert.equal(after.actorName,person.actorName);assert.deepEqual(d.pose,parked);
+  await navigation.act('manual-avatar');
+  assert.equal(carVisit.visit('teleport'),true);
+  const ground=navigation.read().position;
+  assert.ok(carVisit.visit('ride'));
+  await navigation.act('car-avatar');
+  assert.equal(navigation.read().controls.find(c=>c.id==='manual-avatar').label,'Seat view');
+  const samples=[0,1000].map((xMm,i)=>Object.freeze({tMs:i*250,xMm,yMm:0,zMm:0,yawMrad:0}));
+  for(const sample of samples){
+    assert.ok(game.acceptVehicleInput(Object.freeze({trip:'7'.repeat(32),segment:0,sample})));
+    assert.equal(navigation.read().position.z,d.pose.z);
+    assert.equal(navigation.read().actorName,person.actorName);
+    assert.equal(game.getState().actor.z,ground.z);
+    await assert.rejects(navigation.act('right'),/unavailable/);
+  }
+  assert.equal(d.pose.z,parked.z-29);
+  const frozen=structuredClone(d.pose);
+  d.markStale();
+  await navigation.act('manual-avatar');
+  await navigation.act('dismount-car');
+  assert.equal(navigation.read().actorName,person.actorName);
+  assert.deepEqual(navigation.read().position,ground);
+  await navigation.act('right');game.step(24);
+  assert.ok(navigation.read().position.x>ground.x);
+  assert.deepEqual(d.pose,frozen);
+});
+
 test('World and text navigation preserve the same player throughout car camera changes and boarding',async t=>{
   const {game,navigation,carVisit,state}=play(t);
   const sample=(tMs,xMm)=>game.acceptVehicleInput({trip:'a'.repeat(32),segment:0,

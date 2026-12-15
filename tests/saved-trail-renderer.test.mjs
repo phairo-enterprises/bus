@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
-import {createTrailGpu,createTrailCanvas} from '../plate/comma-trail-view.js';
+import {createTrailGpu,createTrailCanvas,createTrailPlayback} from '../plate/comma-trail-view.js';
+import {createSavedTrailRecord} from '../plate/pass-app-trail-record.js';
 import {createSavedTrailRenderer} from '../plate/saved-trail-renderer.js';
 
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
@@ -23,6 +24,30 @@ function canvasContext() {
     lineTo(x,y){path.push(['L',x,y]);},stroke(){strokes.push({color:this.strokeStyle,path});},
     setLineDash(){},fillRect(){},setTransform(){}};
 }
+
+test('the same interpolated vehicle marker reaches GPU and Canvas during replay and after seeking',()=>{
+  let camera,marker;
+  const raw=[{index:0,point:{...pose(200000000,0,0),yawMrad:0,tMs:700}},
+    {index:1,point:{...pose(200004000,6000,8000),yawMrad:200,tMs:900}}];
+  const record=createSavedTrailRecord(raw,[]),playback=createTrailPlayback();
+  playback.receive({record});
+  const gpu=createTrailGpu(T,{render(s,c){camera=c;marker=s.children[0].children.at(-1);}});
+  const ctx=canvasContext(),canvas=createTrailCanvas(T,ctx);
+  for(const [time,t,w,h] of [[700,0,390,844],[750,.25,390,844],[800,.5,844,390],[900,1,320,568],[800,.5,320,568]]){
+    playback.seek(time);
+    const frame={...playback.frame(0),view:{azimuth:.7,elevation:.5,zoom:1}};
+    ctx.strokes.length=0;
+    gpu.draw(frame,w,h);canvas(frame,w,h);
+    const expected=new T.Vector3((t-.5)*6,(t-.5)*8,(.5-t)*4);
+    assert.ok(marker.position.distanceTo(expected)<1e-10);
+    const screen=expected.project(camera);
+    const stroke=ctx.strokes.find(s=>s.path.length===32);
+    const [,x,y]=stroke.path[0];
+    assert.ok(Math.abs(x-(1+screen.x)*w/2)<1e-7);
+    assert.ok(Math.abs(y+8-(1-screen.y)*h/2)<1e-7);
+  }
+  gpu.dispose();
+});
 
 test('saved GPU and Canvas project actual coordinates; unequal markers, path breaks and fit survive orbit, zoom and resize',()=>{
   const frame=drive(), retained=structuredClone(frame.record);

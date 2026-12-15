@@ -32,7 +32,7 @@ function controls(channel,scene=race()){
     commandBoard:false,window:{},panel,currentDialog:'',world,game:{getState:()=>state},
     panelBody:{contains:node=>shown===node},structuredClone,
     featureKeyboard:{begin:()=>({currentVisit:()=>()=>current})},
-    traversalScene:{},releaseInputs(){},textNavigation:{},parkSavedScenePlayback(){},
+    traversalScene:{},releaseInputs(){},textNavigation:{},parkSavedScenePlayback(){},openLATrail:assert.fail,
     toast:text=>notices.push(text),localPlayPanel:opts=>opts,createSnapshotPanel:resume=>({resume}),
     openDialog(id,_title,view){context.currentDialog=id;shown=view;panel.open=true;},
     closeDialog(){close++;panel.open=false;current=false;},takeControl(){control++;},

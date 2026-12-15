@@ -83,9 +83,9 @@ import {restaurantSections} from './restaurant-sections.js';
 import {nearestRestaurant} from './restaurant-scene.js';
 import {createRestaurantOrders} from './restaurant-orders.js';
 import {createFoodCustodyPanel} from './food-custody-panel.js';
-import {createDrivingSession, vehicleDetailText} from './comma-trail-session.js';
+import {createDrivingSession, liveMotionReading} from './comma-trail-session.js';
 import {attachCommaInput,isCommaLocalOrigin,COMMA_DIRECT_ORIGIN} from './comma-input.js';
-import {watchLiveCar,carSignalText,directCarGuidance} from './live-car.js';
+import {watchLiveCar,carShortcut,carSignalText,directCarGuidance} from './live-car.js';
 import {createCarVisit} from './driving-avatars.js';
 import {discoverPairedCar} from './pass-app-connection.js';
 import {createRouteImportPanel} from './route-import-panel.js';
@@ -136,7 +136,7 @@ import {districtServiceAt} from './district-service.js';
 import {textMePanel} from './textme-panel.js';
 import {ZERO_CAST} from './zero-cast.js';
 import {createLookLock} from './look-lock.js';
-import {createDialogCommandSearch} from './dialog-command-search.js';
+import {bindDialogBack,createDialogCommandSearch} from './dialog-command-search.js';
 import {globPersonalBest,keepGlobSet,latestGlobSets} from './gravy-history.js';
 
 const $ = id => document.getElementById(id);
@@ -326,8 +326,12 @@ const rendererOptions = {
   onFrameVertices:chargeFrame,
   zoomControl:{
     read:()=>scopeControls.read(),
-    set:value=>scopeControls.set(value)
+    set(value){
+      scopeControls.set(value);
+      if(game.driving.camera)touchDemo?.repaint();
+    }
   },
+  orbitCar:(dx,dy)=>game.driving.orbitCamera(dx,dy),
   cameraSmoothing:()=>preferences.cameraSmoothing===true,
   mouseTurn:()=>[2,3].includes(preferences.mouseTurn)?preferences.mouseTurn:1,
   eyeBasis:()=>game.eyeBasis(),
@@ -806,7 +810,7 @@ function showDialogKeys(id, title) {
     const items=Array.from('1234567890',digit=>({id:'digit-'+digit,code:'Digit'+digit,label:digit,run:()=>insert(digit)}));
     items.push({id:'point',code:'Period',label:'.',run:()=>insert('.')},
       {id:'minus',code:'Minus',label:'−',run:()=>insert('-')},
-      {id:'erase',code:'Backspace',label:'Erase',run:()=>insert('')},
+      {id:'erase',code:'Delete',label:'Erase',run:()=>insert('')},
       {id:'accept',code:'Enter',label:'Set value',run:accept});
     touchDeck.openPage({id:pageId+'-'+keyId,title:label,field:draft,items,back:render});
     draft.focus({preventScroll:true});draft.select();
@@ -867,13 +871,51 @@ function openDrivingTrails(){
 }
 // The title, paired browser and mounted World share one observation clock.
 // A confirmed connection offers travel. Only an explicit press requests it.
-let driveButtons=null,carFeed=null,pairedCar=null,requestedCar=false;
+let carPage=null,shortcut=null,carFeed=null,pairedCar=null,requestedCar=false;
 let laVisit=null,laRequest=null,laMap=null,laPath=null;
 function closeLA(){
   laMap?.close();laMap=null;
   laVisit=laRequest=null;
   delete root.dataset.cabinetMap;
 }
+function laLibrary(){
+  if(panel.open)closeDialog();
+  return openPassAppCommands(startFeature('PassApp'),{savedDrives:true}).catch(error=>toast(error.message));
+}
+function laAvailable(s){
+  return localCourtyard(s,world.status()) && !world.drives(s.map) && !world.watching &&
+    !world.savedEnvironment && !world.recorder.frozen && !world.jungle?.reservedOrRacing &&
+    !s.arcadeRide && !game.driving.mounted && !program && !raceSpectator && !sandbox?.housing.canHaul();
+}
+async function openLATrail(group,current){
+  if(!current())return;
+  if(laRequest || !laAvailable(game.getState()))throw Error('LA replay requires local MAX play on foot.');
+  const request=laRequest={recorded:true};
+  const valid=()=>laRequest===request && current() && !document.hidden && shellActive();
+  try{
+    const [{loadLAGhost},{enterLACabinet,mountLAStart}]=await Promise.all([
+      import('./la-ghost.js'),import('./la-cabinet.js')]);
+    if(!valid())return;
+    const ghost=await loadLAGhost(group,valid);
+    if(!valid() || !ghost)return;
+    const s=game.getState();
+    if(!laAvailable(s))return;
+    closeDialog();
+    if(laMap){laMap.add(ghost);shortcut?.taken();return;}
+    if(touchDemo?.active)touchDemo.exit();
+    if(s.mode==='demo')takeControl();
+    releaseInputs();game.clearInput();
+    laVisit=enterLACabinet(game,{recorded:true,connectScreen:bindLAScreen});
+    if(!laVisit)throw Error('LA cabinet unavailable.');
+    root.dataset.cabinetMap=laVisit.id;
+    laMap=mountLAStart(root,null,updateDrivingControls,{notify:toast,ghost});
+    shortcut?.taken();
+    updateDrivingControls();canvas.focus({preventScroll:true});
+  }catch(error){
+    if(error?.name!=='AbortError' && laRequest===request)toast(error.message);
+  }finally{if(laRequest===request)laRequest=null;}
+}
+function bindLAScreen(texture){laMap?.connectScreen(texture);}
 async function openLA(){
   if(laRequest || !carFeed.canView)return;
   const request=laRequest={};
@@ -882,50 +924,31 @@ async function openLA(){
     const {enterLACabinet,createLAPath,mountLAStart}=await import('./la-cabinet.js');
     if(laRequest!==request || !carFeed.canView || !game.driving.available || !shellActive())return;
     const s=game.getState();
-    if(!localCourtyard(s,world.status()) || world.drives(s.map) || world.watching ||
-       world.savedEnvironment || world.recorder.frozen || world.jungle?.reservedOrRacing ||
-       s.arcadeRide || game.driving.mounted || program || raceSpectator || sandbox?.housing.canHaul()){
+    if(!laAvailable(s)){
       selectCarCamera('director');return;
     }
     if(touchDemo?.active)touchDemo.exit();
     if(s.mode==='demo')takeControl();
     releaseInputs();game.clearInput();
-    laVisit=enterLACabinet(game);
+    laVisit=enterLACabinet(game,{connectScreen:bindLAScreen});
     if(laVisit){
       root.dataset.cabinetMap=laVisit.id;
       laPath??=createLAPath();
       laPath.observe(carFeed.current);
-      laMap=mountLAStart(driveHud,laPath,updateDrivingControls);
+      laMap=mountLAStart(root,laPath,updateDrivingControls,{notify:toast});
       selectCarCamera('follow');
       canvas.focus({preventScroll:true});
     }else selectCarCamera('director');
   }catch(error){toast(error.message);}
   finally{if(laRequest===request)laRequest=null;}
 }
+if(renderer)game.driving.bindCamera(renderer.cameraState);
 const carVisit=createCarVisit(game,state=>localCourtyard(state,world.status()) && !world.drives(state.map) &&
   !world.watching && !world.savedEnvironment && !world.recorder.frozen && !world.jungle?.reservedOrRacing &&
   !touchDemo?.active && !program && !raceSpectator && !sandbox?.housing.canHaul());
-const quickDrive=button('View Car',()=>{
-  if(game.driving.camera)return selectCarCamera(null);
-  viewCar();
-},'action');
-quickDrive.id='driving-avatar-switch';
-const drivingReadout=tex('output','');
-drivingReadout.id='driving-vehicle-readout';
-const driveHud=document.createElement('div');
-driveHud.id='driving-controls';
-const carLens=button('',()=>selectCarCamera(game.driving.camera==='director'?'follow':'director'),'action');
-const carJump=button('Teleport near car',()=>visitCar('teleport'),'action');
-// Paired website links can start in the ordinary observer session. Only
-// an explicit play command transfers control to the resident World.
-const carWorld=button('Enter World',()=>{
-  if(touchDemo?.active || world.live() || game.getState().mode!=='demo')return;
-  touchDeck?.close();takeControl();updateDrivingControls();
-},'action');
-const carSeat=button('Ride',()=>visitCar(game.driving.mounted?'dismount':'ride'),'action');
-const carActions=document.createElement('div');
-carActions.append(quickDrive,carLens,carWorld,carJump,carSeat);
-driveHud.append(carActions,drivingReadout);driveHud.hidden=true;root.append(driveHud);
+const carInfo=tex('p','','car-reading'),carMessage=tex('span',''),drivingAge=tex('span','');
+carInfo.append(carMessage);
+drivingAge.setAttribute('aria-live','off');
 let controlsKey='';
 function authorizeCar(){
   carFeed.connecting();
@@ -934,7 +957,7 @@ function authorizeCar(){
 function selectCarCamera(mode){
   requestedCar=false;
   if(!mode)closeLA();
-  game.driving.selectCamera(mode);
+  if(game.driving.selectCamera(mode) && mode)shortcut?.taken();
   touchDemo?.repaint();
   updateDrivingControls();
 }
@@ -952,7 +975,7 @@ function applyCarReading(){
     if(!d.pose && game.mapId===hubId)d.accept(current,game.getState().actor);
     else game.acceptVehicleInput(current);
   }
-  if(!carFeed.canView)laRequest=null;
+  if(!carFeed.canView && !laRequest?.recorded)laRequest=null;
   if(laPath?.observe(current))laMap?.refresh();
   if(requestedCar && d.available && carFeed.canView)requestedCar=false;
   if((focused || d.camera) && d.revision!==revision)touchDemo?.repaint();
@@ -986,102 +1009,86 @@ function visitCar(action){
   }
   updateDrivingControls();
 }
-function updateDrivingControls() {
+function updateSignalAge(){
+  const age=carFeed.signalAgeMs;
+  const stamp=' · Signal age '+(age===null?'unavailable':age+' ms');
+  if(drivingAge.textContent!==stamp)drivingAge.textContent=stamp;
+}
+function updateDrivingControls(initial) {
   const d=game.driving;
-  if(laVisit && !d.camera)closeLA();
+  if(laVisit && (game.mapId!==hubId || game.getState().map.waitRoom || !d.camera && !laMap?.recorded))closeLA();
+  if(laMap?.recorded && !d.pose)laMap.removeCar();
+  shortcut?.draw();
+  if(!carPage || (initial!==true && !carPage.isPage('car')))return;
+  const ctx=carPage;
   const state=carFeed?.state??'idle',canView=Boolean(carFeed?.canView),permission=state==='permission';
-  const visible=d.enabled && shellActive() && game.mapId===hubId && !isHollowSoul() && !reviveActive();
+  const visible=(d.enabled || laMap?.recorded) && shellActive() && game.mapId===hubId && !isHollowSoul() && !reviveActive();
   const focused=d.camera!==null;
-  const action=visible && (permission || canView || focused || Boolean(pairedCar)&&!requestedCar);
   const local=focused && !d.mounted?game.getState():null;
   const enterPlay=local?.mode==='demo' && !touchDemo?.active && !world.live() && canView;
   const visit=Boolean(local && canView && carVisit.canVisit(local));
   const showRide=d.mounted || visit && carVisit.canBoard(local);
-  const detailText=d.fresh && d.details && d.reading ? vehicleDetailText(d.reading) : '';
-  const signal=carSignalText(state) || (requestedCar?'Waiting for live motion':pairedCar?'Paired Comma':'');
-  const destination=laVisit?(laPath?.start.source==='manual'?'LA VT · Manual start':'LA VT · Tap map to set start'):
-    canView && !focused?'Teleport to LA VT cabinet':'';
-  const readout=visible?[destination,signal,d.mounted?'Riding in MAX':'',detailText].filter(Boolean).join(' · '):'';
-  const label=focused?(touchDemo?.active || local?.mode==='demo'?'Back to Demo':d.mounted?'Seat view':'Avatar view'):'View Car';
-  const quick=permission && !focused?'Allow Comma Wi-Fi':label;
+  const point=visible && d.fresh && d.details ? carFeed?.current?.sample : null;
+  const signal=carSignalText(state) || (requestedCar?'Waiting for live motion':pairedCar?'Paired · Waiting for a live connection':'');
+  const destination=laVisit?laMap?.caption():canView && !focused?'Teleport to LA VT cabinet':'';
+  const label=focused || laVisit?(touchDemo?.active || local?.mode==='demo'?'Back to Demo':d.mounted?'Seat view':'Avatar view'):'View Car';
   const nearby=!carFeed?.direct && !pairedCar && !isCommaLocalOrigin(location);
-  const key=[visible,action,visit,enterPlay,showRide,quick,d.camera,readout,d.enabled,d.details,canView,nearby].join('/');
+  const detailText=point?liveMotionReading({yawMrad:point.yawMrad,telemetry:d.reading}):'';
+  const status=!d.enabled?'Car input off':directCarGuidance(window)||signal||'Waiting for a connected Comma';
+  const reading=[destination,laMap?.selectedReplay?'Car · '+status:status,d.mounted?'Riding in MAX':'',detailText].filter(Boolean).join(' · ');
+  if(carMessage.textContent!==reading)carMessage.textContent=reading;
+  if(point){updateSignalAge();if(!drivingAge.parentNode)carInfo.append(drivingAge);}
+  else drivingAge.remove();
+  const key=[visible,permission,visit,enterPlay,showRide,label,d.camera,d.mounted,d.enabled,d.details,canView,nearby,Boolean(pairedCar),
+    game.mapId,laMap?.mode,laMap?.canFinish,laMap?.selectedReplay,laMap?.choices().length].join('/');
   if(controlsKey===key)return;
   controlsKey=key;
-  driveHud.hidden=!visible || !(action || readout || showRide);
-  quickDrive.hidden=!action;
-  quickDrive.textContent=quick;
-  carLens.hidden=!focused;
-  carLens.textContent=d.camera==='director'?'Follow car':'Cinematic car';
-  carWorld.hidden=!enterPlay;
-  carJump.hidden=!visit;
-  carSeat.hidden=!showRide;
-  carSeat.textContent=d.mounted?'Dismount':'Ride';
-  drivingReadout.textContent=readout;
-  drivingReadout.hidden=!readout;
-  if(!driveButtons || !driveButtons.root.isConnected)return;
-  const {car,second,details,status,reading,saved}=driveButtons;
-  if(nearby && !driveButtons.localLink){
-    driveButtons.localLink=link('Open nearby Comma',COMMA_DIRECT_ORIGIN+'/');
-    saved.before(driveButtons.localLink);
-  }else if(!nearby && driveButtons.localLink){
-    driveButtons.localLink.removeAttribute('href');
-    driveButtons.localLink.remove();driveButtons.localLink=null;
-  }
-  car.textContent=d.enabled?'Turn car mode off':'Turn car mode on';car.setAttribute('aria-pressed',String(d.enabled));
-  second.textContent=quick;second.disabled=!d.enabled||!visible||!(canView||permission||pairedCar||focused);
-  second.hidden=second.disabled;
-  details.textContent=d.details?'Hide vehicle details':'Show vehicle details';details.setAttribute('aria-pressed',String(d.details));
-  status.textContent=!d.enabled?'Car input off':directCarGuidance(window)||signal||'Waiting for a connected Comma';
-  reading.hidden=!d.details;reading.textContent=detailText;
+  showCarPage(ctx,{visible,permission,visit,enterPlay,showRide,canView,label,nearby});
 }
-function openCarMode() {
-  const car=button('',()=>changeDriving({car:!game.driving.enabled}));
-  const second=button('',()=>{
-    if(game.driving.camera)selectCarCamera(null);
-    else if(carFeed?.state==='permission')return authorizeCar();
-    else viewCar();
-    closeDialog();
+function showCarPage(ctx,{visible,permission,visit,enterPlay,showRide,canView,label,nearby}){
+  const d=game.driving,items=[];
+  const add=(id,label,run)=>items.push({id,label,run});
+  const act=run=>()=>{closeDialog();return run();};
+  if(visible && (d.camera || laVisit))add('avatar',label,act(()=>selectCarCamera(null)));
+  else if(visible && permission)add('allow','Allow Comma Wi-Fi',authorizeCar);
+  else if(visible && (canView || pairedCar))add('view','View Car',act(viewCar));
+  if(visible && d.camera)add('lens',d.camera==='director'?'Follow car':'Cinematic car',
+    act(()=>selectCarCamera(d.camera==='director'?'follow':'director')));
+  if(visit)add('teleport','Teleport near car',act(()=>visitCar('teleport')));
+  if(showRide)add(d.mounted?'dismount':'ride',d.mounted?'Dismount':'Ride',
+    act(()=>visitCar(d.mounted?'dismount':'ride')));
+  if(enterPlay)add('play','Enter World',act(()=>{
+    if(!touchDemo?.active && !world.live() && game.getState().mode==='demo')takeControl();
+  }));
+  if(game.mapId!==hubId)add('world','Enter World',act(()=>enter(hubId)));
+  if(laMap)add('map','LA map',()=>showMapCommands(ctx));
+  add('saved','Saved driving trails',openDrivingTrails);
+  add('details',d.details?'Hide vehicle details':'Show vehicle details',()=>changeDriving({details:!d.details}));
+  add('toggle',d.enabled?'Turn car mode off':'Turn car mode on',()=>changeDriving({car:!d.enabled}));
+  if(nearby)add('nearby','Open nearby Comma',()=>{
+    if(!carFeed?.direct && !pairedCar && !isCommaLocalOrigin(location))location.assign(COMMA_DIRECT_ORIGIN+'/');
   });
-  const details=button('',()=>changeDriving({details:!game.driving.details}));
-  const status=tex('p',''),reading=tex('p','');
-  const controls=list(status,car,second,details,reading);
-  controls.classList.add('car-options');
-  if(game.mapId!==hubId)controls.append(button('Enter World',()=>enter(hubId)));
-  const saved=button('Saved driving trails',openDrivingTrails);
-  controls.append(saved);
-  driveButtons={root:controls,car,second,details,status,reading,saved};controlsKey='';
-  openDialog('car','Car mode',controls);updateDrivingControls();
-  // The same draggable bumper moves into the modal layer. Fit the
-  // scrollport on its free side without moving any saved controls.
-  function fit(){
-    if(!panel.open || !controls.isConnected)return;
-    const bar=panel.querySelector('.cave-bumper')?.getBoundingClientRect();
-    const box=panel.getBoundingClientRect();
-    const room=(innerHeight-Math.min(innerHeight*.8,panel.scrollHeight+panel.offsetHeight-panel.clientHeight))/2;
-    let above=0,below=0;
-    if(bar?.height && bar.right>box.left && bar.left<box.right && bar.bottom>room && bar.top<innerHeight-room){
-      if(bar.top>=innerHeight-bar.bottom)below=innerHeight-Math.floor(bar.top);
-      else above=Math.ceil(bar.bottom);
-    }
-    panel.style.setProperty('--car-above',above+'px');
-    panel.style.setProperty('--car-below',below+'px');
-  }
-  const resize=new ResizeObserver(fit);
-  resize.observe(controls);
-  window.addEventListener('max:bumper-layout',fit);
-  window.addEventListener('resize',fit);
-  function release(){
-    if(panel.open && controls.isConnected)return;
-    resize.disconnect();
-    window.removeEventListener('max:bumper-layout',fit);
-    window.removeEventListener('resize',fit);
-    panel.removeEventListener('close',release);
-    if(panel.open)return;
-    panel.style.removeProperty('--car-above');
-    panel.style.removeProperty('--car-below');
-  }
-  panel.addEventListener('close',release);
+  ctx.show({id:'car',title:'Car mode',refreshKey:'car',content:carInfo,items});
+}
+function showMapCommands(ctx){
+  const map=laMap;
+  if(!map)return openCarMode();
+  const place=mode=>()=>{if(map===laMap)map.setMode(mode);closeDialog();};
+  const items=[{id:'start',label:'Set start',run:place('start')},
+    {id:'finish',label:'Set finish',run:place('finish'),disabled:!map.canFinish},
+    {id:'saved',label:'Saved drives',run:laLibrary}];
+  if(map.selectedReplay)items.push({id:'play',label:'Play / pause',run:()=>{map.toggle();closeDialog();}});
+  const choices=map.choices();
+  if(choices.length>1)for(const [i,choice] of choices.entries())items.push({id:'trail-'+i,label:choice.label,
+    pressed:choice.selected,run:()=>{choice.pick();showMapCommands(ctx);}});
+  ctx.show({id:'car-map',title:'LA map',content:tex('p',map.caption(),'car-reading'),items,back:openCarMode});
+}
+function openCarMode(){
+  if(!commandBoard || program)return;
+  if(panel.open)closeDialog();
+  carPage=startFeature('Car mode');
+  controlsKey='';
+  updateDrivingControls(true);
 }
 function suspendDrivingView(){
   drivingSession?.suspend();
@@ -1151,7 +1158,7 @@ function closeDialog() {
   if (panel.open) panel.close();
 }
 $('close-panel').onclick = closeDialog;
-panel.addEventListener('cancel', event => {event.preventDefault();closeDialog();});
+bindDialogBack(panel,closeDialog,()=>dialogSearch?.active);
 bindPanelBackdrop(panel,(x,y)=>{
   if(currentDialog===newsroomId && newsroom.expanded){
     const hit=renderer.newsroomAt(x,y);
@@ -1191,7 +1198,12 @@ function selectDevice(id, travel=true) {
   save('device');
   updateHud(game.getState());
 }
-function pickCabinet(id) {
+function pickCabinet(id,point) {
+  if(id===laVisit?.id && laMap && !program && game.mapId===hubId){
+    if(point)laMap.place(point.u,point.v);
+    else showMapCommands(startFeature('LA map'));
+    return;
+  }
   if(!game.driving.manual)return;
   const state=game.getState();
   if (program || isHollowSoul() || state.mapId!==hubId || !devices.has(id)) return;
@@ -3866,7 +3878,8 @@ window.addEventListener('keydown',event=>{
   if(!event.repeat)performEyeManeuver(move);
 },true);
 function keyboard(event, down) {
-  if(touchDemo?.active)return;
+  if(touchDemo?.active || event.code==='Escape' || event.code==='Backspace' ||
+      event.key==='Escape' || event.key==='Backspace')return;
   if (!down && pressedKeys.has(event.code)) {
     hold(pressedKeys.get(event.code),event.code,false);
     pressedKeys.delete(event.code);
@@ -4143,7 +4156,7 @@ function startFeature(title){
   const ctx=featureKeyboard.begin(title);
   if(window.maxAndroid)ctx.openAndroidRecorder=back=>openAndroidRecorder({...ctx,renderer,
     invalidate:()=>{settingsFrame=null;}},window.maxAndroid,showAndroidWorld,back);
-  return Object.assign(ctx,{game,world,toast,traversalScene,releaseInputs,navigation:textNavigation,parkSavedScenePlayback,
+  return Object.assign(ctx,{game,world,toast,traversalScene,releaseInputs,navigation:textNavigation,parkSavedScenePlayback,openLATrail,
     returnTo3D:closeDialog,pinsAvailable:()=>extraViewVisible,
     renderingAllocations:()=>renderingResources.inspect(visit=>{
       ObservationMap.allocations(observationMap.parentElement.children,visit,canvas);
@@ -4480,6 +4493,9 @@ function frame(time) {
   displayFrame=null;
   if(savedSceneHolds.size || !shellActive() || document.hidden) return;
   if(touchDemo?.active){
+    // Pausing the Demo stops the simulation clock, never the receiver clock.
+    shortcut?.draw();
+    if(game.driving.details && drivingAge.isConnected)updateSignalAge();
     touchDemo.draw(time);
     displayFrame=requestAnimationFrame(frame);
     return;
@@ -4753,7 +4769,7 @@ function frame(time) {
     if(newsroom.expanded && !atNewsroomTable(state))closeDialog();
     const forecast=program?null:newsroom.view(state,time);
     const cameraState=newsroom.expanded?newsroomInspection(state,canvas.clientWidth,canvas.clientHeight):
-      laVisit?.display(state)??state;
+      laVisit?.display(state,laMap?.recorded)??state;
     const compare=pendingFrameComparison;
     pendingFrameComparison=false;
     const paintStart=performance.now();
@@ -4810,7 +4826,7 @@ function frame(time) {
       if(commandBoard && touchDeck.pageId==='plate-graphics')showDialogKeys('graphics','Graphics');
     }
   }
-  if(game.driving.pose)updateDrivingControls();
+  if(game.driving.pose || laVisit)updateDrivingControls();
   if(hollow.visible){
     drawTurnControls(currentCabinetTurn(),hollow.plate??local);
     const label=(hollow.view?.roomLabel || 'Hollow Soul')+', MAX Engine';
@@ -4909,6 +4925,10 @@ function openEntry() {
 if(!program){
   const config={enabled:game.driving.enabled,details:game.driving.details};
   carFeed=watchLiveCar(window,config);
+  shortcut=carShortcut(window,carFeed);
+  shortcut.mounted(viewCar,()=>shellActive() && !panel.open && !touchDeck?.blocking && !laVisit &&
+    !game.driving.camera && game.driving.enabled && game.mapId===hubId && !game.getState().map.waitRoom &&
+    !isHollowSoul() && !reviveActive());
   document.addEventListener('max-car-state',applyCarReading);
   window.addEventListener('max-android-ready',updateDrivingControls);
   document.addEventListener('shellstatechange',updateDrivingControls);
@@ -4928,6 +4948,7 @@ if(!program){
 if(stageEntry && commandBoard && renderer){
   touchDemo=createTouchDemo({root,canvas,renderer,local:()=>game.getState(),deck:touchDeck,
     keepCheckpoint:()=>carFeed?.canView,
+    orbitCar:rendererOptions.orbitCar,
     present:(frame,resident)=>game.driving.presentDemo(frame,resident),
     observationMap,paintObservationPanes,palette:arcadeColors,reducedMotion,
     canPlay:()=>shellActive() && !panel.open && !document.hidden,

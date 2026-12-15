@@ -270,7 +270,7 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
         else delete entries[chosenControl];save();changed?.(chosenProfile);sync();}]],
       ['ArrowLeft',['Move left',()=>nudge('x',-.005)]],['ArrowRight',['Move right',()=>nudge('x',.005)]],
       ['ArrowUp',['Move up',()=>nudge('y',-.005)]],['ArrowDown',['Move down',()=>nudge('y',.005)]],
-      ['Escape',['Done',()=>close()]]
+      ['Backspace',['Done',()=>close()]]
     ]);
     function sync(){
       const b=box(chosenProfile,chosenControl);
@@ -358,7 +358,7 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
     redraw=draw;draw();editor.querySelector('[data-code=F1]')?.focus({preventScroll:true});
   }
   function keyEvent(e){
-    const command=editCommands?.get(e.code);
+    const command=editCommands?.get(e.code==='Unidentified'||!e.code?e.key:e.code);
     if(!command||e.ctrlKey||e.metaKey||e.altKey)return false;
     if(!e.repeat)command[1]();
     return true;

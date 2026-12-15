@@ -30,7 +30,7 @@ function glassLattice(ctx,finish){
 // A supplied video feed takes precedence over every idle display.
 export function cabinetArtwork(T,doc,device,own) {
   const bitmap=doc.createElement('canvas');
-  bitmap.width=216; bitmap.height=144;
+  bitmap.width=device.connectScreen?864:216; bitmap.height=device.connectScreen?576:144;
   const c=bitmap.getContext('2d');
   c.scale(bitmap.width/192,bitmap.height/128);
   const slot=device.slot??(device.kind==='handheld'?10:9);
@@ -66,6 +66,7 @@ export function cabinetArtwork(T,doc,device,own) {
     c.strokeRect(55,27,70,66);c.strokeRect(69,40,70,66);
   }
   const texture=own(new T.CanvasTexture(bitmap));
+  device.connectScreen?.(texture);
   return own(new T.MeshBasicMaterial({map:texture,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}));
 }
 
