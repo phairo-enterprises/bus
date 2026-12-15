@@ -31,6 +31,14 @@ export function enterLACabinet(game,{recorded=false,connectScreen}={}) {
   let source,view,roster,devices;
   return {
     id:station.id,arrival,
+    // A replay may already own the screen. Reuse the same supported vehicle
+    // position without placing the resident or entering a second time.
+    locateCar(){
+      const now=game.getState();
+      if(!d.available || d.mounted || now.map!==map || now.map.waitRoom)return false;
+      const spot=besideCar(map,player);
+      return Boolean(spot && d.locate(spot));
+    },
     display(s,withReplay=false){
       if(s.mapId!=='backup-strats' || s.map.waitRoom || (!withReplay && !s.drivingBodies?.camera))return s;
       if(source!==s.map){

@@ -66,6 +66,54 @@ test('offline replay visits the same physical LA approach without enabling a fee
   assert.equal(cabinet.display(after,false),after);
 });
 
+test('the same LA cabinet can attach a confirmed car after a replay without replacing the avatar or its arrival',t=>{
+  const game=createPlateGame(null,{sharedJungleGround:sharedJungleWorld});
+  t.after(()=>game.destroy());game.start({mode:'play'});
+  const d=game.driving,cabinet=enterLACabinet(game,{recorded:true});
+  const same=game.getState(),player={...same.actor};
+  assert.equal(cabinet.locateCar(),false);
+  assert.ok(d.park(same));
+  assert.equal(d.camera,null);assert.equal(d.mounted,false);
+  assert.ok(cabinet.locateCar());
+  assert.deepEqual([d.pose.x,d.pose.y,d.pose.z],[308,430,-60]);
+  assert.deepEqual(game.getState().actor,player);
+  assert.equal(game.getState().arrival,same.arrival);
+  assert.equal(d.camera,null);assert.equal(d.mounted,false);
+  d.markStale();
+  assert.equal(cabinet.locateCar(),false);assert.equal(d.pose,null);
+});
+
+test('an open replay keeps its manual endpoints and playback clock through a parked loss and a second explicit visit',()=>{
+  const win={performance:{now:()=>0},requestAnimationFrame:()=>1,cancelAnimationFrame(){}};
+  const ctx=new Proxy({},{get:(o,k)=>o[k]??(()=>{})});
+  const bitmap=()=>({width:864,height:576,getContext:()=>ctx});
+  const doc=Object.assign(new EventTarget(),{defaultView:win,createElement:bitmap});
+  const path=createLAPath(),live=createLAPath();
+  path.observe(latestCommaInput(packet(0,[[0,0],[1000,1000]])).input);
+  let frames=0;
+  const ghost={id:'retained',path,frame(){frames++;return {playing:true};},toggle:assert.fail,suspend(){}};
+  const map=mountLAStart({ownerDocument:doc},null,()=>{},{ghost});
+  map.connectScreen(Object.assign(new EventTarget(),{image:bitmap()}));
+  assert.ok(map.place(.4,.3));map.setMode('finish');assert.ok(map.place(.6,.5));
+  const start=path.start,finish=path.position(),prior=frames;
+  assert.deepEqual(map.choices().map(c=>c.label),['Replay 1']);
+  map.addCar(live);
+  assert.ok(frames>prior);assert.deepEqual(map.choices().map(c=>c.label),['Replay 1','Car']);
+  assert.ok(map.choices()[1].selected);
+  map.removeCar();
+  assert.ok(map.selectedReplay);assert.equal(map.choices().length,1);
+  map.addCar(live);map.addCar(live);
+  assert.equal(map.choices().length,2);
+  live.observe(latestCommaInput(packet(0,[[0,0],[2000,0]])).input);map.refresh();
+  assert.deepEqual(path.start,start);assert.deepEqual(path.position(),finish);
+  assert.equal(live.points.length,2);
+  map.choices()[0].pick();map.setMode('finish');
+  assert.equal(map.mode,'finish');
+  map.removeCar();assert.ok(map.selectedReplay);assert.equal(map.mode,'finish');
+  assert.deepEqual(path.start,start);assert.deepEqual(path.position(),finish);
+  map.close();
+});
+
 test('multiple observations with overlap share a draw clock but expose only horizontal geometry to LA',()=>{
   const burst=packet(0,[[1,2],[2,3],[3,4]]);
   burst.chunk.samples[0].telemetry={speedMmps:20,gear:'drive',standstill:false,pitchMrad:0};
@@ -143,6 +191,41 @@ test('two independent replays can share both endpoints but never a clock or a re
   assert.equal(right.frame(9900).time,750);
   assert.deepEqual(right.frame(10150).marker,{x:90,y:107});
   assert.equal(JSON.stringify([a,b]),before);
+});
+
+test('avatar return resumes two independent layers, while explicit reopen restarts only the chosen recording',()=>{
+  const events=new EventTarget();
+  const win={performance:{now:()=>0},cancelAnimationFrame:assert.fail};
+  const host={ownerDocument:Object.assign(events,{defaultView:win,createElement:()=>({getContext:()=>({})})})};
+  const raw=[pose(20,0,0),pose(270,200,800),pose(520,1100,0)].map(row);
+  const make=id=>createLAGhost(createSavedTrailRecord(raw,[]),{id});
+  const a=make('a'),b=make('b');
+  a.path.place(25,50);a.path.finish(50,150);b.path.place(11,18);b.path.finish(12,40);
+  const first=mountLAStart(host,createLAPath(),()=>{});
+  first.add(a);first.add(b);
+  a.frame(0);b.frame(0);b.toggle();
+  assert.equal(a.frame(250).time,270);assert.equal(b.frame(250).time,20);
+  const resume=first.recordings();
+  first.close();
+  assert.deepEqual(first.choices(),[]);
+  assert.deepEqual(first.recordings(),[]);
+  const second=mountLAStart(host,createLAPath(),()=>{},{resume});
+  assert.deepEqual(second.choices().map(c=>c.label),['Car','Replay 1','Replay 2']);
+  const [r,s]=second.recordings();
+  assert.equal(r.frame(12000).time,270);
+  assert.equal(s.frame(12000).playing,false);
+  assert.equal(r.frame(12050).time,320);
+  const again=second.recordings();second.close();
+  const replacement=make('a');
+  const offline=mountLAStart(host,null,()=>{},{resume:again,ghost:replacement});
+  assert.deepEqual(offline.recordings(),[replacement,b]);
+  assert.equal(replacement.frame(24000).time,20);
+  close(replacement.path.scale,a.path.scale);close(replacement.path.heading,a.path.heading);
+  assert.deepEqual(replacement.path.start,a.path.start);
+  assert.equal(b.frame(24000).playing,false);
+  offline.close();
+  const empty=mountLAStart(host,createLAPath(),()=>{});
+  assert.deepEqual(empty.recordings(),[]);empty.close();
 });
 
 test('missing originals and forecast tails never become an observed ghost',()=>{
