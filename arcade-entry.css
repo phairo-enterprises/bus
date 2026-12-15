@@ -92,6 +92,34 @@ html, body { width: 100%; height: 100%; }
         max-height:calc(32dvh - .5rem);
     }
 }
+/* Keep the full saved-drive receipt inside the existing reading area. */
+@media (orientation:portrait) and (min-width:20rem) and (max-width:22rem) and (min-height:35.5rem) and (max-height:37rem) {
+    #plate .plate-feature-content[data-feature-id="passapp-replay"]:has(> p[role="status"][data-fit-receipt]:not([hidden])) {
+        /* The keyboard already reports the space above the history strip. */
+        top:.125rem;
+        max-height:clamp(3rem,var(--cb-reading-edge,50vh),48%);
+        scrollbar-width:thin;
+        & > p[role="status"] { margin-inline:-.5rem; }
+    }
+}
+/* Keep the keyboard, the preview and both scrollbars reachable. */
+@media (orientation:landscape) and (min-width:35.25rem) and (max-width:52rem) and (min-height:19.5rem) and (max-height:26rem) {
+    #plate .plate-feature-content[data-feature-id="passapp-replay"]:has(> p[role="status"][data-fit-receipt]:not([hidden])) {
+        --receipt-height:clamp(7.25rem,20dvh + 3.25rem,7.75rem);
+        max-height:var(--receipt-height);
+        scrollbar-width:thin;
+        padding-bottom:.75rem;
+        & > p[role="status"] {
+            min-height:calc(var(--receipt-height) - .75rem);
+            align-content:center;
+            margin-inline:-.5rem;
+            font-size:.75rem;
+            @media (min-width:39rem) and (min-height:22.5rem) { font-size:.8125rem; }
+            @media (min-width:44.5rem) and (min-height:22.5rem) { font-size:.875rem; }
+        }
+    }
+}
+
 #live-car-entry {
     position:fixed;
     z-index:112;

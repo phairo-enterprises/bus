@@ -6,16 +6,32 @@ const key=(id,label,run,disabled=false)=>({id,label,run,disabled});
 
 const pending=new WeakMap();
 
+// Keep the preview selected after a manual scroll. Native bars can use
+// enough of the reading area to clip an otherwise fitting receipt.
+function positionReceipt(receipt,previousTop){
+  const panel=receipt.parentElement;
+  if(!panel)return;
+  const limit=panel.scrollHeight-panel.clientHeight;
+  const follow=previousTop===undefined || panel.scrollTop+1>=Math.min(previousTop,limit);
+  receipt.removeAttribute('data-fit-receipt');
+  if(receipt.offsetHeight>panel.clientHeight)receipt.setAttribute('data-fit-receipt','');
+  if(!follow)return previousTop;
+  panel.scrollLeft=0;
+  panel.scrollTop=receipt.offsetTop;
+  return panel.scrollTop;
+}
+
 export async function openSavedDrivePage(ctx,group,back,extraActions,range=longSegment(group)?{}:null,selection={}){
   const {trip,segment}=group.observed??group.replay;
   // The raw export covers the whole local trip, even if the preview is
   // paged or unavailable. Keep the existing command ID and custom bindings.
-  let receipt;
+  let receipt,receiptTop;
+  const refit=()=>{receiptTop=positionReceipt(receipt,receiptTop);};
   const originals=extraActions.filter(action=>action.id==='export-observations').map(action=>({
     ...action,run:()=>action.run(()=>!returning && !pending.has(ctx),message=>{
       receipt.textContent=message;receipt.hidden=false;
-      const panel=receipt.parentElement;
-      if(panel){panel.scrollLeft=0;panel.scrollTop=receipt.offsetTop;}
+      receiptTop=positionReceipt(receipt);
+      receipt.ownerDocument?.defaultView?.addEventListener('resize',refit);
     })
   }));
   const title=(group.label?.name?group.label.name+' · ':'')+'Drive '+trip.slice(0,8)+' · segment '+segment;
@@ -36,7 +52,10 @@ export async function openSavedDrivePage(ctx,group,back,extraActions,range=longS
     const items=page.items.map(item=>({...item,run:(...args)=>{
       if(!returning)return item.run(...args);
     }}));
-    ctx.show({...page,items,back:async()=>{
+    ctx.show({...page,items,onClose:()=>{
+      receipt?.ownerDocument?.defaultView?.removeEventListener('resize',refit);
+      page.onClose?.();
+    },back:async()=>{
       if(returning)return;
       returning=true;
       pending.get(ctx)?.abort();
