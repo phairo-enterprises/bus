@@ -1035,6 +1035,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       }
       if(!exhibit)buildWorkshopMeshes(T,stage,perMap,map.worldLayout,state.devices,canvas.ownerDocument);
     }
+    map.laCabinet?.mount(T,stage,perMap,canvas.ownerDocument);
     const authoredTerrain=new Set(stage.children);
     for(const part of authoredTerrain)if(part.userData.translatedActivity||part.userData.driftingCity||part.userData.bonusMotion)authoredTerrain.delete(part);
     badges.clear();
