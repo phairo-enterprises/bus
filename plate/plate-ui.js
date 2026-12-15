@@ -904,17 +904,21 @@ function selectCarCamera(mode){
   updateDrivingControls();
 }
 function applyCarReading(){
-  const current=carFeed.current,d=game.driving,revision=d.revision;
-  if(!current){
+  const current=carFeed.current,d=game.driving,revision=d.revision,focused=d.camera;
+  if(carFeed.state==='parked'){
+    d.park(game.getState());
+  }else if(!current){
+    const seated=d.mounted;
     d.markStale();
+    if(seated && !d.mounted)game.clearInput();
     if(pairedCar && carFeed.state==='disconnected')requestedCar=false;
   }
   else {
     if(!d.pose && game.mapId===hubId)d.accept(current,game.getState().actor);
     else game.acceptVehicleInput(current);
-    if(requestedCar && d.fresh)selectCarCamera('director');
   }
-  if(d.camera && d.revision!==revision)touchDemo?.repaint();
+  if(requestedCar && d.available)selectCarCamera('director');
+  if((focused || d.camera) && d.revision!==revision)touchDemo?.repaint();
   updateDrivingControls();
 }
 function viewCar(){
@@ -927,7 +931,7 @@ function viewCar(){
   // A shot borrows the lens only. Existing World travel, Takeover and
   // Exit Demo commands remain the only way to change play context.
   requestedCar=true;
-  if(!carFeed.current && pairedCar)carFeed.connecting();
+  if(!carFeed.canView && pairedCar)carFeed.connecting();
   applyCarReading();
 }
 function changeDriving(change) {
@@ -939,7 +943,7 @@ function changeDriving(change) {
   updateDrivingControls();
 }
 function visitCar(action){
-  if(action!=='dismount' && (!carFeed.current || !carVisit.canVisit()))return;
+  if(action!=='dismount' && (!carFeed.canView || !carVisit.canVisit()))return;
   releaseInputs();world.clear();game.clearInput();
   if(!carVisit.visit(action)){
     toast(action==='teleport'?'No supported ground near the car.':'Move closer to the car.');
@@ -948,7 +952,7 @@ function visitCar(action){
 }
 function updateDrivingControls() {
   const d=game.driving;
-  const state=carFeed?.state??'idle',canView=Boolean(carFeed?.current),permission=state==='permission';
+  const state=carFeed?.state??'idle',canView=Boolean(carFeed?.canView),permission=state==='permission';
   const visible=d.enabled && shellActive() && game.mapId===hubId && !isHollowSoul() && !reviveActive();
   const focused=d.camera!==null;
   const action=visible && (permission || canView || focused || Boolean(pairedCar)&&!requestedCar);
@@ -961,7 +965,8 @@ function updateDrivingControls() {
   const readout=visible?[signal,d.mounted?'Riding in MAX':'',detailText].filter(Boolean).join(' · '):'';
   const label=focused?(touchDemo?.active || local?.mode==='demo'?'Back to Demo':d.mounted?'Seat view':'Avatar view'):'View Car';
   const quick=permission && !focused?'Allow Comma Wi-Fi':label;
-  const key=[visible,action,visit,enterPlay,showRide,quick,d.camera,readout,d.enabled,d.details,canView].join('/');
+  const nearby=!carFeed?.direct && !pairedCar && !isCommaLocalOrigin(location);
+  const key=[visible,action,visit,enterPlay,showRide,quick,d.camera,readout,d.enabled,d.details,canView,nearby].join('/');
   if(controlsKey===key)return;
   controlsKey=key;
   driveHud.hidden=!visible || !(action || readout || showRide);
@@ -976,9 +981,17 @@ function updateDrivingControls() {
   drivingReadout.textContent=readout;
   drivingReadout.hidden=!readout;
   if(!driveButtons || !driveButtons.root.isConnected)return;
-  const {car,second,details,status,reading}=driveButtons;
+  const {car,second,details,status,reading,saved}=driveButtons;
+  if(nearby && !driveButtons.localLink){
+    driveButtons.localLink=link('Open nearby Comma',COMMA_DIRECT_ORIGIN+'/');
+    saved.before(driveButtons.localLink);
+  }else if(!nearby && driveButtons.localLink){
+    driveButtons.localLink.removeAttribute('href');
+    driveButtons.localLink.remove();driveButtons.localLink=null;
+  }
   car.textContent=d.enabled?'Turn car mode off':'Turn car mode on';car.setAttribute('aria-pressed',String(d.enabled));
   second.textContent=quick;second.disabled=!d.enabled||!visible||!(canView||permission||pairedCar||focused);
+  second.hidden=second.disabled;
   details.textContent=d.details?'Hide vehicle details':'Show vehicle details';details.setAttribute('aria-pressed',String(d.details));
   status.textContent=!d.enabled?'Car input off':directCarGuidance(window)||signal||'Waiting for a connected Comma';
   reading.hidden=!d.details;reading.textContent=detailText;
@@ -994,12 +1007,42 @@ function openCarMode() {
   const details=button('',()=>changeDriving({details:!game.driving.details}));
   const status=tex('p',''),reading=tex('p','');
   const controls=list(status,car,second,details,reading);
+  controls.classList.add('car-options');
   if(game.mapId!==hubId)controls.append(button('Enter World',()=>enter(hubId)));
-  if(!carFeed?.direct && !isCommaLocalOrigin(location) && !pairedCar)
-    controls.append(link('Open nearby Comma',COMMA_DIRECT_ORIGIN+'/'));
-  controls.append(button('Saved driving trails',openDrivingTrails));
-  driveButtons={root:controls,car,second,details,status,reading};controlsKey='';
+  const saved=button('Saved driving trails',openDrivingTrails);
+  controls.append(saved);
+  driveButtons={root:controls,car,second,details,status,reading,saved};controlsKey='';
   openDialog('car','Car mode',controls);updateDrivingControls();
+  // The same draggable bumper moves into the modal layer. Fit the
+  // scrollport on its free side without moving any saved controls.
+  function fit(){
+    if(!panel.open || !controls.isConnected)return;
+    const bar=panel.querySelector('.cave-bumper')?.getBoundingClientRect();
+    const box=panel.getBoundingClientRect();
+    const room=(innerHeight-Math.min(innerHeight*.8,panel.scrollHeight+panel.offsetHeight-panel.clientHeight))/2;
+    let above=0,below=0;
+    if(bar?.height && bar.right>box.left && bar.left<box.right && bar.bottom>room && bar.top<innerHeight-room){
+      if(bar.top>=innerHeight-bar.bottom)below=innerHeight-Math.floor(bar.top);
+      else above=Math.ceil(bar.bottom);
+    }
+    panel.style.setProperty('--car-above',above+'px');
+    panel.style.setProperty('--car-below',below+'px');
+  }
+  const resize=new ResizeObserver(fit);
+  resize.observe(controls);
+  window.addEventListener('max:bumper-layout',fit);
+  window.addEventListener('resize',fit);
+  function release(){
+    if(panel.open && controls.isConnected)return;
+    resize.disconnect();
+    window.removeEventListener('max:bumper-layout',fit);
+    window.removeEventListener('resize',fit);
+    panel.removeEventListener('close',release);
+    if(panel.open)return;
+    panel.style.removeProperty('--car-above');
+    panel.style.removeProperty('--car-below');
+  }
+  panel.addEventListener('close',release);
 }
 function suspendDrivingView(){
   drivingSession?.suspend();
@@ -4816,6 +4859,7 @@ if(!program){
   const config={enabled:game.driving.enabled,details:game.driving.details};
   carFeed=watchLiveCar(window,config);
   document.addEventListener('max-car-state',applyCarReading);
+  window.addEventListener('max-android-ready',updateDrivingControls);
   document.addEventListener('shellstatechange',updateDrivingControls);
   document.addEventListener('max-view-car',viewCar);
   if(commandBoard)discoverPairedCar(window,connect=>{
@@ -4824,12 +4868,15 @@ if(!program){
     updateDrivingControls();
   });
   attachCommaInput(window,config);
-  updateDrivingControls();
+  // The title may already have received a verified reply before this listener.
+  if(carFeed.canView)applyCarReading();
+  else updateDrivingControls();
 }
 // Keep the normal entrance and installed game. A demo borrows the lens
 // and shared keyboard only while the resident World is parked.
 if(stageEntry && commandBoard && renderer){
   touchDemo=createTouchDemo({root,canvas,renderer,local:()=>game.getState(),deck:touchDeck,
+    keepCheckpoint:()=>carFeed?.canView,
     present:(frame,resident)=>game.driving.presentDemo(frame,resident),
     observationMap,paintObservationPanes,palette:arcadeColors,reducedMotion,
     canPlay:()=>shellActive() && !panel.open && !document.hidden,

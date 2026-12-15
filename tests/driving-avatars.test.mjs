@@ -90,6 +90,68 @@ function registered(t,options={}){
   return Object.assign(game,{visitCar:visit.visit,canBoardCar:visit.canBoard});
 }
 
+test('a connected parked body shares the World with the resident before any observation',t=>{
+  const game=registered(t),d=game.driving,initial=game.getState();
+  assert.equal(d.park(initial),true);
+  const parked=d.pose,point=positions(parked),revision=d.revision;
+  assert.equal(d.fresh,false);assert.equal(d.available,true);assert.equal(d.reading,null);
+  assert.equal(parked.grounded,true);assert.equal(parked.id,'local-comma-car');
+  assert.notDeepEqual(point,positions(initial.actor));
+  for(const key of ['lookX','lookZ','facing','trip','tMs','yawMrad','telemetry','cabin'])assert.equal(key in parked,false);
+  assert.ok(d.park(initial));assert.equal(d.revision,revision);
+  for(const mode of ['director','follow',null]){
+    assert.equal(d.selectCamera(mode),true);
+    const state=d.view(game.getState()),visible=[];
+    assert.equal(state.drivingBodies.manual,state.actor);
+    assert.deepEqual(positions(state.actor),positions(initial.actor));
+    assert.equal(state.commaRoad,null);
+    forEachDrivingBody(state,false,p=>visible.push(p));
+    assert.deepEqual(visible,[parked]);
+    assert.equal(drivingLens(state,{})?.target,mode?parked:undefined);
+  }
+  assert.equal(game.visitCar('teleport'),true);assert.equal(game.canBoardCar(),true);
+  const manual=game.getState().actor;
+  assert.equal(game.visitCar('ride'),true);
+  const passenger=d.view(game.getState()).actor;
+  assert.deepEqual(positions(passenger),[parked.x,parked.y-cockpitSeatHeight,parked.z]);
+  assert.equal(passenger.lookX,manual.lookX);assert.equal(passenger.lookZ,manual.lookZ);
+  assert.deepEqual(positions(game.getState().actor),positions(manual));
+  assert.equal(d.accept(input(100,910,62,30),manual),true);
+  assert.equal(d.fresh,true);assert.deepEqual(positions(d.pose),point);
+  assert.equal(d.accept(input(200,1910,62,30),manual),true);
+  assert.equal(d.pose.id,parked.id);assert.equal(d.pose.z,parked.z-29);
+  assert.equal(d.park(initial),false);assert.equal(game.visitCar('dismount'),true);
+  d.markStale();assert.equal(d.available,false);assert.equal(d.fresh,false);
+  assert.equal(game.visitCar('ride'),false);assert.equal(game.visitCar('teleport'),false);
+  d.configure({car:false});assert.equal(d.pose,null);assert.equal(d.park(initial),false);
+});
+
+test('losing authorization before a measurement withdraws the parked body without moving the player',t=>{
+  const game=registered(t),d=game.driving;
+  for(const seat of [false,true]){
+    assert.equal(d.park(game.getState()),true);
+    assert.equal(d.selectCamera('director'),true);
+    if(seat){
+      assert.equal(game.visitCar('teleport'),true);
+      assert.equal(game.visitCar('ride'),true);
+    }
+    const before=game.getState(),resident=positions(before.actor);
+    assert.ok(d.view(before).drivingBodies.car);
+    d.markStale();
+    assert.equal(d.pose,null);assert.equal(d.camera,null);assert.equal(d.mounted,false);
+    assert.equal(d.view(game.getState()).drivingBodies,undefined);
+    assert.equal(d.view(game.getState()).actor.name,before.actor.name);
+    assert.deepEqual(positions(game.getState().actor),resident);
+    assert.equal(game.visitCar('ride'),false);
+    assert.equal(game.visitCar('teleport'),false);
+  }
+  assert.ok(d.park(game.getState()));
+  assert.equal(d.accept(input(200),game.getState().actor),true);
+  const measured=d.pose;
+  d.markStale();
+  assert.equal(d.pose,measured);assert.equal(d.available,false);
+});
+
 test('normal registered Start preserves movement and avatar visibility origin in both car lenses',t=>{
   const game=registered(t),control=registered(t),d=game.driving;
   const before=game.getState();

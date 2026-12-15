@@ -56,7 +56,7 @@ export function createTextNavigation({game,world,maps,districtCourses,devices,gu
     if (moving && state.drivingBodies) {
       const focused=Boolean(state.drivingBodies.camera);
       const {mounted}=state.drivingBodies;
-      if (focused || game.driving.fresh) {
+      if (focused || game.driving.available) {
         const label=focused?(mounted?'Seat view':'Avatar view'):'View Car';
         control(focused?'manual-avatar':'car-avatar',label,()=>setManualDriving(focused));
       }
