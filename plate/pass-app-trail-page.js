@@ -10,8 +10,13 @@ export async function openSavedDrivePage(ctx,group,back,extraActions,range=longS
   const {trip,segment}=group.observed??group.replay;
   // The raw export covers the whole local trip, even if the preview is
   // paged or unavailable. Keep the existing command ID and custom bindings.
+  let receipt;
   const originals=extraActions.filter(action=>action.id==='export-observations').map(action=>({
-    ...action,run:()=>action.run(()=>!returning && !pending.has(ctx))
+    ...action,run:()=>action.run(()=>!returning && !pending.has(ctx),message=>{
+      receipt.textContent=message;receipt.hidden=false;
+      const panel=receipt.parentElement;
+      if(panel){panel.scrollLeft=0;panel.scrollTop=receipt.offsetTop;}
+    })
   }));
   const title=(group.label?.name?group.label.name+' · ':'')+'Drive '+trip.slice(0,8)+' · segment '+segment;
   const visit=ctx.currentVisit?.(),load=new AbortController();
@@ -23,6 +28,11 @@ export async function openSavedDrivePage(ctx,group,back,extraActions,range=longS
   // Back must retire its reads, bookmark jumps and any unreleased contacts now.
   let returning=false;
   function show(page){
+    if(originals.length){
+      receipt=document.createElement('p');
+      receipt.hidden=true;receipt.setAttribute('role','status');receipt.style.lineHeight='1.1';
+      page.content??=receipt;
+    }
     const items=page.items.map(item=>({...item,run:(...args)=>{
       if(!returning)return item.run(...args);
     }}));
@@ -33,6 +43,9 @@ export async function openSavedDrivePage(ctx,group,back,extraActions,range=longS
       try{return await back();}
       finally{returning=false;}
     }});
+    // Preserve the mounted viewer and its clock. Keep export guidance on
+    // the keyboard page, including when the segment preview failed.
+    if(receipt && page.content!==receipt)page.content.parentElement?.append(receipt);
   }
   if(!visit)show({id:'passapp-replay-loading',title,
     items:[],onClose:()=>load.abort()});
