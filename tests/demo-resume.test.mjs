@@ -4,6 +4,16 @@ import {createPlateGame} from '../plate/plate-runtime.js';
 import {sharedJungleWorld} from '../plate/shared-jungle-world.js';
 import {createDemoTraffic} from '../plate/demo-traffic.js';
 import {demoSave,entryDemoSave} from '../plate/demo-save.js';
+import {networkKey,matchesGravyNetwork} from '../plate/demo-vortex.js';
+
+test('only the two measured Gravy tables share an idle or attached Demo checkpoint',()=>{
+  const prior='bbf2dc0093ee9e3dea119daee9151aad2923bb3cae955c097528b94fa9553b77';
+  const attached='3842b563fb4b2769bc6e1c9e4a4c87364dadae50e1f97bf1731454fab0b57675';
+  const reviewed=networkKey===prior||networkKey===attached;
+  assert.equal(matchesGravyNetwork(prior),reviewed);
+  assert.equal(matchesGravyNetwork(attached),reviewed);
+  assert.equal(matchesGravyNetwork('0'.repeat(64)),false);
+});
 
 const game=createPlateGame(null,{sharedJungleGround:sharedJungleWorld});
 game.start({mode:'play'});game.setRatRaceActive(true);
@@ -93,7 +103,7 @@ test('entry reopens only known R11 titles and the current title without bypassin
   const session=copy({traffic:src.snapshot()});
   const key='max:demo:continuation', keys=new Map([['world','retained']]);
   const storage={getItem:k=>keys.get(k)??null,setItem:(k,v)=>keys.set(k,v),removeItem:k=>keys.delete(k)};
-  for(const build of ['99bdea205d74','8a6fea737ae3','03d97e48560e','e2acaa88f240','3f4837e9fc6b','35d3618f7f68','f19b464a5202','3c580f1a92c9','12783c08b6df','f85d305e8679','current']){
+  for(const build of ['99bdea205d74','8a6fea737ae3','03d97e48560e','e2acaa88f240','3f4837e9fc6b','35d3618f7f68','f19b464a5202','3c580f1a92c9','12783c08b6df','f85d305e8679','e9d7fd73a0c1','current']){
     const earlier=demoSave(build,storage);
     assert.ok(earlier.write(session));
     const before=keys.get(key);

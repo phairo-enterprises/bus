@@ -5,9 +5,9 @@ const key='max:demo:continuation';
 const format=1;
 const limit=192*1024;
 // #267 and #268 share a title stamp. #269 uses the same archived R11
-// routes. #270–#277 use current Gravy steering. Each still has to reopen
+// routes. #270–#278 use current Gravy steering. Each still has to reopen
 // through the registered network, contact, task and ledger checks.
-const earlierTitles=['f85d305e8679','12783c08b6df','3c580f1a92c9','f19b464a5202','35d3618f7f68','3f4837e9fc6b','e2acaa88f240','03d97e48560e','8a6fea737ae3','99bdea205d74'];
+const earlierTitles=['e9d7fd73a0c1','f85d305e8679','12783c08b6df','3c580f1a92c9','f19b464a5202','35d3618f7f68','3f4837e9fc6b','e2acaa88f240','03d97e48560e','8a6fea737ae3','99bdea205d74'];
 export function entryDemoSave(build,storage){
   return demoSave(build,storage,earlierTitles);
 }

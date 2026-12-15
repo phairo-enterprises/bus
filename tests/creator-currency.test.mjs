@@ -90,9 +90,11 @@ test('shared city movement meters come from actual host steps, without counting 
   const travel=(mode,n)=>{units[mode]+=n;};
   const step=(at,command,retry=false)=>applyPlateParticipation(seat,{action:'',x:0,z:0,...command},at,retry,0,()=>catalog,travel);
   step(0,{action:'platePlay:halo'});step(0,{x:1});
-  for(let at=30;at<=1500;at+=30)step(at,{x:1,plateMove:at===1200?'dash':undefined});
+  // Dash after one walking metre, then retry while still on the slab.
+  for(let at=30;at<=570;at+=30)step(at,{x:1,plateMove:at===510?'dash':undefined});
+  assert.ok(seat.plateRun);
   assert(units.walking>0);assert(units.running>0);
-  const before={...units};step(1500,{},true);step(1500,{pose:{x:100000,z:100000,y:0}});
+  const before={...units};step(570,{},true);step(570,{pose:{x:100000,z:100000,y:0}});
   assert.deepEqual(units,before);
 });
 
@@ -101,9 +103,24 @@ test('coasting a grounded ball under clutch does not earn walking or running met
   const units={walking:0,running:0},travel=(mode,n)=>{units[mode]+=n;};
   const step=(at,command)=>applyPlateParticipation(seat,{action:'',x:0,z:0,...command},at,false,0,()=>catalog,travel);
   step(0,{action:'platePlay:halo'});step(0,{x:1});
-  for(let at=30;at<1200;at+=30)step(at,{x:1});
-  step(1200,{clutch:true});
+  for(let at=30;at<510;at+=30)step(at,{x:1});
+  step(510,{clutch:true});
   const start=seat.plateRun.body.x,before={...units},partial=seat.plateRun.walking;
-  for(let at=1230;at<=1500;at+=30)step(at,{clutch:true});
+  for(let at=540;at<=810;at+=30)step(at,{clutch:true});
   assert(seat.plateRun.body.x>start);assert.equal(seat.plateRun.walking,partial);assert.deepEqual(units,before);
+});
+
+test('holding the old approach past the edge ends the shared run before a late dash',()=>{
+  const seat=createWorldSeat('late','Rider',0,{x:0,y:0,z:0}),catalog={version:0,support:{halo:2,gears:1},linkPlates:[]};
+  const units={walking:0,running:0},travel=(mode,n)=>{units[mode]+=n;};
+  const step=(at,command)=>applyPlateParticipation(seat,{action:'',x:0,z:0,...command},at,false,0,()=>catalog,travel);
+  step(0,{action:'platePlay:halo'});step(0,{x:1});
+  for(let at=30;at<=840;at+=30)step(at,{x:1});
+  assert.ok(seat.plateRun);
+  step(870,{x:1});
+  assert.equal(seat.plateRun,undefined);
+  const before={...units};
+  assert.ok(before.walking>0);assert.equal(before.running,0);
+  for(let at=900;at<=1500;at+=30)step(at,{x:1,plateMove:at===1200?'dash':undefined});
+  assert.deepEqual(units,before);
 });

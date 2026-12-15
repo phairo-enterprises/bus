@@ -49,7 +49,8 @@ function plateMap(id,city,workshop) {
       }
       deck={space:{...space,...extra},platforms:[]};
     }
-    maps.set(cacheId,{shape,workshop,deck,bounds,foundation,space,platforms:[],spawn:[0,0]});
+    // The bounded city plate uses the same World drive as the local courtyard.
+    maps.set(cacheId,{id:'backup-strats',shape,workshop,deck,bounds,foundation,space,platforms:[],spawn:[0,0]});
   }
   return maps.get(cacheId);
 }

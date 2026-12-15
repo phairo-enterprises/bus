@@ -1,4 +1,5 @@
 import {sceneEnvironment} from './scene-environment.js';
+import {matchesEnvironment} from './world-drive-history.js';
 import {activityMapId} from './activities-world.js?v=local-world-20261202-2';
 import {resolveWorkshopPackage} from './workshop-package.js';
 import {expandWorkshopParts} from './workshop-parts.js';
@@ -114,7 +115,7 @@ export function resolveSceneDependencies(scene,{preparing=false}={}){
   if(!mapId)throw Error('Unavailable scene map for room '+scene.app.room+'.');
   if(scene.dependencyVersion!==1 || m?.format!=='max-scene-dependencies' || m.version!==1)
     throw Error('Missing or unsupported scene dependency manifest.');
-  if(m.environment?.mapId!==mapId || m.environment.revision!==sceneEnvironment(mapId).revision)
+  if(!matchesEnvironment(m.environment,sceneEnvironment(mapId)))
     throw Error('Unavailable map '+mapId+' · recorded '+(m.environment?.mapId??'missing')+' revision '+(m.environment?.revision??'missing')+'.');
   if(m.layout!==layoutKey(scene.app))throw Error('Changed saved city or plate layout for '+mapId+'.');
   if(typeof m.gravity!=='boolean')throw Error('Missing courtyard gravity setting.');
