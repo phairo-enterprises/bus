@@ -396,7 +396,8 @@
   doc.addEventListener('pointerdown',event=>{
     wakePointer=null;
     if(event.button!==0 || doc.pointerLockElement || event.target.closest('.cb-layout-editor,.cb-widgets') ||
-        event.target.closest('#immersion-prompt'))return;
+        event.target.closest('#immersion-prompt') ||
+        event.target.closest('#la-start-map,#live-car-entry,#driving-controls'))return;
     const lookSurface=event.target.id==='scene' || event.target.id==='map-look' ||
       !!event.target.closest('.plate-world-fallback');
     const lookTouch=lookSurface && event.pointerType==='touch';

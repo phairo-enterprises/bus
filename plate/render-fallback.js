@@ -459,6 +459,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     } else if (!state.map.space || state.map.surveyRevision) {
       buildCourseTerrain(T,stage,own,state.map,block,material,checkpointFaces(T,canvas.ownerDocument,own));
     }
+    state.map.laCabinet?.mount(T,stage,own,canvas.ownerDocument);
     const activityStart=stage.children.length;
     movingMeshes.clear();
     if(world(state) && !state.map.waitRoom)for(const p of mobilePlateDefs){

@@ -57,6 +57,7 @@ test('only a confirmed native waiting reply opens the parked view before the fir
   function check(state,allowed){
     assert.equal(feed.state,state);assert.equal(feed.canView,allowed);
     assert.equal(entry['data-ready'],String(allowed));
+    assert.equal(view['aria-description'],allowed?'Teleport to LA VT cabinet':'');
     if(state!=='permission')assert.equal(view.hidden,!allowed);
   }
   send({state:'permission'});view.onclick();advance(1500);

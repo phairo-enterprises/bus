@@ -220,6 +220,7 @@ export function mountCarEntry(browser,enter){
     box.hidden=state==='idle';
     box.setAttribute('data-ready',String(feed.canView));
     action.hidden=!feed.canView && state!=='permission';
+    action.setAttribute('aria-description',feed.canView?'Teleport to LA VT cabinet':'');
     const label=state==='permission'?'Allow Comma Wi-Fi':'View Car';
     if(action.textContent!==label)action.textContent=label;
     const text=carSignalText(state);

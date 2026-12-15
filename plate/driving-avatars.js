@@ -108,7 +108,16 @@ export function createDrivingAvatars(settings) {
     if(!route){car=null;camera=null;mounted=false;}
     revision++;
   }
-  return {park,accept,configure,view,presentDemo,selectCamera,setMounted,markStale,
+  // Change only the local presentation origin. The next relative delta,
+  // original sample, clock and stale interval keep their previous meaning.
+  function locate({x,y,z}){
+    if(!enabled || !car || stale || mounted || ![x,y,z].every(Number.isFinite))return false;
+    if(anchor)for(const [axis,value] of Object.entries({x,y,z}))
+      anchor[axis]+=Math.round((value-car[axis])*PLATE_SCALE);
+    car={...car,x,y,z,grounded:true};revision++;
+    return true;
+  }
+  return {park,accept,configure,view,presentDemo,selectCamera,setMounted,markStale,locate,
     get pose(){return enabled?car:null;},get enabled(){return enabled;},get manual(){return !mounted;},
     get mounted(){return mounted;},get camera(){return camera;},
     get details(){return details;},get available(){return enabled && !!car && !stale;},
