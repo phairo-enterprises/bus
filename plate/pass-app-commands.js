@@ -83,7 +83,7 @@ function planDirectory(ctx,back){
   return list();
 }
 
-export function openPassAppCommands(ctx){
+export function openPassAppCommands(ctx,{savedDrives=false}={}){
   const home=()=>openPassAppCommands(ctx);
   let query='';
   async function drives(){
@@ -119,6 +119,7 @@ export function openPassAppCommands(ctx){
     },drives)));
     if(query)items.unshift(key('clear-search','Clear search',()=>{query='';return drives();}));
     ctx.show({id:'passapp-drives',title:'Saved drives',description:[unavailable,query && 'Search · '+query,
+      observed.length>0 && 'Select a segment → Export original observations for the full trip.',
       groups.size?result:'No driving captures or fitted replays on this device.'].filter(Boolean).join('\n'),
       items,back:home});
   }
@@ -132,11 +133,16 @@ export function openPassAppCommands(ctx){
     },()=>inspect(group));
     const items=[key('rename','Name drive segment',()=>annotate('name','Device name · up to 80 characters')),
       key('notes','Edit local notes',()=>annotate('notes','Private notes · up to 1200 characters'))];
-    if(group.observed)items.push(key('export-observations','Export original observations',async()=>{
-      const {blob}=await exportDrivingObservations(trip),url=URL.createObjectURL(blob);
-      const link=document.createElement('a');link.href=url;link.download='max-observations-'+trip+'.json';link.click();
-      setTimeout(()=>URL.revokeObjectURL(url),60000);
-      ctx.toast('Exported original observations · '+trip);
+    if(group.observed)items.push(key('export-observations','Export original observations',async(active)=>{
+      const current=ctx.currentVisit();
+      if(!active() || !current())return;
+      const {blob}=await exportDrivingObservations(trip);
+      if(!active() || !current())return;
+      const url=URL.createObjectURL(blob);
+      try{
+        const link=document.createElement('a');link.href=url;link.download='max-observations-'+trip+'.json';link.click();
+      }finally{setTimeout(()=>URL.revokeObjectURL(url),60000);}
+      ctx.toast('Download requested · All saved originals · '+trip.slice(0,8));
     }));
     if(group.replay)items.push(key('export','Export fitted drive',async()=>{
       const rows=(await listDrivingSegments()).filter(r=>r.trip===trip);
@@ -164,6 +170,7 @@ export function openPassAppCommands(ctx){
     items.push(key('plans','Drive plans',()=>planDirectory(ctx,()=>inspect(group))));
     return openSavedDrivePage(ctx,group,drives,items);
   }
+  if(savedDrives)return drives();
   ctx.show({id:'passapp',title:'PassApp',description:'Comma capture and MAX vehicle replay',items:[
     key('import','Import driving file',()=>importCapture(ctx,drives)),key('drives','Saved drives',drives),
     key('source','Comma connection',()=>openPassConnection(ctx,home)),key('plans','When and where to drive',()=>planDirectory(ctx,home))

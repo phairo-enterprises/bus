@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createCameraViewState} from '../plate/plate-camera.js';
 import {createPlateGame} from '../plate/plate-runtime.js';
 import {forEachDrivingBody,createCarVisit,createDrivingAvatars,createCarDirector,cockpitSeatHeight,drivingLens,besideCar,followDrivingTarget} from '../plate/driving-avatars.js';
 import {createCanvasEyeOcclusion} from '../plate/canvas-eye-occlusion.js';
@@ -150,6 +151,68 @@ test('losing authorization before a measurement withdraws the parked body withou
   const measured=d.pose;
   d.markStale();
   assert.equal(d.pose,measured);assert.equal(d.available,false);
+});
+
+test('the mounted renderer lends its actual zoom stop to both car lenses, then resumes the avatar stop',t=>{
+  const game=registered(t),d=game.driving,s=game.getState();
+  const actor=structuredClone(s.actor),prefs=d.preferences();
+  const camera=createCameraViewState('close',assert.fail);
+  camera.setZoom(.74);
+  d.bindCamera(()=>camera);
+  assert.equal(d.park(s),true);
+  assert.equal(d.selectCamera('follow'),true);
+  assert.equal(camera.view,'follow');
+  assert.equal(drivingLens(d.view(s),{}).zoom,.74);
+  camera.setZoom(1.61);
+  assert.equal(d.cameraZoom,1.61);
+  d.selectCamera('director');assert.equal(camera.view,'director');
+  assert.equal(drivingLens(d.view(s),{}).zoom,1.61);
+  d.zoomCamera(2);assert.equal(camera.zoom,2);
+  d.selectCamera('follow');assert.equal(camera.zoom,2);
+  d.selectCamera(null);
+  assert.equal(camera.view,'close');assert.equal(camera.zoom,.74);
+  assert.equal(camera.vehicle,undefined);
+  d.selectCamera('director');camera.setZoom(.25);d.markStale();
+  assert.equal(d.pose,null);assert.equal(camera.view,'close');assert.equal(camera.zoom,.74);
+  assert.deepEqual(d.preferences(),prefs);assert.deepEqual(s.actor,actor);
+});
+
+test('follow uses the measured heading and independent orbit and zoom without steering the player or the car',t=>{
+  const game=registered(t),d=game.driving,prior=d.preferences();
+  const initial=game.getState(),person=structuredClone(initial.actor);
+  const lens=()=>drivingLens(d.view(game.getState()),{});
+  assert.equal(d.park(initial),true);
+  assert.equal(d.selectCamera('follow'),true);
+  assert.ok(Number.isFinite(lens().yaw));
+  assert.equal('lookX' in d.pose,false);
+  const next=input(10);next.sample.yawMrad=1571;
+  d.accept(next,initial.actor);
+  assert.equal(lens().yaw,-1.571);
+  assert.equal(lens().zoom,1);
+  const point=structuredClone(d.pose);
+  assert.equal(d.orbitCamera(25,-10),true);
+  d.zoomCamera(1.25);
+  assert.equal(lens().yaw,-1.571-.2);
+  assert.equal(lens().pitch,-.06);
+  assert.equal(lens().zoom,1.25);
+  assert.deepEqual(d.pose,point);
+  const turn=input(60,500,800);turn.sample.yawMrad=-2830;
+  d.accept(turn,initial.actor);
+  assert.equal(lens().yaw,2.83-.2);
+  assert.equal(lens().zoom,1.25);
+  assert.equal(lens().pitch,-.06);
+  d.markStale();
+  assert.equal(lens().yaw,2.83-.2);
+  assert.equal(d.selectCamera('director'),true);
+  assert.equal(lens().zoom,1);assert.equal(lens().yaw,0);
+  d.orbitCamera(50,10);d.zoomCamera(2);
+  assert.equal(lens().yaw,-.4);assert.equal(lens().pitch,.06);assert.equal(lens().zoom,2);
+  d.selectCamera(null);
+  assert.equal(d.orbitCamera(15,40),false);assert.equal(d.zoomCamera(3),false);
+  assert.equal(lens(),null);
+  assert.deepEqual(game.getState().actor,person);
+  assert.deepEqual(d.preferences(),prior);
+  assert.equal(next.sample.yawMrad,1571);
 });
 
 test('normal registered Start preserves movement and avatar visibility origin in both car lenses',t=>{

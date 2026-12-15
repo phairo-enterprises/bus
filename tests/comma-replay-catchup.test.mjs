@@ -86,3 +86,27 @@ test('a pause defers work and the final recording index catches the tail after l
   assert.deepEqual(d.saved.map(r => r.next), [4,9]);
   assert.equal(d.requests.at(-1).start, 4);
 });
+
+test('a committed tail from a second window advances catch-up exactly once, without requesting saved points again',async()=>{
+  const d=device({segments:[{segment:0,count:22}],
+    load:(s,start)=>record(s,start,Math.min(4,22-start)),
+    append:async r=>r.start===0?{...receipt(r),next:20,replayNext:20}:receipt(r)});
+  d.sync.observe({trip,segment:0,next:22});
+  await d.drain();
+  assert.deepEqual(d.requests.filter(r=>r.path.endsWith('/chunk')).map(r=>r.start),[0,20]);
+  assert.deepEqual(d.saved.map(r=>r.next),[20,22]);
+  assert.equal(d.live.length,0);
+});
+
+test('partial, oversized or damaged replay receipts never skip the missing range',async()=>{
+  let attempt=0;
+  const d=device({segments:[{segment:0,count:6}],
+    rows:[{trip,segment:0,next:2,replayNext:9,replayHash}],
+    load:(s,start)=>record(s,start,6-start),
+    append:async r=>({...receipt(r),replayNext:[3,7,null,6][attempt++]})});
+  d.sync.observe({trip,segment:0,next:6});
+  await d.drain();
+  assert.deepEqual(d.requests.filter(r=>r.path.endsWith('/chunk')).map(r=>r.start),[0,0,0,0]);
+  assert.deepEqual(d.saved.map(r=>r.next),[6]);
+  assert.equal(d.errors.length,1);
+});

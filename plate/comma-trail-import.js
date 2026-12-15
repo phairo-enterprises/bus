@@ -18,7 +18,16 @@ export async function importTrailFile(file) {
   const headerSchema = /^[ \t\r\n]*\{\s*"schema"\s*:\s*"([^"]*)"/.exec(prefix)?.[1];
   if (headerSchema === observationArchiveSchema) return importObservationFile(file);
   if (file.size <= smallFileBytes) {
-    const raw = JSON.parse(await file.text());
+    const text = await file.text();
+    let raw;
+    try { raw = JSON.parse(text); }
+    catch (error) {
+      // The recorder can disconnect between complete chunks even on a short
+      // capture. Apply the same prefix recovery as a long stream. A fitted
+      // MAX replay still requires its complete verified seal before writing.
+      if (headerSchema === 'wf.comma.archive.v1') return importTrailStream(readFileBlocks(file));
+      throw error;
+    }
     if (raw?.schema === observationArchiveSchema) return importObservationFile(file);
     if (raw?.schema !== replayArchiveSchema) return importTrailArchive(raw);
     if (!Array.isArray(raw.chunks)) throw Error('Invalid MAX replay archive.');

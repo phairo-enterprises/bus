@@ -10,6 +10,108 @@ import {createTrailPlayback} from '../plate/comma-trail-view.js';
 const pose = (tMs, xMm, yMm = 0, zMm = 0, yawMrad = 0) => ({tMs, xMm, yMm, zMm, yawMrad});
 const row = (index, point) => ({index, point, source:'Imported Comma capture'});
 
+test('saved and raw route markers share shortest-arc motion without altering the selected evidence',()=>{
+  const samples=[pose(900,300_000_111,-3300,400,3100),pose(1150,300_000_611,700,600,-3100),pose(1400,300_001_111,1100,-100,-2200)];
+  const rows=samples.map((p,i)=>row(i,p)),original=structuredClone(rows);
+  const record=createSavedTrailRecord(rows,[]);
+  const stored=createTrailPlayback(),raw=createTrailPlayback();
+  stored.receive({record});raw.receive({samples});
+  for(const time of [900,1025,1057.75,1149,1150,1350,1400,1150,1025]){
+    raw.seek(time);stored.seek(time);
+    const saved=stored.frame(10),plain=raw.frame(10);
+    assert.equal(saved.state.observed,samples[plain.index]);
+    assert.deepEqual(saved.car,plain.car);
+    assert.equal(saved.interpolated,time!==saved.state.observed.tMs);
+    if(time===1025){
+      assert.equal(saved.car.xMm,300_000_361);assert.equal(saved.car.yMm,-1300);
+      assert.equal(saved.car.zMm,500);assert.ok(Math.abs(saved.car.yaw-Math.PI)<1e-12);
+      saved.car.xMm=-100;
+    }
+  }
+  assert.deepEqual(rows,original);
+});
+
+test('saved movement honors missing offsets, clocks, source changes, partial axes and exact repeated times',()=>{
+  const stored=createTrailPlayback();
+  const a=pose(10,1),b=pose(260,101),c=pose(260,350);
+  const run=(rows,time)=>{
+    stored.receive({record:createSavedTrailRecord(rows,[])});
+    stored.seek(time);return stored.frame(0);
+  };
+  for(const next of [row(2,b),{...row(1,b),gapAfter:0},row(1,pose(6010,111))]){
+    const blank=run([row(0,a),next],130);
+    assert.equal(blank.car,null);
+    assert.equal(blank.interpolated,false);
+  }
+  const changed=run([row(0,a),{...row(1,b),source:'Different recorder'}],130);
+  assert.equal(changed.interpolated,false);assert.equal(changed.car.xMm,1);
+  const missing=run([row(0,a),row(1,{tMs:260,xMm:101,yMm:0})],135);
+  assert.deepEqual(missing.car,{xMm:51,yMm:0,zMm:null,yaw:null});
+  stored.receive({record:createSavedTrailRecord([row(0,a),row(1,b),row(2,c)],[])});
+  for(const [i,x] of [[1,101],[2,350],[1,101]]){
+    stored.select(i);const frame=stored.frame(10);assert.equal(frame.car.xMm,x);
+    assert.equal(frame.state.observation.index,i);assert.equal(frame.interpolated,false);
+  }
+});
+
+test('declared recording breaks stop the route, marker, controls and preview at the last observed pose',()=>{
+  const frame=id=>({scope:'segment',axes:['forward','right','up'],id});
+  const changes=[
+    ['point',{gapReason:'power loss'}],['point',{breakReason:'new run'}],
+    ['metadata',{gapReason:'restart'}],['metadata',{breakReason:'recorder stopped'}],
+    ['handoff',{gapReason:'packet lost'}],['archive',{breakReason:'new source'}],
+    ['point',{sourceId:'B'},{sourceId:'A'}],['metadata',{sourceLineage:['B']},{sourceLineage:['A']}],
+    ['metadata',{timeOrigin:2},{timeOrigin:1}],['metadata',{clock:'B'},{clock:'A'}],
+    ['point',{frame:frame('B')},{frame:frame('A')}],['handoff',{clock:'B'},{clock:'A'}],
+    ['archive',{frame:frame('B')},{frame:frame('A')}],['row',{trip:'B'},{trip:'A'}],
+    ['row',{segment:2},{segment:1}]
+  ];
+  for(const [scope,after,before={}] of changes){
+    const rows=[row(0,{...pose(0,0),telemetry:{gasPressed:true,preview:{path:[[0,0,0],[100,0,0]]}}}),
+      row(1,pose(250,1000)),row(2,pose(500,1200))];
+    for(const [i,r] of rows.entries()){
+      const declaration=i===0?before:structuredClone(after);
+      if(scope==='row') Object.assign(r,declaration);
+      else if(scope==='point'){
+        if(i<2 || !(after.gapReason || after.breakReason)) Object.assign(r.point,declaration);
+      }else r.metadata=scope==='metadata'?declaration:{[scope]:declaration};
+    }
+    const original=structuredClone(rows),record=createSavedTrailRecord(rows,[]),player=createTrailPlayback();
+    const label=scope+'.'+Object.keys(after)[0];
+    player.receive({record});
+    assert.deepEqual(record.paths.observed.map(p=>p.map(v=>v.xMm)),[[0],[1000,1200]],label);
+    for(const [t,x] of [[0,0],[125,null],[250,1000],[375,1100],[125,null],[500,1200]]){
+      player.seek(t);
+      const f=player.frame(0);
+      assert.equal(f.car?.xMm??null,x,label);
+      assert.equal(f.interpolated,t===375,label);
+      if(t>0){assert.equal(f.state.preview,null,label);assert.deepEqual(f.state.recordedControls,[],label);}
+    }
+    assert.deepEqual(rows,original);
+  }
+});
+
+test('a fresh packet time keeps the local basis while repeated incompatible axes never create motion',()=>{
+  const rows=[0,1,2].map(i=>({...row(i,pose(250*i,i*100)),metadata:{
+    units:{tMs:'ms',xMm:'mm'},frame:{scope:'segment',axes:['forward','right','up']},
+    handoff:{observedAtMs:12000+i*257,live:i>0}
+  }}));
+  const player=createTrailPlayback();
+  for(const axes of [['forward','right','up'],['north','west','up']]){
+    for(const r of rows) r.metadata.frame.axes=axes.slice();
+    const record=createSavedTrailRecord(rows,[]);
+    player.receive({record});
+    const usable=axes[0]==='forward';
+    assert.deepEqual(record.paths.observed.map(p=>p.length),usable?[3]:[1,1,1]);
+    for(const t of [125,375]){
+      player.seek(t);
+      const f=player.frame(0);
+      assert.equal(f.car?.xMm??null,usable?t*0.4:null);
+      assert.equal(f.interpolated,usable);
+    }
+  }
+});
+
 test('a raw-only clock retains observations, holes, unknown height and measured control provenance', () => {
   const a = {...pose(120, 1000, 2000, 300, 1571), telemetry:{gear:'drive', gasPressed:false, steeringMdeg:0,
     preview:{path:[[0,0,0],[1000,0,20]], lanes:[]}}};

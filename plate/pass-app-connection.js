@@ -1,5 +1,5 @@
 import {COMMA_DIRECT_ORIGIN,isCommaLocalOrigin} from './comma-input.js';
-import {localPair,acceptsChunk,receivePairedDrive,importCommaDeviceDrive} from './comma-trail-panel.js';
+import {localPair,createPairedTransfer,importCommaDeviceDrive} from './comma-trail-panel.js';
 import {createPhoneHandoffLink} from './comma-phone-handoff.js';
 import {directCarGuidance} from './live-car.js';
 
@@ -49,30 +49,17 @@ function pairedSource(){
   const embedded=new URLSearchParams(location.hash.slice(1)).get('mode')==='embedded' && window.parent!==window;
   const pair=localPair(location.hash,embedded?window.parent:window.opener);
   const handoff=createPhoneHandoffLink(document);
-  let active=false,busy=false,status='',generation=0;
-  const send=(type,extra={})=>pair.opener.postMessage({type,pair:pair.pair,...extra},pair.origin);
-  if(pair)window.addEventListener('message',async event=>{
-    if(!active||busy||!acceptsChunk(pair,event))return;
-    busy=true;
-    const origin=generation;
-    try{
-      const {chunk,result}=await receivePairedDrive(event.data);
-      if(!active||origin!==generation)return;
-      send('wf.comma.ack',{trip:chunk.trip,segment:chunk.segment,next:result.next});
-      status='Saved '+result.next+' samples · '+chunk.trip+' / '+chunk.segment;
-    }catch(error){
-      if(active && origin===generation){status=error.message;send('wf.comma.error',{message:status});}
-    }finally{busy=false;}
-  });
-  connection={pair,handoff,get active(){return active;},get status(){return status;},
+  let status='';
+  const transfer=createPairedTransfer(window,pair,({chunk,result})=>{
+    status='Saved '+result.next+' samples · '+chunk.trip+' / '+chunk.segment;
+  },error=>{status=error.message;});
+  connection={pair,handoff,get active(){return transfer.active;},get status(){return status;},
     toggle(){
-      if(active){
-        active=false;generation++;status='Phone link disconnected.';
-        document.dispatchEvent(new CustomEvent('wf-comma-stale',{detail:{reason:'disconnected'}}));
+      if(transfer.active){
+        transfer.disconnect();status='Phone link disconnected.';
         return;
       }
-      if(!pair || pair.opener.closed)throw Error('Reopen the game from the Comma Wi-Fi page.');
-      active=true;generation++;status='Waiting for a drive from '+pair.origin;send('wf.comma.ready');
+      transfer.begin();status='Waiting for a drive from '+pair.origin;
     }};
   return connection;
 }

@@ -5,34 +5,28 @@ import {runInNewContext} from 'node:vm';
 import {acceptAndroidPort,watchLiveCar} from '../plate/live-car.js';
 import {COMMA_DIRECT_ORIGIN} from '../plate/comma-input.js';
 
-test('Car mode keeps Saved driving trails clear of the movable bumper and releases the dialog',()=>{
+test('Car mode uses the command keyboard for viewing, supported seats, local fallback and saved trails',()=>{
   const ui=readFileSync(new URL('../plate/plate-ui.js',import.meta.url),'utf8');
-  const controls={isConnected:true,classList:{add(){}},append(){}};
-  const window=new EventTarget(),room=new Map();
-  let notify,closed=false;
-  const bar={left:77,top:401,right:243,bottom:464,height:63};
-  const panel=Object.assign(new EventTarget(),{
-    open:true,scrollHeight:385,offsetHeight:386,clientHeight:385,
-    querySelector:()=>({getBoundingClientRect:()=>bar}),
-    getBoundingClientRect:()=>({left:19,right:301}),
-    style:{setProperty:(k,v)=>room.set(k,v),removeProperty:k=>room.delete(k)}
-  });
-  runInNewContext(ui.slice(ui.indexOf('function openCarMode()'),ui.indexOf('function suspendDrivingView()'))+'\nopenCarMode()',{
-    panel,window,innerHeight:568,game:{mapId:'world'},hubId:'world',
-    list:()=>controls,button:()=>({}),tex:()=>({}),openDrivingTrails(){},openDialog(){},updateDrivingControls(){},
-    ResizeObserver:class {constructor(handler){notify=handler;}observe(){}disconnect(){closed=true;}}
-  });
-  const read=()=>[room.get('--car-above'),room.get('--car-below')];
-  notify();assert.deepEqual(read(),['0px','167px']);
-  // A queued close from an earlier page must leave the handler active.
-  panel.dispatchEvent(new Event('close'));assert.equal(closed,false);
-  bar.top=48;bar.bottom=111;window.dispatchEvent(new Event('max:bumper-layout'));
-  assert.deepEqual(read(),['111px','0px']);
-  bar.top=4;bar.bottom=67;window.dispatchEvent(new Event('resize'));
-  assert.deepEqual(read(),['0px','0px']);
-  panel.open=false;panel.dispatchEvent(new Event('close'));
-  assert.equal(closed,true);assert.equal(room.size,0);
-  panel.open=true;window.dispatchEvent(new Event('resize'));assert.equal(room.size,0);
+  const state={enabled:true,camera:'follow',mounted:false,details:false};
+  const calls=[];
+  let page;
+  const ctx={show:p=>{page=p;}};
+  const flags={visible:true,permission:false,visit:true,enterPlay:false,showRide:true,canView:true,label:'Avatar view',nearby:true};
+  const env={ctx,flags,game:{mapId:'backup-strats',driving:state},hubId:'backup-strats',laMap:{},pairedCar:null,
+    carFeed:{direct:false},location:{assign:url=>calls.push(url)},isCommaLocalOrigin:()=>false,COMMA_DIRECT_ORIGIN,
+    closeDialog:()=>calls.push('close'),visitCar:action=>calls.push(action),selectCarCamera:mode=>calls.push(mode),
+    carInfo:{},openDrivingTrails:()=>calls.push('saved'),viewCar:()=>calls.push('view')};
+  const paint=()=>runInNewContext(ui.slice(ui.indexOf('function showCarPage('),ui.indexOf('function showMapCommands('))+'\nshowCarPage(ctx,flags);',env);
+  const run=id=>page.items.find(item=>item.id===id).run();
+  paint();assert.equal(page.id,'car');
+  run('nearby');run('saved');run('lens');run('ride');run('teleport');run('avatar');
+  assert.deepEqual(calls,[COMMA_DIRECT_ORIGIN+'/','saved','close','director','close','ride','close','teleport','close',null]);
+  env.carFeed.direct=true;
+  run('nearby');assert.equal(calls.at(-1),null);
+  flags.nearby=flags.visit=false;state.mounted=true;paint();
+  assert.ok(!page.items.some(item=>['teleport','ride','nearby'].includes(item.id)));
+  run('dismount');assert.equal(calls.at(-1),'dismount');
+  assert.doesNotMatch(ui,/driving-controls|driving-avatar-switch|la-start-map|car-options|driving-vehicle-readout/);
 });
 
 async function mounted(t){

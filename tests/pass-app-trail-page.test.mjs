@@ -92,6 +92,37 @@ function fixture(t){
   };
 }
 
+test('saved playback reports measured units and sample age, retaining zeros and missing readings',async t=>{
+  const trip='df'.repeat(16),segment=17;
+  const samples=[{tMs:8000,xMm:0,yMm:0,zMm:0,yawMrad:-250,
+    telemetry:{gear:'park',standstill:true,speedMmps:0,pitchMrad:0,steeringMdeg:0,accelMmps2:0,commandAccelMmps2:1,gasPressed:false}},
+    {tMs:8250,xMm:10,yMm:20,zMm:30,yawMrad:0,telemetry:{gear:'drive',standstill:false,speedMmps:1401,pitchMrad:-31}},
+    {tMs:8500,xMm:15,yMm:20,zMm:34,yawMrad:0}];
+  await appendTrailChunk({schema:'wf.comma.trail.v1',trip,segment,start:0,samples});
+  const before=await readDriveObservations(trip,segment,0,3);
+  const f=fixture(t);
+  await f.press('drives');await f.press(trip+'/'+segment);
+  for(const term of ['Sample age 0 ms','Speed 0 m/s','Acceleration 0 m/s²','Pitch 0 mrad','Relative yaw -250 mrad',
+      'Standstill yes','gas pedal released','steering angle 0°','acceleration request 0.001 m/s²','brake pedal unavailable'])
+    assert.ok(f.reading().includes(term),term);
+  f.press('play');f.advance(81);
+  assert.match(f.reading(),/Sample age 81 ms/);
+  assert.match(f.reading(),/Interpolated position · 0\.003 \/ 0\.006 \/ 0\.010 m/);
+  assert.match(f.reading(),/Observed at 8\.000 s · 0\.000 \/ 0\.000 \/ 0\.000 m · offset 0/);
+  f.press('play');f.advance(9000);
+  assert.match(f.reading(),/Sample age 81 ms/);
+  f.press('next');
+  assert.doesNotMatch(f.reading(),/Interpolated position/);
+  for(const term of ['Sample age 0 ms','Speed 1.401 m/s','Pitch -31 mrad','Standstill no','Acceleration unavailable','steering angle unavailable'])
+    assert.ok(f.reading().includes(term),term);
+  f.press('next');
+  assert.match(f.reading(),/Vehicle data unavailable/);
+  assert.doesNotMatch(f.reading(),/Speed 0 m\/s|Speed 1\.401|Standstill yes/);
+  f.press('previous');assert.match(f.reading(),/Speed 1\.401 m\/s/);
+  await f.page.back();f.assertReleased();
+  assert.deepEqual(await readDriveObservations(trip,segment,0,3),before);
+});
+
 test('local segment names and notes survive reopening and metadata searches without changing observations',async t=>{
   const trip='c6'.repeat(16),other='c6'.repeat(15)+'aa';
   const samples=[0,100,240].map((xMm,i)=>({xMm,tMs:i*100,yMm:0,zMm:0,yawMrad:0}));

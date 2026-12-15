@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {acceptAndroidPort,watchLiveCar,mountCarEntry,carSignalText,directCarGuidance} from '../plate/live-car.js';
 import {discoverPairedCar} from '../plate/pass-app-connection.js';
@@ -23,6 +22,14 @@ function setup(site=publicHost,android=true){
   const browser=new EventTarget(),doc=new EventTarget(),calls=[],pending=new Map();
   function el(){return {children:[],append(...children){this.children.push(...children);},setAttribute(key,value){this[key]=value;}};}
   Object.assign(doc,{hidden:false,body:el(),createElement:el});
+  doc.body.classList={contains:()=>false};
+  const key={count:0};
+  browser.MAXCommandBoard={spawnTrimmed(root,code){
+    assert.equal(root,doc.body);assert.equal(code,'Space');
+    key.count++;
+    return {panel:el(),show(item){key.item=item;}};
+  }};
+  browser.key=key;
   Object.assign(browser,{top:browser,parent:browser,location:new URL(site),document:doc,
     Date:{now:()=>time},
     setTimeout:(cb,ms)=>{pending.set(++serial,{cb,deadline:time+ms});return serial;},
@@ -46,30 +53,47 @@ function setup(site=publicHost,android=true){
   const receive=(site,source,data)=>browser.dispatchEvent(Object.assign(new Event('message'),{origin:site,source,data}));
   return {browser,doc,calls,advance,frame,send,receive,pending};
 }
+test('live signal age uses the recorder and transport clocks, never trip time or the latest duplicate',()=>{
+  const {browser,frame,send,advance}=setup();
+  const feed=watchLiveCar(browser,{details:true});
+  send({state:'waiting'});
+  assert.equal(feed.signalAgeMs,null);
+  frame({...packet(11),ageMs:250},101);
+  assert.equal(feed.signalAgeMs,351);
+  advance(41);
+  frame({...packet(11),ageMs:0});
+  assert.equal(feed.signalAgeMs,392);
+  advance(1108);
+  assert.equal(feed.signalAgeMs,null);
+  frame(packet(12),10);
+  assert.equal(feed.state,'live');
+  assert.equal(feed.signalAgeMs,null,'legacy receipt has no recorder age');
+  frame({...packet(13),ageMs:0});
+  assert.equal(feed.signalAgeMs,0);
+  send({state:'disconnected'});
+  assert.equal(feed.signalAgeMs,null);
+});
+
 test('only a confirmed native waiting reply opens the parked view before the first reading',()=>{
   const {browser,doc,send,frame,advance}=setup();
   let opens=0;
   mountCarEntry(browser,()=>opens++);
-  const feed=watchLiveCar(browser),[entry]=doc.body.children,[view,status]=entry.children;
-  const css=readFileSync(new URL('../arcade-entry.css',import.meta.url),'utf8');
-  assert.ok(css.includes('.single-shell:not(.playing) #live-car-entry:not([data-ready="true"])'));
-  assert.ok(!css.includes('.single-shell:not(.playing) #live-car-entry,'));
+  const feed=watchLiveCar(browser),key=browser.key;
   function check(state,allowed){
     assert.equal(feed.state,state);assert.equal(feed.canView,allowed);
-    assert.equal(entry['data-ready'],String(allowed));
-    assert.equal(view['aria-description'],allowed?'Teleport to LA VT cabinet':'');
-    if(state!=='permission')assert.equal(view.hidden,!allowed);
+    assert.equal(Boolean(key.item),allowed);
+    if(allowed)assert.equal(key.item.title,'Teleport to LA VT cabinet');
   }
-  send({state:'permission'});view.onclick();advance(1500);
+  send({state:'permission'});check('permission',false);feed.connecting();feed.authorize();advance(1500);
   check('waiting',false);
   send({state:'stale'});check('waiting',false);
   doc.dispatchEvent(new CustomEvent('wf-comma-stale',{detail:{reason:'waiting'}}));
   browser.dispatchEvent(new CustomEvent('max-android-car',{detail:{state:'waiting'}}));
-  view.onclick();assert.equal(opens,0);
+  assert.equal(key.count,0);assert.equal(opens,0);
   send({state:'waiting'});check('parked',true);
-  assert.equal(view.textContent,'View Car');assert.equal(feed.current,null);
-  assert.equal(status.textContent,'Connected · Local origin · Waiting for live motion');
-  view.onclick();assert.equal(opens,1);
+  assert.equal(key.item.label,'View Car · LA VT');assert.equal(feed.current,null);
+  assert.equal(carSignalText(feed.state),'Connected · Local origin · Waiting for live motion');
+  key.item.run();assert.equal(opens,1);
   send({state:'disconnected'});check('disconnected',false);
   send({state:'waiting'});check('parked',true);
   doc.hidden=true;doc.dispatchEvent(new Event('visibilitychange'));check('idle',false);
@@ -82,6 +106,32 @@ test('only a confirmed native waiting reply opens the parked view before the fir
   frame(packet(4));check('live',true);
   doc.dispatchEvent(new CustomEvent('wf-comma-config',{detail:{enabled:false}}));
   send({state:'waiting'});check('idle',false);
+});
+
+test('only accepted waiting replies renew a parked offer, even on a delayed event loop',()=>{
+  const {browser,doc,send,advance,frame,pending}=setup();
+  let visits=0,changes=0;
+  mountCarEntry(browser,()=>visits++);
+  const feed=watchLiveCar(browser);
+  doc.addEventListener('max-car-state',()=>changes++);
+  send({state:'waiting'});
+  const press=browser.key.item;
+  assert.equal(pending.size,1);
+  advance(500);send({state:'waiting'});
+  assert.equal(changes,1);assert.equal(pending.size,1);
+  advance(1499);assert.equal(feed.state,'parked');assert.equal(feed.canView,true);
+  advance(1);assert.equal(feed.state,'disconnected');assert.equal(feed.canView,false);
+  press.run();assert.equal(visits,0);assert.equal(pending.size,0);
+  send({state:'waiting'});assert.equal(feed.canView,true);assert.equal(browser.key.count,1);
+  const clock=browser.Date.now;
+  browser.Date.now=()=>clock()+6000;
+  press.run();assert.equal(visits,0);assert.equal(feed.canView,false);
+  browser.Date.now=clock;
+  frame(packet(1));assert.equal(feed.state,'live');
+  advance(1499);assert.equal(feed.current.sample.tMs,100);
+  advance(1);assert.equal(feed.state,'stale');
+  send({state:'waiting'});assert.equal(feed.canView,false);assert.equal(feed.state,'stale');
+  frame(packet(2));assert.equal(feed.current.sample.tMs,200);
 });
 
 test('detailed legacy replies keep cabin annotations outside the game and page events',()=>{
@@ -100,14 +150,14 @@ test('the Android title and mounted feed share the remaining 1,500 ms of the rec
   const {browser,doc,frame,advance}=setup();
   let taps=0;
   mountCarEntry(browser,()=>taps++);
-  const feed=watchLiveCar(browser),[entry]=doc.body.children,[action,status]=entry.children;
+  const feed=watchLiveCar(browser),key=browser.key;
   frame({...packet(1),ageMs:1100},310);
   assert.equal(feed.current.observedAtMs,browser.Date.now()-1410);
   advance(89);
-  assert.equal(feed.state,'live');assert.equal(action.hidden,false);
+  assert.equal(feed.state,'live');assert.ok(key.item);const pressed=key.item;
   advance(1);
-  assert.equal(feed.current,null);assert.equal(action.hidden,true);assert.match(status.textContent,/Stale/);
-  action.onclick();assert.equal(taps,0);
+  assert.equal(feed.current,null);assert.ok(!key.item);assert.match(carSignalText(feed.state),/Stale/);
+  pressed.run();assert.equal(taps,0);
   frame({...packet(1),ageMs:0});assert.equal(feed.current,null);
   for(const ageMs of [1190,1500,1550,-1,0.1,null,'34']){
     frame({...packet(2),ageMs},310);
@@ -117,7 +167,7 @@ test('the Android title and mounted feed share the remaining 1,500 ms of the rec
   frame({...packet(2),ageMs:1490});assert.equal(feed.state,'live');
   advance(10);assert.equal(feed.state,'stale');
   frame(packet(3),1499);assert.equal(feed.state,'live');
-  action.onclick();assert.equal(taps,1);
+  key.item.run();assert.equal(taps,1);
   advance(1);assert.equal(feed.state,'stale');
 });
 
@@ -125,20 +175,20 @@ test('fresh native motion reaches the title before mount, one View Car press ope
   const {browser,doc,calls,frame,advance,send}=setup();
   let taps=0;
   mountCarEntry(browser,()=>taps++);
-  const feed=watchLiveCar(browser),[entry]=doc.body.children,[button,text]=entry.children;
+  const feed=watchLiveCar(browser),key=browser.key;
   assert.deepEqual(calls,[['car.watch',{enabled:true,details:false}]]);
-  assert.ok(entry.hidden);
+  assert.equal(key.count,0);
   frame(packet(2),300);
-  assert.equal(entry.hidden,false);
-  assert.equal(button.textContent,'View Car');
-  assert.match(text.textContent,/Live.*Local origin/);
-  button.onclick();assert.equal(taps,1);
+  assert.equal(key.count,1); const button=key.item;
+  assert.equal(button.label,'View Car · LA VT');
+  assert.match(carSignalText(feed.state),/Live.*Local origin/);
+  button.run();assert.equal(taps,1);
   assert.deepEqual(feed.current.sample,packet(2).chunk.samples[0]);
   advance(1100);frame(packet(2));advance(100);
-  assert.equal(feed.current,null);assert.equal(button.hidden,true);
-  assert.match(text.textContent,/Stale/);button.onclick();assert.equal(taps,1);
-  send({state:'disconnected'});assert.match(text.textContent,/disconnected/);
-  frame(packet(3));assert.equal(button.hidden,false);
+  assert.equal(feed.current,null);assert.ok(!key.item);
+  assert.match(carSignalText(feed.state),/Stale/);button.run();assert.equal(taps,1);
+  send({state:'disconnected'});assert.match(carSignalText(feed.state),/disconnected/);
+  frame(packet(3));assert.ok(key.item);
   frame({schema:'wf.comma.live.v1',state:'waiting'});assert.equal(feed.current,null);
   assert.equal(feed.state,'stale');
   frame(packet(4));assert.equal(feed.current.sample.tMs,400);
@@ -166,7 +216,7 @@ test('timestamps, missing measurements, disabled input, hidden pages and repeate
 test('permission, history-only waiting, expired readings, loss and rejoin retain a single title action',()=>{
   const {browser,doc,send,frame,calls,advance,pending}=setup();
   mountCarEntry(browser,assert.fail);
-  const feed=watchLiveCar(browser),[entry]=doc.body.children,[action,status]=entry.children;
+  const feed=watchLiveCar(browser),key=browser.key;
   assert.equal(feed.direct,true);
   assert.match(directCarGuidance(browser),/Join trail Wi-Fi/);
   browser.dispatchEvent(new CustomEvent('max-android-car',{detail:{
@@ -174,15 +224,14 @@ test('permission, history-only waiting, expired readings, loss and rejoin retain
   }}));
   assert.equal(feed.current,null);
   send({state:'permission'});
-  assert.equal(action.textContent,'Allow Comma Wi-Fi');
-  action.onclick();
+  assert.equal(key.count,0);feed.connecting();feed.authorize();
   assert.equal(feed.state,'connecting');
-  assert.match(status.textContent,/Connecting/);
+  assert.match(carSignalText(feed.state),/Connecting/);
   assert.deepEqual(calls.at(-1),['car.permission',{}]);
-  assert.equal(action.hidden,true);
+  assert.ok(!key.item);
   send({state:'permission'});advance(1900);
   assert.equal(feed.state,'permission');
-  action.onclick();advance(1500);
+  feed.connecting();feed.authorize();advance(1500);
   assert.equal(feed.state,'waiting');
   assert.equal(feed.current,null);
   frame(packet(10));advance(110);
@@ -190,12 +239,12 @@ test('permission, history-only waiting, expired readings, loss and rejoin retain
   assert.equal(feed.state,'live');
   feed.disconnected();
   assert.equal(pending.size,0);
-  assert.match(status.textContent,/Offline/);
+  assert.match(carSignalText(feed.state),/Offline/);assert.ok(!key.item);
   frame(packet(10));
   assert.equal(feed.state,'disconnected');
   frame(packet(11));assert.equal(feed.state,'live');
   advance(1500);assert.equal(feed.state,'stale');
-  assert.equal(entry.children.length,2);
+  assert.equal(key.count,1);assert.ok(!key.item);
 });
 
 test('public pages and frames cannot activate the Android network reader',()=>{

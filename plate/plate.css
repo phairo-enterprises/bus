@@ -128,17 +128,6 @@ dialog h2{font:800 1.55rem/1.12 var(--locus-display, "Locus Bitmap", "Locus Text
 #plate .comma-playback input[type=range] { width:8rem; flex:1 1 6rem; }
 #plate .comma-playback output { font-variant-numeric:tabular-nums; }
 
-#plate #driving-controls { position:absolute; right:.65rem; top:3.4rem; z-index:4; max-width:70vw;
-  display:grid; gap:.35rem; justify-items:end; pointer-events:none; }
-#plate #driving-controls button { pointer-events:auto; }
-#plate #driving-controls[hidden], #plate #driving-controls button[hidden] { display:none; }
-
-#plate #driving-vehicle-readout { padding:.4rem .6rem;
-  max-width:min(80vw,28rem); color:#eff5fa; background:#112133e6; border-radius:.25rem; font:500 .92rem/1.35 var(--immersion-reading, "Locus Text", monospace); pointer-events:none; }
-#plate #driving-vehicle-readout[hidden] { display:none; }
-
-#plate:has(#panel[open]) #driving-controls { display:none; }
-
 .frame-comparison{position:relative;width:fit-content;max-width:100%;margin:.4rem auto 0}
 .frame-comparison canvas{display:block;position:static;width:auto;height:auto;max-width:100%;max-height:32dvh}
 .frame-comparison span{position:absolute;transform:translate(-50%,-50%);width:10px;height:10px;border:1px solid white;border-radius:50%;box-shadow:0 0 0 1px black,inset 0 0 0 1px black;pointer-events:none}

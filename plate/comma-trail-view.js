@@ -1,6 +1,43 @@
 import {createCommaRoadLines, forEachCommaRoadSegment} from './comma-road-lines.js';
+import {COMMA_LIVE_MS} from './comma-input.js';
 import {createGravyAvatar, drawGravyAvatar} from './gravy-avatar.js';
 import {savedTrailGpu, savedTrailCanvas} from './saved-trail-scene.js';
+
+// Only an observed sample supplies motion. Interpolation, fitted controls
+// and forecasts have separate display paths.
+export function motionReading(point, recorded=false) {
+  const data=point?.telemetry;
+  const quantity=(value,scale,unit)=>Number.isFinite(value)?value/scale+unit:'unavailable';
+  const fields=['Relative yaw '+quantity(point?.yawMrad,1,' mrad')];
+  if(!data)return fields.concat('Vehicle data unavailable').join(' · ');
+  fields.push('Speed '+quantity(data.speedMmps,1000,' m/s'),
+    'Acceleration '+quantity(data.accelMmps2,1000,' m/s²'),
+    'Pitch '+quantity(data.pitchMrad,1,' mrad'),
+    'Standstill '+(data.standstill===true?'yes':data.standstill===false?'no':'unavailable'));
+  // Saved trails already list available controls alongside the source time.
+  if(!recorded || typeof data.gear!=='string')fields.push('gear '+(data.gear??'unavailable'));
+  if(!recorded || !Number.isFinite(data.steeringMdeg))fields.push('steering angle '+quantity(data.steeringMdeg,1000,'°'));
+  if(!Number.isFinite(data.commandAccelMmps2))fields.push('acceleration request unavailable');
+  if(recorded){
+    if(typeof data.gasPressed!=='boolean')fields.push('gas pedal unavailable');
+    if(typeof data.brakePressed!=='boolean')fields.push('brake pedal unavailable');
+  }
+  return fields.join(' · ');
+}
+
+// A display pose has no measurement identity. Keep samples and their
+// clocks intact, especially when a fit or a forecast shares the timeline.
+function markerPose(a,b,time) {
+  if(!a)return null;
+  if(!b || time<=a.tMs || time>=b.tMs)
+    return {xMm:a.xMm,yMm:a.yMm,zMm:a.zMm??null,yaw:Number.isFinite(a.yawMrad)?a.yawMrad/1000:null};
+  const t=(time-a.tMs)/(b.tMs-a.tMs);
+  const mix=k=>a[k]+t*(b[k]-a[k]);
+  const delta=(b.yawMrad-a.yawMrad)/1000;
+  const yaw=Number.isFinite(a.yawMrad) && Number.isFinite(b.yawMrad)
+    ? a.yawMrad/1000+t*Math.atan2(Math.sin(delta),Math.cos(delta)) : null;
+  return {xMm:mix('xMm'),yMm:mix('yMm'),zMm:Number.isFinite(a.zMm)&&Number.isFinite(b.zMm)?mix('zMm'):null,yaw};
+}
 
 // Session coordinates are local millimetres: forward, right, up. Convert to
 // the engine's right-handed presentation frame (right, up, backward) only for drawing.
@@ -56,7 +93,12 @@ export function createTrailPlayback() {
     select(Math.max(0, Math.min(length()-1,index)));
   }
   function receive(data, now = performance.now()) {
-    updatedAt = now;
+    const incoming = data?.samples ?? [];
+    if (data?.live && live && trip === data.trip &&
+        (data.segment < segment || (segment === data.segment &&
+          (!incoming.length || incoming.at(-1).tMs <= samples.at(-1)?.tMs)))) return;
+    const age = data?.ageMs === undefined ? 0 : data.ageMs;
+    updatedAt = Number.isSafeInteger(age) && age >= 0 ? now - age : -Infinity;
     const continuation = !record && !data?.record && data?.append && trip === data.trip && segment === data.segment;
     record = data?.record ?? null;
     loop = null;
@@ -78,7 +120,6 @@ export function createTrailPlayback() {
       selectedIndex = record.sampleTimes.length ? 0 : null;
       return;
     }
-    const incoming = data?.samples ?? [];
     if (!continuation && incoming.length) firstTime = incoming[0].tMs;
     for (const p of live && incoming.length > 2048 ? incoming.slice(-2048) : incoming) {
       if (p.tMs <= (samples.at(-1)?.tMs ?? -Infinity)) continue;
@@ -112,7 +153,13 @@ export function createTrailPlayback() {
     } else if (loop && time===loop.end) selectedIndex=loop.last;
     if (!loop && time >= end) { if (!record || playing) time = end; playing = false; more = false; }
     // The saved view shares this clock, but its three sources keep their own poses.
-    if (record) return {record, start, end, time, playing, loop, selectedIndex:sampleTime(selectedIndex)===time?selectedIndex:null, state:record.at(Math.floor(time),selectedIndex)};
+    if (record) {
+      const state=record.at(Math.floor(time),selectedIndex);
+      const {observed,nextPosition}=state;
+      const car=markerPose(observed,nextPosition,time);
+      const interpolated=Boolean(car && nextPosition && time>observed.tMs && time<nextPosition.tMs);
+      return {record,start,end,time,playing,loop,selectedIndex:sampleTime(selectedIndex)===time?selectedIndex:null,state,car,interpolated};
+    }
     let lo = 0, hi = samples.length;
     while (lo + 1 < hi) {
       const mid = Math.floor((lo + hi) / 2);
@@ -120,11 +167,7 @@ export function createTrailPlayback() {
       else hi = mid;
     }
     const a = samples[lo], b = samples[lo + 1] ?? a;
-    const t = b === a ? 0 : (time - a.tMs) / (b.tMs - a.tMs);
-    const lerp = k => a[k] + t * (b[k] - a[k]);
-    const delta = (b.yawMrad - a.yawMrad) / 1000;
-    const yaw = a.yawMrad / 1000 + t * Math.atan2(Math.sin(delta), Math.cos(delta));
-    const stale = live && now - updatedAt > 2500;
+    const stale = live && now - updatedAt >= COMMA_LIVE_MS;
     let plan=null, planOrigin=a;
     if(!stale) {
       if(live && preview) plan=preview;
@@ -140,7 +183,7 @@ export function createTrailPlayback() {
     }
     const fitted = poseAt?.(time);
     const car = fitted ? {xMm:fitted.xMm, yMm:fitted.yMm, zMm:fitted.zMm, yaw:fitted.yawMrad/1000}
-      : {xMm:lerp('xMm'), yMm:lerp('yMm'), zMm:lerp('zMm'), yaw};
+      : markerPose(a,b,time);
     return {start, end, time, live, stale, playing, nextPart, samples, index:lo, bounds,
       telemetry:a.telemetry, preview:plan, planOrigin,
       car};

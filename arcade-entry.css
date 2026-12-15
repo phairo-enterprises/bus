@@ -72,140 +72,47 @@ html, body { width: 100%; height: 100%; }
 .single-shell.paused #shell-overlay { background: #03070b59; }
 #game-player { position: fixed; inset: 0; z-index: 1; }
 #immersion-prompt:focus-visible { outline: 2px solid #9ff; }
+/* Use the keyboard's existing reading area only while a car page is open. */
+#plate .plate-feature-content:is(:has(.car-reading),[data-feature-id="passapp-drives"],[data-feature-id="passapp-replay"],[data-feature-id="passapp"]) {
+    box-sizing:border-box;
+    inset:.5rem .5rem auto;
+    width:fit-content;
+    max-width:calc(100% - 1rem);
+    max-height:clamp(3rem,calc(var(--cb-reading-edge,50vh) - .75rem),48%);
+    padding:.35rem .65rem;
+    overflow:auto;
+}
+#plate .plate-feature-content:is(:has(.car-reading),[data-feature-id="passapp-drives"],[data-feature-id="passapp-replay"],[data-feature-id="passapp"]) > h2 { margin:0; font-size:1em; }
+#plate .plate-feature-content:is(:has(.car-reading),[data-feature-id="passapp-drives"],[data-feature-id="passapp-replay"],[data-feature-id="passapp"]) > p,
+#plate .plate-feature-content .car-reading { margin:0; font-size:.875rem; }
+@media (orientation:landscape) and (max-height:32rem) {
+    #plate .plate-feature-content:is(:has(.car-reading),[data-feature-id="passapp-drives"],[data-feature-id="passapp-replay"],[data-feature-id="passapp"]) {
+        inset:auto auto .5rem .5rem;
+        max-width:calc(50% - 6rem);
+        max-height:calc(32dvh - .5rem);
+    }
+}
 #live-car-entry {
-    position: fixed;
-    inset: auto auto max(1.25rem, env(safe-area-inset-bottom)) 50%;
-    transform: translateX(-50%);
-    z-index: 112;
-    display: grid;
-    gap: .45rem;
-    justify-items: center;
-    max-width: 94vw;
-    padding: .6rem .9rem;
-    border-radius: .4rem;
-    background: #08141cf2;
-    color: #d6edf1;
-    text-align: center;
-    font: .88rem/1.3 var(--immersion-reading, "Locus Text", monospace);
+    position:fixed;
+    z-index:112;
+    inset:auto auto max(1.25rem,env(safe-area-inset-bottom)) 50%;
+    transform:translateX(-50%);
+    font:500 14px/1.25 var(--immersion-reading, "Locus Text", monospace);
+    width:min(12rem, 94vw);
+    height:3.5rem;
 }
-#live-car-entry[data-ready="true"]::after {
-    content: "Teleport to LA VT cabinet";
+#live-car-entry .cb-grid { grid-template-rows:1fr; }
+#live-car-entry .cb-row { margin:0; }
+.single-shell.playing:not(.paused) #live-car-entry {
+    inset:max(.5rem,env(safe-area-inset-top)) max(.5rem,env(safe-area-inset-right)) auto auto;
+    transform:none;
 }
-#live-car-entry[data-ready="true"] {
-    box-sizing: border-box;
-    width: max-content;
+.single-shell.playing:not(.paused):has(#plate[data-demo]) #live-car-entry {
+    inset:auto max(.5rem,env(safe-area-inset-right)) max(4rem,20dvh) auto;
 }
-#live-car-entry button, .single-shell #plate #driving-controls button {
-    border: 1px solid #91f4ed;
-    border-radius: .35rem;
-    background: #143039;
-    color: #eeffff;
-    min-height: 44px;
-    padding: .45rem 1rem;
-    font: 600 1rem/1.25 var(--immersion-reading, "Locus Text", monospace);
-    pointer-events: auto;
-    cursor: pointer;
-}
-.single-shell:not(.playing) #live-car-entry:not([data-ready="true"]),
-#live-car-entry[hidden], .single-shell.playing:not(.paused) #live-car-entry, .single-shell.loading-game #live-car-entry { display:none; }
-@media (max-height: 520px) {
-    #live-car-entry {
-        inset: max(.6rem, env(safe-area-inset-top)) max(.65rem, env(safe-area-inset-right)) auto auto;
-        transform: none;
+@media (orientation:portrait) {
+    .single-shell.playing:not(.paused):has(#plate[data-demo]) #live-car-entry {
+        bottom:max(8.4rem,24dvh);
     }
 }
-.single-shell #plate #driving-controls {
-    position: absolute;
-    top: max(3.75rem, env(safe-area-inset-top));
-    right: .65rem;
-    z-index: 6;
-    max-width: min(70vw,25rem);
-    display: grid;
-    gap: .35rem;
-    justify-items: end;
-    pointer-events: none;
-}
-.single-shell #plate #driving-controls[hidden],
-.single-shell #plate #driving-controls button[hidden] { display: none; }
-.single-shell #plate[data-demo] #driving-controls {
-    top: calc(var(--demo-top) + 7rem);
-}
-.single-shell #plate:has(.command-board:is([data-view="page"],[data-view="field"])) #driving-controls {
-    top: max(7.5rem, calc(env(safe-area-inset-top) + 6.5rem));
-    /* The expanded keyboard's empty rows still capture touches. Only
-       car buttons receive input above the keyboard, never the HUD gap. */
-    z-index: 21;
-}
-.single-shell #plate #driving-controls #driving-avatar-switch {
-    background: #143039;
-    border-color: #91f4ed;
-    color: #eeffff;
-}
-@media (max-width: 580px) {
-    .single-shell #plate #driving-controls {
-        max-width: calc(100% - 1.3rem);
-    }
-}
-.single-shell #plate #driving-controls > div {
-    display: flex;
-    justify-content: end;
-    flex-wrap: wrap;
-    gap: .35rem;
-}
-.single-shell #plate #driving-controls button:not(#driving-avatar-switch) {
-    font-size: .875rem;
-    padding-inline: .65rem;
-    background: #0d202af5;
-    border-color: #74b8b6;
-}
-.single-shell #plate #driving-controls button:focus-visible { outline: 2px solid #fff; }
-.single-shell #plate #driving-vehicle-readout {
-    padding: .3rem .55rem;
-    font: .85rem/1.35 var(--immersion-reading, "Locus Text", monospace);
-    color: #ecfafa;
-    background: #08141cf2;
-    border-radius: .25rem;
-    pointer-events: none;
-}
-.single-shell #plate:has(#panel[open]) #driving-controls { display:none; }
-.single-shell #plate #la-start-map {
-    width: min(25rem, 100%);
-    height: min(29dvh, 18rem);
-    background: #041429;
-    outline: 1px solid #74b8b6;
-    pointer-events: auto;
-    touch-action: manipulation;
-    cursor: crosshair;
-}
-.single-shell #plate[data-cabinet-map="la-cabinet"] #driving-controls {
-    width: min(25rem, calc(100% - 1.3rem));
-    top: max(.5rem, env(safe-area-inset-top));
-    /* The projected stick can otherwise take a tap at the map centre.
-       Preserve the existing input layer outside the map and buttons. */
-    z-index: 22;
-}
-.single-shell #plate:has(.command-board:is([data-view="page"],[data-view="field"])) #la-start-map {
-    display: none;
-}
-/* A cold download can open turn planning on arrival. Keep the native
-   choices and the LA map separately reachable, including at 320px. */
-@media (max-width: 820px) {
-    .single-shell #plate[data-cabinet-map="la-cabinet"] > #play-turn {
-        top: auto;
-        bottom: max(.5rem, env(safe-area-inset-bottom));
-        max-height: 33%;
-    }
-}
-@media (max-width: 580px) {
-    .single-shell #plate[data-cabinet-map="la-cabinet"] #driving-controls button {
-        padding-inline: .45rem;
-        font-size: .8rem;
-    }
-    .single-shell #plate[data-cabinet-map="la-cabinet"] #la-start-map {
-        height: clamp(9rem, 23dvh, 16rem);
-    }
-}
-.single-shell #plate #panel:has(.car-options) {
-    inset-block:var(--car-above,0px) var(--car-below,0px);
-    max-height:min(80dvh,calc(100dvh - var(--car-above,0px) - var(--car-below,0px)));
-}
+.single-shell.loading-game #live-car-entry, #live-car-entry[hidden] { display:none; }

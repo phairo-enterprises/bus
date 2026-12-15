@@ -22,6 +22,7 @@ export function createFeatureKeyboard(root, keyboard, report) {
     const content=doc.createElement('section');
     content.className='plate-feature-content';
     content.setAttribute('aria-label',page.title);
+    content.setAttribute('data-feature-id',page.id);
     if(page.description || page.content){
       const heading=doc.createElement('h2');
       heading.textContent=page.title;

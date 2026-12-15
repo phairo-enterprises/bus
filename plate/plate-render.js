@@ -452,7 +452,7 @@ function spriteLibrary(three,own){
   return Object.create(three,{Sprite:{value:Sprite}});
 }
 
-export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, canControl=()=>true, mouseTurn=()=>1,cameraSmoothing=()=>false,inspectHologram,turnAvatar,eyeBasis,zoomControl,onFrameVertices,transientView,lookStrip,hudRoot}={}) {
+export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, canControl=()=>true, mouseTurn=()=>1,cameraSmoothing=()=>false,inspectHologram,turnAvatar,orbitCar,eyeBasis,zoomControl,onFrameVertices,transientView,lookStrip,hudRoot}={}) {
   const three = globalThis.THREE;
   if (!three) return null;
   const preference=gpuPreference();
@@ -905,7 +905,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   );
   let cameraInputRevision=0;
   function setZoom(value){
-    if(lensState.view==='director' && shot && !shot.adjustable)return;
+    if(!lensState.vehicle && lensState.view==='director' && shot && !shot.adjustable)return;
     const before=lensState.zoom;
     lensState.setZoom(value);
     if(before!==lensState.zoom)cameraInputRevision++;
@@ -1035,7 +1035,6 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       }
       if(!exhibit)buildWorkshopMeshes(T,stage,perMap,map.worldLayout,state.devices,canvas.ownerDocument);
     }
-    map.laCabinet?.mount(T,stage,perMap,canvas.ownerDocument);
     const authoredTerrain=new Set(stage.children);
     for(const part of authoredTerrain)if(part.userData.translatedActivity||part.userData.driftingCity||part.userData.bonusMotion)authoredTerrain.delete(part);
     badges.clear();
@@ -1195,6 +1194,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     if(!dx && !dy && !bank)return;
     if(inspectHologram?.(dx,dy))return;
     cameraInputRevision++;
+    if(!body && orbitCar?.(dx,dy))return;
     if((body || avatarCameraModes.has(lensState.view)) && turnAvatar?.(dx,dy,bank))return;
     if(lensState.view==='director'){cinema.orbit(dx,dy);return;}
     if(lensState.view==='free'){observer.orbit(dx,dy);return;}
@@ -1204,13 +1204,13 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const raycaster=new T.Raycaster();
   raycaster.layers.enable(NEAR_FIELD_LAYER);
   const ndc=new T.Vector2();
-  function pickCabinet(x,y,chartOnly=false) {
-    if ((!chartOnly && !(onCabinet || onLandmark)) || (stageId!=='backup-strats' && stageId!=='engine-tutorial')) return;
+  function pickCabinet(x,y,chartOnly=false,screenOnly=false) {
+    if ((!chartOnly && !(onCabinet || onLandmark)) || (stageId!=='backup-strats' && stageId!=='engine-tutorial' && stageId!=='la-cabinet')) return;
     const bounds=canvas.getBoundingClientRect();
     if (x<bounds.left || x>=bounds.right || y<bounds.top || y>=bounds.bottom) return;
     if(canvas.style.opacity==='0')return;
     const labelId=signage.pick(x,y);
-    if (labelId) {if(!chartOnly)onCabinet?.(labelId); return;}
+    if (labelId) {if(!chartOnly && !screenOnly)onCabinet?.(labelId); return;}
     ndc.set((x-bounds.left)*2/bounds.width-1,1-(y-bounds.top)*2/bounds.height);
     raycaster.setFromCamera(ndc,camera);
     const roots=fields.pickRoots(raycaster.ray);
@@ -1237,8 +1237,10 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
         if(object.userData.newsroomChart || object.userData.newsroomRelief)continue;
         return;
       }
+      if(screenOnly && (id!=='la-cabinet' || !object.userData.cabinetPane || !uv))return;
       if (id) {
-        if (object.userData.liveScreen && onScreen) onScreen(id);
+        if(id==='la-cabinet' && object.userData.cabinetPane && uv)onCabinet?.(id,{u:uv.x,v:1-uv.y});
+        else if (object.userData.liveScreen && onScreen) onScreen(id);
         else onCabinet?.(id);
       } else if (landmark) onLandmark?.(landmark);
       return;
@@ -1284,7 +1286,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     contacts.delete(event.pointerId);
     pinch=contacts.size>=2?{span:span(),zoom:inputZoom.read()}:null;
     if (event.type==='pointerup' && contact.pick && !contact.body && !contact.dragged && canControl() &&
-      Math.hypot(event.clientX-contact.startX,event.clientY-contact.startY)<6) pickCabinet(event.clientX,event.clientY);
+      Math.hypot(event.clientX-contact.startX,event.clientY-contact.startY)<6) pickCabinet(event.clientX,event.clientY,false,contact.pick==='la-cabinet');
   }
   function wheel(event) {
     if (!canControl()) return;
@@ -1416,7 +1418,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       resetFraming=false;
     }
     const bodyLook=spatialStage && state.mode==='play' && avatarCameraModes.has(view);
-    if(bodyLook && !inspecting){
+    if(bodyLook && !carLens && !inspecting){
       yaw=eyeHeading(actor)+Math.PI;
       pitch=-(actor.lookPitch??0);
     }
@@ -1431,7 +1433,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const hubDistance=followHub ? Math.max(376,255/Math.max(.34,w/h)) : 292;
     const distance=(spatialStage ? hubDistance : (portrait?300:255))*(view==='close'?.72:view==='wide'?1.48:1);
     const followLift=defaultFollowLift(distance-advance,fov,zoom,followHub?44:spatialStage?12:16);
-    const targetX=actor.x-Math.sin(yaw)*advance, targetZ=actorZ-Math.cos(yaw)*advance;
+    const frameYaw=carLens?.yaw??yaw;
+    const targetX=actor.x-Math.sin(frameYaw)*advance, targetZ=actorZ-Math.cos(frameYaw)*advance;
     const avatarCenter=-actor.y+16;
     const targetY=hasFollowHeight(view)?avatarCenter+followLift:-actor.y+(spatialStage?28:32);
     if(!inspecting){
@@ -1443,12 +1446,12 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     camera.fov=fov;
     camera.setViewOffset(w,h,0,0,w,h);
     camera.userData.levelFollowDepth=distance-advance;
-    const framePitch=inspecting?-(actor.lookPitch??0):pitch;
+    const framePitch=inspecting?-(actor.lookPitch??0):carLens?.pitch??pitch;
     const levelFollow=hasFollowHeight(view) && sightline!=='elevated';
     const orbitPitch=levelFollow?framePitch:followHeight.orbitPitch(view,zoom,framePitch,distance,followLift);
     const cp=Math.cos(orbitPitch);
     center.set(targetX,targetY,targetZ);
-    let viewYaw=yaw;
+    let viewYaw=frameYaw;
     if (view==='director') {
       shot=carLens ? carShot(carLens,camera,center,map,w/h)
         : cinema.frame(camera,center,state,pins[stageId],Boolean(options.openingCamera),w/h);
@@ -1463,15 +1466,15 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     } else {
       if(levelFollow)center.set(actor.x,avatarCrownHeight-actor.y,actorZ);
       const arm=levelFollow?distance-advance:distance;
-      camera.position.set(center.x+arm*Math.sin(yaw)*cp,center.y+arm*Math.sin(orbitPitch),center.z+arm*Math.cos(yaw)*cp);
+      camera.position.set(center.x+arm*Math.sin(frameYaw)*cp,center.y+arm*Math.sin(orbitPitch),center.z+arm*Math.cos(frameYaw)*cp);
     }
     if(inspecting)aimNewsroom(center,viewYaw);
     else aimCamera(center,viewYaw,shot?.id);
-    if(bodyLook && actor.lookRoll)camera.rotateZ(-actor.lookRoll);
+    if(bodyLook && !carLens && actor.lookRoll)camera.rotateZ(-actor.lookRoll);
     zoomAnchor.set(actor.x,avatarCenter,actorZ);
     overviewProgress=undefined;
     if(!hasFollowHeight(view) || inspecting || options.program)camera.userData.followShell=null;
-    if(view==='director')zoomAbout(camera,center,shot.adjustable?zoom:1);
+    if(view==='director')zoomAbout(camera,center,carLens || shot.adjustable?zoom:1);
     else if(hasFollowHeight(view)){
       const frame=!inspecting && !options.program?{zoom,arm:levelFollow?distance-advance:distance,
         advance:levelFollow?0:advance,lift:center.y-avatarCenter,
@@ -1486,7 +1489,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     }
     if(!inspecting && !options.program && (view==='first' || hasFollowHeight(view)))
       applyNearEndpoint(camera,zoom,followHeight.nearEndpoint,state.equipment?.barrel);
-    if(smooth && !courseCamera.framing)applyCameraFraction(camera,source,actor,view,shot);
+    if(smooth && !carLens && !courseCamera.framing)applyCameraFraction(camera,source,actor,view,shot);
     followDrivingTarget(carLens,camera,center,actor);
     let closeRail=null;
     if(options.drawMap && zoom>secondViewZoom && (view==='first' || hasFollowHeight(view))){
@@ -1817,7 +1820,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     },
     get cameraInputRevision(){return cameraInputRevision;},
     mountAndroidWorld,
-    newsroomAt:(x,y)=>pickCabinet(x,y,true),setCinematic:(active,opening)=>lensState.setCinematic(active,opening),
+    cameraState:()=>lensState,newsroomAt:(x,y)=>pickCabinet(x,y,true),setCinematic:(active,opening)=>lensState.setCinematic(active,opening),
     warmView(point,actor,deadline,finishing){return fields.warmView(point,actor,camera,canvas.height*.5*Math.abs(camera.projectionMatrix.elements[5]),deadline,finishing);},
     sampledOccupants:distantActors.snapshot,
     renderingLimits:()=>({maxDisplaySide,maxTextureSize:renderer.capabilities.maxTextureSize,

@@ -2,7 +2,26 @@ import {cleanPreview, parseTrailChunk} from './comma-trail-store.js';
 import {createCommaReplayCatchup} from './comma-replay-catchup.js';
 
 export const COMMA_DIRECT_ORIGIN = 'http://192.168.66.1:12783';
+export const COMMA_LIVE_MS = 1500;
+// Both the native reader and direct HTTP client stamp the request start.
+// Older replies can omit ageMs. An explicit invalid age is not a fresh fix.
+export function commaObservedAt(requested, ageMs = 0, received = Date.now()) {
+  if (!Number.isSafeInteger(requested) || !Number.isSafeInteger(ageMs) || ageMs < 0 ||
+      !Number.isSafeInteger(received) || requested > received || received - requested + ageMs >= COMMA_LIVE_MS)
+    return null;
+  return requested - ageMs;
+}
 const verifiedInputs=new WeakSet();
+// Keep the car controller on the newest pose. The LA display can also use
+// every verified horizontal point in the same packet, without publishing
+// private telemetry or adding the packet to a saved drive.
+const motionWindows=new WeakMap();
+export function motionSample({samples,start}){
+  const sample=samples.at(-1);
+  motionWindows.set(sample,samples.map(({xMm,yMm,tMs},i)=>({xMm,yMm,tMs,index:start+i})));
+  return sample;
+}
+export const motionWindow=sample=>motionWindows.get(sample);
 export function deliverCommaInput(doc,detail){
   const event=new CustomEvent('wf-comma-input',{detail});
   verifiedInputs.add(event);
@@ -24,13 +43,16 @@ export function latestCommaInput(data, cursor) {
   const {trip,segment,start,samples} = parseTrailChunk(data.chunk);
   const next = start + samples.length;
   if (data.next !== next) throw Error('Invalid live cursor.');
-  if (cursor && cursor.trip === trip && cursor.segment === segment && next <= cursor.next) return {};
-  return {cursor:{trip,segment,next}, input:{trip,segment,sample:samples.at(-1),preview:cleanPreview(data.preview)}};
+  if (cursor?.trip === trip && (segment < cursor.segment || (segment === cursor.segment && next <= cursor.next))) return {};
+  const input={trip,segment,sample:motionSample({samples,start}),preview:cleanPreview(data.preview)};
+  // A request timestamp without recorder age bounds delivery only.
+  if(Number.isSafeInteger(data.ageMs) && data.ageMs>=0)input.recorderAgeMs=data.ageMs;
+  return {cursor:{trip,segment,next},input};
 }
 
 export function attachCommaInput(browser, initial = {}) {
   if (!isCommaLocalOrigin(browser.location)) return;
-  const doc = browser.document;
+  const doc = browser.document, now = () => browser.Date?.now() ?? Date.now();
   const catchup = createCommaReplayCatchup(browser);
   let enabled = initial.enabled !== false, details = Boolean(initial.details);
   let cursor = null, timer, active, stale = true, generation = 0;
@@ -56,9 +78,10 @@ export function attachCommaInput(browser, initial = {}) {
     if (details) query.set('details','1');
     const controller = new AbortController();
     active = controller;
-    const timeout = browser.setTimeout(() => controller.abort(),1500);
+    const timeout = browser.setTimeout(() => controller.abort(),COMMA_LIVE_MS);
     let delay = 250;
     try {
+      const requested = now();
       const response = await browser.fetch('/wf-trails/live' + (query.size ? '?' + query : ''), {
         signal:controller.signal, cache:'no-store', mode:'same-origin', redirect:'error'
       });
@@ -69,9 +92,13 @@ export function attachCommaInput(browser, initial = {}) {
       if (result.waiting) { lostSignal('waiting'); delay = 750; }
       if (result.input) {
         cursor = result.cursor;
-        stale = false;
-        deliverCommaInput(doc,result.input);
         catchup.observe(result.cursor);
+        const observedAtMs = commaObservedAt(requested, data.ageMs, now());
+        if (observedAtMs === null) lostSignal('stale');
+        else {
+          stale = false;
+          deliverCommaInput(doc,{...result.input,observedAtMs});
+        }
       }
     } catch {
       if (epoch === generation) { lostSignal(); delay = 1000; }

@@ -6,6 +6,7 @@ const styles = {
   predicted: {color:'#a6a3ff', dash:[2,4], radius:3, sides:3}
 };
 const kinds = Object.keys(styles);
+const markerPose=(frame,kind)=>kind==='observed' && frame.interpolated ? frame.car : frame.state[kind];
 
 function localPosition(target, point, bounds) {
   const {min,max} = bounds;
@@ -84,7 +85,7 @@ function trackObjects(T, record, kind) {
       lineMaterial.dashSize = dash[0]*worldPixel;
       lineMaterial.gapSize = dash[1]*worldPixel;
     }
-    const pose = frame.state[kind];
+    const pose = markerPose(frame,kind);
     marker.visible = Boolean(pose);
     if (!pose) return;
     localPosition(marker.position,pose,record.bounds);
@@ -197,7 +198,7 @@ export function savedTrailCanvas(T, ctx, camera) {
     }
     ctx.setLineDash([]);
     for (const kind of kinds) {
-      const pose = state[kind];
+      const pose = markerPose(frame,kind);
       if (!pose || (kind==='predicted' && !state.forecast) || viewPoint(a,pose).z>=near) continue;
       const [x,y] = screen(a,w,h);
       ctx.strokeStyle = styles[kind].color; ctx.beginPath();

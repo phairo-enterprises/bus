@@ -8,6 +8,7 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose, onSubmit, k
   const signal = listeners.signal;
   const layout = win.MAXKeyboardLayout;
   const panel = keyGrid || doc.createElement('section');
+  let standaloneBack;
   if (!keyGrid) {
     panel.className = 'command-board cb-expanded';
     panel.dataset.view = 'field';
@@ -20,8 +21,9 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose, onSubmit, k
     panel.append(inputs);
     for (const [code,{cap}] of layout.buildGrid(grid)) {
       if (code === 'Escape') {
-        cap.dataset.dismiss = '';
-        cap.setAttribute('aria-label','Escape · Close keyboard');
+        cap.disabled = true;
+      } else if(code==='Backspace') {
+        standaloneBack=cap;
       } else {
         cap.dataset.qkey = layout.fieldKey(code) || (/^Meta(Left|Right)$/.test(code) ? 'Meta' : code);
       }
@@ -47,7 +49,7 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose, onSubmit, k
     field = null;
   }
   function setField(el) {
-    if (field === el) return;
+    if (field && field === el) return;
     for (const [token,h] of held) if (h.timer) release(token,false);
     restoreField();
     if (editable(el)) {
@@ -55,6 +57,11 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose, onSubmit, k
       previousMode = field.getAttribute('inputmode');
       field.setAttribute('inputmode','none');
       win.navigator.virtualKeyboard?.hide?.();
+    }
+    if(standaloneBack){
+      standaloneBack.toggleAttribute('data-dismiss',!field);
+      if(field)standaloneBack.dataset.qkey='Backspace';else delete standaloneBack.dataset.qkey;
+      standaloneBack.setAttribute('aria-label',field?'Backspace':'Backspace · Back');
     }
   }
   // A background WebView can change activeElement without delivering

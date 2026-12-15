@@ -164,7 +164,7 @@ function mergeRows(samples, read, key, rows, finish) {
 
 export async function retainDriveObservations(chunks, source) {
   const db = await database();
-  return transaction(db, tables, 'readwrite', (tx, read) => {
+  return transaction(db, tables, 'readwrite', (tx, read, finish) => {
     const segments = tx.objectStore('segments'), samples = tx.objectStore('samples');
     let cursor = 0;
     function next() {
@@ -177,7 +177,11 @@ export async function retainDriveObservations(chunks, source) {
         firstMs:points[0].tMs, lastMs:points.at(-1).tMs, sources:source === undefined ? [] : [source]};
       if (segmentContext !== undefined) meta.contexts = [{...context, metadata:segmentContext}];
       read(segments.get(key), prior => mergeRows(samples, read, key, rows, added => {
-        segments.put(mergeSegment(prior, meta, added));
+        const merged = mergeSegment(prior, meta, added);
+        if (added || !equal(prior, merged)) segments.put(merged);
+        // The highest retained offset can lie beyond a gap. Only a verified
+        // replay receipt can advance the contiguous playback cursor.
+        if (chunks.length === 1) finish(merged.lastIndex);
         next();
       }));
     }

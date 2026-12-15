@@ -204,7 +204,7 @@ function landmarkLabelKey(sprite,landmark) {
 
 // The simulation and command surfaces remain the plate's. Only the final projection
 // changes when WebGL context creation fails. Static map vertices are transformed once.
-export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,canControl=()=>true,mouseTurn=()=>1,cameraSmoothing=()=>false,inspectHologram,turnAvatar,eyeBasis,zoomControl,onFrameVertices,transientView,lookStrip,hudRoot}={}) {
+export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,canControl=()=>true,mouseTurn=()=>1,cameraSmoothing=()=>false,inspectHologram,turnAvatar,orbitCar,eyeBasis,zoomControl,onFrameVertices,transientView,lookStrip,hudRoot}={}) {
   const T=globalThis.THREE;
   let frameVertices=0,opaqueFaces=0,transparentFaces=0,texturedFaces=0;
   const bounceLighting=createBounceLighting(T);
@@ -336,6 +336,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     if(!dx && !dy && !bank)return;
     if(inspectHologram?.(dx,dy)){dirty=true;return;}
     cameraInputRevision++;
+    if(!body && orbitCar?.(dx,dy)){dirty=true;return;}
     if((body || !['director','free'].includes(lensState.view)) && turnAvatar?.(dx,dy,bank)){dirty=true;return;}
     if(lensState.view==='director'){cinema.orbit(dx,dy);dirty=true;return;}
     if(lensState.view==='free'){observer.orbit(dx,dy);dirty=true;return;}
@@ -344,7 +345,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     dirty=true;
   }
   function setZoom(value){
-    if(lensState.view==='director' && shot && !shot.adjustable)return;
+    if(!lensState.vehicle && lensState.view==='director' && shot && !shot.adjustable)return;
     const before=lensState.zoom;
     lensState.setZoom(value);
     if(before!==lensState.zoom)cameraInputRevision++;
@@ -459,7 +460,6 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     } else if (!state.map.space || state.map.surveyRevision) {
       buildCourseTerrain(T,stage,own,state.map,block,material,checkpointFaces(T,canvas.ownerDocument,own));
     }
-    state.map.laCabinet?.mount(T,stage,own,canvas.ownerDocument);
     const activityStart=stage.children.length;
     movingMeshes.clear();
     if(world(state) && !state.map.waitRoom)for(const p of mobilePlateDefs){
@@ -1025,7 +1025,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     }
     const bodyLook=!optic && Boolean(state.map.space || state.map.room || state.map.depthCourse) &&
       state.mode==='play' && !['director','free'].includes(view);
-    if(bodyLook && !inspecting){
+    if(bodyLook && !carLens && !inspecting){
       yaw=eyeHeading(a)+Math.PI;
       pitch=-(a.lookPitch??0);
     }
@@ -1033,7 +1033,8 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       yaw=state.demoCamera.yaw;pitch=state.demoCamera.pitch;
     }
     center.set(a.x,-a.y+31,a.z||0);
-    const frameYaw=inspecting?eyeHeading(a)+Math.PI:yaw,framePitch=inspecting?-(a.lookPitch??0):pitch;
+    const frameYaw=inspecting?eyeHeading(a)+Math.PI:carLens?.yaw??yaw;
+    const framePitch=inspecting?-(a.lookPitch??0):carLens?.pitch??pitch;
     const dist=view==='close'?205:view==='wide'?490:325;
     const followLift=defaultFollowLift(dist,52,zoom,31);
     camera.userData.levelFollowDepth=dist;
@@ -1065,12 +1066,12 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     if(optic?.up){camera.up.copy(optic.up);camera.lookAt(center);}
     else if(inspecting)aimNewsroom(center,viewYaw);
     else aimCamera(center,viewYaw,tracking?shot.id:null);
-    if(bodyLook && a.lookRoll)camera.rotateZ(-a.lookRoll);
+    if(bodyLook && !carLens && a.lookRoll)camera.rotateZ(-a.lookRoll);
     zoomAnchor.set(a.x,-a.y+16,a.z||0);
     overviewProgress=undefined;
     if(!hasFollowHeight(view) || inspecting || options.program || optic)camera.userData.followShell=null;
     if(!optic){
-      if(view==='director')zoomAbout(camera,center,shot.adjustable?zoom:1);
+      if(view==='director')zoomAbout(camera,center,carLens || shot.adjustable?zoom:1);
       else if(hasFollowHeight(view)){
         const frame=!inspecting && !options.program?{zoom,arm:dist,advance:0,lift:center.y-zoomAnchor.y,
           neutralPitch:levelFollow?0:followHeight.orbitPitch(view,zoom,0,dist,followLift),sightline}:null;
@@ -1084,7 +1085,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     }
     if(!optic && !inspecting && !options.program && (view==='first' || hasFollowHeight(view)))
       applyNearEndpoint(camera,zoom,followHeight.nearEndpoint,state.equipment?.barrel);
-    if(smooth && !courseCamera.framing)applyCameraFraction(camera,source,a,view,tracking);
+    if(smooth && !carLens && !courseCamera.framing)applyCameraFraction(camera,source,a,view,tracking);
     followDrivingTarget(carLens,camera,center,a);
     const closeRail=!optic && options.drawMap && zoom>secondViewZoom && (view==='first' || hasFollowHeight(view))?
       {arm:dist,advance:0,lift:sightline==='elevated'?31:16,
@@ -1590,12 +1591,12 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     onFrameVertices?.(frameVertices,opaqueFaces,transparentFaces,texturedFaces);
     lastWork=performance.now()-now;
   }
-  function pickClient(x,y,chartOnly=false){
+  function pickClient(x,y,chartOnly=false,screenOnly=false){
     const rect=canvas.getBoundingClientRect();
     if(!rect.width || !rect.height || x<rect.left || y<rect.top || x>=rect.right || y>=rect.bottom || surface.style.opacity==='0')return;
-    return pick((x-rect.left)*canvas.clientWidth/rect.width,(y-rect.top)*canvas.clientHeight/rect.height,chartOnly);
+    return pick((x-rect.left)*canvas.clientWidth/rect.width,(y-rect.top)*canvas.clientHeight/rect.height,chartOnly,screenOnly);
   }
-  function pick(x,y,chartOnly=false) {
+  function pick(x,y,chartOnly=false,screenOnly=false) {
     function inPath(path,rule='nonzero'){
       ctx.save();ctx.resetTransform();const inside=ctx.isPointInPath(path,x,y,rule);ctx.restore();
       return inside;
@@ -1611,15 +1612,19 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         :Math.abs((x-f.point.x)*Math.cos(f.rotation)-(y-f.point.y)*Math.sin(f.rotation))<=f.w/2 &&
           Math.abs((x-f.point.x)*Math.sin(f.rotation)+(y-f.point.y)*Math.cos(f.rotation))<=f.h/2;
       if(!inside)continue;
-      if(chartOnly){
+      const la=!chartOnly && f.item.id==='la-cabinet' && f.item.object?.userData.cabinetPane;
+      if(screenOnly && !la)return;
+      if(chartOnly||la){
         const android=chartOnly==='android';
-        if(f.tile && (android?f.item.object?.userData.androidBillboard:f.item.object?.userData.newsroomChartBase)){
+        if(f.tile && (la || (android?f.item.object?.userData.androidBillboard:f.item.object?.userData.newsroomChartBase))){
           // Canvas maps each painted triangle affinely, including clipped
           // vertices. Invert the same interpolation used by textureTriangle.
           const a=cross(f.q,f.r),b=cross(f.r,f.p),c=cross(f.p,f.q),sum=a+b+c;
           if(!sum)continue;
-          return {...(android?{object:f.item.object}:{}),u:(a*f.p.u+b*f.q.u+c*f.r.u)/(sum*f.tile.width),
+          const point={...(android?{object:f.item.object}:{}),u:(a*f.p.u+b*f.q.u+c*f.r.u)/(sum*f.tile.width),
             v:(a*f.p.v+b*f.q.v+c*f.r.v)/(sum*f.tile.height)};
+          if(la)return onCabinet?.(f.item.id,point);
+          return point;
         }
         if(f.item.object?.userData.newsroomChart || f.item.object?.userData.newsroomRelief)continue;
         return;
@@ -1663,7 +1668,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   const release=e=>{
     const touch=contacts.get(e.pointerId);
     if(!touch)return;
-    if(e.type==='pointerup'&&touch.pick&&!touch.body&&!touch.moved&&canControl())pickClient(e.clientX,e.clientY);
+    if(e.type==='pointerup'&&touch.pick&&!touch.body&&!touch.moved&&canControl())pickClient(e.clientX,e.clientY,false,touch.pick==='la-cabinet');
     contacts.delete(e.pointerId);pinch=null;
   };
   const wheel=e=>{if(canControl()){e.preventDefault();inputZoom.set(inputZoom.read()*Math.exp(-e.deltaY*.0018));}};
@@ -1782,7 +1787,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     projectSpeech:point=>volume.visibleFrom(camera.position,direction.set(point.x,-point.y+48,point.z))?projectSpeechPoint(T,camera,point):null,
     mapFootprint:()=>physicalFootprint,mapAnchor:()=>insetAnchor,
     warmView(point,actor,deadline,finishing){return environmentProxies.warm(point,actor,camera,surface.height*.5*Math.abs(camera.projectionMatrix.elements[5]),deadline,finishing);},
-    newsroomAt:(x,y)=>pickClient(x,y,true),
+    cameraState:()=>lensState,newsroomAt:(x,y)=>pickClient(x,y,true),
     setCinematic:(active,opening)=>lensState.setCinematic(active,opening),opticalBasis:()=>cameraBasis,overviewProgress:()=>overviewProgress,
     movementBasis:(id=mapId,sequence=arrival)=>eyeBasis?eyeBasis(id,sequence):id===mapId && sequence===arrival && lensState.view!=='free' && lensState.view!=='director'
       ? {rightX:Math.round(Math.cos(yaw)*BASIS_SCALE),rightZ:Math.round(-Math.sin(yaw)*BASIS_SCALE)} : null,

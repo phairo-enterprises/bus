@@ -17,10 +17,14 @@ export function bindLookPointers(canvas,lookStrip,down,move,release,wheel){
     // The fitted strip can sit over the rear of the canvas. Share the look
     // gesture, but never select a cabinet through the dock or its divider.
     const pick=onScene && canPointAtWorld(canvas,event);
-    const band=pick && lookStrip?.getBoundingClientRect?.();
+    // A bare touch still owns the camera drag, including a bumper wake.
+    // Only a stationary release on the physical LA screen may place a point.
+    const mapTouch=!pick && onScene && event.pointerType==='touch' && !canvas.ownerDocument?.pointerLockElement &&
+      canvas.closest?.('#plate[data-cabinet-map="la-cabinet"]');
+    const band=(pick || mapTouch) && lookStrip?.getBoundingClientRect?.();
     const inStrip=band && event.clientX>=band.left && event.clientX<band.right &&
       event.clientY>=band.top && event.clientY<band.bottom;
-    down(event,pick && !inStrip);
+    down(event,!inStrip && (pick || (mapTouch?'la-cabinet':false)));
   };
   const surfaces=lookStrip?[canvas,lookStrip]:[canvas];
   const handlers=[['pointerdown',start],['pointermove',move],['pointerup',release],

@@ -1,6 +1,7 @@
 import {createReplaySampler, createForecastSampler, maximumReplayIntervalMs} from './character-path-replay.js';
 import {restoreEvent} from './pass-app-predictions.js';
 import {selectDriver,pairing} from './pass-app-driver.js';
+import {compatibleObservation,sameDeclaration} from './pass-app-observations.js';
 
 const positioned = p => Number.isFinite(p?.xMm) && Number.isFinite(p.yMm);
 
@@ -39,6 +40,31 @@ function previewAt(point) {
   return {fromMs:point.tMs, path};
 }
 
+function sameBasis(a,b) {
+  if (a===b) return true;
+  return sameDeclaration(a?.clock,b?.clock) && sameDeclaration(a?.timeBase,b?.timeBase) &&
+    sameDeclaration(a?.timeOrigin,b?.timeOrigin) && sameDeclaration(a?.segmentMetadata?.clockOrigin,b?.segmentMetadata?.clockOrigin) &&
+    sameDeclaration(a?.units,b?.units) && sameDeclaration(a?.frame,b?.frame) &&
+    sameDeclaration(a?.coordinateFrame,b?.coordinateFrame) && sameDeclaration(a?.referenceFrame,b?.referenceFrame) &&
+    sameDeclaration(a?.source,b?.source) && sameDeclaration(a?.sources,b?.sources) &&
+    sameDeclaration(a?.sourceId,b?.sourceId) && sameDeclaration(a?.sourceLineage,b?.sourceLineage) &&
+    sameDeclaration(a?.lineage,b?.lineage);
+}
+
+// An envelope gets copied onto every observation in its packet. A break
+// starts a new run once, without splitting the rest of the packet.
+function samePacketBasis(x,y) {
+  return x===y || (sameBasis(x,y) &&
+    (!y?.gapReason || sameDeclaration(x?.gapReason,y.gapReason)) &&
+    (!y?.breakReason || sameDeclaration(x?.breakReason,y.breakReason)));
+}
+
+function continuousRecording(a,b) {
+  return a.trip===b.trip && a.segment===b.segment && !b.point.gapReason && !b.point.breakReason &&
+    sameBasis(a.point,b.point) && samePacketBasis(a.metadata,b.metadata) &&
+    samePacketBasis(a.metadata?.handoff,b.metadata?.handoff) && samePacketBasis(a.metadata?.archive,b.metadata?.archive);
+}
+
 function collectObservations(rows, times) {
   const paths = [], entries = [];
   let previous, conflicts = 0;
@@ -51,19 +77,24 @@ function collectObservations(rows, times) {
     // unexported event may be 249 ms after the previous archived sample.
     const direct = row.source === 'Comma capture' && previous?.row.source === 'Comma capture';
     const maximumInterval = direct ? 500 + 249 : maximumReplayIntervalMs;
-    const continued = previous && row.gapAfter==null && (row.order ?? row.index) === (previous.row.order ?? previous.row.index) + 1 && time > previous.time &&
-      time - previous.time <= maximumInterval;
+    const sameRun = previous && row.gapAfter==null && (row.order ?? row.index) === (previous.row.order ?? previous.row.index) + 1 && time > previous.time &&
+      time - previous.time <= maximumInterval && continuousRecording(previous.row,row);
+    // Units, axes and clock declarations remain identical throughout a run.
+    const validBasis = sameRun ? previous.validBasis : compatibleObservation(row,row);
+    const continued = sameRun && validBasis;
     if (continued) previous.until = time;
+    const connected=continued && previous.row.source===row.source && positioned(previous.row.point);
     if (positioned(point)) {
-      if (!continued || !positioned(previous.row.point)) paths.push([]);
+      if (!connected) paths.push([]);
+      else previous.nextPosition=point;
       paths.at(-1).push(point);
     }
     if (row.alternatives?.length) conflicts++;
-    previous = {row, time, until:time, controls:recordedControls(point.telemetry), preview:previewAt(point)};
+    previous = {row, time, validBasis, until:time, controls:recordedControls(point.telemetry), preview:previewAt(point)};
     // The archived model may publish only once per second. Keep the plan at its
     // own recorded pose and never carry a plan across a break in the evidence.
     const prior = entries.at(-1);
-    if (continued && positioned(point) && !previous.preview && prior?.preview && time - prior.preview.fromMs <= 1000)
+    if (connected && positioned(point) && !previous.preview && prior?.preview && time - prior.preview.fromMs <= 1000)
       previous.preview = prior.preview;
     entries.push(previous);
   }
@@ -197,6 +228,7 @@ export function createSavedTrailRecord(observations, pages, options={}) {
       const f = terminal?.forecast;
       const forecast = f && time >= f.fromMs && time <= f.predicted.tMs ? f : null;
       return {observation, observed:positioned(observation?.point) ? observation.point : null,
+        nextPosition:current?.nextPosition ?? null,
         recordedControls:current?.controls ?? [], preview, forecast, predicted:forecast ? terminal.at(time) : null,
         ...fitAt(fits.spans, time)};
     }

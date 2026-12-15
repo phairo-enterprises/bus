@@ -1,5 +1,5 @@
 import {extendReplayPage, fitReplayPage, measureReplayAlignment, prefixReplayPage, replayPage, verifyReplayContinuation} from './character-path-replay.js';
-import {readDriveObservations, retainDriveObservations} from './pass-app-observations.js';
+import {compatibleObservation, readDriveObservations, retainDriveObservations, sameDeclaration} from './pass-app-observations.js';
 import {replayDigest} from './replay-digest.js';
 import {replayChainStart, replayChainNext} from './replay-archive.js';
 
@@ -521,10 +521,48 @@ async function saveChunks(chunks) {
   });
 }
 
+// An out-of-order transfer can commit its original observations before a
+// missing prefix prevents the fit. Resume only the same recording source.
+// Imported alternatives and independently annotated rows stay evidence-only.
+function sameCapture(row,origin) {
+  if (row?.source!=='Comma capture' || row.metadata?.captureSchema!==chunkSchema ||
+      row.alternatives?.length || !compatibleObservation(row,origin)) return false;
+  for (const item of [row.point,row.metadata,row.metadata.handoff]) {
+    if (item?.gapReason!=null || item?.breakReason!=null) return false;
+  }
+  const declarations = value => trailObservationContext(value ?? {},segmentContextFields);
+  return sameDeclaration(declarations(row.point),declarations(origin.point)) &&
+    sameDeclaration(declarations(row.metadata),declarations(origin.metadata)) &&
+    sameDeclaration(declarations(row.metadata.handoff),declarations(origin.metadata.handoff));
+}
+
+async function resumeCapture(receipt,lastIndex) {
+  const {trip,segment}=receipt;
+  const [origin]=await readDriveObservations(trip,segment,0,1);
+  if (!origin || !sameCapture(origin,origin)) return receipt;
+  while (receipt.next<=lastIndex) {
+    const start=receipt.next, count=Math.min(MAX_CHUNK_SAMPLES,lastIndex-start+1);
+    const rows=await readDriveObservations(trip,segment,start,count,count);
+    const samples=[];
+    let time=receipt.lastMs;
+    for (const row of rows) {
+      if (row.index!==start+samples.length || !sameCapture(row,origin) || row.point.tMs<=time) break;
+      samples.push(row.point);
+      time=row.point.tMs;
+    }
+    if (!samples.length) break;
+    const next=await saveChunks([{schema:chunkSchema,trip,segment,start,samples}]);
+    receipt={...next,added:receipt.added+next.added};
+    if (samples.length<count) break;
+  }
+  return receipt;
+}
+
 export async function appendTrailChunk(chunk,source='Comma capture',transportContext) {
   if (chunk?.schema !== chunkSchema) throw Error('Choose a driving capture chunk.');
-  await retainDriveObservations([observedChunk(chunk,transportContext)],source);
-  return saveChunks([chunk]);
+  const last=await retainDriveObservations([observedChunk(chunk,transportContext)],source);
+  const receipt=await saveChunks([chunk]);
+  return source==='Comma capture' && last>=receipt.next ? resumeCapture(receipt,last) : receipt;
 }
 
 export async function appendReplayPage(raw) {

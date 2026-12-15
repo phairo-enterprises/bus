@@ -97,7 +97,7 @@ export function createCardPlatformer({post,element,button,onReturn,historical}) 
     fingerprintButton.disabled=true;advanceSoon();
   }
   controls.append(confirmation,cameraButton,fingerprintButton,resume);
-  root.append(canvas,status,element('p','Move with A/D or the arrows. Z or Space jumps. X or Shift runs. Enter confirms a turn. V changes view, F toggles the fingerprint, and L or Escape returns to Cards.'),controls,button('Return to Cards',onReturn));
+  root.append(canvas,status,element('p','Move with A/D or the arrows. Z or Space jumps. X or Shift runs. Enter confirms a turn. V changes view, F toggles the fingerprint, and L returns to Cards.'),controls,button('Return to Cards',onReturn));
   let running=false,closed=false,busy=false,generation=0,timer=null,playId=null,view=null,pending=null,confirm=false,fingerprint=null;
   function observe(result) {
     if(view && view.observer.controlledActor!==result.observer.controlledActor){held.clear();confirm=false;}
@@ -165,7 +165,7 @@ export function createCardPlatformer({post,element,button,onReturn,historical}) 
     if(closed || !root.contains(event.target) || event.altKey || event.ctrlKey || event.metaKey ||
         event.target.closest?.('input,textarea,select,[contenteditable="true"]'))return;
     const down=event.type==='keydown',code=event.code;
-    if(code==='Escape' || code==='KeyL'){
+    if(code==='KeyL'){
       event.preventDefault();event.stopImmediatePropagation();if(down && !event.repeat)onReturn();return;
     }
     if(!running || (event.target.closest?.('button') && (code==='Enter' || code==='Space')))return;
