@@ -173,6 +173,58 @@ test('overlapping sheets saturate locally before resolving distant meshes and le
   assert.deepEqual(calls,[hiddenModel,visibleModel]);
 });
 
+test('a single mesh can exceed the shadow budget on only part of a face',()=>{
+  const cameraBasis={eye:{x:0,y:0,z:0},forward:{x:0,y:0,z:1},up:{x:0,y:1,z:0},right:{x:1,y:0,z:0},
+    projection:{x:1,y:1,offsetX:0,offsetY:0}};
+  const mesh={},material={opacity:1},fills=[],stack=[];
+  let mask=[],path=[];
+  const ctx={clearRect(){fills.length=0;},beginPath(){path=[];},moveTo(){},lineTo(){},closePath(){},
+    rect(...v){path.push(v);},save(){stack.push(mask);},restore(){mask=stack.pop();},
+    clip(rule){
+      assert.equal(rule,'evenodd');
+      assert.deepEqual(path[0],[0,0,64,64]);
+      mask=path.slice(1);
+    },
+    fill(){fills.push({mask,color:this.fillStyle,alpha:this.globalAlpha});}};
+  const canvas={getContext:()=>ctx};
+  const paint=geometry=>ObservationMap.draw(canvas,{cameraBasis,primary},{
+    selection:{geometry},unitsPerMetre:1,viewport:{width:64,height:64},projection:true,hidePortrait:true});
+  // All faces have the same projected triangle, including one whose near
+  // edge lies in front of the flat face despite the farther mean depth.
+  function face(i,z){
+    const points=[[-1,1],[1,1],[0,-1]].map(([x,y])=>{
+      const d=typeof z==='number'?z:z(x);
+      return {x:x*d,y:y*d,z:d};
+    });
+    return {mesh,material,points,opacityScale:1,color:0x100000*(i+1)};
+  }
+  const near=Array.from({length:6},(_,i)=>face(i,2+i));
+  const flat=face(6,12),tilted=face(7,x=>1/(1/12-.05*x));
+  const omitted=(f,x,y)=>f.mask.some(([l,t,w,h])=>x>=l && y>=t && x<l+w && y<t+h);
+  paint([flat,tilted,...near]);
+  assert.equal(fills.length,8);
+  assert.equal(stack.length,0);
+  assert.ok(fills.every(f=>f.alpha===.42));
+  for(let y=0;y<64;y++)for(let x=0;x<64;x++){
+    if(Math.abs(x+.5-32)>(64-y-.5)/2)continue;
+    const skips=fills.map((f,i)=>omitted(f,x,y)?i:-1).filter(i=>i>=0);
+    assert.deepEqual(skips,[x<32?1:0]);
+  }
+  // Opening a gap, sharing one same-ink path, or a faint pin contribution
+  // leaves the original native paint order intact without spending a layer.
+  paint([flat,tilted,...near.slice(1)]);
+  assert.equal(fills.length,7);
+  assert.ok(fills.every(f=>!f.mask.length));
+  paint([flat,face(6,12),...near]);
+  assert.equal(fills.length,7);
+  assert.ok(fills.every(f=>!f.mask.length));
+  paint([{...flat,opacityScale:.05},tilted,...near]);
+  assert.equal(fills.length,8);
+  assert.ok(fills.every(f=>!f.mask.length));
+  paint([flat,face(8,12),...near]);
+  assert.deepEqual(fills.map(f=>omitted(f,32,24)),[true,false,...near.map(()=>false)]);
+});
+
 test('a held shot reuses coverage memory but never keeps the previous walls or their depth',()=>{
   const c=camera([0,0,0]);c.rotation.set(0,0,0);c.updateMatrixWorld();
   const sheets=Array.from({length:10},(_,i)=>({
@@ -374,6 +426,59 @@ test('compact maps use the track deck across batched rail bounds and keep stream
   ObservationMap.copyFrame(copy.canvas,r.canvas);
   assert.equal(copy.images.length,1); // The old pixels were cleared before the new sample.
   assert.equal(copy.images[0][0],r.canvas);
+});
+
+test('compact pin magnification pivots around the player and preserves the position of nearby terrain relative to the player',()=>{
+  const c=new T.PerspectiveCamera(46,16/9,1,1000);
+  c.position.copy(body).add(new T.Vector3(14,58,312));
+  c.updateMatrixWorld();
+  const view=cameraBasis(c),original=structuredClone(view);
+  const snapshot={primary,cameraBasis:view};
+  // One local vertical triangle at exactly the avatar depth.
+  const points=[[12,0],[20,0],[16,6]].map(([x,y])=>({x:body.x+x,y:body.y+y,z:body.z}));
+  const options={viewport:{width:144,height:153},compact:true};
+  let ref,initial;
+  for(const scale of [1,.55,1.75]){
+    const r=recorder(),q=recorder();
+    ObservationMap.draw(r.canvas,snapshot,{...options,scale});
+    const [x,y,rx,ry]=r.discs[0];
+    assert.equal(rx,ry);
+    if(!initial)initial=[x,y,rx];
+    assert.ok(Math.abs(x-initial[0])<1e-7 && Math.abs(y-initial[1])<1e-7,'stationary zoom anchor');
+    assert.ok(Math.abs(rx-initial[2]*scale)<1e-7);
+    const geometry=[{points,color:0xff0000,mesh:{},opacityScale:1,material:{opacity:1}}];
+    ObservationMap.draw(q.canvas,snapshot,{...options,scale,selection:{revision:1,geometry}});
+    const edge=q.fills[0].faces[0][0];
+    const d=[(edge[0]-x)/rx,(edge[1]-y)/ry];
+    if(!ref)ref=d;
+    assert.ok(Math.abs(d[0]-ref[0])<1e-7 && Math.abs(d[1]-ref[1])<1e-7);
+  }
+  assert.deepEqual(view,original);
+});
+
+test('the close pin map preserves the complete 16-unit disk and the near camera stop',()=>{
+  const c=new T.PerspectiveCamera(46,16/9,1,1000);
+  c.position.copy(body).add(new T.Vector3(0,18.17504,24.236));
+  c.updateMatrixWorld();
+  const view=cameraBasis(c);
+  view.secondEye={x:body.x,y:body.y+26.5,z:body.z+117};
+  const snapshot={primary,cameraBasis:view},before=structuredClone(snapshot);
+  for(const viewport of [{width:144,height:72},{width:144,height:103},{width:169,height:84},{width:169,height:206},{width:144,height:215},{width:120,height:215}]){
+    const r=recorder();
+    ObservationMap.draw(r.canvas,snapshot,{viewport,compact:true,scale:1.75});
+    const [x,y,rx,ry]=r.discs[0];
+    const expected=r.canvas.height*.5*view.projection.y*1.75*16/117;
+    assert.ok(Math.abs(rx-expected)<1e-8&&Math.abs(ry-expected)<1e-8);
+    if(viewport.width===120){
+      // The 121.2 px diameter cannot fit. Preserve the scale and centre the overflow.
+      assert.ok(2*expected>r.canvas.width);
+      assert.ok(Math.abs(x-r.canvas.width/2)<1e-8 && Math.abs(y+ry-r.canvas.height)<1e-8);
+    }else{
+      assert.ok(x-rx>=-1e-8&&y-ry>=-1e-8&&x+rx<=r.canvas.width+1e-8&&y+ry<=r.canvas.height+1e-8,
+        'disk stays inside the pin map at '+viewport.width+'x'+viewport.height);
+    }
+  }
+  assert.deepEqual(snapshot,before);
 });
 
 test('the compact hologram preserves the live elevated frame and refits within a resize tick',()=>{

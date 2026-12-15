@@ -148,6 +148,33 @@ const shellActive = () => !integrated || (!root.hidden && document.body.classLis
   !document.body.classList.contains('paused'));
 const params = new URLSearchParams(location.search);
 const program = params.get('view') === 'program';
+// Recover only the stamped scripts from this entry. A partial load must
+// never switch input layout or open a second set of keyboard preferences.
+async function requireCommandBoard() {
+  for(const [path,ready] of [
+    ['/qwerty-presentation.js',()=>window.MAXKeyboardLayout?.rows],
+    ['/command-layout.js',()=>window.MAXControlLayout],
+    ['/command-board.js',()=>window.MAXCommandBoard?.create],
+    ['/plate/plate-touch.js',()=>window.MAXTouchDeck?.keyboard]
+  ]){
+    if(ready())continue;
+    const source=Array.from(document.scripts).find(script=>{
+      if(!script.src)return false;
+      const url=new URL(script.src);
+      return url.origin===location.origin && url.pathname===path;
+    });
+    if(!source)throw new Error('Missing entry script '+path);
+    await new Promise((resolve,reject)=>{
+      const retry=document.createElement('script');
+      retry.onload=resolve;
+      retry.onerror=()=>reject(new Error('Unavailable entry script '+path));
+      retry.src=source.src;
+      document.head.append(retry);
+    });
+    if(!ready())throw new Error('Incomplete entry script '+path);
+  }
+}
+if(!program)await requireCommandBoard();
 const demoSave=program?null:createLocalDemoSave(window);
 // Restore the demo before the resident register, economy or story slots read
 // their initial state. A normal web visit can start entirely on the device.
@@ -1088,7 +1115,7 @@ function pickCabinet(id) {
   if (program || isHollowSoul() || state.mapId!==hubId || !devices.has(id)) return;
   if (state.mode==='demo') takeControl();
   selectDevice(id,false);
-  if (!game.interact(id)) toast(devices.get(id).name+' selected. Move closer, then tap it or press Use.');
+  if (!game.interact(id)) toast(devices.get(id).name+' selected. Move closer, then click or press Use.');
 }
 function stepDevice(delta) {
   const index = PLATE_DEVICES.findIndex(d => d.id === game.getState().selectedDeviceId);
@@ -2721,7 +2748,7 @@ function buildHelpPage(present) {
   for (const [binding, action] of [
     ['Drag the world view / right stick', 'Orbit the camera'], ['Wheel / pinch', 'Zoom'],
     ['Lock look', 'Move the mouse to look. Click the view or press Escape to release.'],
-    ['Click or tap a cabinet', 'Select it from afar or use it up close'],
+    ['Click a cabinet', 'Select it from afar or use it up close'],
     ['Enter', 'Start or take control of the demo'], ['← → / A D', 'Select a device on the title screen or move in play'],
     ['W S / ↑ ↓', 'Move forward or back on the plate'], ['Space', 'Jump in the courtyard or use an earned story jump'], ['T', 'Warp forward on the plate'], ['Shift', 'Use an earned dash'],
     ['Space / F', 'Rise or dive in the void (gamepad A / Y)'], ['T / gamepad B', 'Recall a recent void position and stop drifting'],
@@ -3224,7 +3251,10 @@ function buildMenuPage(present) {
       button('Car mode',openCarMode),button('Driving trails',openDrivingTrails),button('Network receipts',openReceipts),button('Gravy Globs',openGlobs),
       button('Key bindings',openInstruments),
       button('Cabinets',openCabinets),button('Text world',openTextWorld),button('World destinations',openWorld),button('Play online',openOnline),
-      button(state.mode === 'demo' ? 'Take control' : 'Demo', () => { closeDialog(); state.mode === 'demo' ? takeControl() : switchToDemo(); }),lookField,button('Axiom Gauge',()=>gauge.show()),button('TextMe',openTextMe),button('Engine tutorial',openTutorial)
+      button(state.mode === 'demo' ? 'Take control' : 'Demo', () => { closeDialog(); state.mode === 'demo' ? takeControl() : switchToDemo(); }),lookField,button('Axiom Gauge',()=>gauge.show()),button('TextMe',openTextMe),button('Engine tutorial',openTutorial),
+      ...($('max-mouse')?[button('Mouse',()=>{
+        closeDialog();lookLock.release();window.dispatchEvent(new Event('max:toggle-pointer'));
+      })]:[])
     ));
     return;
   }
@@ -3952,7 +3982,6 @@ if(stageEntry)renderer.prelinkOpening?.();
 const startup = {mapId:hubId,mode:stageEntry?'play':'demo',actorName:'Gravy Guy',
   deviceId:stageEntry?undefined:devices.has(preferences.device)?preferences.device:integrated?undefined:'subgame-0',
   unlocked:preferences.unlocked === true, records:preferences.records, storyFile:preferences.files[preferences.file]};
-const pDeck=window.MAXTouchDeck;
 const controlsBlocked=()=>lessonOpen || Boolean(touchDeck?.blocking);
 function movement(label,short,action) {
   return {label,short,down:(source,stillHeld) => {
@@ -4187,65 +4216,6 @@ if (commandBoard) {
   new MutationObserver(()=>touchDeck.refresh()).observe(panel,{attributes:true,attributeFilter:['open']});
   document.addEventListener('max-platform-menu',()=>{if(shellActive() && game.getState().mode==='demo')touchDeck.openMenu();});
   document.addEventListener('shellgamekeyboard',()=>{if(shellActive()){if(panel.open)dialogSearch.toggle();else touchDeck.toggleMenu();}});
-} else if (pDeck && !program) {
-  const virtual=(code,label,short,selector)=>pDeck.gameKey(canvas,code,label,short,selector && root.querySelector(selector));
-  const cameraButton=pDeck.command('Change camera','Camera',()=>window.dispatchEvent(new Event('max-camera-next')));
-  const look=(direction)=>pDeck.command(direction<0?'Look left':'Look right',direction<0?'Look ◀':'Look ▶',
-    ()=>window.dispatchEvent(new CustomEvent('max-camera-orbit',{detail:{x:direction,y:0}})));
-  const action={
-    ...directions,
-    left:{...directions.left,node:root.querySelector('[data-hold="left"]')},
-    right:{...directions.right,node:root.querySelector('[data-hold="right"]')},
-    jump:virtual('Space','Jump','Jump','[data-hold="jump"]'),warp:virtual('KeyT','Teleport','Warp','[data-hold="teleport"]'),
-    clutch:virtual('KeyG','Hold clutch to roll','Clutch','[data-hold="clutch"]'),
-    crawl:virtual('KeyZ','Hold Crawl to stay in first gear','Crawl','[data-hold="crawl"]'),
-    dive:virtual('KeyF','Dive','Dive','[data-hold="dive"]'),recall:virtual('KeyT','Recall a recent position and stop drifting','Recall'),
-    fire:virtual('Space','Fire','Fire'),grab:virtual('KeyE','Grab','Grab'),
-    shoot:virtual('KeyJ','Fire charge','Fire','[data-hold="shoot"]'),
-    switchMode:virtual('KeyK','Change weapon mode','Mode','[data-hold="switchMode"]'),
-    dash:virtual('ShiftLeft','Dash','Dash','[data-hold="dash"]'),use:virtual('KeyE','Use nearby device','Use'),
-    previous:virtual('ArrowLeft','Previous game','◀'),next:virtual('ArrowRight','Next game','▶'),
-    launch:virtual('Enter','Start game','Start'),camera:cameraButton,lookL:look(-1),lookR:look(1),
-    zoomIn:pDeck.command('Zoom in','Zoom +',()=>stepZoom(1.25)),zoomOut:pDeck.command('Zoom out','Zoom −',()=>stepZoom(.8)),
-    mapFocus:pDeck.command('Cycle holographic view','Map',cycleMapView),
-    mapVisibility:pDeck.command('Cycle visible layers','Layers',cycleMapVisibility)
-  };
-  touchDeck=pDeck.create({root,canvas,actions:action,presets:pDeck.positions,
-    onStick:moveWithStick,
-    defaultShown:integrated || undefined,sharedPointer:integrated,isActive:()=>shellActive() && !lessonOpen,
-    onKeyboardChange:visible=>{if(integrated) document.body.classList.toggle('game-keyboard-visible',visible);},
-    prepare:()=>{if(panel.open) closeDialog();},readContext:()=>{
-      if (isHollowSoul()) return hollowControlContext();
-      if (reviveActive()) return {id:'revive',keys:['up','down','left','right','fire','grab'],blocked:panel.open || !shellActive()};
-      if(freeFlight())return {id:'arcade',keys:['up','down','left','right','jump','dive','camera','lookL','lookR','zoomIn','zoomOut','mapFocus'],blocked:panel.open || !shellActive()};
-      const state=world.view(game.getState()),isHub=state.mapId===hubId;
-      let keys;
-      if(state.mode==='demo') {
-        keys=isHub && !integrated?['previous','next','launch']:['launch'];
-        if (state.hasJump) keys.push('jump');
-      }
-      else {
-        keys=['left','right'];
-        if(state.hasJump) keys.push('jump');
-        if(state.canWarp) keys.push(state.canRecall?'recall':'warp');
-        if(state.canDive) keys.push('dive');
-        if(state.map.space || state.map.depthCourse) keys.push('up','down');
-        if(!integrated) keys.push('camera','lookL','lookR');
-        if(state.hasDash)keys.push('dash');
-        if(state.hasClutch)keys.push('clutch');
-        if(state.hasCrawl)keys.push('crawl');
-        if(state.equipment?.gun)keys.push('shoot');
-        if(canSwitchMode(state))keys.push('switchMode');
-        if(districtServiceAt(state,game.driving.manual) || state.nearDeviceId || state.storyPad || state.passage || state.map.cabinetExhibit ||
-          state.bonus?.canUse || (isHub && !world.live() && atBonusEntrance(state.actor)))keys.push('use');
-      }
-      keys.push('zoomIn','zoomOut');
-      if(state.mode==='play')keys.push('mapFocus');
-      return {id:state.mode==='demo'?'title':isHub?'arcade':'course',keys,blocked:panel.open || !shellActive()};
-    }
-  });
-  new MutationObserver(()=>touchDeck.refresh()).observe(panel,{attributes:true,attributeFilter:['open']});
-  if(integrated) document.addEventListener('shellgamekeyboard',()=>{if(shellActive()) touchDeck.toggleFull();});
 }
 
 function hollowControlContext() {

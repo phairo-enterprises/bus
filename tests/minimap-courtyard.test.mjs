@@ -42,6 +42,62 @@ function graphics(t){
   return canvas;
 }
 
+test('the same live World peer keeps a single angled portrait across both field rims',async t=>{
+  const {sharedJungleWorld}=await import('../plate/shared-jungle-world.js');
+  const game=createPlateGame(null,{sharedJungleGround:sharedJungleWorld});
+  game.start({mode:'play'});
+  let renderer;
+  t.after(()=>{renderer?.destroy();game.destroy();});
+  const state=game.getState(),{x,y,z}=state.actor;
+  const peer={id:'demo-sol',kind:'approximation',ordinal:3,bot:true,color:0xc3a2ff,x,y,z:z-420};
+  const screen=Object.assign(graphics(t),{width:1280,height:720,clientWidth:1280,clientHeight:720});
+  renderer=createPlateRenderer(screen);
+  renderer.setView('follow');
+  const rows=[];
+  for(const [center,outer] of [[16,24],[12,21.75],[6,10],[12,21.75],[16,24]]){
+    renderer.fields.setRadii(center,outer);
+    renderer.draw({...state,peers:[peer],peerSpace:'local-demo',tick:state.tick+rows.length},
+      {wakeMap:true,reducedMotion:true,drawMap(){
+        const sprite=renderer.fields.mapSolids().find(v=>v.model?.parent?.userData?.plateOccupant?.tint===peer.color)?.model;
+        assert.ok(sprite?.isSprite && sprite.visible,'full portrait at '+center+' m Center radius');
+        const body=sprite.parent;
+        rows.push({layer:sprite.layers.mask,far:body.userData.plateOccupant.far,
+          pose:[...body.position.toArray(),...sprite.scale.toArray()],portrait:sprite.material.map.image});
+        return {visionOpacity:0};
+      }});
+  }
+  assert.deepEqual(rows.map(r=>[r.layer,r.far]),[[8,false],[1,false],[1,true],[1,false],[8,false]]);
+  assert.equal(rows[0].portrait.width,64);
+  for(const row of rows.slice(1)){
+    assert.deepEqual(row.pose,rows[0].pose);
+    assert.ok(row.portrait===rows[0].portrait,'same pose must keep the same cached portrait');
+  }
+});
+
+test('Canvas keeps the same angled peer until the distant-dot handoff',async t=>{
+  const {residentPortrait}=await import('../plate/marble-surface.js');
+  const {peerFinish}=await import('../plate/marble-motion.js');
+  const {avatarFrameRatio}=await import('../plate/gravy-avatar.js');
+  const screen=graphics(t),ctx=screen.getContext('2d'),images=[];
+  Object.assign(ctx,{canvas:screen,globalAlpha:1,drawImage(tile){images.push(tile);}});
+  const renderer=createFallbackRenderer(screen,{canControl:()=>false});
+  t.after(()=>renderer.destroy());
+  const map={id:'backup-strats',spawn:[200,0],waitRoom:{anchor:{x:0,y:0,z:0}},
+    room:{width:400,depth:2400,floor:0,landmarks:[],barriers:[]}};
+  const actor={x:200,y:0,z:50,facing:1,lookX:0,lookZ:1};
+  const peer={id:'demo-sol',kind:'approximation',ordinal:3,bot:true,color:0xc3a2ff,x:200,y:0,z:470};
+  const state={actor,map,mapId:map.id,devices:[],mode:'play',tick:0,peers:[peer]};
+  const target=residentPortrait(screen.ownerDocument,peer.color,avatarFrameRatio,peerFinish(peer),new T.Matrix4().elements);
+  renderer.setView('follow');
+  for(const [center,outer] of [[16,24],[12,21.75],[6,10],[12,21.75],[16,24]]){
+    images.length=0;
+    renderer.fields.setRadii(center,outer);
+    state.tick++;
+    renderer.draw(state,{wakeMap:true,reducedMotion:true});
+    assert.ok(images.includes(target.canvas),'matching portrait at '+center+' m Center radius');
+  }
+});
+
 test('registered land uses the supplied exterior without the old counter, route markings or fallback layout',async t=>{
   const {buildWorldLandmarks,isWorldFoundation,foundationCabinets}=await import('../plate/world-landmarks.js');
   graphics(t);

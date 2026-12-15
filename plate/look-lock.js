@@ -1,13 +1,32 @@
 // The look strip fills the space below the scene. Share the renderer gesture state
 // across the seam without routing keyboard contacts or dock taps to world picks.
-export function bindLookPointers(canvas,lookStrip,down,move,release){
+// Resolve the press once, at the same surfaces used for layout. Map panes are
+// display sources. Their scale and count never partition the camera touchpad.
+// A cursor can click AND turn. Only a press owned by the mouse may pick.
+// The keyboard and the bumper dispatch commands on their own elements.
+export function canPointAtWorld(canvas,event){
+  const doc=canvas.ownerDocument;
+  return !event.defaultPrevented && !doc?.pointerLockElement &&
+    (event.pointerType==='mouse' || doc?.getElementById?.('max-mouse')?.ownsPress?.(event)===true);
+}
+
+export function bindLookPointers(canvas,lookStrip,down,move,release,wheel){
   const start=event=>{
-    if(event.currentTarget===canvas || event.pointerType==='touch')down(event);
+    const onScene=event.currentTarget===canvas;
+    if(!onScene && event.pointerType!=='touch' && event.pointerType!=='mouse')return;
+    // The fitted strip can sit over the rear of the canvas. Share the look
+    // gesture, but never select a cabinet through the dock or its divider.
+    const pick=onScene && canPointAtWorld(canvas,event);
+    const band=pick && lookStrip?.getBoundingClientRect?.();
+    const inStrip=band && event.clientX>=band.left && event.clientX<band.right &&
+      event.clientY>=band.top && event.clientY<band.bottom;
+    down(event,pick && !inStrip);
   };
   const surfaces=lookStrip?[canvas,lookStrip]:[canvas];
   const handlers=[['pointerdown',start],['pointermove',move],['pointerup',release],
     ['pointercancel',release],['lostpointercapture',release]];
-  for(const surface of surfaces)for(const [type,handler] of handlers)surface.addEventListener(type,handler);
+  if(wheel)handlers.push(['wheel',wheel,{passive:false}]);
+  for(const surface of surfaces)for(const [type,handler,options] of handlers)surface.addEventListener(type,handler,options);
   return ()=>{for(const surface of surfaces)for(const [type,handler] of handlers)surface.removeEventListener(type,handler);};
 }
 

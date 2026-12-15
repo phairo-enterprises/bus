@@ -5,7 +5,7 @@
   overflow: hidden;
   color: #bff7f8;
   background: #080a13;
-  font: 1rem/1.4 ui-monospace, Consolas, monospace;
+  font: 1rem/1.4 var(--immersion-reading, "Locus Text", monospace);
 }
 .single-shell #plate[hidden], .single-shell #plate [hidden] { display: none !important; }
 .single-shell #plate #scene, .single-shell #plate #chrome {
@@ -37,16 +37,7 @@
 }
 .single-shell #plate #start { inset-inline-end: 8px; inset-block-start: 50%; }
 .single-shell #plate #start kbd,
-.single-shell #plate:has(.max-key-layer [aria-label="Start game"]) #start,
 .single-shell.game-keyboard-visible #plate #start { display: none; }
-.single-shell #plate .max-key-layer .max-game-key {
-  border-color: #46858d;
-  border-radius: 3px;
-  background: #08151cdd;
-  color: #b6f5fa;
-  font-family: inherit;
-}
-.single-shell #plate .max-key-layer .max-key-held { background: #19545c; border-color: #8ff4ff; }
 .single-shell #plate :is(button,a,input,select):focus-visible { outline: 2px solid #a7faff; outline-offset: 2px; }
 .single-shell #plate #panel {
   box-sizing: border-box;

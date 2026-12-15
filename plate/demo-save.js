@@ -4,7 +4,15 @@ import {replayDigest} from './replay-digest.js';
 const key='max:demo:continuation';
 const format=1;
 const limit=192*1024;
+// #267 and #268 share a title stamp. #269 uses the same archived R11
+// routes. #270 uses current Gravy steering. Each still has to reopen
+// through the registered network, contact, task and ledger checks.
+const earlierTitles=['03d97e48560e','8a6fea737ae3','99bdea205d74'];
+export function entryDemoSave(build,storage){
+  return demoSave(build,storage,earlierTitles);
+}
 export function demoSave(build,storage,previousBuild){
+  const eligible=Array.isArray(previousBuild)?previousBuild:[previousBuild];
   let prior=null,disabled=false;
   try{
     storage??=globalThis.localStorage;
@@ -16,7 +24,8 @@ export function demoSave(build,storage,previousBuild){
       const {data,digest}=JSON.parse(prior);
       if(typeof data!=='string'||replayDigest(data)!==digest)return;
       const record=JSON.parse(data);
-      const compatible=record.build===build || (previousBuild && record.build===previousBuild);
+      const compatible=typeof record.build==='string'&&record.build.length>0&&
+        (record.build===build||eligible.includes(record.build));
       if(record.format===format&&compatible&&record.session?.traffic)
         return record.session;
     }catch{}

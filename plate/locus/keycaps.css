@@ -7,8 +7,9 @@
   --cap-modifier: url('./keycap-modifier.svg');
   --cap-space: url('./keycap-space.svg');
 }
-:root :is(#plate, .command-board, .max-key-layer)
-    button:has(> .wire-cap) {
+:root :is(#plate, .command-board)
+    button:where(:not(.cb-widget-face)):has(> .wire-cap),
+:root .cb-widget:not([data-avatar-plane]) > .cb-widget-face:has(> .wire-cap) {
   --cap-image: var(--cap-letter);
   --cap-slice: 15 16 16;
   --cap-width: 28% min(23%, 14px) 30%;
@@ -22,7 +23,7 @@
   text-shadow: 0 1px 1px #00180c, 1px 0 1px #00180c;
   & kbd { color: #bfffff; }
   & .cb-key-name { color: #fff; }
-  &:is([data-held], [data-down], .max-key-held, :active, [aria-pressed="true"]) {
+  &:is([data-held], [data-down], :active, [aria-pressed="true"], .cb-widget-face[data-physical]) {
     --cap-travel: 2px;
     color: #00ff00;
     & kbd { color: #00ff00; }
@@ -34,24 +35,33 @@
     --cap-slice: 15 20 16;
     --cap-width: 28% min(24%, 17px) 30%;
   }
-  &[data-code="Space"] {
+  &:is([data-code="Space"],[data-cap-code="Space"]) {
     --cap-image: var(--cap-space);
     --cap-slice: 19 23 16;
     --cap-width: 33% min(24%, 21px) 28%;
   }
 }
 button[data-wire-key] { position: relative; }
+/* A vehicle carrying the widget already paints the physical caps. */
+.cb-widget[data-avatar-plane] .cb-widget-face > .wire-cap { visibility: hidden; }
 /* The switches stay on the original rectangular hit grid. Only the
    keytops and legends tilt. Give each bank a shallow thumb-side slope,
    with the home row at the low point and raised outer columns. */
 @media (forced-colors: none) {
-  .command-board .cb-grid .cb-row:nth-child(1) { --row-tip: 12deg; }
-  .command-board .cb-grid .cb-row:nth-child(2) { --row-tip: 10deg; }
-  .command-board .cb-grid .cb-row:nth-child(3) { --row-tip: 7deg; }
-  .command-board .cb-grid .cb-row:nth-child(4) { --row-tip: 2deg; }
-  .command-board .cb-grid .cb-row:nth-child(5) { --row-tip: -3deg; }
-  .command-board .cb-grid .cb-row:nth-child(6) { --row-tip: -6deg; }
-  .command-board .cb-row > .cb-key:has(> .wire-cap) {
+  .command-board .cb-grid .cb-row:nth-child(1),
+  .cb-widget-face[data-cap-row="1"] { --row-tip: 12deg; }
+  .command-board .cb-grid .cb-row:nth-child(2),
+  .cb-widget-face[data-cap-row="2"] { --row-tip: 10deg; }
+  .command-board .cb-grid .cb-row:nth-child(3),
+  .cb-widget-face[data-cap-row="3"] { --row-tip: 7deg; }
+  .command-board .cb-grid .cb-row:nth-child(4),
+  .cb-widget-face[data-cap-row="4"] { --row-tip: 2deg; }
+  .command-board .cb-grid .cb-row:nth-child(5),
+  .cb-widget-face[data-cap-row="5"] { --row-tip: -3deg; }
+  .command-board .cb-grid .cb-row:nth-child(6),
+  .cb-widget-face[data-cap-row="6"] { --row-tip: -6deg; }
+  .command-board .cb-row > .cb-key:has(> .wire-cap),
+  .cb-widget:not([data-avatar-plane]) > .cb-widget-face:has(> .wire-cap) {
     --column: clamp(-5, calc(6.5 - var(--cb-x) - var(--cb-width)/2), 5);
     --reach: max(var(--column), calc(-1 * var(--column)));
     --key-roll: calc(var(--column) * 2deg);
@@ -60,7 +70,8 @@ button[data-wire-key] { position: relative; }
     --key-top: translateY(var(--cap-travel)) translateZ(var(--key-depth)) rotateX(var(--key-tilt)) rotateY(var(--key-roll));
     perspective: 250px;
   }
-  .command-board .cb-key:has(> .wire-cap) > :is(.wire-cap,kbd,.cb-key-name) {
+  .command-board .cb-key:has(> .wire-cap) > :is(.wire-cap,kbd,.cb-key-name),
+  .cb-widget:not([data-avatar-plane]) > .cb-widget-face:has(> .wire-cap) > :is(.wire-cap,kbd,.cb-key-name) {
     transform: var(--key-top);
   }
   @media (max-width: 539px), (max-width: 899px) and (min-height: 486px) {
@@ -88,7 +99,7 @@ button[data-wire-key] { position: relative; }
 
 .command-board { --key-legend: "Locus Bitmap", "Locus Text", ui-monospace, monospace; }
 .command-board .cb-key kbd, .command-board .cb-key kbd::after { font-family: var(--key-legend); }
-.command-board .cb-key .cb-key-name { font-family: monospace; }
+.command-board .cb-key .cb-key-name { font-family: var(--immersion-reading, "Locus Text", monospace); }
 
 :root:not([data-arcade-look="vanilla"]) {
   & .command-board .cb-key { padding: 3px; gap: 2px; justify-content: center; }

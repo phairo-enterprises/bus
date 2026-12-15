@@ -168,8 +168,17 @@ for(const [name,createRenderer] of [['WebGL',createPlateRenderer],['Canvas',crea
     touch(lookStrip,'pointerdown',28,610);
     blocked=false;
     touch(lookStrip,'pointermove',80,620);
+    assert.equal(turns.length,0,'a blocked touch cannot acquire the strip halfway through');
+    blocked=true;
+    touch(lookStrip,'pointerdown',28,610,8,'mouse');
+    blocked=false;
+    touch(lookStrip,'pointermove',80,620,8,'mouse');
+    touch(lookStrip,'pointerup',80,620,8,'mouse');
+    assert.equal(turns.length,0,'the same gate applies to a mouse');
     touch(lookStrip,'pointerdown',28,610,8,'mouse');
     touch(lookStrip,'pointermove',80,620,8,'mouse');
+    touch(lookStrip,'pointerup',80,620,8,'mouse');
+    assert.deepEqual(turns.pop(),[52,10,0],'enabled mouse drags steer across the map');
     assert.equal(turns.length,0);
     const zoomBefore=renderer.viewState().zoom;
     touch(lookStrip,'pointerdown',110,660);

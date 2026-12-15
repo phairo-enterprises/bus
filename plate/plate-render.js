@@ -34,7 +34,7 @@ import {addCourseSlope,addDepthCourse,finishCoursePlatform} from './course-slope
 import {addJungleTree} from './jungle-monkey.js';
 import {gravyGlobs} from './gravy-run.js';
 import {createPixelSurfaceMaterial} from './pixel-surface.js';
-import {createPlateMaterials,createCabinetGlassFinish} from './plate-materials.js?v=a2b309878af7';
+import {createPlateMaterials,createCabinetGlassFinish,finishWorldMarkers} from './plate-materials.js?v=a2b309878af7';
 import {worldPixelRatio} from './plate-display.js';
 import {gpuPreference,webglDevice} from './graphics-settings.js';
 import {graphicsEdition} from './graphics-edition.js';
@@ -1026,6 +1026,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       }
       updateCities=buildWorldLandmarks(T,stage,perMap,exhibit ? {...exhibit.sourceLayout,space:{plates:exhibit.sourcePlates}} : map.worldLayout,
         paving?.fixed,builtFoundation?exterior:null);
+      if(!exhibit)finishWorldMarkers(stage,exterior);
       if(!exhibit && !builtFoundation){
         updateAxiom=buildAxiomWorld(T,stage,perMap,canvas.ownerDocument);
         updateNewsroom=buildNewsroomTable(T,stage,perMap,canvas.ownerDocument,map);
@@ -1248,10 +1249,10 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const [a,b]=contacts.values();
     return Math.max(1,Math.hypot(a.x-b.x,a.y-b.y));
   };
-  function down(event) {
+  function down(event,pick) {
     if (![0,2].includes(event.button) || contacts.has(event.pointerId) || !canControl()) return;
     contacts.set(event.pointerId,{startX:event.clientX,startY:event.clientY,x:event.clientX,y:event.clientY,dragged:false,body:event.button===2,
-      pick:event.currentTarget===canvas && !event.defaultPrevented});
+      pick});
     if (contacts.size>=2) {
       for (const contact of contacts.values()) contact.dragged=true;
       pinch={span:span(),zoom:inputZoom.read()};
@@ -1333,8 +1334,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   }
   window.addEventListener('blur',clearContacts);
   canvas.addEventListener('contextmenu',contextMenu);
-  canvas.addEventListener('wheel',wheel,{passive:false});
-  const unbindLook=bindLookPointers(canvas,lookStrip,down,move,release);
+  const unbindLook=bindLookPointers(canvas,lookStrip,down,move,release,wheel);
   function draw(state,options={}) {
     if(disposed || !state?.map || !state.actor) return;
     const {map,actor:source}=state;
@@ -1610,7 +1610,9 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     if(hub && !fields.outerComparison())for(const body of peers.values()){
       const {finish,tint,ghost}=body.userData.plateOccupant;
       const sprite=body.children[0];
-      if(sprite.layers.mask & (1<<NEAR_FIELD_LAYER))
+      // One angled portrait for a live body on either side of the Center rim.
+      // Keep field selection and distant dots in the occupant pass.
+      if(sprite.visible && !ghost && (sprite.layers.mask & (1 | (1<<NEAR_FIELD_LAYER))))
         sprite.material=avatarMaterial(T,own,tint,ghost,finish,camera.matrixWorld.elements);
     }
     screenView.update(camera);
@@ -1770,7 +1772,6 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     disposed=true;
     window.removeEventListener('blur',clearContacts);
     canvas.removeEventListener('contextmenu',contextMenu);
-    canvas.removeEventListener('wheel',wheel);
     unbindLook();
     releaseScreenMaterials(new Set());
     badges.clear();

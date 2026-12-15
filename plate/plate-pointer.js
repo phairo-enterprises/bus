@@ -12,7 +12,7 @@
   style.textContent = `
     #max-mouse{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;box-sizing:border-box;
       border:0;padding:0;margin:0;z-index:2147483646;background:transparent;color:#edf5f3;
-      pointer-events:none;font:14px/1.25 monospace;overflow:visible;touch-action:auto}
+      pointer-events:none;font:14px/1.25 var(--immersion-reading, "Locus Text", monospace);overflow:visible;touch-action:auto}
     #max-mouse[hidden]{display:none!important}
     #max-mouse button{color:inherit;max-width:none;min-width:0;min-height:44px;margin:0;text-transform:none;
       letter-spacing:normal;font:inherit;cursor:pointer;touch-action:none}
@@ -32,7 +32,8 @@
     #max-mouse .mouse-close{display:block;width:44px;border:0;border-left:1px solid #91a2a177;
       background:transparent;padding:4px;font-size:12px}
     .single-shell #max-mouse .mouse-case{bottom:auto;top:max(90px,calc(env(safe-area-inset-top) + 64px))}
-    .single-shell #max-mouse .mouse-pad{width:clamp(116px,28vw,180px);height:clamp(60px,11dvh,92px)}
+    /* Keep the usual pad size and let wrapped commands set a taller minimum. */
+    .single-shell #max-mouse .mouse-pad{width:clamp(116px,28vw,180px);height:auto;min-height:clamp(60px,11dvh,92px)}
     @media(max-height:470px){
       .single-shell #max-mouse .mouse-case{top:max(8px,env(safe-area-inset-top))}
       .single-shell:not(.playing) #max-mouse .mouse-case{left:max(8px,env(safe-area-inset-left));right:auto}
@@ -88,10 +89,15 @@
   // The crosshair is paint only. Direct presses use the real target and the
   // browser's native capture, focus, form control and activation semantics.
   let directId=null;
+  // Remember the actual crosshair press, never a reusable pointer ID. An open
+  // trackpad must not turn unrelated touchpad contacts into world clicks.
+  const cursorPress=new WeakSet();
+  overlay.ownsPress=event=>active && !overlay.hidden && cursorPress.has(event);
   document.addEventListener('pointerdown',event=>{
     if (!active || document.pointerLockElement || event.button!==0 || directId!==null || !event.isTrusted ||
         event.target.closest?.('.cave-bumper,.mouse-case') || Math.hypot(event.clientX-x,event.clientY-y)>22) return;
     directId=event.pointerId;
+    cursorPress.add(event);
     place(event.clientX,event.clientY);
   },true);
   document.addEventListener('pointermove',event=>{
@@ -112,11 +118,13 @@
     function send(type,c=contact) {
       const {target,id,pointerType,shiftKey,ctrlKey,altKey,metaKey}=c;
       const down=type==='pointerdown' || type==='pointermove';
-      return target.dispatchEvent(new PointerEvent(type,{
+      const forwarded=new PointerEvent(type,{
         view:window,bubbles:true,cancelable:true,composed:true,pointerId:id,pointerType,isPrimary:true,
         clientX:x,clientY:y,button:type==='pointermove'?-1:0,buttons:down?1:0,
         pressure:down ? 0.5 : 0,shiftKey,ctrlKey,altKey,metaKey
-      }));
+      });
+      if(type==='pointerdown')cursorPress.add(forwarded);
+      return target.dispatchEvent(forwarded);
     }
     function startTarget() {
       const c=contact;

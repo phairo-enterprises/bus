@@ -246,6 +246,140 @@ globalThis.ObservationMap=(()=>{
   const faces=[[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]];
   const empty=Object.freeze([]),terrainCache=new WeakMap();
   const previousFrames=new WeakMap(),copiedFrames=new WeakMap(),terrainSurveys=new WeakMap();
+  function samePaint(a,b){
+    return a && !a.where && !b.where && a.mark===b.mark && a.color===b.color &&
+      a.line===b.line && a.edge===b.edge && a.opacity===b.opacity;
+  }
+  // A registered mesh can contain dozens of disconnected panels. The broad
+  // box test cannot discard half a polygon or count different sheets inside
+  // the same mesh. Apply the existing saturation limit to actual fill paths.
+  function projectionCuts(queue,w,h,frame){
+    let head=-1,layers=0;
+    const faces=[],prior=frame?.sheets;
+    let exact=!!prior;
+    for(let i=0;i<queue.length;i++){
+      const q=queue[i];
+      if(!samePaint(queue[i-1],q))head=i;
+      if(!q.sheet)continue;
+      // Same winding in one native path paints the overlap only once.
+      if(!faces.length || faces[faces.length-1].id!==head)layers++;
+      const old=prior?.faces[faces.length];
+      if(!old || old.points!==q.points || old.id!==head)exact=false;
+      faces.push(exact?old:{id:head,points:q.points,end:0,l:0,r:0,z:0,dz:0});
+    }
+    if(layers<=layerLimit)return null;
+    if(exact && faces.length===prior.faces.length)return prior.cuts;
+    const cuts=new Map(),starts=[],active=[],row=[],hits=[],ids=[];
+    if(frame?.surfaces)frame.sheets={faces,cuts};
+    for(const f of faces){
+      let top=h,bottom=0;
+      for(const p of f.points){top=Math.min(p.y,top);bottom=Math.max(p.y,bottom);}
+      const start=Math.max(0,Math.ceil(top-.5));
+      f.end=Math.min(h,Math.ceil(bottom-.5));
+      if(start<f.end)(starts[start]??=[]).push(f);
+    }
+    // Rank overlapping paints by their nearest face at the first sample.
+    // Reciprocal camera depth is affine along a clipped triangle's row.
+    // A winning face ahead of a loser at both ends wins throughout.
+    const depth=new Float64Array(queue.length),last=new Float64Array(queue.length);
+    const wins=new Uint8Array(queue.length);
+    // Keep only the seven nearest at the front. The nearest later paint
+    // wins coincident depths, matching the stable native draw order.
+    const behind=(a,b)=>depth[a]<depth[b] || (depth[a]===depth[b] && a<b);
+    function furthest(){
+      let k=0;
+      for(let i=1;i<layerLimit;i++)if(behind(ids[i],ids[k]))k=i;
+      return k;
+    }
+    function mask(x,end,y){
+      ids.length=0;
+      for(const f of hits){
+        const i=f.id,d=f.z+(x-f.l)*f.dz;
+        if(!depth[i])ids.push(i);
+        if(d>depth[i]){
+          depth[i]=d;
+          last[i]=f.z+(end-1-f.l)*f.dz;
+        }
+      }
+      let split=false;
+      if(ids.length>layerLimit){
+        let far=furthest();
+        for(let i=layerLimit;i<ids.length;i++)if(behind(ids[far],ids[i])){
+          const out=ids[far];ids[far]=ids[i];ids[i]=out;
+          far=furthest();
+        }
+        if(end>x+1){
+          let back=ids[0];
+          for(let k=0;k<layerLimit;k++){
+            const i=ids[k];wins[i]=1;
+            if(last[i]<last[back] || last[i]===last[back] && i<back)back=i;
+          }
+          for(const f of hits){
+            if(wins[f.id])continue;
+            const d=f.z+(end-1-f.l)*f.dz;
+            if(d>last[back] || d===last[back] && f.id>back){split=true;break;}
+          }
+        }
+        if(!split)for(let k=layerLimit;k<ids.length;k++){
+          const id=ids[k];
+          let holes=cuts.get(id);
+          if(!holes)cuts.set(id,holes=[]);
+          const n=holes.length;
+          if(n && holes[n-2]===y && holes[n-1]===x)holes[n-1]=end;
+          else holes.push(x,y,end);
+        }
+      }
+      for(const i of ids){depth[i]=0;wins[i]=0;}
+      if(split){
+        const mid=(x+end)>>1;
+        mask(x,mid,y);mask(mid,end,y);
+      }
+    }
+    // Sweep polygon edges, resolving depth only in oversubscribed spans.
+    const edges=new Uint32Array(faces.length*2);
+    for(let y=0;y<h;y++){
+      if(starts[y])for(const f of starts[y])active.push(f);
+      row.length=0;
+      const Y=y+.5;
+      let n=0;
+      for(let j=active.length-1;j>=0;j--){
+        const f=active[j];
+        if(f.end<=y){active[j]=active[active.length-1];active.pop();continue;}
+        if(active.length<=layerLimit)continue;
+        const p=f.points;
+        let l=Infinity,r=-Infinity,a,b;
+        for(let i=0,k=p.length-1;i<p.length;k=i++){
+          const u=p[k],v=p[i];
+          if((u.y>Y)===(v.y>Y))continue;
+          const t=(Y-u.y)/(v.y-u.y),x=u.x+t*(v.x-u.x);
+          const d=u.iz+t*(v.iz-u.iz);
+          if(x<l){l=x;a=d;}
+          if(x>r){r=x;b=d;}
+        }
+        f.l=Math.max(0,Math.ceil(l-.5));f.r=Math.min(w,Math.ceil(r-.5));
+        if(f.l>=f.r)continue;
+        f.dz=(b-a)/(r-l);
+        f.z=a+f.dz*(f.l+.5-l);
+        edges[n++]=f.l*2;
+        edges[n++]=f.r*2+1;
+        row.push(f);
+      }
+      if(row.length<=layerLimit)continue;
+      edges.subarray(0,n).sort();
+      let count=0,start=0;
+      for(let i=0;i<n;i++){
+        const edge=edges[i],x=edge>>>1;
+        if(count>layerLimit && x>start){
+          hits.length=0;
+          for(const f of row)if(f.l<=start && f.r>=x)hits.push(f);
+          mask(start,x,y);
+        }
+        count+=(edge&1)?-1:1;
+        start=x;
+      }
+    }
+    return cuts;
+  }
   function slab(p,unit){
     if(!p.drifting && terrainCache.has(p))return terrainCache.get(p);
     const corners=p.corners??[[p.minX,p.minZ],[p.maxX,p.minZ],[p.maxX,p.maxZ],[p.minX,p.maxZ]];
@@ -330,9 +464,22 @@ globalThis.ObservationMap=(()=>{
     // Preserve the eye and vertical field on the shallow pane. Recompute the
     // horizontal field for its aspect so a circular marker stays circular.
     if(compact && !selection?.localReach){
-      const p=basis.projection;
-      basis={...basis,projection:{...p,x:p.y*height/width*scale,y:p.y*scale,
-        offsetX:p.offsetX*(p.y/p.x)*height/width,offsetY:p.offsetY}};
+      const p=basis.projection,fx=p.y*height/width,fy=p.y;
+      const a=snapshot.primary;
+      const delta=difference({x:a.x*unit,y:a.y*unit,z:a.z*unit},basis.eye);
+      const depth=dot(delta,basis.forward);
+      // Magnify the entire pin layer about the player's unscaled position.
+      // At the close stop, translate the layer only enough to fit the disk.
+      function anchor(f,axis,offset){
+        if(hidePortrait || depth<=.035*unit)return offset;
+        const center=f*dot(delta,axis)/depth-offset;
+        const edge=Math.max(0,1-16*f*scale/depth);
+        const shift=center-Math.max(-edge,Math.min(edge,center));
+        return offset+(center+offset)*(scale-1)+shift;
+      }
+      basis={...basis,projection:{...p,x:fx*scale,y:fy*scale,
+        offsetX:anchor(fx,basis.right,p.offsetX*(p.y/p.x)*height/width),
+        offsetY:anchor(fy,basis.up,p.offsetY)}};
     }
     if(compact && selection?.localReach){
       // One and a half times the old horizontal span, with an independent
@@ -386,6 +533,7 @@ globalThis.ObservationMap=(()=>{
       if(cinematic && !selection && same){
         record.surfaces=cap===prev.cap && prev.surfaces || new WeakMap();
         if(!compact)record.coverage=record.surfaces===prev.surfaces ? prev.coverage : [];
+        if(!compact && record.surfaces===prev.surfaces)record.sheets=prev.sheets;
       }
       if(!selection?.localReach)record.grid=prev?.grid;
       previousFrames.set(canvas,record);
@@ -468,6 +616,10 @@ globalThis.ObservationMap=(()=>{
         item.clips.push(projected);
       }else{
         const item={z:clipped.reduce((sum,p)=>sum+p.z,0)/clipped.length,points:projected,color,line,edge,sourceOrder,opacity,mark};
+        if(projection && !compact && !line && occludes && opacity===1){
+          item.sheet=true;
+          for(const vertex of clipped)vertex.screen.iz??=1/vertex.z;
+        }
         if(glassOrder)item.near=faceNear;
         if(recording){item.box=box;item.near=z0;item.far=z1;recording.push(item);}
         else queue.push(item);
@@ -616,15 +768,18 @@ globalThis.ObservationMap=(()=>{
       a.sourceOrder.index-b.sourceOrder.index || (a.near??0)-(b.near??0));
     else queue.sort((a,b)=>b.z-a.z || a.sourceOrder-b.sourceOrder);
     ctx.lineWidth=.7;ctx.lineJoin='round';
-    let batch=null;
+    const cuts=projection && !compact && ctx.rect && ctx.clip ? projectionCuts(queue,w,h,record) : null;
+    let batch=null,clip=null;
     function flush(){
       if(!batch)return;
       const color=batch.mark?batch.color:ink(batch.color);
       if(!batch.line){ctx.fillStyle=color;ctx.globalAlpha=(batch.mark ? 1 : localGlass ? .26 : compact?1:.42)*batch.opacity;ctx.fill();}
+      if(clip){ctx.restore();clip=null;}
       if(batch.line || batch.edge){ctx.strokeStyle=color;ctx.globalAlpha=.78*batch.opacity;ctx.stroke();}
       batch=null;
     }
-    for(const item of queue){
+    for(let index=0;index<queue.length;index++){
+      const item=queue[index];
       if(item.clips){
         flush();ctx.save();ctx.beginPath();
         for(const polygon of item.clips){
@@ -656,8 +811,14 @@ globalThis.ObservationMap=(()=>{
       }else{
         // Adjacent same-ink faces share a native path. Equal winding keeps
         // overlapping panels visible and preserves order across different inks.
-        if(!batch || batch.mark!==item.mark || batch.color!==item.color || batch.line!==item.line || batch.edge!==item.edge || batch.opacity!==item.opacity){
-          flush();batch=item;ctx.beginPath();
+        if(!samePaint(batch,item)){
+          flush();batch=item;clip=cuts?.get(index);
+          if(clip){
+            ctx.save();ctx.beginPath();ctx.rect(0,0,w,h);
+            for(let i=0;i<clip.length;i+=3)ctx.rect(clip[i],clip[i+1],clip[i+2]-clip[i],1);
+            ctx.clip('evenodd');
+          }
+          ctx.beginPath();
         }
         ctx.moveTo(item.points[0].x,item.points[0].y);
         for(let i=1;i<item.points.length;i++)ctx.lineTo(item.points[i].x,item.points[i].y);

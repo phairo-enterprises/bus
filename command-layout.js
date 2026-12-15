@@ -365,6 +365,15 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
   }
   function placeWidgetKey(el,key){
     for(const axis of ['x','y','w','h'])el.style.setProperty('--cell-'+axis,100*key[axis]+'%');
+    // Crop positions belong to the widget. Cap shape and tilt belong to the
+    // source key, including after a remap. The editor preview stays inert.
+    const source=geometry.get(key.code);
+    el.dataset.capRow=String(source.row+1);
+    el.dataset.capCode=source.code;
+    if(source.width>1)el.dataset.profile='wide';
+    el.style.setProperty('--cb-x',source.x);
+    el.style.setProperty('--cb-width',source.width);
+    el.append(win.MAXKeyboardLayout.keycapFace(doc));
   }
   return {profile,box,extent,widgets,widgetKeys,placeWidgetKey,entries:controls,place,change,open,close,keyEvent,resize:()=>redraw?.(),toggleKeys:()=>toggleBlank?.(),get editing(){return Boolean(editor);}};
 };

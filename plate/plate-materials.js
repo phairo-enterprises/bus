@@ -1,4 +1,21 @@
-import {tesseractLook} from './arcade-palette.js';
+import {arcadeColors,courseColors,courtyardFinish,originalCourtyard,tesseractLook} from './arcade-palette.js';
+
+// Only the exterior posts built for named cut markers share this material.
+// Keep room, Workshop and serialized plate paint independent of the display.
+export function finishWorldMarkers(stage,space){
+  if(!originalCourtyard || !space?.plates)return;
+  const cuts=new Map();
+  for(const p of space.plates)if(p.supercutId && !p.workshop && p.markers?.length)cuts.set(p.id,p);
+  if(!cuts.size)return;
+  for(const mesh of stage.children){
+    if(!mesh.name || !mesh.userData.citySource)continue;
+    const cut=cuts.get(mesh.userData.plateId),paint=mesh.material;
+    if(!cut || !paint?.isMeshBasicMaterial || paint.transparent || paint.opacity!==1 ||
+       paint.color.getHex()!==courseColors.roomMark || !cut.markers.some(m=>m.label===mesh.name))continue;
+    paint.userData.hologramTint=courseColors.roomMark;
+    paint.color.setHex(courtyardFinish(arcadeColors.orange).edge);
+  }
+}
 
 // Share the same finishes across panes and both renderers. Depth writing
 // resumes only when the distant silhouette is fully opaque.

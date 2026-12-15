@@ -42,7 +42,7 @@ import {cabinetArtwork} from './court-signage.js';
 import {cabinetBodies,cabinetGlass,mountCabinetBody,cabinetScreenAspect,cabinetScreenFrame} from './cabinet-shell.js';
 import {buildArcadeDistrict,cockpitBody,residentVehicles} from './arcade-district.js';
 import {arcadeColors,courtyardFinish,originalCourtyard,courseColors,sceneColors,swatchCss,tesseractLook} from './arcade-palette.js';
-import {createPlateMaterials,createCabinetGlassFinish,selectGlass} from './plate-materials.js';
+import {createPlateMaterials,createCabinetGlassFinish,finishWorldMarkers,selectGlass} from './plate-materials.js';
 import {actorInks} from './actor-inks.js';
 import {getArcadeLook} from './arcade-look.js';
 import {graphicsEdition} from './graphics-edition.js';
@@ -397,6 +397,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       }
       updateCities=buildWorldLandmarks(T,stage,own,exhibit ? {...exhibit.sourceLayout,space:{plates:exhibit.sourcePlates}} : state.map.worldLayout,
         paving?.fixed,builtFoundation?space:null);
+      if(!exhibit)finishWorldMarkers(stage,space);
       if(!exhibit && !builtFoundation){
         updateAxiom=buildAxiomWorld(T,stage,own,canvas.ownerDocument);
         updateNewsroom=buildNewsroomTable(T,stage,own,canvas.ownerDocument,state.map);
@@ -802,7 +803,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     } else if(f.kind){
       drawGravyPickup(context,p.x,p.y,f.r,cameraBasis,f.kind);
     } else if(f.sphere){
-      const marble=f.item.scopedMarble || (f.item.centerField && f.item.peer && !f.item.ghost && (mapId==='backup-strats' || Boolean(mountedJungle)));
+      const marble=f.item.scopedMarble || (f.item.peer && !f.item.ghost && (mapId==='backup-strats' || Boolean(mountedJungle)));
       drawGravyAvatar(context,p.x,p.y,f.r,cameraBasis,null,f.color,f.item.centerField,false,1,undefined,
         marble?f.item.finish:undefined,marble?camera.matrixWorld.elements:undefined);
     } else if(p) {
@@ -1631,10 +1632,10 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   let pinch=null;
   const span=()=>{const [a,b]=contacts.values();return Math.max(1,Math.hypot(a.x-b.x,a.y-b.y));};
   canvas.addEventListener('contextmenu',e=>{if(canControl())e.preventDefault();},{signal});
-  function down(e){
+  function down(e,pick){
     if(![0,2].includes(e.button)||!canControl()||contacts.has(e.pointerId)||contacts.size>=2)return;
     contacts.set(e.pointerId,{x:e.clientX,y:e.clientY,ox:e.clientX,oy:e.clientY,moved:false,body:e.button===2,
-      pick:e.currentTarget===canvas && !e.defaultPrevented});
+      pick});
     if(contacts.size===2){
       for(const touch of contacts.values())touch.moved=true;
       pinch={span:span(),zoom:inputZoom.read()};
@@ -1664,9 +1665,9 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     if(e.type==='pointerup'&&touch.pick&&!touch.body&&!touch.moved&&canControl())pickClient(e.clientX,e.clientY);
     contacts.delete(e.pointerId);pinch=null;
   };
-  const unbindLook=bindLookPointers(canvas,lookStrip,down,move,release);
+  const wheel=e=>{if(canControl()){e.preventDefault();inputZoom.set(inputZoom.read()*Math.exp(-e.deltaY*.0018));}};
+  const unbindLook=bindLookPointers(canvas,lookStrip,down,move,release,wheel);
   window.addEventListener('blur',()=>{contacts.clear();pinch=null;},{signal});
-  canvas.addEventListener('wheel',e=>{if(canControl()){e.preventDefault();inputZoom.set(inputZoom.read()*Math.exp(-e.deltaY*.0018));}},{signal,passive:false});
   function boundedBodies(box,metrics){
     // Temporary bodies are created by the forward simulation at fresh positions each frame.
     // Sort once on the first pin query, then reject distant X spans before testing full bounds.

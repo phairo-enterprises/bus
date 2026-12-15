@@ -110,8 +110,19 @@
   --demo-top: max(var(--demo-gutter),env(safe-area-inset-top));
   --demo-inset: 42%;
 }
-.single-shell.playing:has(#plate[data-demo]) .cave-bumper,
+.single-shell.playing:has(#plate[data-demo]) .cave-bumper:not([data-demo-mouse]),
+.single-shell .cave-bumper[data-demo-mouse] .bumper-edge,
 .single-shell #plate[data-demo] :is(#play-turn,#start,#menu,#map-look) { display: none; }
+.single-shell .cave-bumper[data-demo-mouse] {
+  left:max(8px,env(safe-area-inset-left)) !important; top:calc(50% - 23px) !important;
+  grid-template:"handle" 46px / 72px;
+}
+.single-shell .cave-bumper[data-demo-mouse] .bumper-handle {cursor:pointer;}
+.single-shell .cave-bumper[data-demo-mouse] .bumper-handle::before {
+  content:attr(aria-label); height:32px; line-height:30px; text-align:center; font-family:inherit;
+}
+.single-shell .cave-bumper[data-demo-mouse] .bumper-handle::after {display:none;}
+.single-shell #plate[data-demo-view="split"] { touch-action:none; }
 .single-shell #plate[data-demo] :is(#scene,.plate-world-fallback) { touch-action: none; cursor: grab; }
 .single-shell #plate[data-demo] :is(#scene,.plate-world-fallback):active { cursor: grabbing; }
 .single-shell #plate .demo-projection {
@@ -200,6 +211,7 @@
 }
 @media (max-width: 620px), (max-height: 485px) {
   #plate .demo-caption { max-width: calc(100% - 132px); font-size:13px; }
+  #plate .demo-task { white-space: normal; overflow-wrap: anywhere; }
   #plate .demo-lens { max-width: 99px; font-size:12px; }
   #plate .demo-role { line-height: 1.3; }
   #plate .demo-route { white-space: normal; }

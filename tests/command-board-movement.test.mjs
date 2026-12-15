@@ -3,6 +3,7 @@ import test from 'node:test';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import {createDialogCommandSearch} from '../plate/dialog-command-search.js';
+import {bindLookPointers} from '../plate/look-lock.js';
 
 // A small event/DOM fixture exercises the shared keyboard without a renderer.
 class Events {
@@ -105,6 +106,54 @@ function customHud() {
   const profile={stick:{visible:true},'play.up':{visible:true},'play.left':{visible:true}};
   return new Map([['max.command-board.v1',JSON.stringify({movementMode:'both',hud:{portrait:{'arcade.second':profile,hollow:profile}}})]]);
 }
+
+test('a camera touchpad spans scene and map, only a pointing device can pick a physical target',()=>{
+  const scene=new EventTarget(),strip=new EventTarget(),keyboard=new EventTarget();
+  const cursorPress=new WeakSet(),picks=[],turns=[],lifts=[],zooms=[];
+  const mouse={ownsPress:e=>cursorPress.has(e)};
+  scene.ownerDocument={getElementById:id=>id==='max-mouse'?mouse:null};
+  const stop=bindLookPointers(scene,strip,(e,mayPick)=>picks.push([e.pointerId,mayPick]),
+    e=>turns.push(e.pointerId),e=>lifts.push(e.pointerId),e=>{e.preventDefault();zooms.push(e.currentTarget);});
+  const send=(node,type,id,pointerType='touch',mode='')=>{
+    const e=Object.assign(new Event(type,{cancelable:true}),{pointerId:id,pointerType});
+    if(mode==='cursor')cursorPress.add(e);
+    if(mode==='wake')e.preventDefault();
+    return node.dispatchEvent(e);
+  };
+  send(keyboard,'pointerdown',0);
+  send(scene,'pointerdown',1);
+  send(strip,'pointerdown',2);
+  send(strip,'pointermove',2);
+  send(scene,'pointermove',1);
+  send(strip,'pointercancel',2);
+  send(scene,'lostpointercapture',1);
+  assert.deepEqual(picks,[[1,false],[2,false]]);
+  assert.deepEqual(turns,[2,1]);assert.deepEqual(lifts,[2,1]);
+  assert.equal(send(strip,'wheel',3,'mouse'),false);
+  assert.equal(send(scene,'wheel',4,'mouse'),false);
+  assert.equal(send(keyboard,'wheel',5,'mouse'),true);
+  assert.deepEqual(zooms,[strip,scene]);
+  send(scene,'pointerdown',6,'mouse');
+  send(scene,'pointerdown',7,'touch','cursor');
+  send(scene,'pointerdown',7);
+  send(strip,'pointerdown',8,'touch','cursor');
+  send(scene,'pointerdown',9,'mouse','wake');
+  scene.ownerDocument.pointerLockElement=scene;
+  send(scene,'pointerdown',10,'mouse');
+  assert.deepEqual(picks.slice(2),[[6,true],[7,true],[7,false],[8,false],[9,false],[10,false]]);
+  scene.ownerDocument.pointerLockElement=null;
+  strip.getBoundingClientRect=()=>({left:0,right:320,top:360,bottom:440});
+  send(strip,'pointerdown',12,'mouse');
+  function pressAt(id,clientY){
+    scene.dispatchEvent(Object.assign(new Event('pointerdown'),{pointerId:id,pointerType:'mouse',clientX:23,clientY}));
+  }
+  pressAt(13,360);pressAt(14,359);pressAt(15,440);
+  assert.deepEqual(picks.slice(8),[[12,false],[13,false],[14,true],[15,true]]);
+  stop();
+  send(scene,'pointerdown',11,'mouse');
+  assert.equal(picks.length,12);
+  assert.equal(send(strip,'wheel',12,'mouse'),true);
+});
 
 test('a temporarily unreadable command profile survives a later movement edit',()=>{
   const key='max.command-board.v1',original={typing:false,hud:{portrait:{'arcade.second':{keyboard:{x:0,y:.48}}}}};
@@ -313,6 +362,21 @@ test('a keyboard-first World menu fits the screen and a saved offscreen bumper s
   assert.equal(parseFloat(saved.bar.style.left),-(saved.win.innerWidth-saved.bar.offsetWidth));
 });
 
+test('the Four-Gate course reopens its full keyboard after a collapsed World transition',()=>{
+  for(const offscreen of [false,true]){
+    const prefs=offscreen?{positions:{portrait:[-1,.3]}}:{};
+    const f=bumperFixture(new Map([['backup-strats.desktop-bumper.v1',JSON.stringify(prefs)]]));
+    f.board.openMenu();f.board.close();
+    for(const [id,inputContext] of [['course','world-proof-course:false'],['arcade','courtyard']]){
+      f.context({id,inputContext});
+      f.board.openMenu();
+      const expected=offscreen?f.bar.offsetWidth-f.win.innerWidth:(f.win.innerWidth-f.bar.offsetWidth)/2;
+      assert.equal(parseFloat(f.bar.style.left),expected);
+      f.board.close();
+    }
+  }
+});
+
 test('the menu strip shows the full held label and restores the live path on cancellation',()=>{
   const f=fixture(),trail=f.panel.querySelector('.cb-history');
   let taps=0;
@@ -349,6 +413,89 @@ function bumperFixture(memory=new Map()){
   const find=cls=>bar.querySelector('.bumper-'+cls);
   return {...f,bar,wake,find,hold:()=>{for(const fn of timers.values())fn();}};
 }
+
+test('Demo touch on Mouse commits once on release even without a browser click',()=>{
+  const f=bumperFixture(new Map()),handle=f.find('handle');
+  f.doc.getElementById=id=>id==='max-mouse'?{}:null;
+  f.win.MAXBumper.tourMouse(true);
+  let flips=0;
+  f.win.addEventListener('max:toggle-pointer',()=>flips++);
+  f.doc.hit=handle;
+  // Windows split view. Contact 22 had capture, pointerup and lost capture but no click.
+  const touch={pointerId:22,clientX:44,clientY:360,isPrimary:true,pointerType:'touch',isTrusted:true};
+  const tap=(e=touch)=>{
+    handle.emit('pointerdown',e);handle.emit('gotpointercapture',e);
+    handle.emit('pointerup',e);handle.emit('lostpointercapture',e);
+  };
+  tap();
+  assert.equal(flips,1,'missing compatibility click cannot leave Mouse open');
+  tap({...touch,pointerId:23});
+  assert.equal(flips,2);
+  handle.emit('click',{...touch,pointerId:23,detail:1});
+  assert.equal(flips,2,'one toggle for the same contact');
+  handle.emit('click',{detail:0});
+  assert.equal(flips,3,'keyboard activation remains independent');
+
+  for(const interrupt of ['pointercancel','lostpointercapture','blur','shellstatechange','exit']){
+    handle.emit('pointerdown',touch);
+    if(interrupt==='exit')f.win.MAXBumper.tourMouse(false);
+    else if(interrupt.startsWith('pointer')||interrupt==='lostpointercapture')handle.emit(interrupt,touch);
+    else if(interrupt==='blur')f.win.emit('blur');
+    else f.doc.emit('shellstatechange');
+    handle.emit('pointerup',touch);handle.emit('click',{...touch,detail:1});
+    assert.equal(flips,3,interrupt);
+    f.win.MAXBumper.tourMouse(true);
+  }
+  f.doc.hit=f.canvas;
+  tap();handle.emit('click',{...touch,detail:1});
+  assert.equal(flips,3,'release outside the key');
+  f.doc.hit=handle;
+  handle.emit('pointerdown',touch);
+  handle.emit('pointermove',{...touch,clientX:194});
+  handle.emit('pointerup',touch);handle.emit('click',{...touch,detail:1});
+  assert.equal(flips,3,'drag and return');
+  for(const ordinary of [{...touch,isTrusted:false},{...touch,pointerType:'mouse'}]){
+    const before=flips;
+    tap(ordinary);assert.equal(flips,before);
+    handle.emit('click',{...ordinary,detail:1});assert.equal(flips,before+1);
+  }
+});
+
+test('the touch tour borrows Mouse on the existing bumper without binding or moving the World handle',()=>{
+  for(const open of [false,true]){
+    const memory=new Map(),f=bumperFixture(memory);
+    const handle=f.find('handle'),original=handle.title;
+    if(open)f.wake(28,320,'touch');
+    let toggles=0;
+    f.win.addEventListener('max:toggle-pointer',()=>toggles++);
+    f.win.MAXBumper.tourMouse(true);
+    assert.equal(f.bar.hidden,!open,'no pointer service');
+    f.doc.getElementById=id=>id==='max-mouse'?{}:null;
+    const before=[...memory],place=[f.bar.style.left,f.bar.style.top];
+    const key={closest:s=>s.includes('.command-board[data-tour]')?f.panel:null};
+    f.doc.emit('pointerdown',{target:key,pointerType:'mouse'});
+    assert.equal(f.bar.dataset.demoMouse,undefined,'no takeover on mouse');
+    f.doc.emit('pointerdown',{target:key,pointerType:'touch',
+      preventDefault(){assert.fail('claimed key');},stopImmediatePropagation(){assert.fail('swallowed key');}});
+    assert.equal(f.bar.hidden,false);
+    f.win.MAXBumper.tourMouse(true);
+    assert.equal(f.bar.dataset.demoMouse,'true');
+    assert.equal(handle.getAttribute('aria-label'),'Mouse');
+    handle.emit('pointerdown',{pointerId:5,clientX:93,clientY:130});
+    handle.emit('pointermove',{pointerId:5,clientX:151,clientY:260});
+    handle.emit('pointerup',{pointerId:5});
+    assert.equal(toggles,0);
+    handle.emit('click',{detail:1});
+    assert.equal(toggles,1);
+    assert.equal(f.board.visible,false);
+    f.win.MAXBumper.tourMouse(false);
+    assert.equal(f.bar.hidden,!open);
+    assert.equal(f.bar.dataset.demoMouse,undefined);
+    assert.equal(handle.title,original);
+    assert.deepEqual([f.bar.style.left,f.bar.style.top],place);
+    assert.deepEqual([...memory],before);
+  }
+});
 
 test('touch and mouse summon the same movable bumper; keyboard docks on either side and pin survives reload',()=>{
   const memory=new Map(),f=bumperFixture(memory);
@@ -420,6 +567,23 @@ function resizeBumper(f,width,height){
   f.root.clientHeight=f.win.innerHeight=height;
   f.win.emit('resize');
 }
+
+test('an automatic World wake near a cabinet opens the whole keyboard on a narrow screen',()=>{
+  for(const [x,y] of [[160,323],[4,278],[317,520]]){
+    const memory=new Map(),f=bumperFixture(memory);
+    f.doc.querySelectorAll=selector=>f.root.querySelectorAll(selector);
+    resizeBumper(f,320,568);
+    f.canvas.id='scene';
+    const initial=[...memory];
+    f.wake(x,y,'touch');
+    assert.equal(f.bar.hidden,false);
+    f.board.openFull();
+    const n=k=>parseFloat(f.panel.style[k]);
+    assert.ok(n('left')>=0 && n('left')+n('width')<=320,'complete row from '+x);
+    assert.ok(n('top')>=0 && n('top')+n('height')<=568,'complete column from '+y);
+    assert.deepEqual([...memory],initial,'no placement written');
+  }
+});
 
 test('window resize keeps the active view dock after moving a different view to the other side',()=>{
   const f=bumperFixture();
@@ -547,6 +711,33 @@ function overlappingForward(){
   const hardware=down=>f.win.emit(down?'keydown':'keyup',{code:'KeyW',target:f.canvas});
   return {...f,faces,widgets,hardware};
 }
+
+test('cropped keys keep the physical cap, width and pitch row from the source board, including the edit preview',()=>{
+  const f=fixture(customHud(),undefined,[],undefined,['jump']);
+  f.context({keys:['up','down','left','right','jump']});
+  f.win.MAXCommandBoard.changeLoadout('widget-1',{keys:['play.up','play.jump']});
+  const grid=f.panel;
+  function check(host,editing){
+    const faces=host.querySelectorAll('.cb-widget-face');
+    assert.equal(faces.length,2);
+    for(const [code,row] of [['KeyW',3],['Space',6]]){
+      const original=grid.querySelector('[data-code="'+code+'"]');
+      const cap=faces.find(el=>el.dataset.capCode===code);
+      assert.ok(cap,code);
+      assert.equal(cap.dataset.capRow,String(row));
+      assert.equal(cap.dataset.profile,original.dataset.profile);
+      assert.equal(cap.style['--cb-width'],original.style['--cb-width']);
+      assert.equal(cap.style['--cb-x'],original.style['--cb-x']);
+      assert.equal(cap.querySelectorAll('.wire-cap').length,1);
+      assert.equal(cap.querySelector('.wire-cap').getAttribute('aria-hidden'),'true');
+      assert.equal(cap.dataset.code,editing?undefined:code);
+      assert.equal(cap.querySelector('kbd').textContent,original.querySelector('kbd').textContent);
+    }
+  }
+  check(f.root.querySelector('.cb-widgets'),false);
+  f.board.openLayout();
+  check(f.root.querySelector('.cb-layout-stage'),true);
+});
 
 test('overlapping Forward starts on the bumper and paints both cropped keys through the last release',()=>{
   const f=overlappingForward(),idle=f.board.widgetImage;
@@ -2310,13 +2501,13 @@ test('a compact loadout exposes a small grab margin around painted keys and leav
   assert.deepEqual(f.keys,[]);
 });
 
-test('a first touch can wake the bumper and start looking from the scene or minimap strip',()=>{
-  for(const id of ['scene','map-look']){
+test('a first mouse or touch drag can wake the bumper and start looking from the scene or minimap strip',()=>{
+  for(const pointerType of ['mouse','touch'])for(const id of ['scene','map-look']){
     const f=bumperFixture(customHud());
     const target=id==='scene'?f.canvas:f.doc.createElement('div');
     target.id=id;
     let stopped=false,prevented=false;
-    const start={target,pointerId:3,pointerType:'touch',clientX:173,clientY:179,
+    const start={target,pointerId:3,pointerType,clientX:173,clientY:179,
       stopImmediatePropagation(){stopped=true;},preventDefault(){prevented=true;}};
     f.doc.emit('pointerdown',start);
     assert.equal(f.bar.hidden,false);
@@ -2324,12 +2515,29 @@ test('a first touch can wake the bumper and start looking from the scene or mini
     assert.equal(prevented,true,'a wake tap cannot also pick a cabinet');
     f.doc.emit('pointerup',start);
     assert.equal(stopped,false);
+    // A browser can target the new keyboard button with the wake click
+    // even though down and up both arrived on the scene (320 x 568).
+    const key=f.find('keyboard');
+    assert.ok(key);
+    const follow={...start,detail:1,target:key};
+    prevented=false;
+    f.doc.emit('click',{...follow,pointerId:4});
+    f.doc.emit('click',{...follow,detail:0});
+    assert.equal(stopped,false,'unrelated pointer and keyboard activation');
+    f.doc.emit('click',follow);
+    assert.equal(stopped,true,'wake click cannot open a newly painted key');
+    assert.equal(prevented,true);
+    stopped=false;
+    f.doc.emit('pointerdown',{...follow,target:key});
+    f.doc.emit('click',follow);
+    assert.equal(stopped,false,'a new press stays with the control');
     f.board.close();
     f.cap('KeyW').rect={left:120,top:150,right:170,bottom:190,width:50,height:40};
     prevented=false;
     f.doc.emit('pointerdown',start);
-    assert.equal(stopped,false,'touch outside a painted key stays with look');
-    assert.equal(prevented,false);
+    const mouseRim=pointerType==='mouse';
+    assert.equal(stopped,mouseRim,'only the mouse can grab the existing five-pixel key rim');
+    assert.equal(prevented,mouseRim);
   }
 });
 

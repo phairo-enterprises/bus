@@ -100,7 +100,7 @@ body.launched #trackpad-area.visible + #close-boundary {
             pointer-events: none; /* Noninteractive performance warning, never an input surface. */
             display: none; position: absolute; top: 0; left: 0;
             width: 100%; height: 100%; background-color: rgba(255, 0, 0, 0.1);
-            color: rgba(255, 100, 100, 0.5); font-family: monospace; font-size: 6vw;
+            color: rgba(255, 100, 100, 0.5); font-family: var(--locus-display, "Locus Bitmap", "Locus Text", monospace); font-size: 6vw;
             text-align: center; padding-top: 40vh; box-sizing: border-box;
             transform: rotate(-15deg) scale(1.5); text-shadow: 0 0 5px #FF0000;
             z-index: 10;
@@ -112,7 +112,7 @@ body.launched #trackpad-area.visible + #close-boundary {
             background-color: rgba(0, 20, 0, 0.5);
             border: 1px solid rgba(0, 255, 0, 0.3);
             box-shadow: 0 0 10px rgba(0, 255, 0, 0.2);
-            font-family: monospace; font-size: 14px;
+            font-family: var(--immersion-reading, "Locus Text", monospace); font-size: 14px;
             color: lime;
             z-index: 200;
             opacity: 0;

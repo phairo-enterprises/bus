@@ -152,7 +152,7 @@ export function createDemoCommands(traffic,camera,{change,exit,celebrate,hasActi
     if(message&&until>traffic.clock)return message;
     if(page==='audit')return a.name+' · candidate · local input check · no charge';
     if(page==='target')return 'Choose a task for the marked spot';
-    if(Object.hasOwn(actionLabel,page))return actionLabel[page]+' · tap the ground';
+    if(Object.hasOwn(actionLabel,page))return actionLabel[page]+' · click ground with Mouse';
     if(page==='cast')return 'Follow a demo bot';
     if(page==='bots'){
       const pending=traffic.paused&&a.requested!=='auto'&&a.requested!==a.mode;
@@ -163,7 +163,7 @@ export function createDemoCommands(traffic,camera,{change,exit,celebrate,hasActi
     if(a.mark&&!a.mark.proved)return a.name+' · circuit candidate · audit available';
     if(split)return hasActivePins()?'Placed pins · saved reach and direction':'Point pin · '+reach+'× reach';
     if(a.queued.length)return 'Next · '+a.queued.join(' → ');
-    return a.path.length>1?a.path.slice(0,3).join(' → '):'Tap ground to direct · drag to orbit';
+    return a.path.length>1?a.path.slice(0,3).join(' → '):'Click to direct · drag to orbit';
   }
   return {face,caption,tap,pause,nextLens,get split(){return split;},get reach(){return reach;},
     snapshot:()=>({split,reach}),

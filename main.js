@@ -38,11 +38,10 @@ function setShellLaunched(launched) {
     let pendingWorldEntry = localCarStart || route.has('store') || route.get('play') === 'online' || route.get('preview') === 'local' ||
         ['hollow-soul','revive','game-museum','comma','car','zero-bonus','runner-profile'].includes(route.get('open'));
 
-    // The previous title used the same Demo snapshot, scene and movement.
     // Only the normal entrance restores the slot. Direct World links bypass it.
     const build = document.body.dataset?.titleBuild;
     const demoSlot = player && build ? import('/plate/demo-save.js')
-        .then(({demoSave}) => demoSave(build, undefined, '8a6fea737ae3'))
+        .then(({entryDemoSave}) => entryDemoSave(build))
         .catch(() => null) : null;
 
     async function mountGame() {
@@ -75,7 +74,7 @@ function setShellLaunched(launched) {
         game.demoSlot = await demoSlot;
         // The shell's Menu command lives on the shared keyboard.
         const cornerMenu=game.querySelector?.('#menu');
-        if(cornerMenu && window.MAXCommandBoard){cornerMenu.hidden=true;cornerMenu.disabled=true;}
+        if(cornerMenu){cornerMenu.hidden=true;cornerMenu.disabled=true;}
         player.replaceChildren(game);
         game.hidden = true;
         loadAttempt++;
