@@ -1,5 +1,5 @@
 .world-speech{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:2}
-.world-speech span{position:absolute;transform:translate(-50%,-100%);max-width:min(22rem,65vw);padding:.3rem .65rem;border-radius:.4rem;background:#151326ed;color:#fff;font:500 1rem/1.3 monospace;white-space:pre-wrap;overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3}
+.world-speech span{position:absolute;transform:translate(-50%,-100%);max-width:min(22rem,65vw);padding:.3rem .65rem;border-radius:.4rem;background:#151326ed;color:#fff;font:500 1rem/1.3 var(--immersion-reading, "Locus Text", monospace);white-space:pre-wrap;overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3}
 .world-chat-panel{display:grid;gap:.65rem}
 .world-chat-panel ol{max-height:min(37vh,16rem);overflow:auto;padding:.25rem .8rem;list-style:none}
 .world-chat-panel li{overflow-wrap:anywhere;padding:.25rem 0}
@@ -33,7 +33,7 @@ body #plate #panel.text-world-dialog {
   border:1px solid #41626e;
   background:#0a181f;
   color:#d5eaed;
-  font:1rem/1.5 monospace;
+  font:1rem/1.5 var(--immersion-reading, "Locus Text", monospace);
   overscroll-behavior:contain;
 }
 body #plate #panel.text-world-dialog::backdrop {background:#071219;}
@@ -41,7 +41,7 @@ body #plate #panel.text-world-dialog::backdrop {background:#071219;}
 .text-world-position {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:.45rem .8rem;}
 .text-world-position h3 {margin:0;font-size:clamp(1.5rem,4vw,2.35rem);line-height:1.16;color:#e8f7f6;overflow-wrap:anywhere;}
 .text-world-position p {margin:0;}
-.text-world-position p+p {font: .9rem/1.4 ui-monospace,monospace;color:#a4c2cc;}
+.text-world-position p+p {font: .9rem/1.4 var(--immersion-reading, "Locus Text", monospace);color:#a4c2cc;}
 .text-world-controls,.text-world-sections,.text-world-pages {display:flex;gap:.45rem;flex-wrap:wrap;align-items:center;}
 .text-world-controls {grid-column:1/-1;margin-top:.55rem;}
 .text-world-sections {padding:.9rem 0;border-block:1px solid #45636d;}

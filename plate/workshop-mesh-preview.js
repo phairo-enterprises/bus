@@ -1,3 +1,4 @@
+import {locusText} from './locus-canvas.js';
 import {meshExtents} from './editor-mesh.js';
 
 // Display only. The command board remains the sole input surface.
@@ -30,7 +31,7 @@ export function meshPreview(document,{vertices,faces},plane){
   for(const [i,v] of vertices.entries()){
     const [x,y]=at(v);
     c.fillRect(x-2,y-2,5,5);
-    if(vertices.length<=24)c.fillText(String(i),x+4,y-4);
+    if(vertices.length<=24)locusText.fill(c,String(i),x+4,y-4);
   }
   return {caption,content:canvas};
 }

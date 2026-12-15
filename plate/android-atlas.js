@@ -1,3 +1,4 @@
+import {locusText} from './locus-canvas.js';
 // Android supplies camera frames and local geometry. The MAX keyboard owns
 // actions and fields. The in-world renderer owns the image and its hit test.
 const key=(id,label,run,disabled=false)=>({id,label,run,disabled});
@@ -26,9 +27,9 @@ function imageView(image,view,onMark){
     view.marks.forEach(([u,v],n)=>{
       const x=u*w,y=v*h;
       g.beginPath();g.arc(x,y,4,0,Math.PI*2);g.fill();g.stroke();
-      const label=String(n+1),width=g.measureText(label).width;
+      const label=String(n+1),width=locusText.width(g,label);
       const tx=Math.max(2,x+width+10>w?x-8-width:x+8),ty=y<20?Math.min(y+17,h-2):y-5;
-      g.strokeText(label,tx,ty);g.fillText(label,tx,ty);
+      locusText.stroke(g,label,tx,ty);locusText.fill(g,label,tx,ty);
     });
     canvas.dispatchEvent(new Event('max-preview-ready'));
   };

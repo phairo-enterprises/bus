@@ -1,9 +1,9 @@
-/* Locus supplies the arcade display lettering. The original entrance monospace
-   carries reading, player input, and numerical feedback. */
+/* Locus Text for reading and mixed case, Locus Bitmap for display and
+   physical legends. The title keeps its separate entrance treatment. */
 @import url('./text-font.css?asset=ad4966098fd46ea67d1b2e71647e821247514e342406f2e8db1cb60298f5151f');
 
 :root {
-  --immersion-reading: monospace;
+  --immersion-reading: "Locus Text", ui-monospace, monospace;
   --locus-display: "Locus Bitmap", "Locus Text", ui-monospace, monospace;
 }
 
@@ -15,7 +15,7 @@
   }
   :where(h1, h2, h3, h4, h5, h6, legend, button, kbd, summary, th, .brand,
          .world-name, .court-marquee, .cb-title, .mode-tag, .panel-kicker, .selector-heading,
-         .slot-tag, .max-game-key, #campaign) {
+         .slot-tag, #campaign) {
     --game-face: var(--locus-display);
     font-synthesis: none;
   }
@@ -42,7 +42,7 @@
 }
 
 :root:not([data-arcade-look="vanilla"]) :is(#plate #panel,
-    .max-key-menu, .max-key-editor, #engine-lesson-panel, .hollow-soul-hud) {
+    #engine-lesson-panel, .hollow-soul-hud) {
   color: var(--game-ink);
   background: var(--game-paper);
   border: 1px solid var(--game-line);
@@ -65,8 +65,7 @@
 #plate #panel :is(input, select, textarea):not(:where(.dialog-command-surface *)) { box-sizing: border-box; max-width: 100%; min-width: 0; }
 #plate #panel :is(button, .panel-link, kbd):not(:where(.dialog-command-surface *)), .command-board .cb-control { letter-spacing: 0; }
 
-:root:not([data-arcade-look="vanilla"]) :is(#plate #panel, .command-board, .max-key-menu,
-    .max-key-editor, #engine-lesson-panel, .hollow-soul-hud, .spatial-file-page, .gauge-reader)
+:root:not([data-arcade-look="vanilla"]) :is(#plate #panel, .command-board, #engine-lesson-panel, .hollow-soul-hud, .spatial-file-page, .gauge-reader)
     :is(button, select, input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
          textarea, .panel-link, .file-input, fieldset):not(:where(.dialog-command-surface *)) {
   border-radius: 0;
@@ -84,7 +83,7 @@
   color: var(--game-accent);
   background: color-mix(in srgb, var(--game-accent) 10%, var(--game-paper));
 }
-:root:not([data-arcade-look="vanilla"]) :is(#plate #panel, .max-key-menu, #engine-lesson-panel, .spatial-file-page, .gauge-reader)
+:root:not([data-arcade-look="vanilla"]) :is(#plate #panel, #engine-lesson-panel, .spatial-file-page, .gauge-reader)
     :is(button, a, input, textarea, select, summary):focus-visible:not(:where(.dialog-command-surface *)) {
   outline: 2px solid var(--game-cursor);
   outline-offset: 2px;

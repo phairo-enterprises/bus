@@ -1,3 +1,4 @@
+import {locusReading} from './locus-canvas.js';
 import {avatarCrownHeight,avatarRadius} from './plate-camera.js';
 
 // This canvas only supplies glyphs to a material. Nothing is attached to the
@@ -33,7 +34,9 @@ function typeset(document,lines,limit){
   ctx.fillStyle='#081716';ctx.fillRect(0,0,sheet.width/2,sheet.height/2);
   ctx.textBaseline='middle';
   for(const {font,text,title,y} of rows){
-    ctx.font=font;ctx.fillStyle=title?'#b8f0df':'#e3eeea';ctx.fillText(text,pad,y);
+    ctx.font=font;ctx.fillStyle=title?'#b8f0df':'#e3eeea';
+    // Keep the original panel dimensions and world hit area.
+    locusReading.fill(ctx,text,pad,y,sheet.width/2-pad*2);
   }
   return sheet;
 }

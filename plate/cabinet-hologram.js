@@ -156,7 +156,8 @@ export function cabinetHologram(root,units,limit=Infinity,T=globalThis.THREE,onl
     const color=new T.Color(),point=new T.Vector3(),parts=[],byMesh=new WeakMap();
     let cost=0;
     function appendPart(part,material,colors){
-      const tint=material.color?.getHex()??0xffffff;
+      // Opaque stock paint can differ from the original survey swatch.
+      const tint=material.userData?.hologramTint??material.color?.getHex()??0xffffff;
       const vertexPaint=Boolean(colors && material.vertexColors && material.color);
       if(part.tint!==tint || part.vertexPaint!==vertexPaint || part.colorVersion!==colors?.version){
         part.tint=tint;part.vertexPaint=vertexPaint;part.colorVersion=colors?.version;

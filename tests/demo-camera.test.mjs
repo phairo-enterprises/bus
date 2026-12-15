@@ -10,7 +10,7 @@ import {createDemoCamera,demoLenses,stands} from '../plate/demo-camera.js';
 import {createDemoTraffic} from '../plate/demo-traffic.js';
 import {createDemoCommands} from '../plate/demo-commands.js';
 import {nearestSurface,pickWalk,touchRay} from '../plate/demo-target.js';
-import {locateTarget} from '../plate/touch-demo.js';
+import {locateTarget,createTouchDemo} from '../plate/touch-demo.js';
 import {openNetwork} from '../plate/demo-vortex.js';
 
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
@@ -235,4 +235,51 @@ test('one touch basis round trips a real marked target through the nested Demo k
   assert.equal(traffic.status().control,false);
   assert.equal(traffic.pins().length,2);
   run('exit');assert.equal(exited,true);
+});
+
+test('split Demo keeps the same sight mask under the selected camera and keeps the map separate',t=>{
+  const previous=new Map(['window','document','devicePixelRatio','ObservationMap','THREE'].map(k=>[k,Object.getOwnPropertyDescriptor(globalThis,k)]));
+  t.after(()=>{for(const [k,original] of previous)if(original)Object.defineProperty(globalThis,k,original);else delete globalThis[k];});
+  const node=()=>({style:{},dataset:{},clientWidth:560,clientHeight:404,hidden:false,
+    addEventListener(){},append(){},replaceChildren(){},querySelector(){return null;},setAttribute(){},remove(){this.removed=true;},
+    getBoundingClientRect(){return {left:0,top:0,width:this.clientWidth,height:this.clientHeight};}});
+  const doc={createElement:node,addEventListener(){}},root=node(),canvas=node(),pane=node(),under=[],calls=[];
+  pane.parentElement={children:[pane]};
+  canvas.before=layer=>under.push(layer);
+  const basis={eye:{x:0,y:0,z:0},right:{x:1,y:0,z:0},up:{x:0,y:1,z:0},forward:{x:0,y:0,z:-1},projection:{x:1,y:1,offsetX:0,offsetY:0}};
+  const sight={primary:{x:0,y:15,z:0,yaw:0,pitch:0,roll:0},cameraBasis:basis};
+  const mapDraw={layers:[{normal:1,hologram:.51}],hide(){},cameraFor(){return basis;},
+    draw(out,snapshot,o){assert.equal(snapshot,sight);calls.push({out,o});return {drawn:0};}};
+  Object.assign(globalThis,{window:{addEventListener(){}},document:doc,ObservationMap:mapDraw,devicePixelRatio:1,THREE:T});
+  let opt,borrowed=false,frame=sight;
+  const renderer={setCinematic(){},resetView(){},opticalBasis:()=>basis,
+    fields:{mapFrame:()=>frame,mapSolids:()=>[]},draw(scene,options){opt=options;options.drawMap();}};
+  const demo=createTouchDemo({root,canvas,renderer,local:()=>state,deck:{refresh(){}},leave(){},
+    present:(demo,resident)=>borrowed?{...resident,drivingBodies:{camera:'follow'}}:demo,
+    canPlay:()=>true,observationMap:pane,paintObservationPanes(){},palette:{},reducedMotion:{matches:true}});
+  const use=key=>demo.context().demo.keys.find(k=>k.id==='demo.'+key).run();
+  let time=0;
+  const paint=()=>{calls.length=0;demo.repaint();demo.draw(time+=12);};
+  const live=()=>under.filter(o=>!o.removed);
+  demo.start();use('pause');use('map');
+  for(const mode of ['tee','follow','first','sky','shoulder','orbit','auto']){
+    use('camera');if(mode==='tee')use('stands');use('lens-'+mode);paint();
+    assert.equal(opt.projection,true,mode);
+    assert.equal(live().length,1,mode);
+    assert.equal(calls.length,2);
+    const [{out,o},dock]=calls;
+    assert.equal(out,live()[0]);assert.equal(o.projection,true);
+    assert.deepEqual(o.viewport,{width:560,height:404});
+    assert.equal(o.hidePortrait,true);
+    assert.equal(o.stand,mode==='tee'||mode==='auto');
+    assert.equal(dock.out,pane);assert.equal(dock.o.projection,false);
+    assert.equal(out.style.opacity,'0.51');
+  }
+  assert.equal(under.length,1);
+  borrowed=true;paint();assert.equal(live().length,0);assert.equal(opt.projection,false);
+  borrowed=false;paint();assert.equal(live().length,1);
+  frame=null;paint();assert.equal(live().length,0);frame=sight;
+  use('map');paint();assert.equal(live().length,0);
+  use('map');paint();assert.equal(live().length,1);
+  demo.exit();assert.equal(live().length,0);
 });

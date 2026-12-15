@@ -3,6 +3,7 @@ import {createDemoCamera} from './demo-camera.js';
 import {createDemoTraffic} from './demo-traffic.js';
 import {createDemoCommands} from './demo-commands.js';
 import {pickWalk} from './demo-target.js';
+import {canPointAtWorld} from './look-lock.js';
 import {createPinMapFrame} from './pin-map-frame.js';
 import {minimapPins} from './minimap-pins.js';
 
@@ -127,6 +128,7 @@ export function createTouchDemo({root,canvas,renderer,local,deck,leave,canPlay,p
     insetProjection?.remove();insetProjection=null;
     traffic=camera=commands=gesture=previous=prepare=null;
     hud.remove();lens.remove();mark.remove();reward.replaceChildren();reward.remove();
+    window.MAXBumper?.tourMouse?.(false);
     delete root.dataset.demo;delete root.dataset.demoView;
     delete root.dataset.cinematicProjection;delete root.dataset.viewLayout;
     renderer.setCinematic(false);
@@ -138,12 +140,17 @@ export function createTouchDemo({root,canvas,renderer,local,deck,leave,canPlay,p
     return root.querySelector('.plate-world-fallback:not([hidden])')??canvas;
   }
   function press(e){
-    if(!ready()||gesture||e.button!==0||e.isPrimary===false)return;
+    if(!ready()||e.button!==0)return;
     const node=surface();
-    if(e.target!==node&&e.target!==canvas)return;
+    const onScene=e.target===node||e.target===canvas;
+    // Use the mounted split. Never pick a destination through a projection.
+    if(!onScene&&!(commands.split&&(e.target===root||e.target.closest?.('#map-dock,#map-look'))))return;
+    if(gesture){gesture.pick=false;return;}
+    if(e.isPrimary===false)return;
+    const pick=onScene&&canPointAtWorld(node,e);
     e.preventDefault();e.stopImmediatePropagation();
     const {left,top,width,height}=node.getBoundingClientRect();
-    gesture={id:e.pointerId,startX:e.clientX,startY:e.clientY,x:e.clientX,y:e.clientY,
+    gesture={id:e.pointerId,pick,startX:e.clientX,startY:e.clientY,x:e.clientX,y:e.clientY,
       basis:renderer.opticalBasis(),u:(e.clientX-left)/width,v:(e.clientY-top)/height};
     try{node.setPointerCapture(e.pointerId);}catch{}
   }
@@ -162,16 +169,16 @@ export function createTouchDemo({root,canvas,renderer,local,deck,leave,canPlay,p
     gesture=null;
     if(e.type!=='pointerup'||!ready())return;
     e.preventDefault();e.stopImmediatePropagation();
-    if(!g.drag&&Math.hypot(e.clientX-g.startX,e.clientY-g.startY)<6)
+    if(g.pick&&!g.drag&&Math.hypot(e.clientX-g.startX,e.clientY-g.startY)<6)
       commands.tap(pickWalk(traffic.graph,g.basis,g.u,g.v));
   }
   root.addEventListener('pointerdown',press,true);
   root.addEventListener('pointermove',move,true);
   for(const event of ['pointerup','pointercancel','lostpointercapture'])root.addEventListener(event,lift,true);
-  function mapFrame(state,time){
+  function mapFrame(state,time,inset){
     const snapshot=renderer.fields.mapFrame();
     const stand=Boolean(state.demoCamera?.shot?.stand);
-    if(insetProjection && !(commands.split && stand && snapshot?.primary && snapshot.cameraBasis)){
+    if(insetProjection && !(inset && snapshot?.primary && snapshot.cameraBasis)){
       insetProjection.remove();insetProjection=null;
     }
     if(!snapshot?.primary||!snapshot.cameraBasis){
@@ -185,9 +192,9 @@ export function createTouchDemo({root,canvas,renderer,local,deck,leave,canPlay,p
       scene:state.map,stand,hidePortrait:true,terrain:space?.plates,
       terrainPreview:space?.terrainPreview,readSolids:solids};
     if(!commands.split)return paintObservationPanes(snapshot,projection,false,hologram);
-    // The dock belongs to the enlarged map. Keep the same sight-gap pass
-    // under the smaller fixed view, registered to the smaller lens.
-    if(stand){
+    // The dock holds the independent map. Reuse the full-view sight mask
+    // under the smaller camera, registered to the same avatar and lens.
+    if(inset){
       if(!insetProjection){
         insetProjection=make('canvas','demo-projection');
         insetProjection.setAttribute('aria-hidden','true');
@@ -240,8 +247,9 @@ export function createTouchDemo({root,canvas,renderer,local,deck,leave,canPlay,p
       (pick==='auto'?'Auto · ':'')+cam.name);
     let mapWork;
     const paintStart=performance.now();
-    renderer.draw(state,{openingCamera:cam.view==='director',projection:!commands.split||!!state.demoCamera?.shot?.stand,avatarHud:false,
-      reducedMotion:reducedMotion.matches,wakeMap:panesChanged,drawMap:()=>mapWork=mapFrame(state,time)});
+    const inset=commands.split&&(!borrowed||!!state.demoCamera?.shot?.stand);
+    renderer.draw(state,{openingCamera:cam.view==='director',projection:!commands.split||inset,avatarHud:false,
+      reducedMotion:reducedMotion.matches,wakeMap:panesChanged,drawMap:()=>mapWork=mapFrame(state,time,inset)});
     wake=panesChanged=false;
     caption();marker();
     if(!traffic.paused&&(tick-savedTick>=2*PLATE_HZ||traffic.status().checkpoint.tick!==savedPoint))save();

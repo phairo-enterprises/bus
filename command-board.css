@@ -1,4 +1,4 @@
-@import url('./plate/locus/keycaps.css?asset=b362e144a9c6f8e025197ba3cfc49e65acbe7cbdb4e9a93e90348f635b10e5ad');
+@import url('./plate/locus/keycaps.css?asset=cdfd184b69d07e9b0683e01cbc1861b744724394059c102f2c17d393dcfa20f8');
 .plate-feature-content {
   position: absolute;
   z-index: 10;
@@ -57,7 +57,7 @@
   z-index: 20;
   box-sizing: border-box;
   color: #e3eeea;
-  font: 500 14px/1.25 monospace;
+  font: 500 14px/1.25 var(--immersion-reading, "Locus Text", monospace);
   text-align: left;
   user-select: none;
   -webkit-user-select: none;
@@ -169,14 +169,14 @@
 }
 .command-board .cb-key kbd {
   color: #b8f0df;
-  font: 600 13px/1.05 ui-monospace, monospace;
+  font: 600 13px/1.05 var(--locus-display, "Locus Bitmap", "Locus Text", monospace);
   white-space: nowrap;
 }
 .command-board .cb-key-name {
   display: block;
   max-width: 100%;
   color: #f1f5f3;
-  font: 500 10.5px/1.1 monospace;
+  font: 500 10.5px/1.1 var(--immersion-reading, "Locus Text", monospace);
   white-space: normal;
   overflow-wrap: normal;
   word-break: normal;
@@ -201,7 +201,7 @@
   .command-board .cb-key { padding: 2px 1px; border-radius: 3px; }
   .command-board .cb-key kbd { font-size: clamp(9px, 2.5vw, 12px); }
   .command-board .cb-row kbd[data-short] { font-size: 0; }
-  .command-board .cb-row kbd[data-short]::after { content: attr(data-short); font: 600 12px/1 ui-monospace, monospace; }
+  .command-board .cb-row kbd[data-short]::after { content: attr(data-short); font: 600 12px/1 var(--locus-display, "Locus Bitmap", "Locus Text", monospace); }
 }
 /* Narrow keys use short legends and clip long captions within the same face. */
 @container cap (max-width: 36px) {
@@ -225,7 +225,7 @@
   .cb-key[data-command="play.use"] .cb-key-name { --cb-caption-size: 0px; --cb-icon: "Use"; }
   .command-board .cb-key .cb-key-name::after {
     content: var(--cb-icon, none);
-    font: 600 11px/1 monospace;
+    font: 600 11px/1 var(--immersion-reading, "Locus Text", monospace);
   }
   .command-board .cb-key[data-command="board.search"] .cb-key-name::after {
     display: block;
@@ -242,7 +242,7 @@
   }
   .cb-key:is([data-code=PrintScreen],[data-code=ScrollLock],[data-code=Pause],[data-code=Home],[data-code=PageUp],[data-code=PageDown]) kbd::after {
     content: var(--cb-short-glyph);
-    font: 600 11px/1 ui-monospace, monospace;
+    font: 600 11px/1 var(--locus-display, "Locus Bitmap", "Locus Text", monospace);
   }
 }
 @media (max-height: 480px) {
@@ -278,7 +278,7 @@
 }
 .cb-layout-editor {
   position: absolute; inset: 0; z-index: 94; overflow: hidden; pointer-events: auto;
-  background: rgb(8 18 36 / 93%); font: 13px/1.3 monospace; color:#e8fff6;
+  background: rgb(8 18 36 / 93%); font: 13px/1.3 var(--immersion-reading, "Locus Text", monospace); color:#e8fff6;
 }
 .cb-layout-stage { position: absolute; inset: 0; overflow: hidden; }
 .cb-layout-readout {
@@ -288,7 +288,7 @@
 }
 .cb-layout-control {
   margin:0; box-sizing:border-box; border:1px solid #729f8b; border-radius:4px;
-  background:#182e26ed; color:#e2faed; cursor:grab; font:600 12px/1.15 monospace;
+  background:#182e26ed; color:#e2faed; cursor:grab; font:600 12px/1.15 var(--immersion-reading, "Locus Text", monospace);
   user-select:none; -webkit-user-select:none; overflow:hidden;
 }
 .cb-layout-control[data-off] { opacity:.6; border-style:dashed; }
@@ -301,7 +301,7 @@
 }
 .cb-layout-keyboard [data-selected] {outline:2px solid #00ff00;z-index:1;}
 @container cap (max-width:36px) {
-  .command-board[data-layout-edit] .cb-key[data-bound] .cb-key-name {display:block;font:9px/1 monospace;}
+  .command-board[data-layout-edit] .cb-key[data-bound] .cb-key-name {display:block;font:9px/1 var(--immersion-reading, "Locus Text", monospace);}
 }
 .cb-layout-editor [hidden] { display:none !important; }
 :root body [data-avatar-plane] {
@@ -340,10 +340,10 @@
 .cb-widgets .cb-widget-face{pointer-events:auto}
 .cb-layout-stage .cb-widget-face{pointer-events:none}
 .cb-widget-face kbd{font:600 clamp(9px,36cqmin,24px)/1 "Locus Bitmap",monospace;white-space:nowrap;color:#99fcfa}
-.cb-widget-face .cb-key-name{font:500 clamp(9px,16cqmin,16px)/1.1 monospace;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.cb-widget-face .cb-key-name{font:500 clamp(9px,16cqmin,16px)/1.1 var(--immersion-reading, "Locus Text", monospace);white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
 @container widget-key (max-height:35px) or (max-width:42px){.cb-widget-face .cb-key-name{display:none}}
 @container widget-key (max-height:20px){.cb-widget-face kbd{font-size:10px}}
-:root .cb-widgets .cb-widget-face:is([data-physical],[data-held],:active,[aria-pressed=true]){
+:root .cb-widgets .cb-widget[data-avatar-plane] .cb-widget-face:is([data-physical],[data-held],:active,[aria-pressed=true]){
   translate:0 2px;background:#25675cde;border-color:#aeffab;box-shadow:inset 0 2px 4px #071e22;
 }
 :root .cb-widgets .cb-widget-face:focus-visible{outline:2px solid #fff5c2}
@@ -383,7 +383,7 @@
 .cave-bumper .bumper-handle::before {width:min(100px,100%);height:20px;}
 .cave-bumper .bumper-handle::after {width:28px;height:28px;border-radius:50%;background:#256776;}
 .cave-bumper[data-locked=true] .bumper-handle::after {background:#3a7572;}
-.cave-bumper .bumper-button {display:grid;place-items:center;width:32px;height:28px;font:600 14px/1 monospace;}
+.cave-bumper .bumper-button {display:grid;place-items:center;width:32px;height:28px;font:600 14px/1 var(--immersion-reading, "Locus Text", monospace);}
 .cave-bumper .bumper-mark {
   display:grid;place-items:center;box-sizing:border-box;min-width:19px;height:18px;padding:0 2px;
   border:1px solid #74adb7;border-radius:4px;color:#d9ffff;background:#102531f2;
@@ -391,7 +391,7 @@
 }
 .bumper-keyboard-group {display:grid;justify-items:center;pointer-events:none;}
 .cave-bumper .bumper-keyboard {height:29px;}
-.cave-bumper .bumper-keyboard .bumper-mark {width:25px;font:18px/1 monospace;}
+.cave-bumper .bumper-keyboard .bumper-mark {width:25px;font:18px/1 var(--locus-display, "Locus Bitmap", "Locus Text", monospace);}
 .cave-bumper .bumper-keyboard[aria-expanded=false] .bumper-mark::after {
   content:"";position:absolute;width:24px;height:2px;background:#ceeff2;transform:rotate(-33deg);box-shadow:0 1px #132930;
 }
@@ -516,14 +516,14 @@
   }
   #plate .command-board[data-tour] .cb-grid { grid-template-columns: repeat(4,minmax(0,1fr)); }
   #plate .command-board[data-tour] .cb-row { display: contents; }
-  #plate .command-board[data-tour] .cb-row > .cb-key { position: relative; left: auto; width: 100%; }
+  #plate .command-board[data-tour] .cb-row > .cb-key { position: relative; left: auto; width: 100%; padding-inline: 2px; }
   #plate .command-board[data-tour] .cb-key .cb-key-name { font-size: clamp(11px, 3.3vw, 14px); }
 }
 @media (max-height: 485px) and (min-width: 540px) {
   #plate .command-board[data-tour] { --tour-height: 49px; width: calc(100% - 12px) !important; }
   #plate .command-board[data-tour] .cb-grid { grid-template-columns: repeat(8,minmax(0,1fr)); }
   #plate .command-board[data-tour] .cb-row { display: contents; }
-  #plate .command-board[data-tour] .cb-row > .cb-key { position: relative; left:auto; width:100%; padding:2px 3px 6px; }
-  #plate .command-board[data-tour] .cb-key .cb-key-name { font-size: 11px; }
+  #plate .command-board[data-tour] .cb-row > .cb-key { position: relative; left:auto; width:100%; padding:2px 2px 6px; }
+  #plate .command-board[data-tour] .cb-key .cb-key-name { font-size: clamp(9px, 1.76vw, 11px); }
   #plate .command-board[data-tour] .cb-key kbd { font-size: 11px; }
 }

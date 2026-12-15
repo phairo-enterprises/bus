@@ -30,7 +30,7 @@
       if(Array.isArray(old) && old.length===2 && old.every(Number.isFinite))prefs.positions={[orientation()]:old};
     }catch{}
   }
-  let scope='',expanded=false,placement,drag=null,suppressedClick=false;
+  let scope='',expanded=false,placement,automatic=false,drag=null,suppressedClick=false;
   let profile=null,bumperEntry={},entryOrientation;
   let fieldAtPress;
   const defaults=()=>({handle:'board.apps',slots:[{id:'back',command:'board.back',edge:'left',label:'Back'}],
@@ -42,31 +42,37 @@
   const changed=()=>window.dispatchEvent(new Event('max:bumper-layout'));
   const barWidth=()=>bar.offsetWidth || parseFloat(bar.style.width) || Math.min(172,innerWidth);
   const barHeight=()=>bar.offsetHeight || parseFloat(bar.style.height) || Math.min(70,innerHeight);
-  function move(left,top,free=false){
+  function move(left,top,free=false,fromDefault=false){
+    automatic=fromDefault;
     const maxX=Math.max(0,innerWidth-barWidth()),maxY=Math.max(0,innerHeight-barHeight());
     if(!free){left=clamp(left,0,maxX);top=clamp(top,0,maxY);}
     bar.style.left=left+'px';bar.style.top=top+'px';
     placement=[left/Math.max(1,maxX),top/Math.max(1,maxY)];
     changed();
   }
+  const worldKeyboard=()=>scope==='arcade'||scope==='world-proof-course';
   function restore(){
     if(bar.hidden)return;
     // Opening the World keyboard first must not strand QWERTY outside
     // the viewport. An explicit placement, even offscreen, still wins.
-    const [x,y]=placement || savedPosition() || [expanded&&scope==='arcade'?.5:.035,.84];
+    const center=expanded && worldKeyboard();
+    const chosen=(!automatic && placement) || savedPosition();
+    const [x,y]=chosen || [center ? .5 : .035,.84];
     // A loadout owns its saved center. The shared edge position supplies only missing axes.
     const entry=entryOrientation===orientation()?bumperEntry:{};
     const width=barWidth(),height=barHeight();
     move(Number.isFinite(entry.x)?entry.x*innerWidth-width/2:x*Math.max(1,innerWidth-width),
-      Number.isFinite(entry.y)?entry.y*innerHeight-height/2:y*Math.max(1,innerHeight-height),true);
+      Number.isFinite(entry.y)?entry.y*innerHeight-height/2:y*Math.max(1,innerHeight-height),true,!chosen && !Number.isFinite(entry.x));
   }
-  function show(x,y){
+  function show(x,y,lookTouch=false){
     if(bar.inert)return;
     bar.hidden=false;
     doc.body.classList.add('bumper-awake');
     if(!prefs.locked && Number.isFinite(x)){
       const left=x+bar.offsetWidth+10<=innerWidth?x+7:x-bar.offsetWidth-7;
-      move(left,y-bar.offsetHeight/2);
+      // A camera touch only locates the temporary World handle.
+      // On expansion use the existing saved or centered keyboard anchor.
+      move(left,y-bar.offsetHeight/2,false,lookTouch && worldKeyboard());
     }else restore();
   }
   function close(){
@@ -129,12 +135,30 @@
     board()?.bumperInput(command,'bumper:tap','click');
   }
   let keyboard,pin,settings,up,down;
+  // Demo uses the same bumper and nested Mouse action. Neither the temporary
+  // face nor its position writes the saved World layout or shortcut binding.
+  let tourHidden;
+  function tourMouse(on){
+    if(on){
+      if(tourHidden!==undefined||bar.inert||!doc.getElementById('max-mouse'))return;
+      tourHidden=bar.hidden;
+      bar.hidden=false;
+      bar.dataset.demoMouse='true';
+    }else{
+      if(tourHidden===undefined)return;
+      if(drag?.tour)drag=null;
+      bar.hidden=tourHidden;
+      tourHidden=undefined;
+      delete bar.dataset.demoMouse;
+    }
+    updateButtons();
+  }
   function updateButtons(){
     if(!keyboard)return;
     const conf=setup();
     bar.dataset.locked=String(Boolean(prefs.locked));
     bar.dataset.expanded=String(expanded);
-    handle.title=(conf.handleLabel || 'Command menu')+(prefs.locked?'':' · Drag to move');
+    handle.title=tourHidden!==undefined?'Mouse':(conf.handleLabel || 'Command menu')+(prefs.locked?'':' · Drag to move');
     handle.setAttribute('aria-label',handle.title);
     keyboard.setAttribute('aria-expanded',String(expanded));
     keyboard.setAttribute('aria-label',expanded?'Hide keyboard':'Open keyboard');
@@ -259,11 +283,12 @@
   function sync(context,open){
     const id=context.id==='course'?context.inputContext?.split(':')[0]||context.id:
       context.inputContext?.startsWith('hollow-soul:')?'hollow-soul':context.id;
-    const newProfile=id!==scope;
+    const newProfile=id!==scope,opening=open&&!expanded;
     scope=id;expanded=open;
     if(newProfile)render();else updateButtons();
     if(open && bar.hidden)show();
-    else if(newProfile)restore();
+    // A collapsed bar at the automatic edge is not a saved keyboard anchor.
+    else if(newProfile || (opening && automatic))restore();
   }
   function saveBumperPosition(){
     persistPosition();
@@ -281,13 +306,22 @@
   }
   handle.addEventListener('pointerdown',event=>{
     if(bar.inert || drag || event.button!==0)return;
-    suppressedClick=false;beginDrag(event,null);
+    suppressedClick=false;
+    if(tourHidden===undefined)beginDrag(event,null);
+    else if(event.pointerType==='touch'&&event.isTrusted&&event.isPrimary!==false){
+      // A captured tap in WebView2 can end without a compatibility click.
+      // Own the direct tap through release. The pad forwards its own click.
+      suppressedClick=true;
+      drag={id:event.pointerId,tour:true,virtual:false,x:event.clientX,y:event.clientY,moved:false};
+      handle.setPointerCapture(event.pointerId);
+    }
   });
   function moveDrag(event){
-    if(drag?.id!==event.pointerId || drag.virtual!==(event.isTrusted===false) || (!drag.detached && prefs.locked))return;
+    if(drag?.id!==event.pointerId || drag.virtual!==(event.isTrusted===false) || (!drag.tour && !drag.detached && prefs.locked))return;
     const dx=event.clientX-drag.x,dy=event.clientY-drag.y;
     if(!drag.moved && Math.hypot(dx,dy)<4)return;
     drag.moved=true;
+    if(drag.tour)return;
     if(drag.detached){
       const panel=drag.panel,mount=panel.parentElement.getBoundingClientRect();
       panel.style.left=(drag.left+dx-mount.left)+'px';
@@ -296,8 +330,13 @@
   }
   function finishDrag(event){
     if(drag?.id!==event.pointerId || drag.virtual!==(event.isTrusted===false))return;
-    const {panel,detached,moved}=drag;
+    const {panel,detached,moved,tour}=drag;
     drag=null;
+    if(tour){
+      if(!moved && event.type==='pointerup' && tourHidden!==undefined && !bar.hidden && !bar.inert &&
+          doc.elementFromPoint(event.clientX,event.clientY)?.closest('button')===handle)activateHandle();
+      return;
+    }
     if(!panel)suppressedClick=moved || event.type!=='pointerup';
     if(!moved)return;
     if(detached){
@@ -345,18 +384,34 @@
   }
   handle.addEventListener('click',event=>{
     if(suppressedClick && event.detail){suppressedClick=false;return;}
-    run(setup().handle);
+    activateHandle();
   });
+  function activateHandle(){
+    // A discovered page entry only opens Settings at the matching item.
+    // Use the action already dispatched by Settings > Mouse and the trackpad.
+    if(tourHidden!==undefined)window.dispatchEvent(new Event('max:toggle-pointer'));
+    else run(setup().handle);
+  }
   let wakePointer=null;
   doc.addEventListener('pointerdown',event=>{
     wakePointer=null;
-    // Start and the touch tour have direct tap targets. The first contact
-    // must reach the scene even with a mouse and no previously awake bar.
     if(event.button!==0 || doc.pointerLockElement || event.target.closest('.cb-layout-editor,.cb-widgets') ||
-        event.target.closest('#immersion-prompt,#plate[data-demo]'))return;
+        event.target.closest('#immersion-prompt'))return;
+    const lookSurface=event.target.id==='scene' || event.target.id==='map-look' ||
+      !!event.target.closest('.plate-world-fallback');
+    const lookTouch=lookSurface && event.pointerType==='touch';
+    const lookDrag=lookTouch || (lookSurface && event.pointerType==='mouse');
+    // A first touch can also start on Go here or Stand watch. Keep the
+    // press with its owner. Show the existing Mouse handle before aiming.
+    if(event.target.closest('#plate[data-demo],.command-board[data-tour]')){
+      if(event.pointerType==='touch'){
+        if(lookTouch && tourHidden===undefined)wakePointer={id:event.pointerId,lookDrag};
+        tourMouse(true);
+      }
+      return;
+    }
     let panel=event.target.closest('.command-board');
     const control=event.target.closest('button,a,input,textarea,select,label,[contenteditable=true]');
-    const lookTouch=event.pointerType==='touch' && (event.target.id==='scene' || event.target.id==='map-look');
     if(!lookTouch && !panel && !control && !event.target.closest('dialog')){
       const hud=doc.querySelector('.command-board'),{clientX:x,clientY:y}=event;
       // Keep empty gameplay space interactive. Only the rim around a painted key can start a drag.
@@ -372,18 +427,19 @@
     if(doc.body.classList.contains('paused'))return;
     if(!(bar.hidden && !bar.inert)){
       if(control || event.target.closest('dialog') || !recoverAt(event.clientX,event.clientY))return;
-    }else show(event.clientX,event.clientY);
+    }else show(event.clientX,event.clientY,lookTouch);
     if(control || event.target.closest('dialog'))return;
-    // A wake tap still belongs to the bumper. A drag can turn on the first contact.
-    if(lookTouch){event.preventDefault();return;}
-    wakePointer=event.pointerId;
-    event.preventDefault();event.stopImmediatePropagation();
+    // Keep a camera drag intact through release. A compatibility click can
+    // be retargeted to a newly revealed button after capture is lost.
+    wakePointer={id:event.pointerId,lookDrag};
+    event.preventDefault();
+    if(!lookDrag)event.stopImmediatePropagation();
   },true);
   doc.addEventListener('pointerup',event=>{
-    if(wakePointer===event.pointerId){event.preventDefault();event.stopImmediatePropagation();}
+    if(wakePointer && !wakePointer.lookDrag && wakePointer.id===event.pointerId){event.preventDefault();event.stopImmediatePropagation();}
   },true);
   doc.addEventListener('click',event=>{
-    if(wakePointer!==null && event.detail && (event.pointerId===undefined || event.pointerId===wakePointer)){
+    if(wakePointer!==null && event.detail && (event.pointerId===undefined || event.pointerId===wakePointer.id)){
       wakePointer=null;event.preventDefault();event.stopImmediatePropagation();
     }
   },true);
@@ -424,7 +480,7 @@
     sizeBumper(entry);
     if(switched || rotated || Number.isFinite(entry.x) || Number.isFinite(entry.y))restore();
   }
-  window.MAXBumper={dock,sync,configure,applyLoadout,box,cancelShortcuts:endSlots,get keyboardBelow(){return prefs.side==='below';}};
+  window.MAXBumper={dock,sync,tourMouse,configure,applyLoadout,box,cancelShortcuts:endSlots,get keyboardBelow(){return prefs.side==='below';}};
   render();
   board()?.refresh(true);
   doc.body.classList.add('bumper-shell-ready');

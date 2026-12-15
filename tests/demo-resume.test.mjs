@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createPlateGame} from '../plate/plate-runtime.js';
 import {sharedJungleWorld} from '../plate/shared-jungle-world.js';
 import {createDemoTraffic} from '../plate/demo-traffic.js';
-import {demoSave} from '../plate/demo-save.js';
+import {demoSave,entryDemoSave} from '../plate/demo-save.js';
 
 const game=createPlateGame(null,{sharedJungleGround:sharedJungleWorld});
 game.start({mode:'play'});game.setRatRaceActive(true);
@@ -84,7 +84,45 @@ test('Local slot rejects corrupt or incompatible sessions, refuses stale owners 
   assert.equal(denied.write({traffic:a.snapshot()}),false);
 });
 
-test('the restored title accepts only the designated previous release and protects the saved clock',()=>{
+test('entry reopens only known R11 titles and the current title without bypassing a rejected checkpoint',()=>{
+  const src=createDemoTraffic(map,72);
+  src.tick(9);
+  src.order(src.graph.get('wingT'),'watch');
+  src.order(src.graph.get('railT'),'then');
+  src.tick(20);src.pause(true);
+  const session=copy({traffic:src.snapshot()});
+  const key='max:demo:continuation', keys=new Map([['world','retained']]);
+  const storage={getItem:k=>keys.get(k)??null,setItem:(k,v)=>keys.set(k,v),removeItem:k=>keys.delete(k)};
+  for(const build of ['99bdea205d74','8a6fea737ae3','03d97e48560e','current']){
+    const earlier=demoSave(build,storage);
+    assert.ok(earlier.write(session));
+    const before=keys.get(key);
+    const current=entryDemoSave('current',storage);
+    const checkpoint=current.read().traffic;
+    assert.equal(keys.get(key),before);
+    const runner=createDemoTraffic(map,checkpoint.seed,{checkpoint});
+    assert.ok(runner.paused);assert.equal(runner.status().queued.length,1);
+    assert.deepEqual(copy(runner.snapshot()),session.traffic);
+    runner.pause(false);runner.tick();
+    assert.ok(current.write({traffic:runner.snapshot()}));
+    assert.equal(earlier.clear(),false);
+    assert.equal(current.read().traffic.clock,30);
+    assert.ok(current.clear());
+    assert.deepEqual([...keys],[['world','retained']]);
+  }
+  assert.ok(demoSave('99bdea205d75',storage).write(session));
+  assert.equal(entryDemoSave('current',storage).read(),undefined);
+  assert.ok(demoSave('99bdea205d74',storage).write(session));
+  keys.set(key,keys.get(key).replace('99bdea205d74','03d97e48560e'));
+  assert.equal(entryDemoSave('current',storage).read(),undefined);
+  const bad=copy(session);bad.traffic.networkKey='unrelated';
+  assert.ok(demoSave('8a6fea737ae3',storage).write(bad));
+  const checkpoint=entryDemoSave('current',storage).read().traffic;
+  assert.throws(()=>createDemoTraffic(map,checkpoint.seed,{checkpoint}));
+  assert.equal(keys.get('world'),'retained');
+});
+
+test('an explicit compatibility override accepts only the designated previous release and protects the saved clock',()=>{
   let value=null;
   const storage={getItem:()=>value,setItem:(k,v)=>{value=v;}};
   const traffic=createDemoTraffic(map,77);

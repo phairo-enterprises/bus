@@ -14,7 +14,7 @@ export function createTutorialCaptions(root){
     const node=root.ownerDocument.createElement('span');
     node.textContent=name;node.dataset.tutorialLane=name;
     node.style.cssText='position:absolute;transform:translate(-50%,-50%);background:#111d29;color:#f3f6fa;'+
-      'border-bottom:2px solid '+color+';padding:2px 6px;white-space:nowrap;font:600 12px/1.15 monospace;';
+      'border-bottom:2px solid '+color+';padding:2px 6px;white-space:nowrap;font:600 12px/1.15 var(--immersion-reading, "Locus Text", monospace);';
     layer.append(node);return node;
   });
   layer.hidden=true;root.append(layer);

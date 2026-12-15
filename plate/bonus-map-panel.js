@@ -1,3 +1,4 @@
+import {locusReading} from './locus-canvas.js';
 import {bonusRoute} from './bonus-route.js';
 import {compilationMaps} from './bonus-map-catalog.js';
 import {DEV_SPIRAL_LEVELS} from './dev-spiral-path.js';
@@ -78,11 +79,11 @@ function elevation(tex, chapters, selected = null) {
     ctx.beginPath(); ctx.arc(px,py,c===selected?7:3,0,2*Math.PI); ctx.fill();
   }
   ctx.font = '17px monospace'; ctx.fillStyle = '#f4f5ec';
-  ctx.textAlign = 'left'; ctx.fillText('Board '+low,x(low),180);
-  ctx.textAlign = 'right'; ctx.fillText('Board '+high,x(high),180);
+  ctx.textAlign = 'left'; locusReading.fill(ctx,'Board '+low,x(low),180);
+  ctx.textAlign = 'right'; locusReading.fill(ctx,'Board '+high,x(high),180);
   if (selected) {
     ctx.textAlign = 'center';
-    ctx.fillText(selected.game,360,22,600);
+    locusReading.fill(ctx,selected.game,360,22,600);
   }
   return canvas;
 }

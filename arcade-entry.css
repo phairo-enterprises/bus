@@ -86,7 +86,7 @@ html, body { width: 100%; height: 100%; }
     background: #08141cf2;
     color: #d6edf1;
     text-align: center;
-    font: .88rem/1.3 monospace;
+    font: .88rem/1.3 var(--immersion-reading, "Locus Text", monospace);
 }
 #live-car-entry button, .single-shell #plate #driving-controls button {
     border: 1px solid #91f4ed;
@@ -95,7 +95,7 @@ html, body { width: 100%; height: 100%; }
     color: #eeffff;
     min-height: 44px;
     padding: .45rem 1rem;
-    font: 600 1rem/1.25 monospace;
+    font: 600 1rem/1.25 var(--immersion-reading, "Locus Text", monospace);
     pointer-events: auto;
     cursor: pointer;
 }
@@ -154,7 +154,7 @@ html, body { width: 100%; height: 100%; }
 .single-shell #plate #driving-controls button:focus-visible { outline: 2px solid #fff; }
 .single-shell #plate #driving-vehicle-readout {
     padding: .3rem .55rem;
-    font: .85rem/1.35 monospace;
+    font: .85rem/1.35 var(--immersion-reading, "Locus Text", monospace);
     color: #ecfafa;
     background: #08141cf2;
     border-radius: .25rem;

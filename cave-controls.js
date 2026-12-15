@@ -253,6 +253,11 @@ const scene = new THREE.Scene();
             }).catch(error => console.warn('Desktop entrance using original rendering.',error));
         }
 
+        function paintControl(context, text, x, y, width) {
+            const painter = globalThis.MAXLocusText;
+            if (painter) painter.fill(context, text, x, y, width);
+            else context.fillText(text, x, y, width);
+        }
         function createButton(name, labelText, position, size, targetGroup, color = colorPalette.neutral) {
             const buttonGroup = new THREE.Group();
             buttonGroup.position.copy(position);
@@ -265,7 +270,7 @@ const scene = new THREE.Scene();
             buttonGroup.add(hitbox);
             const canvas = document.createElement('canvas');
             const context = canvas.getContext('2d');
-            const font = '32px monospace';
+            const font = '32px "Locus Bitmap", "Locus Text", monospace';
             context.font = font;
             canvas.width = 128;
             canvas.height = 64; 
@@ -273,7 +278,7 @@ const scene = new THREE.Scene();
             context.fillStyle = 'rgba(200, 200, 200, 1)';
             context.textAlign = 'center';
             context.textBaseline = 'middle';
-            context.fillText(labelText, canvas.width / 2, canvas.height / 2);
+            paintControl(context, labelText, canvas.width / 2, canvas.height / 2, canvas.width);
             const texture = new THREE.CanvasTexture(canvas);
             const labelMaterial = new THREE.MeshBasicMaterial({ map: texture, transparent: true });
             const labelGeometry = new THREE.PlaneGeometry(size.x * 0.9, size.y * 0.9);
@@ -290,7 +295,7 @@ const scene = new THREE.Scene();
             createButton(`${param}_inc`, '+', new THREE.Vector3(xOffset + 0.6, yPos, 0), buttonSize, targetGroup, colorPalette.confirm);
             const canvas = document.createElement('canvas');
             const context = canvas.getContext('2d');
-            const font = '32px monospace';
+            const font = '32px "Locus Bitmap", "Locus Text", monospace';
             context.font = font;
             canvas.width = 200;
             canvas.height = 40; 
@@ -298,7 +303,7 @@ const scene = new THREE.Scene();
             context.fillStyle = 'rgba(200, 200, 200, 0.7)';
             context.textAlign = 'right';
             context.textBaseline = 'middle';
-            context.fillText(labelText, canvas.width - 5, canvas.height / 2);
+            paintControl(context, labelText, canvas.width - 5, canvas.height / 2, canvas.width - 5);
             const texture = new THREE.CanvasTexture(canvas);
             const labelMaterial = new THREE.MeshBasicMaterial({ map: texture, transparent: true });
             const labelGeometry = new THREE.PlaneGeometry(canvas.width / 100, canvas.height / 100);
