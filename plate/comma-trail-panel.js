@@ -367,7 +367,7 @@ export function createCommaTrailPanel() {
       download.download = 'max-replay-' + hash.slice(0,12) + '.json';
       download.click();
       setTimeout(() => URL.revokeObjectURL(url), 60000);
-      status.textContent = 'Exported MAX replay · SHA-256 ' + hash;
+      status.textContent = 'Download requested · MAX replay · SHA-256 ' + hash;
     } catch (error) { handle(error); }
     finally { exportButton.disabled = false; }
   });

@@ -73,7 +73,7 @@ html, body { width: 100%; height: 100%; }
 #game-player { position: fixed; inset: 0; z-index: 1; }
 #immersion-prompt:focus-visible { outline: 2px solid #9ff; }
 /* Use the keyboard's existing reading area only while a car page is open. */
-#plate .plate-feature-content:is(:has(.car-reading),[data-feature-id="passapp-drives"],[data-feature-id="passapp-replay"],[data-feature-id="passapp"]) {
+#plate .plate-feature-content:is(:has(.car-reading),[data-feature-id="passapp-drives"],[data-feature-id="passapp-replay"],[data-feature-id="passapp-source"],[data-feature-id="passapp"]) {
     box-sizing:border-box;
     inset:.5rem .5rem auto;
     width:fit-content;
@@ -82,11 +82,11 @@ html, body { width: 100%; height: 100%; }
     padding:.35rem .65rem;
     overflow:auto;
 }
-#plate .plate-feature-content:is(:has(.car-reading),[data-feature-id="passapp-drives"],[data-feature-id="passapp-replay"],[data-feature-id="passapp"]) > h2 { margin:0; font-size:1em; }
-#plate .plate-feature-content:is(:has(.car-reading),[data-feature-id="passapp-drives"],[data-feature-id="passapp-replay"],[data-feature-id="passapp"]) > p,
+#plate .plate-feature-content:is(:has(.car-reading),[data-feature-id="passapp-drives"],[data-feature-id="passapp-replay"],[data-feature-id="passapp-source"],[data-feature-id="passapp"]) > h2 { margin:0; font-size:1em; }
+#plate .plate-feature-content:is(:has(.car-reading),[data-feature-id="passapp-drives"],[data-feature-id="passapp-replay"],[data-feature-id="passapp-source"],[data-feature-id="passapp"]) > p,
 #plate .plate-feature-content .car-reading { margin:0; font-size:.875rem; }
 @media (orientation:landscape) and (max-height:32rem) {
-    #plate .plate-feature-content:is(:has(.car-reading),[data-feature-id="passapp-drives"],[data-feature-id="passapp-replay"],[data-feature-id="passapp"]) {
+    #plate .plate-feature-content:is(:has(.car-reading),[data-feature-id="passapp-drives"],[data-feature-id="passapp-replay"],[data-feature-id="passapp-source"],[data-feature-id="passapp"]) {
         inset:auto auto .5rem .5rem;
         max-width:calc(50% - 6rem);
         max-height:calc(32dvh - .5rem);

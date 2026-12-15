@@ -3,6 +3,8 @@ import {COMMA_LIVE_MS as lifetime,commaObservedAt,deliverCommaInput,latestCommaI
 // One input path for the title and mounted game. Only an advancing observation
 // can renew the live interval. Stored drives never enter this clock.
 const feeds=new WeakMap(),phones=new WeakMap();
+// Session-local copy choice only. A prior reply can never grant travel or refresh a sample.
+const familiar=new WeakSet();
 
 // WebView.postWebMessage transfers a port from native code to the top-level
 // document. No UA flag, URL parameter or public window property grants access.
@@ -142,6 +144,7 @@ export function watchLiveCar(browser,initial={}){
       if(data?.state==='waiting' && !last){
         // The signed reader polls an idle source every 500 ms. Only another
         // authenticated reply renews this offer. No motion timestamp is implied.
+        familiar.add(browser);
         const renewal=confirmed();
         browser.clearTimeout(timer);
         confirmedUntil=now()+lifetime;
@@ -159,6 +162,7 @@ export function watchLiveCar(browser,initial={}){
       if(result.waiting)return stale('waiting');
       if(!result.input)return;
       cursor=result.cursor;
+      familiar.add(browser);
       deliverCommaInput(doc,{...result.input,observedAtMs});
     }catch{stale('stale');}
   }
@@ -208,7 +212,9 @@ export function directCarGuidance(browser){
   if(!feed.active)return 'Car input off · Enable Car mode in MAX.';
   const status=carSignalText(feed.state);
   if(status && feed.state!=='disconnected')return status;
-  return (status?status+'. ':'')+'While parked, scan Join trail Wi-Fi on Comma and join the network. Return to MAX for the live connection.';
+  const join=familiar.has(browser)?'While parked, join the network saved for Comma in phone Wi-Fi settings.':
+    'While parked, join the network in phone Wi-Fi settings. First setup only · Join trail Wi-Fi on Comma.';
+  return (status?status+'. ':'')+join+' Return to MAX.';
 }
 
 export function carSignalText(state){

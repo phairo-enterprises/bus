@@ -41,13 +41,14 @@ async function mounted(t){
     Object.defineProperty(globalThis,key,{value,configurable:true});
     t.after(()=>{if(old)Object.defineProperty(globalThis,key,old);else delete globalThis[key];});
   }
-  const feed=watchLiveCar(browser),offer=()=>acceptAndroidPort(browser,{
-    isTrusted:true,source:null,data:'max.android.v1',ports:[{postMessage:message=>calls.push(message)}]});
+  const feed=watchLiveCar(browser),port={postMessage:message=>calls.push(message)};
+  const offer=()=>acceptAndroidPort(browser,{isTrusted:true,source:null,data:'max.android.v1',ports:[port]});
+  const send=state=>port.onmessage({data:JSON.stringify({car:{state}})});
   const page=()=>visits.at(-1);
   const ctx={show:next=>{page()?.onClose?.();visits.push(next);}};
   const open=()=>openPassConnection(ctx,()=>{});
   const nearby=()=>page().items.find(item=>item.id==='nearby');
-  return {open,offer,feed,nearby,page,navigations,calls,visits};
+  return {open,offer,send,feed,nearby,page,navigations,calls,visits};
 }
 
 test('a delayed Android offer retires the browser-only action from the open Comma connection page',async t=>{
@@ -61,6 +62,31 @@ test('a delayed Android offer retires the browser-only action from the open Comm
   prior.run();
   assert.deepEqual(h.navigations,[]);
   assert.ok(h.calls.some(message=>message.includes('car.watch')));
+});
+
+test('the open native connection follows confirmation, disconnection and renewal without a second setup',async t=>{
+  const h=await mounted(t);
+  h.offer();h.open();
+  assert.match(h.page().description,/Join trail Wi-Fi/);
+  const requests=h.calls.length;
+  h.send('waiting');
+  assert.match(h.page().description,/Connected/);
+  const connected=h.page();
+  h.send('waiting');
+  assert.equal(h.page(),connected);
+  h.send('disconnected');
+  assert.match(h.page().description,/join the network/i);
+  assert.doesNotMatch(h.page().description,/scan|QR|Join trail Wi-Fi|pair again/i);
+  assert.equal(h.feed.canView,false);
+  h.send('waiting');
+  assert.match(h.page().description,/Connected/);
+  h.send('permission');
+  assert.match(h.page().description,/permission/i);
+  h.page().onClose();
+  const count=h.visits.length;
+  h.send('waiting');h.send('disconnected');
+  assert.equal(h.visits.length,count);
+  assert.equal(h.calls.length,requests);
 });
 
 test('an ordinary browser keeps the local entry, and a closed menu stays closed on late handoff',async t=>{

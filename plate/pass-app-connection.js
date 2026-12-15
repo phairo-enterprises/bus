@@ -99,7 +99,20 @@ export function openPassConnection(ctx,back){
     link.handoff.click();
     if(link.handoff.hidden)throw Error('Parked observation expired.');
   }),item('refresh','Refresh connection',refresh));
-  ctx.show({id:'passapp-source',title:'Comma connection',onClose:()=>window.removeEventListener('max-android-ready',refresh),
+  // Native status can change while the keyboard is open. Only a change in the
+  // description needs a repaint. Preserve any press on the same command.
+  let closed=false;
+  function sync(){
+    if(closed || ctx.isPage?.('passapp-source')===false)return;
+    if(native!==directCarGuidance(window))refresh();
+  }
+  function close(){
+    closed=true;
+    window.removeEventListener('max-android-ready',refresh);
+    if(native)document.removeEventListener('max-car-state',sync);
+  }
+  if(native)document.addEventListener('max-car-state',sync);
+  ctx.show({id:'passapp-source',title:'Comma connection',refreshKey:link,onClose:close,onResume:sync,
     description:link.status||native||(
     link.pair?'Paired source · '+link.pair.origin:isCommaLocalOrigin(location)?'On the Comma Wi-Fi game.':
       'Join the parked Comma Wi-Fi, then open the nearby game.'),items,back});

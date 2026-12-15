@@ -149,7 +149,7 @@ export function openPassAppCommands(ctx,{savedDrives=false}={}){
       const {blob,hash}=await exportDrivingReplay(rows),url=URL.createObjectURL(blob);
       const link=document.createElement('a');link.href=url;link.download='max-replay-'+hash.slice(0,12)+'.json';link.click();
       setTimeout(()=>URL.revokeObjectURL(url),60000);
-      ctx.toast('Exported fitted drive · SHA-256 '+hash);
+      ctx.toast('Download requested · Fitted drive · SHA-256 '+hash);
     }));
     if(group.replay)items.push(key('fit-storage','Fit storage',()=>{
       const removable=group.observed && group.replay.replayNext===group.replay.next;

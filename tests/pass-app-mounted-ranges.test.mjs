@@ -7,6 +7,7 @@ import 'fake-indexeddb/auto';
 import {createFeatureKeyboard} from '../plate/feature-keyboard.js';
 import {retainDriveObservations} from '../plate/pass-app-observations.js';
 import {loadLAGhost} from '../plate/la-ghost.js';
+import {appendTrailChunk} from '../plate/comma-trail-store.js';
 
 // Reuse the event DOM without registering the movement suite. Keep the actual
 // viewer and range reader. Its draw target is inert in these keyboard tests.
@@ -175,6 +176,26 @@ test('the raw download contains the full selected trip, including other segments
   assert.equal(samples[2050].index,2108);
   assert.equal(samples[2051].index,0);
   assert.deepEqual(archive.chunks.at(-1),{kind:'end',segments:2,observations:2054});
+});
+
+test('a browser accepting a fitted download request supplies no file delivery receipt',async t=>{
+  const trip='f1'.repeat(16);
+  await appendTrailChunk({schema:'wf.comma.trail.v1',...chunk(trip,0,3)});
+  const f=mount(t,async()=>{});
+  await f.key('drives');await f.key(trip+'/0');
+  let requested;
+  const create=f.doc.createElement;
+  f.doc.createElement=tag=>{
+    const node=create(tag);
+    if(tag==='a')node.click=()=>{requested=node.download;};
+    return node;
+  };
+  const timer=globalThis.setTimeout;
+  t.mock.method(globalThis,'setTimeout',(fn,ms,...args)=>ms===60000?undefined:timer(fn,ms,...args));
+  t.mock.method(URL,'createObjectURL',()=> 'blob:request');
+  await f.key('export');
+  assert.match(requested,/^max-replay-[0-9a-f]{12}\.json$/);
+  assert.match(f.notices.at(-1),/^Download requested · Fitted drive · SHA-256 [0-9a-f]{64}$/);
 });
 
 test('leaving the viewer before its full-trip read completes cancels the download',async t=>{
