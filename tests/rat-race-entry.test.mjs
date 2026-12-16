@@ -69,6 +69,47 @@ test('the normal entry mounts Speed Lobby, pauses with I, resumes the same drive
   assert.equal(state.mode,'play');
 });
 
+test('an unattended #291 walk at the front of the T enters the heat, leaves the line and uses a real item',t=>{
+  const {start,slot,storage}=fixture(t);
+  const old=createDemoTraffic(map,1234);
+  // First Vortex tick after the public Ramp run. No player order.
+  for(let n=2953;n>0;n-=120)old.tick(Math.min(120,n));
+  const source=old.frame(state);
+  assert.equal(source.actor.id,'demo-cedar');
+  assert.equal(source.actor.z,-4771);
+  assert.equal(old.status().activity,'Vortex');
+  assert.equal(source.ratRaceActive,false);
+  const origin=old.snapshot();
+  assert.ok(demoSave('cee3aff156e6',storage).write({traffic:origin}));
+  const demo=start(),first=demo.draw(0),seen=new Set();
+  assert.equal(first.raceDisplay?.phase,'lobby');
+  assert.equal(first.actor.ordinal,7);
+  assert.equal(first.peers.length,99);
+  const course=first.map.sharedJungle;
+  const line=course.lineup.start[2];
+  let item=false,priorZ=first.actor.z,crossed=false;
+  for(let i=1;i<=188;i++){
+    const f=demo.draw(i*100);
+    seen.add(demo.root.dataset.raceCue);
+    assert.equal(f.ratRaceActive,true);
+    assert.equal(f.actor.id,first.actor.id);
+    assert.equal(f.map,first.map);
+    if(priorZ<line&&f.actor.z>=line)crossed=true;
+    priorZ=f.actor.z;
+    if(f.raceDisplay.items.some(x=>x.number===7&&x.hits.length))item=true;
+    if(item&&crossed&&f.tick>=1200)break;
+  }
+  assert.deepEqual([...seen].filter(Boolean),['Speed Lobby','3','2','1','GO']);
+  assert.equal(crossed,true);
+  assert.equal(item,true);
+  const current=slot().read();
+  assert.equal(current.traffic.clock,origin.clock);
+  assert.equal(current.traffic.selected,origin.selected);
+  assert.equal(current.race.level,course.raceRecordId);
+  assert.equal(current.race.phase,'running');
+  demo.press('exit');
+});
+
 test('paused older commands reopen at their saved tick and an idle older Demo starts the lobby',t=>{
   const {start,slot,storage}=fixture(t);
   const old=createDemoTraffic(map,91);

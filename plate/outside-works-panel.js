@@ -146,7 +146,7 @@ export function openOutsideWorks({openDialog,tex,button,link,list,back,assessmen
       const residentPoints=record?.points;
       const total=known && count(residentPoints)?residentPoints+row.subscribers:null;
       const label=scopeName==='device'?'Participant subscriptions on this device':
-        scopeName==='shared'?'Participant subscriptions in this world':'Participant subscriptions';
+        scopeName==='shared'?'Shared participant subscriptions':'Participant subscriptions';
       activity.textContent=label+' · '+(known?row.subscribers:'unknown')+' · Resident subscriptions · '+
         (count(residentPoints)?residentPoints:'unknown')+' · Plate points · '+(count(total)?total:'unknown');
       toggle.textContent=participant?'Unsubscribe from this work':'Subscribe to this work';

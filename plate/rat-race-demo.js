@@ -136,7 +136,10 @@ export function createRaceDemo(resident,saved,{native=false,field=null}={}){
    // remaining field is still racing. Do not grant a live award or ticket.
    const elapsed=arrived===null?0:clock-arrived;
    const heading=arrived===null?yaw:yaw+Math.PI*Math.min(1,elapsed/Hz);
+   const next=course.checkpoints[hero.gate];
+   const nearGate=phase==='running'&&next&&Math.hypot(actor.x-next.x,actor.y-next.y,actor.z-next.z)<650;
    const raceDisplay={phase:arrived===null?phase:'finished',phaseTick:arrived===null?time:elapsed,
+     nearGate:nearGate?{x:next.x,y:next.y,z:next.z}:null,
      heading,coins:hero.bank,gate:hero.gate,thresholds,place:hero.place,entries:players.length,
      item:hero.carrying?'Banana Split':null,items};
    return {...state,map,mode:'demo',mapTick:clock,tick:clock,arrival:0,actor,movement:'gravy',peers,

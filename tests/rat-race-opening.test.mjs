@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
+import {raceSight,raceSilhouette} from '../plate/rat-race-sight.js';
+import {avatarRadius} from '../plate/plate-camera.js';
 import {createRaceOpening,raceCue,raceView} from '../plate/rat-race-opening.js';
 import {BASIS_SCALE,PLATE_HZ as hz} from '../plate/plate-movement.js';
 import {createDemoCamera} from '../plate/demo-camera.js';
@@ -82,8 +85,46 @@ test('the display uses the original logo, clears on release, and limits overlapp
     draw({phase:'running',phaseTick:hz,items},basis,true);
     assert.equal(dishes.length,count);
   }
+  // The price follows the active gate, never the wallet or a projected gate behind the lens.
+  for(const [gate,z,expect] of [[0,400,'25'],[1,400,'50'],[2,400,'75'],[2,-40,null],[3,400,null]]){
+    text.length=0;
+    draw({phase:'running',phaseTick:hz,nearGate:{x:0,y:68,z},gate,thresholds:[25,50,75]},basis);
+    assert.deepEqual(text.map(x=>x[0]),expect?[expect]:[]);
+  }
   hide();assert.equal(sheet.parentNode,null);assert.deepEqual(root.dataset,{});
   assert.doesNotMatch(readFileSync(new URL('../index.html',import.meta.url),'utf8'),/II, captain/);
+});
+
+test('the Auto race view inks only the physical silhouette of the transparent shell',()=>{
+  const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
+  const show={mode:'demo',raceDisplay:{},demoCamera:{shot:{id:'demo/rat-race'}}};
+  assert.equal(raceSight(show),true);
+  for(const alternate of [{mode:'manual'},{raceDisplay:null},{demoCamera:{}},{demoCamera:{shot:{id:'orbit'}}}]){
+    assert.equal(raceSight({...show,...alternate}),false);
+  }
+  const scene=new T.Scene(),resources=[],update=raceSilhouette(T,scene,o=>{resources.push(o);return o;});
+  assert.equal(scene.children.length,1);
+  const loop=scene.children[0];
+  const center=new T.Vector3(287,-186,-5210),p=new T.Vector3();
+  const positions=loop.geometry.getAttribute('position');
+  assert.equal(loop.material.depthTest,true);
+  assert.equal(loop.material.depthWrite,false);
+  for(const offset of [[12,120,-314],[10,-42,113],[0,0,-17],[0,17,0]]){
+    const eye=center.clone().add(new T.Vector3(...offset));
+    update(eye,center);loop.updateMatrixWorld(true);
+    assert.ok(loop.visible);
+    for(let i=0;i<positions.count;i++){
+      p.fromBufferAttribute(positions,i).applyMatrix4(loop.matrixWorld);
+      const radius=p.clone().sub(center),ray=p.clone().sub(eye);
+      assert.ok(Math.abs(radius.length()-avatarRadius)<1e-5);
+      assert.ok(Math.abs(ray.normalize().dot(radius))<1e-5);
+    }
+  }
+  for(const eye of [center,center.clone().addScalar(1),null]){
+    update(eye,center);assert.equal(loop.visible,false);
+  }
+  assert.equal(resources.length,2);
+  for(const r of resources)r.dispose();
 });
 
 test('local release upgrades preserve the published Demo slot without admitting an unrelated title',()=>{

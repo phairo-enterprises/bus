@@ -138,7 +138,7 @@ export function createTextNavigation({game,world,maps,districtCourses,devices,gu
       destinations:destinations.map(publicEntry),controls:controls.map(publicEntry)};
   }
   async function perform(key,id) {
-    if (!isOpen()) throw Error('Open the world text view to navigate.');
+    if (!isOpen()) throw Error('Open the text view to navigate.');
     const scene = entries();
     const item = scene[key].find(entry=>entry.id===id || entry.alias===id);
     if (!item || item.available===false)
@@ -146,7 +146,7 @@ export function createTextNavigation({game,world,maps,districtCourses,devices,gu
     if (key==='destinations') release();
     else if (!scene.guest && id!=='car-avatar' && id!=='manual-avatar') prepareMovement();
     const result = await item.run();
-    if (result===false) throw Error(id==='use'?'Nothing is within reach.':'The world did not accept this action.');
+    if (result===false) throw Error(id==='use'?'Nothing is within reach.':'Action unavailable.');
     return true;
   }
   return {read,travel:id=>perform('destinations',id),act:id=>perform('controls',id),release};

@@ -46,8 +46,8 @@ test('Camera settings select the shoulder sightline, restore it on reload and pr
   open();assert.equal(controls.get('Camera smoothing').select.value,'on');
   choose('Camera smoothing','off');
   assert.equal(preferences.cameraSmoothing,false);
-  assert.equal(controls.get('Mouse pointer over world').select.value,'show');
-  choose('Mouse pointer over world','hide');
+  assert.equal(controls.get('Mouse pointer during play').select.value,'show');
+  choose('Mouse pointer during play','hide');
   assert.equal(preferences.hideWorldPointer,true);
   assert.equal(controls.get(sight).select.value,'elevated');
   assert.ok(controls.get(sight).select.options.some(([id])=>id==='shoulder'));

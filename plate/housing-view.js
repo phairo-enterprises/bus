@@ -131,7 +131,7 @@ export function housingPanel(housing,{actor,close}){
     stateText.textContent=where+' · '+homes.length+' homes · '+(v.deliveries??0)+' deliveries'+(v.storageStatus?' / '+v.storageStatus:'');
     setChoices(residents,residentsList.map(r=>[r.id,labelFor(r.id)]));
     const r=residentsList.find(r=>r.id===residents.value),h=homes.find(h=>h.id===r?.homeId);
-    residentDetail.textContent=r?[r.activity,'Home at '+position(h?.x??r.x,h?.z??r.z),r.deliveries+' deliveries'].filter(Boolean).join(' · '):'Courtyard households appear when the local world opens.';
+    residentDetail.textContent=r?[r.activity,'Home at '+position(h?.x??r.x,h?.z??r.z),r.deliveries+' deliveries'].filter(Boolean).join(' · '):'Courtyard households appear during local play.';
     homeDetail.textContent=ownHome?'Home at '+position(ownHome.x,ownHome.z)+' · Supports '+(ownHome.subscriptionId===ownHome.id?'own plate':ownHome.subscriptionId):'A local housing plate can subscribe to a resource, cause or another plate.';
     claim.disabled=!writable || !!ownHome;subscribe.disabled=self.disabled=!writable || !ownHome;
     const edition=economy?.edition;

@@ -135,7 +135,7 @@ test('stale room, locked course, guest scene and closed panel commands cannot es
   await navigation.travel('return:cabinet');
   assert.equal(navigation.read().guest,false);
   state.open=false;
-  await assert.rejects(navigation.act('right'),/Open the world text view/);
+  await assert.rejects(navigation.act('right'),/Open the text view/);
 });
 
 

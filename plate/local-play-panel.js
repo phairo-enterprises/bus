@@ -69,7 +69,7 @@ export function localPlayPanel(options){
     const current=snapshot();
     fields.forEach(([key],i)=>{values[i].textContent=format.format(current[key]);});
   }
-  section.append(choices,element('h3','Single-player world'),stats,links);
+  section.append(choices,element('h3','Single player'),stats,links);
   if(demoSave)section.append(saveStatus);
   refresh();
   // Discard the timer on close or when another panel replaces this one.

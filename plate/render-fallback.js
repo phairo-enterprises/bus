@@ -12,6 +12,7 @@ import {forEachCommaRoadSegment} from './comma-road-lines.js';
 import {createDrivingTrailPass} from './driving-trail-pass.js';
 import {createMarbleMotion,hasMarbleShell,peerFinish} from './marble-motion.js';
 import {createCourtyardStage} from './courtyard-stage.js';
+import {raceSight} from './rat-race-sight.js';
 import {createRenderBorders,billboardBorder} from './render-borders.js';
 import {inspectGeometry} from './geometry-inspection.js';
 import {lodDistance,objectLodChoices,WORKSHOP_DETAIL_METRES} from './object-lod.js';
@@ -819,6 +820,10 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       context.beginPath();context.moveTo(...f.shell[0]);
       for(let i=1;i<f.shell.length;i++)context.lineTo(...f.shell[i]);
       context.closePath();paintMarbleShell(context,f.actor,f.point,f.border,camera.matrixWorld.elements);context.restore();
+      if(f.raceRim){
+        context.save();context.globalAlpha*=.85;
+        context.strokeStyle='#080821';context.lineWidth=1;context.stroke();context.restore();
+      }
     }else if(f.tile) {
       textureTriangle(context,f.tile,f.p,f.q,f.r,f.seal);
     } else if(f.picture) {
@@ -1443,7 +1448,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
           const left=Math.min(...xs),right=Math.max(...xs),top=Math.min(...ys),bottom=Math.max(...ys);
           eyeShell={d:point.d,point:{x:(left+right)/2,y:(top+bottom)/2},
             border:{halfW:(right-left)/2,halfH:(bottom-top)/2},shell:outline,
-            actor:usingSource?a:shell,
+            actor:usingSource?a:shell,raceRim:raceSight(state),
             color:'#'+avatarShellTint(state.actor).toString(16).padStart(6,'0'),opacity:eyeOpacity,item:{centerField:false}};
           queue.push(eyeShell);
         }

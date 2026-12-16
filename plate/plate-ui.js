@@ -1570,7 +1570,7 @@ function openSharedConnection(ctx,done=ctx.back){
   }
   const items=[{id:'host',label:'Choose shared host',run:configure}];
   if(world.live())items.push({id:'return',label:'Return to activity',run:done});
-  else if(currentWorldHost() && !invitedWorldHost())items.unshift({id:'join',label:'Join shared world',
+  else if(currentWorldHost() && !invitedWorldHost())items.unshift({id:'join',label:'Join online',
     run:()=>edit('Player name',status.name||readWorldGuestName()||'',reconnect,open)});
   show({id:'feature-connection',title:'Shared connection',back:world.live()?done:ctx.back,items,
     description:[status.message,host?.server,host?.database].filter(Boolean).join(' · ')||'Choose the host for the shared session.'});
@@ -1778,7 +1778,7 @@ function openCityCompilation(place,back=closeDialog,backLabel){
     toggle.disabled=subscribed===null;
     toggle.textContent=subscribed?'Unsubscribe':'Subscribe';
     counts.textContent=row?.subscribers==null?'Compilation activity is unavailable.':
-      (row.scope==='device'?'On this device':'In this world')+' · '+row.subscribers+' subscribers · '+row.usage+' plays';
+      (row.scope==='device'?'On this device':'Shared')+' · '+row.subscribers+' subscribers · '+row.usage+' plays';
   }
   toggle.disabled=true;
   const helm=[];
@@ -1886,7 +1886,7 @@ function buildWorldMenuPage(present) {
   if(!activity)choices.unshift(button('Tectonic plate editor',openWorkshop));
   if (world.canSpectate && (!activity || activity==='rat'))choices.push(button('Watch Rat Race',watchRatRace));
   if (world.canEditPlaces()) choices.push(button('Community plates',()=>openLinkPlates()));
-  if(!activity)choices.push(button('Local world & Bot-Bot Mafia',openLocalPopulation));
+  if(!activity)choices.push(button('Local play & Bot-Bot Mafia',openLocalPopulation));
   for (const [label,cmd] of world.actions) choices.push(button(label,()=>{
     closeDialog();runWorldAction(cmd);
   }));
@@ -2948,7 +2948,7 @@ function buildHelpPage(present) {
   const table = document.createElement('table');
   table.className = 'help-table';
   for (const [binding, action] of [
-    ['Drag the world view / right stick', 'Orbit the camera'], ['Wheel / pinch', 'Zoom'],
+    ['Drag the view / right stick', 'Orbit the camera'], ['Wheel / pinch', 'Zoom'],
     ['Lock look', 'Move the mouse to look. Click the view or press Escape to release.'],
     ['Click a cabinet', 'Select it from afar or use it up close'],
     ['Enter', 'Start or take control of the demo'], ['← → / A D', 'Select a device on the title screen or move in play'],
@@ -3231,7 +3231,7 @@ function buildCameraViewsPage(present) {
   const [turnField,turn]=makeSelect('Mouse turn speed',[['1','Normal'],['2','Fast'],['3','Very fast']],
     String(rendererOptions.mouseTurn()));
   turn.onchange=()=>{preferences.mouseTurn=Number(turn.value);save('mouseTurn');};
-  const [pointerField,pointer]=makeSelect('Mouse pointer over world',[['show','Show pointer'],['hide','Hide pointer']],
+  const [pointerField,pointer]=makeSelect('Mouse pointer during play',[['show','Show pointer'],['hide','Hide pointer']],
     preferences.hideWorldPointer===true?'hide':'show');
   pointer.onchange=()=>{
     preferences.hideWorldPointer=pointer.value==='hide';
@@ -3244,7 +3244,7 @@ function buildCameraViewsPage(present) {
   modeField.append(motionField,turnField,pointerField);
   if(game.getState().mapId===hubId && ['idle','error','local'].includes(world.status().mode)){
     const flight=game.getState().worldFlight;
-    const toggle=button(flight?'End world flight':'Fly through world',()=>{
+    const toggle=button(flight?'End flight':'Fly',()=>{
       if(game.getState().mode==='demo' || world.watching)takeControl();
       if(!['idle','error','local'].includes(world.status().mode) || !game.setWorldFlight(!flight)){
         toast('Flight requires an available local courtyard sphere.');return;

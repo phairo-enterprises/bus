@@ -1,3 +1,4 @@
+import {raceSight,raceSilhouette} from './rat-race-sight.js';
 import {projector} from './rat-course/hologram.js';
 import {mountRatTerrain} from './rat-course/terrain-mesh.js';
 import {mountRegisteredSurvey} from './survey-stage.js';
@@ -725,6 +726,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   // The opaque blind spot is composited after the main field. Blend the local
   // shell over that backing with the existing world depth still available.
   cutScene.add(eyeBody.mesh);
+  let raceRim;
   const traveler=createHollowSoulTraveler(T,attachSubject);
   const bonusTraveler=createBonusTraveler(T,attachSubject);
   const avatarPoint=new T.Vector3();
@@ -1642,6 +1644,10 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
         eyeBody.mesh.scale.multiplyScalar(seatedShell.scale);
       }
     }
+    if(eyeBody.mesh.visible&&raceSight(state)){
+      raceRim??=raceSilhouette(T,cutScene,own);
+      raceRim(camera.position,eyeBody.mesh.position);
+    }else raceRim?.(null);
     if(w!==previousWidth||h!==previousHeight||ratio!==previousScale) {
       renderer.setDrawingBufferSize(w,h,ratio);
       previousWidth=w; previousHeight=h; previousScale=ratio;

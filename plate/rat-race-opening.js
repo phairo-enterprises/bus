@@ -177,8 +177,21 @@ function opening(g,w,h,cue,state,logo,still){
   label(g,cue,x,y+scale*.58,scale,ink);
   label(g,cue,x,y,scale,color);
 }
+function gateNumber(g,w,h,state,basis){
+  const gate=state.nearGate,price=state.thresholds?.[state.gate];
+  if(!gate||!Number.isSafeInteger(price))return;
+  // The sign on the physical gate is 40 units wide. Repeat the actual
+  // threshold above its lintel while the lettering is still subpixel.
+  const at=project(basis,{x:gate.x,y:gate.y-68,z:gate.z},w,h);
+  if(!at)return;
+  const [x,y,depth]=at,k=Math.max(1,Math.min(round(Math.min(w,h)/200),round(h*basis.projection.y/depth)));
+  if(x<18*k||x>w-18*k||y<.12*h||y>.68*h)return;
+  ribbon(g,x,y,32*k,13*k,teal);
+  coin(g,x-8*k,y,k*.75);
+  label(g,String(price),x+5*k,y,k,yellow,null);
+}
 function score(g,w,h,state){
-  const k=Math.max(1,round(Math.min(w/181,h/230)));
+  const k=Math.max(1,round(Math.min(w/145,h/192)));
   const gap=round(Math.max(7*k,Math.min(w,h)*.035));
   const y=gap+7*k;
   if(Number.isSafeInteger(state.coins)){
@@ -225,6 +238,7 @@ export function createRaceOpening(root){
     if(sheet.width!==w||sheet.height!==h){sheet.width=w;sheet.height=h;}
     else g.clearRect(0,0,w,h);
     if(state.phase==='running'||state.phase==='finished'){
+      gateNumber(g,w,h,state,basis);
       // Keep the nearest distinct impacts readable even during a mass start.
       const impacts=[];
       for(const item of state.items??[]){

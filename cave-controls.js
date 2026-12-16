@@ -115,28 +115,50 @@ const scene = new THREE.Scene();
         const pointLight = new THREE.PointLight(0xFF0000, 1.5, 50);
         artifactGroup.add(pointLight);
 
-        const caveGeometry = new THREE.BufferGeometry();
-        const caveVertices = [];
-        const radius = 20, depth = 50, segments = 12;
-        for (let i = 0; i < segments; i++) {
-            const angle = (i / segments) * Math.PI * 2;
-            caveVertices.push(Math.cos(angle)*radius*(1+Math.random()*0.2), Math.sin(angle)*radius*(1+Math.random()*0.2), -depth/2 + (Math.random()-0.5)*5);
-            caveVertices.push(Math.cos(angle)*radius*(1+Math.random()*0.2), Math.sin(angle)*radius*(1+Math.random()*0.2), depth/2 + (Math.random()-0.5)*5);
+        // Keep the original twelve-sided cave and light. Carry the wall
+        // behind the title, so the open end recedes past the four objects.
+        function caveWall(title) {
+            const segments = 12, vertices = [], faces = [], light = [];
+            const rings = title
+                ? [[25,20,1], [-7,21,1.25], [-16,20,1], [-24,16,.62], [-35,13,.29], [-50,9,.06]]
+                : [[25,20,1], [-25,20,1]];
+            // Stable facets on a return to the title. A moving camera sees
+            // the same wall from a different angle.
+            let state = 7083;
+            const sample = () => title ? ((state = (Math.imul(state,1664525)+1013904223)>>>0)/4294967296) : Math.random();
+            for (const [j,[depth,radius,level]] of rings.entries()) {
+                for (let i = 0; i < segments; i++) {
+                    const angle = (i + (title && j%2 ? .37 : 0)) * Math.PI * 2 / segments;
+                    const x = Math.cos(angle)*radius*(1+.2*sample());
+                    const y = Math.sin(angle)*radius*(1+.2*sample());
+                    vertices.push(x,y,depth+(sample()-.5)*5);
+                    const shade = title ? level*(.64+.72*sample()) : 1;
+                    light.push(shade,shade,shade);
+                    if (!j) continue;
+                    const a = j*segments+i, b = j*segments+(i+1)%segments;
+                    faces.push(a,a-segments,b, b,a-segments,b-segments);
+                }
+            }
+            const center=vertices.length/3;
+            vertices.push(0,0,25);light.push(1,1,1);
+            for(let i=0;i<segments;i++)faces.push((i+1)%segments,i,center);
+            const wall = new THREE.BufferGeometry();
+            wall.setIndex(faces);
+            wall.setAttribute('position', new THREE.Float32BufferAttribute(vertices,3));
+            if(title)wall.setAttribute('color', new THREE.Float32BufferAttribute(light,3));
+            wall.computeVertexNormals();
+            if (!title) return wall;
+            const flat=wall.toNonIndexed();
+            wall.dispose();
+            const shade=flat.getAttribute('color');
+            for(let i=0;i<shade.count;i+=3){
+                const value=(shade.getX(i)+shade.getX(i+1)+shade.getX(i+2))/3*(.68+.64*sample());
+                for(let j=i;j<i+3;j++)shade.setXYZ(j,value,value,value);
+            }
+            return flat;
         }
-        caveVertices.push(0, 0, depth / 2);
-        const backCenterIndex = caveVertices.length / 3 - 1;
-        const caveIndices = [];
-        for (let i = 0; i < segments; i++) {
-            const current = i * 2;
-            const next = ((i + 1) % segments) * 2;
-            caveIndices.push(current, current + 1, next);
-            caveIndices.push(next, current + 1, next + 1);
-            caveIndices.push(next + 1, current + 1, backCenterIndex);
-        }
-        caveGeometry.setIndex(caveIndices);
-        caveGeometry.setAttribute('position', new THREE.Float32BufferAttribute(caveVertices, 3));
-        caveGeometry.computeVertexNormals();
-        const caveMaterial = new THREE.MeshStandardMaterial({ color: 0x223366, flatShading: true, side: THREE.FrontSide });
+        const caveGeometry = caveWall(immersionEntry);
+        const caveMaterial = new THREE.MeshStandardMaterial({color:0x223366,flatShading:true,side:THREE.FrontSide,vertexColors:immersionEntry});
         const cave = new THREE.Mesh(caveGeometry, caveMaterial);
         scene.add(cave);
         

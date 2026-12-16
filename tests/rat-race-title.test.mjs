@@ -49,3 +49,26 @@ test('the original four shapes clear the phone edges and the title prompt even a
     }
   }
 });
+
+test('the title has a stable faceted interior behind the objects in one geometry',()=>{
+  const wall=new Function('THREE',source.slice(source.indexOf('function caveWall('),
+    source.indexOf('const caveGeometry = caveWall('))+'return caveWall;')(T);
+  const a=wall(true),b=wall(true),ordinary=wall(false);
+  assert.equal(ordinary.index.count,36*3);
+  assert.equal(a.getAttribute('position').count,132*3);
+  assert.equal(a.groups.length,0);
+  const colors=a.getAttribute('color'),positions=a.getAttribute('position');
+  assert.deepEqual(positions.array,b.getAttribute('position').array);
+  assert.deepEqual(colors.array,b.getAttribute('color').array);
+  for(let i=0;i<positions.count;i+=3){
+    assert.equal(colors.getX(i),colors.getX(i+1));
+    assert.equal(colors.getX(i),colors.getX(i+2));
+    const v=[0,1,2].map(j=>new T.Vector3().fromBufferAttribute(positions,i+j));
+    const tri=new T.Triangle(...v);
+    assert.ok(tri.getArea()>.01);
+    const mid=tri.getMidpoint(new T.Vector3()),normal=tri.getNormal(new T.Vector3());
+    if(mid.z>20)assert.ok(normal.z<0);
+    else assert.ok(normal.dot(new T.Vector3(mid.x,mid.y,0))<0);
+  }
+  a.dispose();b.dispose();ordinary.dispose();
+});

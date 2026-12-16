@@ -117,7 +117,7 @@ test('one in-flight toggle survives a lost receipt and an unknown reread recover
   assert.ok(ui.contains('Subscription status unavailable'));
   ui.click('Refresh activity');await Promise.resolve();
   assert.ok(ui.contains('Unsubscribe from this work'));assert.equal(writes,1);
-  assert.ok(ui.contains('Participant subscriptions in this world · 1'));
+  assert.ok(ui.contains('Shared participant subscriptions · 1'));
 });
 
 test('a pending host read, scope switch or retired map placement never travels to a stale city',async()=>{
