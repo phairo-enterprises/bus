@@ -37,6 +37,7 @@ export function createRaceDemo(map,saved,{native=false,field=null}={}){
  let available=field,recording=null,waiting=false;
  const loading=!native&&!field?loadStart(map):null;
  const cells=coinCells(course.coins),taken=new Map(),contacts=[],lines=[];
+ const thresholds=course.checkpoints.map(g=>g.requiredCoins);
  const survey=native?surveyWindow(map):raceWindow(map),at=(x,y,z)=>spawnPlateBody(x,y,{...map,space:{...map.space,spawnZ:z}});
  const players=course.lineup.seats.map(seat=>driver(at(seat.x,seat.y,seat.z),seat));
  const hero=players[focusSeat-1],start=standingOn(map.space,287,-5360,hero.seat.support);
@@ -160,7 +161,7 @@ export function createRaceDemo(map,saved,{native=false,field=null}={}){
    const elapsed=arrived===null?0:clock-arrived;
    const heading=arrived===null?yaw:yaw+Math.PI*Math.min(1,elapsed/Hz);
    const raceDisplay={phase:arrived===null?phase:'finished',phaseTick:arrived===null?time:elapsed,
-     heading,coins:hero.bank,gate:hero.gate,place:hero.place,entries:players.length,
+     heading,coins:hero.bank,gate:hero.gate,thresholds,place:hero.place,entries:players.length,
      item:hero.carrying?'Banana Split':null,items};
    return {...state,mode:'demo',mapTick:clock,tick:clock,arrival:0,actor,movement:'gravy',peers,
      peerSpace:'local-demo',peerExits:undefined,race:{gateIndex:hero.gate,coins:hero.bank,pickups:course.coins.filter(p=>!taken.has(p))},openingActivity:null,drivingBodies:undefined,nearDeviceId:null,

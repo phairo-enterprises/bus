@@ -228,6 +228,36 @@ const scene = new THREE.Scene();
         const initialArtifact = immersionEntry ? shapeCatalog.findIndex(shape => shape.name === 'Hypercube') : 0;
         targetArtifactIndex = initialArtifact;
 
+        // A one-device-pixel WebGL line nearly disappears on a dense
+        // display. Keep all 32 projected edges in one indexed draw.
+        function titleEdges(lines) {
+            const points = lines.geometry.getAttribute('position');
+            const edges = lines.geometry.getIndex().array;
+            const vertices = [], faces = [];
+            const up = new THREE.Vector3(0, 1, 0), right = new THREE.Vector3(1, 0, 0);
+            for (let i = 0; i < edges.length; i += 2) {
+                const a = new THREE.Vector3().fromBufferAttribute(points, edges[i]);
+                const b = new THREE.Vector3().fromBufferAttribute(points, edges[i+1]);
+                const axis = b.clone().sub(a).normalize();
+                const u = axis.clone().cross(Math.abs(axis.y) > .9 ? right : up).normalize();
+                const v = axis.clone().cross(u);
+                const first = vertices.length / 3;
+                for (let j = 0; j < 6; j++) {
+                    const t = j * Math.PI / 3;
+                    const r = u.clone().multiplyScalar(.010 * Math.cos(t)).addScaledVector(v, .010 * Math.sin(t));
+                    const p = a.clone().add(r), q = b.clone().add(r);
+                    vertices.push(p.x, p.y, p.z, q.x, q.y, q.z);
+                    const s = first + j * 2, n = first + (j + 1) % 6 * 2;
+                    faces.push(s, n, s+1, s+1, n, n+1);
+                }
+            }
+            const geometry = new THREE.BufferGeometry();
+            geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+            geometry.setIndex(faces);
+            const material = new THREE.MeshBasicMaterial({color: 0xffffff, transparent: true, opacity: .92});
+            material.userData.baseOpacity = .92;
+            return new THREE.Mesh(geometry, material);
+        }
         function createArtifacts() {
             const totalAngle = (shapeCatalog.length - 1) * ANGLE_STEP;
             const startAngle = immersionEntry ? -initialArtifact * ANGLE_STEP : -totalAngle / 2;
@@ -240,7 +270,14 @@ const scene = new THREE.Scene();
                     artifact.rotation.set(0.27, 0.42, 0);
                     for (const part of artifact.children) {
                         if (part.isLineSegments) part.material.opacity = part.material.userData.baseOpacity = .92;
-                        else if (part.isMesh && part.material.visible) part.material.opacity = part.material.userData.baseOpacity = .42;
+                        else if (part.isMesh && part.material.visible) part.material.opacity = part.material.userData.baseOpacity = .65;
+                    }
+                    if (index === initialArtifact) {
+                        const lines = artifact.children.find(child => child.isLineSegments);
+                        artifact.add(titleEdges(lines));
+                        artifact.remove(lines);
+                        lines.geometry.dispose();
+                        lines.material.dispose();
                     }
                 }
                 artifact.visible = true;
@@ -723,7 +760,11 @@ const scene = new THREE.Scene();
             // Move the projection, not the canvas. The touch ray still
             // passes through the visible wire and diagnostics keep full HUD space.
             if (immersionEntry && !diagnosticsVisible && cameraMode==='bob' && w && h) {
-                camera.setViewOffset(w,h,0,Math.round(Math.min(w,h)*.085),w,h);
+                // Allow the two outer shapes to clear the screen edge
+                // on a narrow phone, including the camera's lateral sway.
+                const fit = Math.min(1, .84 * Math.max(1, w/h));
+                camera.setViewOffset(w*fit,h*fit,w*(fit-1)/2,
+                    h*(fit-1)/2 + Math.round(Math.min(w,h)*.085),w,h);
             } else camera.clearViewOffset();
         }
         function onWindowResize() {
@@ -787,12 +828,12 @@ const scene = new THREE.Scene();
                 artifactGroup.quaternion.slerp(targetQuaternion, 0.05);
                 artifacts.forEach((artifact, index) => {
                     const isSelected = (index === targetArtifactIndex);
-                    const targetScale = isSelected ? 1.1 : 0.8;
+                    const targetScale = isSelected ? 1.1 : title ? 1.22 : 0.8;
                     artifact.scale.lerp(new THREE.Vector3(targetScale, targetScale, targetScale), 0.1);
                     artifact.children.forEach(child => {
                         if (child.material?.userData) {
                             const baseOpacity = child.material.userData.baseOpacity ?? 0.1;
-                            const targetOpacity = isSelected ? baseOpacity : baseOpacity * 0.5;
+                            const targetOpacity = isSelected ? baseOpacity : baseOpacity * (title ? 0.78 : 0.5);
                             if (Math.abs(child.material.opacity - targetOpacity) > 0.01) {
                                 child.material.opacity = THREE.MathUtils.lerp(child.material.opacity, targetOpacity, 0.1);
                             }

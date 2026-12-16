@@ -15,12 +15,11 @@ export function raceCue({phase,phaseTick}){
 export function raceView(pose,{phase,phaseTick},heading=0,still=false,aspect=1,height=720){
   const {x,y,z}=pose;
   const dx=Math.sin(heading),dz=Math.cos(heading);
-  const actor={...pose,lookX:round(dx*BASIS_SCALE),lookZ:round(dz*BASIS_SCALE)};
   // Look across the line of racers on the descent. A straight chase
   // projects the closest ball directly over the player's shell.
   const travel=phase==='finished'?1:phase==='running'?Math.min(1,phaseTick/(1.5*hz)):0;
   const gain=still?0:travel*travel*(3-2*travel);
-  const swing=still?.32:phase==='countdown'?.31*Math.sin(Math.PI*phaseTick/(3*hz)):.42*gain;
+  const swing=still ? .27 : phase==='countdown' ? .31*Math.sin(Math.PI*phaseTick/(3*hz)) : .38*gain;
   // The cinematic lens maintains its horizontal field on a tall display.
   // Bring the racer nearer so the blind area fits below the starting grid.
   const tall=Math.max(0,Math.min(1,(1-aspect)*1.9));
@@ -31,6 +30,9 @@ export function raceView(pose,{phase,phaseTick},heading=0,still=false,aspect=1,h
   const radians=Math.atan2(lift-16,arm)-Math.atan((2*screen-1)*Math.tan(23*Math.PI/180)/Math.max(.28,Math.min(1,aspect)));
   const span=Math.hypot(arm*Math.sin(swing),arm*Math.cos(swing)+62);
   const target={x:x+dx*62,y:eye.y+span*Math.tan(radians),z:z+dz*62};
+  // The bottom of the visible lane stays level across the window.
+  // Only the render copy follows the lens. Steering is independent.
+  const actor={...pose,lookX:round((target.x-eye.x)*BASIS_SCALE/span),lookZ:round((target.z-eye.z)*BASIS_SCALE/span)};
   const shot={id:'demo/rat-race',name:'Rat Race',eye,target,stand:true,adjustable:false};
   return {actor,demoCamera:{view:'director',zoom:1,shot,name:shot.name}};
 }
@@ -184,9 +186,13 @@ function score(g,w,h,state){
     coin(g,gap+6*k,y,k);
     label(g,value,gap+(17+3*value.length)*k,y,k);
     if(Number.isInteger(state.gate)){
-      for(let j=0;j<3;j++){
-        g.fillStyle=ink;g.fillRect(gap+9*j*k,y+9*k,9*k,4*k);
-        g.fillStyle=j<state.gate?yellow:'#555555';g.fillRect(gap+(9*j+1)*k,y+10*k,7*k,2*k);
+      const u=Math.max(1,round(k*.72));
+      for(const [j,n] of (state.thresholds??[]).entries()){
+        const left=gap+16*j*u,top=y+9*k;
+        g.fillStyle=ink;g.fillRect(left,top,15*u,12*u);
+        const tint=j<state.gate?yellow:j===state.gate?teal:'#aaaaaa';
+        label(g,String(n),left+7*u,top+5*u,u,tint,null);
+        g.fillStyle=j<state.gate?yellow:'#555555';g.fillRect(left+u,top+10*u,13*u,u);
       }
     }
   }

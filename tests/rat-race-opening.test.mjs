@@ -25,6 +25,8 @@ test('the opening sight and camera point up the same lane and a manual orbit sta
     const {actor,demoCamera:cam}=show(angle,148);
     const {eye,target}=cam.shot;
     assert.ok(actor.lookX*(target.x-eye.x)+actor.lookZ*(target.z-eye.z)>0);
+    const sight=Math.atan2(actor.lookX,actor.lookZ),azimuth=Math.atan2(target.x-eye.x,target.z-eye.z);
+    assert.ok(Math.cos(sight-azimuth)>.999999);
     assert.deepEqual([actor.x,actor.y,actor.z],[p.x,p.y,p.z]);
     assert.equal(p.lookZ,-BASIS_SCALE);
     const lens=createDemoCamera();

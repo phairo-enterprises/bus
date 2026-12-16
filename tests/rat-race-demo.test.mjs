@@ -52,6 +52,7 @@ test('the original driver walks to the registered block before the three-second 
   assert.equal(sum(race),10000);
   assert.equal(race.place,0);
   assert.equal(race.frame(state).race.pickups.length,27);
+  assert.deepEqual(race.frame(state).raceDisplay.thresholds,[25,50,75]);
   assert.deepEqual(state,{mode:'play',ratRaceActive:false,actor:{x:-30}});
 });
 
