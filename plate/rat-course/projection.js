@@ -24,12 +24,24 @@ export function label(c,text,x,y,size,tone,width,align='left'){
  locusText.reading.fill(c,text,x,y,width);
 }
 const shapes=new WeakMap(),register=new WeakMap();
-export function activeFaces(b){
+// A window drawn behind a door can be animated but never stepped on.
+// Only the live support copies supply top faces for a moving map.
+export function movingFaces(motion){
+ if(!motion)return [];
+ const pieces=motion.index?
+  [...motion.index.values()].filter(v=>v.visible&&!v.mask&&v.plate.hp).map(v=>v.plate):
+  motion.local??[];
+ return pieces.map(p=>({p,n:Number(p.id.slice(4,7)),corners:quadrilateral(p),kind:'active',color:swatchCss(p.color)}));
+}
+export function activeFaces(b,motion){
  if(!shapes.has(b)){
   const all=b.plates.map(p=>({p,corners:quadrilateral(p),kind:b.roles[p.id],color:swatchCss(p.color)}));
   shapes.set(b,all.sort((a,b)=>b.p.floor-a.p.floor));
  }
- return shapes.get(b);
+ const base=shapes.get(b);
+ if(!motion)return base;
+ return base.filter(f=>!motion.ids.has(f.p.id)).concat(movingFaces(motion).filter(f=>f.n===b.number))
+  .sort((a,b)=>b.p.floor-a.p.floor);
 }
 export function stage(model){
  if(register.has(model))return register.get(model);

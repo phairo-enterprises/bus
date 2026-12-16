@@ -24,7 +24,10 @@ function extend(core){
  for(const r of level.routes)if(r.role==='primary')r.role='survey';
  level.source='R11 survey with an adapted bank and historical film landmarks';
  level.open='Route joins, coin placement and cliff homes are adaptations. Film does not number the gates.';
- const race=connectJungle(ctx);
+ const layout=connectJungle(ctx),race=core.race;
+ // Both views resolve to the same registration. The wider walk may add
+ // approaches, but a drift in gates, coins or exit must fail at assembly.
+ if(JSON.stringify(layout)!==JSON.stringify(race))throw Error('Different Jungle course registration');
  cliffHomes(ctx);
  const chamber=undercroft(ctx);
  low.entry=low.axis('drain').id;low.terminal=low.axis('jungle').id;

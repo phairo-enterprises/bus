@@ -262,3 +262,35 @@ test('walk from the cabinet through the mounted keyboard, retarget without a war
  assert.deepEqual(game.getState().actor,stationary);assert.equal(game.getState().map,before.map);
  assert.equal(game.getState().tick,before.tick);assert.deepEqual(f.launches,[]);
 });
+
+test('Nested QWERTY opens Trials from a walk preview, operates Neverbrake and leaves World parked',async t=>{
+ const {game,c,stationary,key,pick,send,tap,f}=keyboardStation(t);
+ const before=game.getState();key.board.openApps();pick('app.rat-map');
+ const l=c.ratLens;
+ tap('KeyV');pick('rat-levels');
+ await l.loadAtlas();await new Promise(resolve=>setImmediate(resolve));
+ pick('rat-levels-2');pick('rat-level-21');
+ assert(l.walking);tap('KeyV');pick('rat-trials');
+ await l.loadTrials();await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(key.board.pageId,'rat-trials');
+ assert(!l.walking&&l.playing);assert.equal(l.view().selected,21);
+ pick('rat-focus');assert.equal(l.layer,'solid');tap('KeyE');tap('KeyE');
+ const r=l.heat.players.get('You');
+ assert.equal(l.layer,'inside');assert.equal(l.heat.players.size,2);
+ l.refresh(0);l.refresh(200);assert.equal(l.heat.clock,0);
+ tap('KeyV');pick('rat-never');send('KeyW',true);
+ l.refresh(400);l.refresh(500);send('KeyW',false);
+ assert.equal(l.heat.clock,12);assert.equal(r.goal.active,true);
+ const scene=l.display(game.getState());
+ assert.equal(scene.map.ratWorld.courses.length,100);
+ assert.equal(scene.ratLens.level,21);assert.equal(scene.ratLens.selected,21);
+ assert(scene.markers.some(v=>v.kind==='ratRival'));
+ for(const layer of ['avatar','solid','glass']){
+  tap('KeyV');tap('Backspace');assert.equal(l.layer,layer);
+ }
+ tap('KeyV');tap('Backspace');assert.equal(c.ratLens,null);
+ assert.equal(key.win.listeners.get('keydown').length,1);
+ assert.deepEqual(game.getState().actor,stationary);
+ assert.equal(game.getState().map,before.map);assert.equal(game.getState().tick,before.tick);
+ assert.deepEqual(f.launches,[]);
+});

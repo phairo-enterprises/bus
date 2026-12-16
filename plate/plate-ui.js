@@ -4390,7 +4390,7 @@ if (commandBoard) {
       {id:'inspect-geometry',label:'Inspect geometry',keywords:'source physical mesh bounds display representation field',
         run:()=>openGeometryInspection(startFeature('Inspect geometry'),()=>renderer?.fields)},
       ...recordApps.filter(app=>app.id!=='textme'),
-      ...(ratLens || ratPracticeAvailable(game.getState())?[{id:'rat-map',label:'Rat Race map',keywords:'practice cabinet Safe Side Jungle seat levels atlas walk',run:openRatMapCommands}]:[])],onStick:moveWithStick,
+      ...(ratLens || ratPracticeAvailable(game.getState())?[{id:'rat-map',label:'Rat Race map',keywords:'practice cabinet Safe Side Jungle seat levels atlas walk trials secret missions',run:openRatMapCommands}]:[])],onStick:moveWithStick,
     isActive:()=>shellActive() && (!panel.open || dialogSearch?.active) && !lessonOpen,openSettings:openMenu,
     tasks:() => {
       const active = [{id:'game',label:game.getState().map.name,run:() => {closeDialog();canvas.focus({preventScroll:true});}}];

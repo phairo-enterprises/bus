@@ -763,7 +763,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     }
   }
   const markerStyle={loot:[actorInks.loot,7,10],drop:[actorInks.drop,7,10],shot:[actorInks.shot,3,17],zeroShot:[actorInks.zeroShot,3,0],
-    localRegion:[actorInks.localRegion,9,24],ratRival:[actorInks.drop,16,16]};
+    localRegion:[actorInks.localRegion,9,24],ratRival:[actorInks.drop,16,16],
+    ratAlly:[actorInks.localRegion,16,16],ratGuest:[0xa990c7,16,16],ratCoin:[activeColor,6,14]};
   const badges=createSessionBadges(T,canvas.ownerDocument);
   const transports=createVehicleFleet(T,own),rides=new WeakMap();
   let measuredCar;
@@ -839,7 +840,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       const [color,size,height]=style;
       let mesh=roomMarkers.get(id);
       if (!mesh) {
-        mesh=new T.Mesh(kind==='ratRival'?ratBallShape:pickupShape,material(color));
+        const racer=kind==='ratRival'||kind==='ratAlly'||kind==='ratGuest';
+        mesh=new T.Mesh(kind==='ratCoin'?coinShape:racer?ratBallShape:pickupShape,material(color));
         mesh.scale.setScalar(size);
         stage.add(mesh);
         fields.trackObject(mesh);
@@ -1419,7 +1421,9 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const raceActive=!jungle || (!map.waitRoom && !!state.ratRaceActive);
     const showExterior=!jungle || !raceActive || state.raceExteriorVisible!==false;
     exteriorPrograms.begin(!showExterior && tesseractLook && !!builtFoundation);
-    if(jungle)for(const group of jungle.gates)group.visible=raceActive;
+    if(map.ratWorld)stage.userData.ratFrame?.();
+    const atJungle=!state.ratLens?.challenge||state.ratLens.level===1&&!state.ratLens.road;
+    if(jungle)for(const group of jungle.gates)group.visible=raceActive&&atJungle;
     const support=map.space?.plates ? supportBelow(map,actor) : null;
     if (updateActivity) updateActivity(state.worldActivity?.completedGates??0,state.worldActivity,actor);
     updateArcade?.(state.arcadeRide);
@@ -1566,7 +1570,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     if(gearMarker)gearMarker.visible=!!state.equipment?.item;
     if(sweeper&&state.sweeper) sweeper.position.set(state.sweeper.x,-state.sweeper.y+7,0);
     for(const coin of coinObjects) {
-      coin.object.visible=raceActive && !!state.race?.pickups.some(p=>p.x===coin.x&&p.y===coin.y&&(p.z??0)===coin.z);
+      coin.object.visible=raceActive && atJungle && !!state.race?.pickups.some(p=>p.x===coin.x&&p.y===coin.y&&(p.z??0)===coin.z);
       coin.object.rotation.y=time*1.6;
     }
     for(const [i,gate] of gateObjects.entries()) {
