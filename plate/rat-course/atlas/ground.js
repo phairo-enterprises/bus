@@ -12,6 +12,30 @@ import {bounds,boxOf} from '../block.js';
 import {connectJungle} from '../safe-side.js';
 import {undercroft} from '../undercroft.js';
 import {chart} from './atlas.js';
+import {levelOneFormation,bindLevelOne} from '../level-one.js';
+import {levelOneLines} from '../level-one-lines.js';
+import {standingOn} from '../../survey-support.js';
+
+// This is a route through existing faces. Do not stamp a second version of
+// the historical bank or a bridge over the jumps onto the connected map.
+function startLine(level,core){
+ const seat=core.lineup.seats[0];
+ const from=level.site('starting-line',seat,seat.support,'start',{placement:'assigned'});
+ const approach=[from.id];
+ for(const [name,x,z,support] of [
+  ['board-3',166,-4544,'s9-basin-04-003'],['turn-4',56,-4432,'s9-basin-04-004'],
+  ['board-2',121,-4040,'s9-basin-04-002'],['pair-3',-20,-3812,'s9-basin-05-007'],
+  ['green-out',-420,-3290,'s9-basin-05-004'],['bank-foot',-548,-2878,'s9-basin-03-001']]){
+  const p=standingOn(core.geometry.space,x,z,support);
+  if(!p)throw Error('Missing native approach '+name);
+  const base=level.sites[name]??level.site(name,{x,y:p[1],z},support,'approach');
+  Object.assign(base,{x,y:p[1],z,support,placement:'native-contact'});
+  approach.push(base.id);
+ }
+ const {bank,canopy,final}=levelOneLines;
+ level.entry=from.id;
+ return approach.concat([...bank,...canopy,...final].map(k=>level.axis(k).id));
+}
 
 const maps=new WeakMap(),terrains=new WeakMap();
 function extend(core){
@@ -25,6 +49,13 @@ function extend(core){
  level.source='R11 survey with an adapted bank and historical film landmarks';
  level.open='Route joins, coin placement and cliff homes are adaptations. Film does not number the gates.';
  const layout=connectJungle(ctx),race=core.race;
+ let raceLine;
+ if(core.lineup.formation===levelOneFormation){
+  bindLevelOne(level,layout,race);
+  raceLine=startLine(level,core);
+  level.source='R11, green audience line and Super Jump Ball, paragraphs 274–306';
+  level.open='The gallery, gate elevations, transfer to the lower road and race line are design placements.';
+ }
  // Both views resolve to the same registration. The wider walk may add
  // approaches, but a drift in gates, coins or exit must fail at assembly.
  if(JSON.stringify(layout)!==JSON.stringify(race))throw Error('Different Jungle course registration');
@@ -41,7 +72,7 @@ function extend(core){
  entryShelves(ctx);
  const pieces=Array.from(ctx.pieces.values()),extent=bounds(pieces.map(boxOf));
  const courses=Array.from(ctx.blocks.values(),b=>b.serialize()).sort((a,b)=>a.number-b.number);
- const model={ctx,courses,pieces,extent,race,chamber,stops,geometry:core.geometry,lineup:core.lineup};
+ const model={ctx,courses,pieces,extent,race,chamber,stops,geometry:core.geometry,lineup:core.lineup,raceLine};
  model.atlas=chart(model);
  terrains.set(core,model);return model;
 }

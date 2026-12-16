@@ -71,7 +71,7 @@ export function openGameMuseum({openDialog, tex, button, link, list, visit, back
       button('Browse by player action', lexicon), button('Compare historical rankings', ranking),
       ...(outside?[button('Outside works · Games and anime',()=>outside(null,home))]:[]),
       ...museumGames.map(game=>button(game.title+' · '+game.excerpt, ()=>exhibit(game, home))),
-      button('Back to World destinations', back)
+      button('Back to destinations', back)
     ]);
   }
   home();

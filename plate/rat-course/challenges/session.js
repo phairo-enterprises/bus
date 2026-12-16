@@ -22,8 +22,8 @@ const here=b=>({x:b.x/S,y:b.y/S,z:b.z/S});
 const hint={glass:'Use for a solid plan   •   Map for trial settings',
  solid:'Use to take the controls   •   Map for a seat or ball',
  avatar:'Use for first person   •   Map for actions',inside:'Map for actions and Back'};
-export function openChallenges(world,host){
- const {ratWorld:model}=world,{table}=model.atlas,book=practiceBook(world),driver=book.owner;
+export function openChallenges(world,host,bots=null){
+ const {ratWorld:model}=world,{table}=model.atlas,book=practiceBook(world,bots?{owner:bots.name}:undefined),driver=book.owner;
  const inputs=new Map(),bases=new Map(),commands=new Set(),cues=challengeCues(model);
  const food={55:0,60:1};
  let openingSize=5,stake=0,canopyStake=0,selected=1,slot=1,pace=0,relayRace=false;
@@ -45,26 +45,26 @@ export function openChallenges(world,host){
   selected=n;return change(layer);
  }
  function start(arrival){
-  if(r&&!arrival)return false;
+  if(r&&!arrival||bots&&!bots.allowed())return false;
   const objectives=createObjectives({world,level:selected,adventure:book});
   const h=createHeat(world,{host:'cabinet-practice',id:book.nextId(),level:selected,
    history:book.history,objectives,practiceOnly:true,league:book.league});
-  const equipment=book.equipment(selected),number=arrival?.number??slot;
+  const equipment=book.equipment(selected),number=arrival?.number??bots?.seatFor(selected)??slot;
   const entrant=h.enroll({owner:driver,number,body:arrival?.body,equipment,ball:book.ball,
-   contract:book.trying?.id,rival:selected===21?'Pace racer':null,
-   carry:selected===1?stake:selected===23?canopyStake:0,snack:food[selected]??0});
+   contract:book.trying?.id,rival:selected===21?bots?.rival??'Pace racer':null,
+   carry:selected===1?stake+(h.rules.entryFee??0):selected===23?canopyStake:0,snack:food[selected]??0});
   if(!entrant)return false;
-  const next=practiceField(h,entrant,openingSize,fieldMode());
-  if(!h.begin()||entrant.phase!=='running')return false;
+  const next=bots?bots.lineUp(h,entrant):practiceField(h,entrant,openingSize,fieldMode());
+  if(!next||!h.begin()||entrant.phase!=='running'||bots&&!bots.bind(h,entrant))return false;
   adjacent?.close();adjacent=traffic(h);
   heat=h;r=entrant;field=next;roadRoute=null;
-  inputs.clear();bases.clear();commands.clear();ticks=0;primed=true;
+  inputs.clear();bases.clear();commands.clear();ticks=0;primed=!bots;
   const b=r.body,forward=selected===1||selected===98||selected===40?r.seat.forward:null;
   const facing=table[selected-1].path.find(p=>Math.hypot(p.x-b.x/S,p.z-b.z/S)>10);
   const x=forward?.[0]??(facing?.x??b.x/S)-b.x/S,z=forward?.[2]??(facing?.z??b.z/S)-b.z/S;
   const d=Math.hypot(x,z);
   if(d>.01){b.lookX=Math.round(x/d*K);b.lookZ=Math.round(z/d*K);}
-  return change('avatar');
+  return change(bots?'inside':'avatar');
  }
  function release(retire=false){
   if(!r)return true;
@@ -75,6 +75,7 @@ export function openChallenges(world,host){
   return change('solid');
  }
  function close(){
+  bots?.close();
   if(book.road)book.failRoad(r);
   if(r?.phase==='running')heat.retire(r);
   adjacent?.close();commands.clear();inputs.clear();bases.clear();
@@ -114,6 +115,26 @@ export function openChallenges(world,host){
   return k==='entry'&&start();
  }
  function advance(input,basis){
+  if(bots&&r){
+   const step=bots.advance(input,basis);
+   if(!step)return false;
+   if(step.enter){
+    // Reuse voluntary retirement, trial selection and native enrollment.
+    // An on-foot arrival must bring the same body onto the assigned block.
+    if(book.road||book.closing||book.trying||!bots.allowed()||!release(true))return false;
+    return choose(step.enter)&&start(step.arrival);
+   }
+   if(step.walk){
+    // A spectator crossing the finish must not stop the other entrants.
+    if(field.roster.some(p=>p.phase==='running')){
+     inputs.delete(driver);bases.delete(driver);
+     field.fill(inputs,ticks,bases);
+     heat.advance(inputs,bases);adjacent?.advance();
+    }
+    ticks++;return true;
+   }
+   ({input,basis}=step);
+  }
   if(!r||r.phase!=='running'&&!book.road&&!r.raiding||book.road?.number||book.road?.blocked)return false;
   if(primed&&!commands.size&&!Object.values(input).some(Boolean))return false;
   primed=false;
@@ -132,7 +153,7 @@ export function openChallenges(world,host){
    }
   }else if(r.raiding)heat.travel(r,input,basis);
   else{
-   inputs.set(driver,input);bases.set(driver,basis);field.fill(inputs,ticks);
+   inputs.set(driver,input);bases.set(driver,basis);field.fill(inputs,ticks,bases);
    heat.advance(inputs,bases);adjacent?.advance();
   }
   ticks++;return true;
@@ -146,6 +167,14 @@ export function openChallenges(world,host){
   const monkey=r?.tree?.view(world.sharedJungle,r.body);
   const equip=ballView(r),race=field?.roster??[],road=book.road;
   const guide=cues({heat,r,selected,book,roadRoute,objective,monkey,plan,primed,slot});
+  if(bots&&r){
+   const current=bots.status(false);
+   guide.short=current.action+'   •   '+current.title;
+   guide.message=guide.short;
+   guide.hint='Map for games, pilot and actions';
+   if(current.walking&&current.goal){guide.targets=[current.goal];guide.path=[current.goal];}
+   actor={...actor,name:driver};
+  }
   const ball=monkey?.equipped?'Monkey Ball':r?.mission.ball??book.ball;
   const style=equip??{number:profile(ball)?.id??0,frame:ticks};
   const visitors=[...adjacent?.active()??[],...heat?.objectives.scene?.visitors??[]].map(q=>
@@ -237,7 +266,10 @@ export function openChallenges(world,host){
   return ctx.show({id:'rat-trials',title:'Trials  •  '+caption(),
    description:order+status+'   •   '+(r?'Practice for this visit':course.notes),items,back:rootBack});
  }
- return {choose,advance,start,close,panel,display,view,caption,release,book,
+ return {choose,advance,start,close,panel,display,view,caption,release,book,bots,
+  toggleNeverbrake(){
+   return !!bots?.allowed()&&selected===21&&bots.status(false).manual&&action('never');
+  },
   get selected(){return selected;},get visitor(){return adjacent;},get r(){return r;}};
 }
 

@@ -112,7 +112,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
   }
   function interrupt(owner) {
     dropSeat();
-    publish('interrupted',owner.name,'Shared connection closed. Continue in the local demo or rejoin the shared world.',
+    publish('interrupted',owner.name,'Shared connection closed. Continue locally or rejoin the shared world.',
       {connection:'interrupted',restoreSaved:true});
   }
   function leave() {
@@ -126,7 +126,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     const restore=Boolean(restoreSaved || reconnectResume || seat?.restoreSaved ||
       current.holdScene || mode==='live' || mode==='interrupted');
     dropSeat();
-    return publish('local',name,'Local demo active.',{connection:'manual',restoreSaved:restore});
+    return publish('local',name,'Local play active.',{connection:'manual',restoreSaved:restore});
   }
 
   function acceptCatalog(catalog) {

@@ -41,7 +41,9 @@ export function chart(model){
   const path=main.flatMap((r,i)=>r.sites.slice(i?1:0)).map(k=>ctx.sites.get(k));
   // Show the approach on the real audience and bank. Omit the old trial
   // gates. Each ticket still departs from its own registered plate.
-  if(c.number===1){
+  if(c.number===1&&model.raceLine){
+   path.splice(0,path.length,...model.raceLine.map(id=>ctx.sites.get(id)));
+  }else if(c.number===1){
    const seats=[25,17,9,1].map(n=>({...model.lineup.seats[n-1],id:c.id+'/seat-'+n}));
    path.unshift(entry,...seats,c.sites['board-3'],c.sites['board-2'],c.sites['pair-3']);
   }

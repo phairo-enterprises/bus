@@ -20,12 +20,12 @@ export function canViewRat(s,id,seatView=false){
     s.map.waitRoom||s.terrainLoading||s.courseLoading||s.drivingBodies?.camera)return false;
  return id===cockpit?(seatView?!s.arcadeRide:s.arcadeRide?.id===id):!s.arcadeRide&&s.nearDeviceId===id;
 }
-function bodyView(r,outer){
+function bodyView(r,outer,name='Map avatar'){
  const b=r.body;
  return {...outer,x:b.x/S,y:b.y/S,z:b.z/S,vx:b.vx/S,vy:b.vy/S,vz:b.vz/S,
   lookX:b.lookX,lookZ:b.lookZ,lookRoll:b.lookRoll??0,lookPitch:b.lookPitch??0,eyeManeuver:false,
   facing:b.facing,grounded:b.grounded,groundEligible:b.grounded,inVoid:r.phase==='void',
-  clutch:b.clutchActive,spinAngle:(b.motion?.spinTravel??0)/(16*S),name:'Map avatar'};
+  clutch:b.clutchActive,spinAngle:(b.motion?.spinTravel??0)/(16*S),name};
 }
 function faceScreen(s,device){
  const a=s.actor,pane=cabinetScreenFrame(device),dx=pane.x-a.x,dz=pane.z-a.z;
@@ -67,7 +67,7 @@ function pathGuide(model){
 const pad=n=>String(n).padStart(2,'0');
 const formatTime=t=>Math.floor(t/(60*PLATE_HZ))+':'+pad(Math.floor(t/PLATE_HZ)%60)+'.'+Math.floor((t%PLATE_HZ)/12);
 const trial='Practice only. No ticket charge or changes to saved results.';
-export function openRatLens(s,id,{root,history=()=>{},seatView=false}={}){
+export function openRatLens(s,id,{root,history=()=>{},seatView=false,playerName,localBot}={}){
  if(!canViewRat(s,id,seatView))return null;
  const device=s.devices.find(d=>d.id===id);if(!device)return null;
  const world=practiceGround(s.map),model=world.ratWorld,guide=pathGuide(model);
@@ -94,13 +94,16 @@ export function openRatLens(s,id,{root,history=()=>{},seatView=false}={}){
  function loadAtlas(){
   if(atlas)return Promise.resolve(true);
   if(closed||r)return Promise.resolve(false);
-  return waiting??=import('./atlas/session.js').then(({openAtlas,atlasPanel})=>{
+  return waiting??=Promise.all([import('./atlas/session.js'),localBot&&import('./level-one.js')])
+   .then(([{openAtlas,atlasPanel},course])=>{
    if(closed||r)return false;
-   atlas=openAtlas(world);pages=atlasPanel;return true;
+   const ground=localBot?course.levelOneMap(s.map):world;
+   if(!ground)return false;
+   atlas=openAtlas(ground);pages=atlasPanel;return true;
   }).catch(()=>false).finally(()=>{waiting=null;});
  }
  let trials=null,playing=false,trialLoad=null;
- async function loadTrials(){
+ async function loadTrials(bots=null){
   if(closed||r)return false;
   if(trials)return true;
   if(!await loadAtlas())return false;
@@ -112,9 +115,21 @@ export function openRatLens(s,id,{root,history=()=>{},seatView=false}={}){
      if(closed||!playing)return false;
      r=body;heat=race;return setLayer(next);
     }
-   });
+   },bots);
    return true;
   }).catch(()=>false).finally(()=>{trialLoad=null;});
+ }
+ async function playBots(bots){
+  if(closed||r||trials||!bots.allowed()||!await loadTrials(bots))return false;
+  if(closed||trials?.bots!==bots||!bots.allowed())return false;
+  return startTrials(bots.level)&&trials.start();
+ }
+ async function startBot(){
+  if(!localBot||!playerName||closed||r||trials)return false;
+  const {trialBots}=await import('./challenges/trial-bots.js');
+  const bots=trialBots(playerName,()=>!closed&&localBot.admitted(),localBot);
+  try{return await playBots(bots);}
+  finally{if(trials?.bots!==bots)bots.close();}
  }
  function startTrials(n){
   if(!trials||closed||r)return false;
@@ -201,9 +216,9 @@ export function openRatLens(s,id,{root,history=()=>{},seatView=false}={}){
   if(closed||layer==='glass')return false;
   return setLayer(layers[layers.indexOf(layer)-1]);
  }
- function close(){
+ function close(next){
   if(closed)return;
-  if(playing)trials.close();else release();
+  if(playing)trials.close();else{trials?.bots?.close();release();}
   closed=true;clear();dock?.remove();
   if(screen){screen.width=0;screen.height=0;}
  }
@@ -270,13 +285,13 @@ export function openRatLens(s,id,{root,history=()=>{},seatView=false}={}){
   avatar:'Use for first person   •   Map to pause or step back',inside:'Map to pause or step back'};
  function view(){
   if(playing||walking)return (playing?trials:atlas).view({layer,id,outside,bodyView,pane:layer==='inside'?null:cabinetScreenFrame(device),
-   actor:r?bodyView(r,outside):null});
+   actor:r?bodyView(r,outside,playerName):null});
   const message=status();
   const racers=field?.roster.filter(p=>['registered','running'].includes(p.phase))
    .map(q=>({...bodyView(q,outside),name:q.owner}))??[];
   return {layer,device:id,model,selected:1,seat,size,carry,outside,
    pane:layer==='inside'?null:cabinetScreenFrame(device),physical:r?.physical??1,level:1,
-   actor:r?bodyView(r,outside):null,phase:r?.phase,place:r?.place,gate:r?.gate??0,bank:r?.bank??carry,
+   actor:r?bodyView(r,outside,playerName):null,phase:r?.phase,place:r?.place,gate:r?.gate??0,bank:r?.bank??carry,
    taken:heat?.taken,racers,target:guide(r,heat),ticks:heat?.clock??0,short:message,message,hint:cues[layer]};
  }
  function caption(){
@@ -358,6 +373,7 @@ export function openRatLens(s,id,{root,history=()=>{},seatView=false}={}){
   }
   function finishTrials(){
    if(closed||!playing||r)return;
+   if(localBot)return leave();
    playing=false;practice();root();
   }
   if(playing)return trials.panel(ctx,{resume,leave,exit:finishTrials});
@@ -426,7 +442,7 @@ export function openRatLens(s,id,{root,history=()=>{},seatView=false}={}){
   return ctx.show({id:'rat-map',title:title+' • '+caption(),description:(r?status():trial)+'   •   '+cues[layer],items:actions,back:rootBack});
  }
  return {id,get world(){return walking||playing?atlas.world:world;},device,mounted,focus,scroll,back,close,view,caption,display,hold,analog,clear,
-  selectSeat,setSize,setCarry,prepare,release,panel,refresh,pick,tick,loadAtlas,loadTrials,selectLevel,practice,
+  selectSeat,setSize,setCarry,prepare,release,panel,refresh,pick,tick,startBot,loadAtlas,loadTrials,playBots,selectLevel,practice,
   get playing(){return playing;},get trial(){return playing?trials:null;},
   get walking(){return walking;},get walker(){return walking?atlas.r:null;},
   turn(dx,dy,bank){if(active()&&!closed){turnEye(r.body,dx,dy,bank);changed();}return true;},

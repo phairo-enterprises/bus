@@ -13,14 +13,13 @@ import {cliffHomes} from './cliff.js';
 
 const worlds=new WeakMap();
 let terrain;
-function assemble(original){
- const geometry=practiceSurvey();
- const lineup=openingGrid(survey,geometry);
+export function jungleModel(original,geometry,lineup,extend){
  const ctx={blocks:new Map(),pieces:new Map(),sites:new Map()};
  const jungle=new Block(1,ctx,'moss','leaf'),lower=new Block(99,ctx,'stone','sun');
  const [x,y]=original.spawn,z=original.space.spawnZ;
  jungle.site('stage',{x,y,z},'s9-tee-01-005','start');
  const race=connectJungle(ctx);
+ if(extend)extend(jungle,race);
  cliffHomes(ctx);
  const chamber=undercroft(ctx);
  // The 87 crossing shares the upper lip of the recovery road. Its incline
@@ -58,12 +57,21 @@ export function practiceGround(hub){
  if(worlds.has(hub))return worlds.get(hub);
  const original=hub.sharedJungle;
  if(!hub.worldFoundation||!hub.jungleGround||!original||hub.ratWorld)
-  throw Error('Safe Side Jungle requires the local World');
- const model=terrain??=assemble(original);
+  throw Error('Safe Side Jungle requires local play');
+ if(!terrain){
+  const geometry=practiceSurvey();
+  terrain=jungleModel(original,geometry,openingGrid(survey,geometry));
+ }
+ const world=mountJungleWorld(hub,terrain,openingId);
+ worlds.set(hub,world);
+ return world;
+}
+export function mountJungleWorld(hub,model,registration){
+ const original=hub.sharedJungle;
  check(original,model);
  const {chamber,race,geometry,lineup,pieces,extent}=model;
  const course={...original,...race,space:{...geometry.space,spawnZ:original.space.spawnZ},
-  lineup,raceRecordId:openingId,areaName:'Safe Side Jungle',geometrySource:'R11 with Safe Side Jungle adaptation'};
+  lineup,raceRecordId:registration,areaName:'Safe Side Jungle',geometrySource:'R11 with Safe Side Jungle adaptation'};
  const joined=sharedJungleGround(hub,course),s=joined.space;
  const fluid=hub.space.gravityFluid,shaft=fluid?.chamber;
  const gravityFluid={...fluid,chamber:{...(shaft??chamber[0]),extensions:[...(shaft?.extensions??[]),...chamber]}};
@@ -72,14 +80,13 @@ export function practiceGround(hub){
  const origin=s.plates.find(p=>p.id==='s9-basin-03-001');
  const plates=[origin,...s.plates.filter(p=>p!==origin),...pieces,...branches];
  const space={...s,plates,gravityFluid,minX:Math.min(s.minX,extent.minX),width:Math.max(s.width,extent.maxX),
-  minZ:Math.min(s.minZ,extent.minZ),maxZ:Math.max(s.maxZ,extent.maxZ),terrainRevision:openingId,
+  minZ:Math.min(s.minZ,extent.minZ),maxZ:Math.max(s.maxZ,extent.maxZ),terrainRevision:registration,
   residentSupport:new Map(plates.map(p=>[p.id,p]))};
  for(const [i,p]of lineup.seats.entries()){
   if(p.number!==i+1||!occupiesStartingBlock(space,p,{...p,grounded:true}))
    throw Error('Unsupported practice seat '+(i+1));
  }
  const world={...joined,ratWorld:model,space,
-  worldLayout:{...hub.worldLayout,signature:hub.worldLayout.signature+';'+openingId}};
- worlds.set(hub,world);
+  worldLayout:{...hub.worldLayout,signature:hub.worldLayout.signature+';'+registration}};
  return world;
 }

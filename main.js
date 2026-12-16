@@ -38,12 +38,6 @@ function setShellLaunched(launched) {
     let pendingWorldEntry = localCarStart || route.has('store') || route.get('play') === 'online' || route.get('preview') === 'local' ||
         ['hollow-soul','revive','game-museum','comma','car','zero-bonus','runner-profile'].includes(route.get('open'));
 
-    // Only the normal entrance restores the slot. Direct World links bypass it.
-    const build = document.body.dataset?.titleBuild;
-    const demoSlot = player && build ? import('/plate/demo-save.js')
-        .then(({entryDemoSave}) => entryDemoSave(build))
-        .catch(() => null) : null;
-
     async function mountGame() {
         await globalThis.mapStreamReady;
         // An earlier cached title can load this entry without either release
@@ -68,10 +62,10 @@ function setShellLaunched(launched) {
         // document, bumper and input focus continue to belong to this shell.
         const game = document.importNode(plate, true);
         // A first visit through View Car opens the resident World directly.
-        // A later visit must preserve the running Demo and its selected bot.
+        // The public shell leaves the private observer slot untouched.
         if (pendingCarEntry) game.dataset.initialCar = 'true';
         game.directWorld = pendingTextEntry || pendingWorldEntry;
-        game.demoSlot = await demoSlot;
+        game.publicEntry = true;
         // The shell's Menu command lives on the shared keyboard.
         const cornerMenu=game.querySelector?.('#menu');
         if(cornerMenu){cornerMenu.hidden=true;cornerMenu.disabled=true;}

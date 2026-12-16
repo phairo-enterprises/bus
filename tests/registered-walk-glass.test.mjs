@@ -91,7 +91,10 @@ test('the live sheet precedes the permanent marks without changing contacts or a
   const before=[plates.length,roundSolids.length];
   assert.equal(mountRegisteredSurvey(T,archive,own,course,true),true);
   assert.equal(mountRegisteredSurvey(T,live,own,course,false,true),true);
-  assert.equal(live.children.length,archive.children.length+1);
+  const ground=live.children.filter(m=>!m.userData.startingPosts);
+  assert.equal(ground.length,archive.children.length+1);
+  assert.equal(live.children.length-ground.length,20);
+  assert.ok(!archive.children.some(m=>m.userData.startingPosts));
   const sheet=live.children.at(-2),marks=live.children.at(-1);
   assert.ok(sheet.userData.surveyWalkGlass && sheet.id<marks.id);
   assert.deepEqual(sheet.position,marks.position);
@@ -101,7 +104,7 @@ test('the live sheet precedes the permanent marks without changing contacts or a
   let count=0;
   for(const [i,m] of archive.children.slice(0,-1).entries()){
     const source=m.geometry.attributes.position;
-    assert.deepEqual(source.array,live.children[i].geometry.attributes.position.array);
+    assert.deepEqual(source.array,ground[i].geometry.attributes.position.array);
     count+=source.count/3;
   }
   assert.equal(count,48576);

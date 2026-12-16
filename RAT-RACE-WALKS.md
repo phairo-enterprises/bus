@@ -2,6 +2,39 @@
 
 [Open the playing notes](RAT-RACE-ATLAS.md) for the cabinet controls and the first complete walk.
 
+## Safe Side road test
+
+The [placement ledger](review/rat-race/links.md) separates named connections from provisional alignments and rejected joins. The [100-place start](review/rat-race/level-one.md) feeds one route through the world. On the assigned line use the raised 003 approach, turn to 004, rise onto 002, follow the green pairs and drop to the wide hook. The ordinary lane crosses the bank, canopy and wall. To spend the jump early, aim left at the flare, launch at X −5400 near Z 11400, jump again eight ticks later and carry the landing toward the overlook. Consult the blue return, travel north through the second gate, then take the wall road south. A skip without the first receipt does not register at the second gate. The late straight can reach the finish while still owing two gates.
+
+These runs use the terrain from 70120090 on the 9113c724 field source, expanded through the existing atlas. All 100 courses occupy the same support index. The 120 Hz Gravy revision is 14. The straight unassisted pace is 270 MAX units/s. A paid dash can sustain 1,230 on a straight. The bound uses the relevant reference pace over the whole measured horizontal path. It omits acceleration, turns, air time and the limited windows for boosting. A target rounds a successful solo drive up to the next whole second. These are practice estimates.
+
+| Rider and line | Horizontal units | Straight bound, s | Native run, s | Bot target, s | Outcome |
+| --- | ---: | ---: | ---: | ---: | --- |
+| 7 · bank and canopy | 50,642.06 | 187.56 | 188.47 | 189 | 75 collected, three forward receipts |
+| 7 · inside fan | 50,523.86 | 187.13 | 188.09 | 189 | 200 collected |
+| 7 · ferns and outer ledges | 53,919.06 | 199.70 | 200.66 | 201 | 490 collected |
+| 7 · paid western cut | 55,139.01 | 44.83 | 159.26 | 160 | Two bursts, 25 forward, 50 reverse, 75 forward |
+| 7 · straight bypass | 46,907.97 | 173.73 | 174.34 at exit | — | Finish denied, two receipts missing |
+| 36 · jump onto the T | 52,857.71 | 195.77 | 196.94 | 197 | Three forward receipts |
+| 55 · lower gap | 52,004.94 | 192.61 | 193.79 | 194 | Three forward receipts |
+| 100 · gallery to board 001 | 51,489.48 | 190.70 | 191.89 | 192 | Three forward receipts |
+
+### What a fall actually costs
+
+The paired three-rider cases start with the same 101-coin wallets, one debit at GO and active three-coin dashes. Seat 50 follows the queue, seat 1 misses the elevated cut, and 100 comes off the inclined plank at tick 96. Only eight neutral ticks separate the wood catch from the lower exit. A timer never adds a penalty.
+
+| Miss | Landed on | Physical way back | Measured time from landing | Effect |
+| --- | --- | --- | ---: | --- |
+| 1 · slipped off the west lip | 1 · empty basin, Y 430 | Low lip, turn back, lead-in, retry and land | 23.62 s | Finished at 225.94 s |
+| 100 · early correction | 1 · wood toe, Y 552 | Moss shelf to the open floor | 11.75 s | Finished second at 212.23 s behind seat 50 at 202.77 s |
+| 100 · late correction | 99 · below the plank, Y 12600 | Low eye, drain, ice cut, rail yard, hanging arch, stairs and apron to the Jungle valley bend | 223.19 s across 249,698.73 horizontal units | Seat 1 moved up to second. 100 recovered third via the outer ledges at 470.32 s |
+
+The lower rider crossed the drain while a different Level 99 entrant was running there. Both bodies shared that floor at tick 3,925. Five nearby pickup sites in 99 added zero to the Level 1 wallet. Returning by the stripped inside wall left the late rider below the final threshold. The alternate line earned the missing balance at the flint. The 99 climb is a measured return, separate from the survival duration of an Endure Madness match. The existing field model keeps separate heats independent during this encounter. It does not resolve inter-heat sphere contact at the drain.
+
+Run `node --test tests/rat-level-one.test.mjs` for the cases above and `node tools/rat-level-one-drive.mjs ordinary reverse/7/1/fast bypass debt miss ordinary/36/1/base/stage ordinary/55/1/base/under ordinary/100/1/base/gallery` for individual drives. The earlier cabinet practice and original records retain their own course registrations.
+
+## Original walking guide
+
 The **titles** follow the numbered Super Jump Ball entries. Names are display forms. They keep the original words, including “Peaks (2x)”. Capitalization and punctuation are normalized. The stray trailing letter in the heading for 26, remix annotations, printed durations and hub prefixes stay in the manuscript. The later area name for Jungle Cliffside is Safe Side Jungle.
 
 **Walking directions** below describe the playable adaptation. An end point can be a lookout, an exchange or a return to the entrance. The branch column names one optional route when present. A dash leaves that category open. A named passage does not confer an unlock or enable a remote portal.

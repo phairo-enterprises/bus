@@ -42,10 +42,12 @@ export function createHeat(map,{level=1,id,host,home,away=false,history=()=>{},o
  let started=false,clock=0,title=home??null,full=false,meeting=null;
  const log=(r,kind,detail={})=>journal.push({tick:clock,racer:r.owner,kind,...detail});
  const survey=surveyWindow(map),scripts=ballPrograms(log);
- const contact=shunts(level,objectives,log,paidDash),roads=lane(map.ratWorld,level);
+ const charge=rules.entryFee?true:paidDash;
+ const contact=shunts(level,objectives,log,charge,!rules.entryFee),roads=lane(map.ratWorld,level);
  function enroll({owner,seatOwner=owner,number,body,carry=0,snack=0,ball='Gravy',contract=null,rival=null,equipment=null}){
   if(objectives.scene?.reserved||!owner||!seatOwner||started||!natural(carry)||!natural(snack)||snack>(objectives.scene?.inventory??0)||players.has(owner)||!Number.isInteger(number)||number<1||number>100||
     [...players.values()].some(p=>p.number===number||p.seatOwner===seatOwner))return null;
+  if(rules.entryFee&&carry<rules.entryFee)return null;
   const seat=rules.seats[number-1];
   if(!seat)return null;
   if(!body)body=starter(map,seat);
@@ -64,6 +66,10 @@ export function createHeat(map,{level=1,id,host,home,away=false,history=()=>{},o
    const point=xyz(r.body);
    const admitted=occupiesStartingBlock(map.space,r.seat,point);
    r.phase=admitted?'running':'forfeit';
+   if(admitted&&rules.entryFee){
+    r.bank-=rules.entryFee;
+    log(r,'entry',{seat:r.number,amount:rules.entryFee,bank:r.bank});
+   }
    if(admitted)Object.assign(r,{physical:footing(map,r.body)?.area??level,support:footing(map,r.body)?.support??null});
    log(r,r.phase,{seat:r.number,at:[point.x,point.y,point.z]});
   }
@@ -204,7 +210,8 @@ export function createHeat(map,{level=1,id,host,home,away=false,history=()=>{},o
   for(const {r,hit,number,gate} of lines){
    if(r.phase!=='running')continue;
    if(gate){
-    const reason=number<=r.gate?'repeat':number!==r.gate+1?'order':r.bank<gate.requiredCoins?'balance':null;
+    const reason=number<=r.gate?'repeat':number!==r.gate+1?'order':
+     gate.reverse===false&&hit.direction<0?'direction':r.bank<gate.requiredCoins?'balance':null;
     log(r,'gate',{number,...hit,accepted:reason===null,reason,bank:r.bank});
     if(reason===null){
      r.gate=number;
