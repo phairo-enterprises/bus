@@ -3242,7 +3242,9 @@ function buildGraphicsSettingsPage(present) {
   };
   const device=renderer.graphicsDevice?.() ?? 'Canvas 2D';
   const screen=root.dataset.screenId;
-  const build=tex('p',screen?'Game screen '+screen:'');
+  const mountedBuild=root.dataset.titleBuild;
+  const buildInfo=[mountedBuild&&'Build '+mountedBuild,screen&&'Game screen '+screen].filter(Boolean).join(' · ');
+  const build=tex('p',buildInfo);
   const raster=tex('p','');
   raster.id='graphics-raster-size';
   const budgetControls=document.createElement('details');
@@ -3289,7 +3291,7 @@ function buildGraphicsSettingsPage(present) {
   if(present!==openDialog)return;
   void playingRelease().then(release=>{
     if(!release || !build.isConnected)return;
-    build.textContent='Release '+release+(screen?' · Game screen '+screen:'');
+    build.textContent=buildInfo?buildInfo+' · Release '+release:'Release '+release;
     if(commandBoard && currentDialog==='graphics' && touchDeck.pageId==='plate-graphics')
       showDialogKeys('graphics','Graphics');
   });
@@ -5215,6 +5217,22 @@ window.addEventListener('hashchange',()=>{
   if(!program && shellActive() && invitedWorldHost()){if(touchDemo?.active)touchDemo.exit();openOnline(textViewActive());}
 });
 if (!integrated && !program) openEntry();
+// Back to immersion can also hide a live race or an edit. Only a closed
+// picker or a clean return with the original local body is a safe exit.
+function canRefreshGame(){
+  if(!root.hidden||entryVisit||panel.open||commandBoard?.editing||lessonOpen||savedSceneHolds.size||
+    ratLens||reviveActive()||transfer||raceSpectator||courtyardTour?.active||cardTable||laVisit||laRequest||
+    world.live()||world.watching||world.jungle?.reservedOrRacing||world.jungle?.pendingResume||
+    world.jungle?.blocked||world.savedEnvironment||world.recorder.frozen||world.recorder.running||
+    world.recorder.privateFlight||demoSave?.conflict||game.archiveDependency)return false;
+  if(!world.canCapture()||!['local','idle'].includes(world.status().mode))return false;
+  if(choosingEntry)return !world.playerName;
+  const state=game.getState();
+  return !rememberLocalPlayer&&game.playerSavePositionKey()===entrancePosition&&
+    state.mapId===hubId&&!state.map.worldActivity&&!state.arcadeRide&&!state.map.waitRoom&&
+    !state.courseLoading&&!state.terrainLoading;
+}
+if(publicEntry)root.canRefreshGame=canRefreshGame;
 document.addEventListener('shellstatechange',syncShell);
 document.addEventListener('visibilitychange',syncShell);
 syncShell();
