@@ -240,7 +240,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
       frame = {...frame,packRace:packView};
     }
     onFrame(frame,Array.from(peers.values()));
-    nearby.observe(mail);
+    nearby.observe(mail,frame.actor);
   }
 
   function schedule(delay=0) {
@@ -540,7 +540,11 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
   browser.addEventListener?.('online',wakeReconnect);
   browser.document?.addEventListener?.('visibilitychange',()=>{
     if (browser.document.hidden) {clearInput();browser.clearTimeout(reconnectTimer);}
-    else wakeReconnect();
+    else {
+      wakeReconnect();
+      // Resume idle World and race polls under the normal sync and retry deadlines.
+      if (acknowledgedRest && !seat?.plateId && (room==='rat' || (room==='world' && acknowledgedRest.pose))) schedule();
+    }
   });
   function audit() {
     if (seat?.plateId) return {status:'plate-inputs',plateId:seat.plateId};
