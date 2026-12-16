@@ -32,7 +32,7 @@ function station(t){
  const context={root,game,world,commandBoard:true,program:false,touchDeck:deck,
   renderer:{viewState:()=>({view:'first',zoom:1})},canViewRat,atAvatarEye,ratDevice,openRatLens,
   sandbox:null,laVisit:null,laRequest:null,transfer:null,courtyardTour:null,touchDemo:null,raceSpectator:false,
-  isHollowSoul:()=>false,reviveActive:()=>false,hubId:'backup-strats',startFeature:title=>feature.begin(title),
+  isHollowSoul:()=>false,reviveActive:()=>false,hubId:'backup-strats',startFeature:(title,instance)=>feature.begin(title,instance),
   syncShell(){game.setPaused(Boolean(context.ratLens));},canvas:{focus(){}},closeDialog(){deck.close();},releaseInputs(){context.ratLens?.clear();},
   loadoutRepaint:false,ratLens:null,toast:message=>{context.note=message;}};
  Object.defineProperty(game,'ratLens',{get:()=>context.ratLens});
@@ -113,7 +113,7 @@ test('upright first-person practice keeps the original paid Use, latest installe
 test('an active host, pending ticket, recorder, another ride or a loading course cannot be displaced',t=>{
  const {entry,context,game,world}=station(t),s=game.getState(),baseline=s.actor;
  for(const override of [{live:()=>true},{watching:true},{savedEnvironment:true},{drives:()=>true},
-  {recorder:{frozen:true}},{recorder:{running:true}},{jungle:{pendingResume:true}},
+  {recorder:{frozen:true}},{recorder:{running:true}},{recorder:{privateFlight:true}},{jungle:{pendingResume:true}},
   {jungle:{blocked:true}},{jungle:{reservedOrRacing:true}},{jungle:{watching:true}}]){
   context.world={...world,...override};assert.equal(entry.allowed(s),false);entry.open();
   assert.equal(context.ratLens,null);assert.deepEqual(game.getState().actor,baseline);
@@ -155,7 +155,7 @@ test('Nested QWERTY launches the map, chooses a rear start, drives it, and backs
  };
  const key=fixture(new Map(),invoke,[{id:'rat-map',label:'Rat Race map',run:entry.open}],undefined,boardActions);
  const feature=createFeatureKeyboard(key.root,()=>key.board,assert.fail);
- c.startFeature=label=>feature.begin(label);c.closeDialog=()=>key.board.close();c.touchDeck=key.board;
+ c.startFeature=(label,instance)=>feature.begin(label,instance);c.closeDialog=()=>key.board.close();c.touchDeck=key.board;
  const refresh=()=>{if(c.ratLens)key.context(hud());};
  const send=(code,down)=>key.win.emit(down?'keydown':'keyup',{code,target:key.canvas});
  const tap=code=>{send(code,true);send(code,false);refresh();};
@@ -166,7 +166,15 @@ test('Nested QWERTY launches the map, chooses a rear start, drives it, and backs
  key.board.openApps();pick('app.rat-map');
  const l=c.ratLens;assert.equal(l.layer,'glass');
  tap('KeyV');assert.equal(key.board.pageId,'rat-map');
- pick('rat-rows');pick('rat-range-9');pick('rat-seat-100');
+ const child=()=>key.panel.querySelector('[data-instance]');
+ assert.equal(child().dataset.instance,'rat-race.rat-map');
+ assert.equal(key.root.querySelectorAll('.command-board').length,2);
+ assert.equal(key.win.listeners.get('keydown').length,1);
+ assert.equal(key.command('rat-rows').closest('.command-board'),child());
+ assert.equal(key.command('rat-rows').querySelector('.cb-key-name').dataset.brief,'Seat 1');
+ pick('rat-rows');assert.equal(child().dataset.instance,'rat-race.rat-rows');
+ pick('rat-range-9');assert.equal(child().dataset.instance,'rat-race.rat-seats-90');
+ pick('rat-seat-100');
  assert.equal(l.view().seat,100);assert.equal(l.layer,'solid');
  pick('rat-focus');assert.equal(l.layer,'avatar');assert.equal(l.heat.clock,0);
  tap('Equal');assert.equal(l.layer,'inside');
@@ -175,5 +183,6 @@ test('Nested QWERTY launches the map, chooses a rear start, drives it, and backs
   tap('KeyV');assert.equal(key.board.pageId,'rat-map');tap('Backspace');assert.equal(l.layer,layer);
  }
  tap('KeyV');tap('Backspace');assert.equal(c.ratLens,null);
+ assert.equal(child(),null);assert.equal(key.win.listeners.get('keydown').length,1);
  assert.deepEqual(game.getState().actor,stationary);assert.deepEqual(f.launches,[]);
 });

@@ -136,7 +136,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
   const state=()=>game.getState();
   let snapshotSource=null, snapshotStart=0, outerPose=null;
   const cadence=createLocalCadence();
-  let movementHistory=nativeMovementHistory(), parkedHistory=null;
+  let movementHistory=nativeMovementHistory(), parkedHistory=null, branchSample=null, privateFlight=null;
   let destinationLoad='open',link='local',requestedRate='auto';
   let localPlates=createLocalPlates({museumRoutes:deviceMuseumRoutes(browser)}), sharedPlates=null, sharedSession=null;
   let selectedCommunityParts=null,savedEnvironment=null;
@@ -617,25 +617,40 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     if(recordingLocal()){
       const at=(snapshotSource?.session.tick??0)+Math.max(0,tick-pauseTicks-snapshotStart);
       movementHistory.record(at,actor,input,sample);
-    }
+      // An armed local branch may release its controls at this exact tick,
+      // even when the next paint will consume several movement steps.
+      if(parkedHistory && branchSample)branchSample(movementHistory.inspect(at));
+    }else if(parkedHistory && branchSample)branchSample(null);
   },(...args)=>recordingLocal() && movementHistory.prepare(...args));
   function returnFromBranch() {
     if(!parkedHistory)return false;
-    movementHistory=parkedHistory;parkedHistory=null;
-    return game.returnMovement();
+    const prior=privateFlight;
+    movementHistory=parkedHistory;parkedHistory=null;branchSample=null;privateFlight=null;
+    let restored;
+    try{if(prior)game.setWorldFlight(prior.enabled);}
+    finally{restored=game.returnMovement();}
+    return restored;
   }
   const recorder={
     get history(){movementHistory.expire(sceneTick());return movementHistory;},get frozen(){return Boolean(parkedHistory);},get running(){return game.runningMovementBranch;},
     available(){return !demo.active && localPlateMode() && !localRoom && !activePlate &&
       state().mapId===hub && state().mode==='play' && Boolean(parkedHistory || (game.canFreezeMovement?.()??game.freezeMovement));},
-    freeze(){
+    get privateFlight(){return Boolean(privateFlight);},
+    freeze({flight=false}={}){
       if(!this.available() || parkedHistory || !game.freezeMovement())return false;
       parkedHistory=movementHistory;
-      try { movementHistory=nativeMovementHistory(parkedHistory.save()); }
+      try {
+        movementHistory=nativeMovementHistory(parkedHistory.save());
+        if(flight)privateFlight={enabled:state().worldFlight};
+      }
       catch(error){returnFromBranch();throw error;}
       return true;
     },
-    run:value=>game.runMovementBranch(value),
+    run(value,observe){
+      const running=game.runMovementBranch(value);
+      branchSample=running && privateFlight && typeof observe==='function'?observe:null;
+      return running;
+    },
     step:(direction,count,jump,clutch)=>game.stepMovementBranch(direction,count,jump,clutch),
     return:returnFromBranch
   };
@@ -1153,6 +1168,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     return true;
   }
   function canCapture() {
+    if(privateFlight)return false;
     const local=state();
     if (local.mode!=='play' || demo.active || !['idle','local','error'].includes(seat.state().mode)) return false;
     return local.mapId===hub || (['rat','house','cloud'].includes(localRoom) && local.map.worldActivity===localRoom && !!outerPose);

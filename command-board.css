@@ -213,40 +213,13 @@
       /* Locus Text uses a fixed advance. Show whole characters only. */
       max-width: max(1ch, round(down, 100cqi, max(1px, 1ch)));
     }
-    .cb-row .cb-key:is([data-command="play.clutch"],[data-command="play.crawl"],
-      [data-command="play.mapVisibility"],[data-command="play.camera"]) .cb-key-name { display: none; }
-  }
-  @container cap (width < 25px) {
-    .cb-row .cb-key[data-command="play.mapFocus"] .cb-key-name { display: none; }
   }
 }
-/* Preserve the existing miniature signs on the other commands. */
+/* Each cap gets its miniature sign from MAXKeyboardLayout. */
 @container cap (max-width: 36px) {
   .cb-row .cb-key-name {
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    font-size: var(--cb-caption-size,10px); line-height: 1;
-  }
-  .cb-key[data-command="board.apps"] .cb-key-name { --cb-caption-size: 0px; --cb-icon: "▦"; }
-  .cb-key[data-command="board.search"] .cb-key-name { --cb-caption-size: 0px; --cb-icon: "⚲"; }
-  .cb-key[data-command="board.remap"] .cb-key-name { --cb-caption-size: 0px; --cb-icon: "⇄"; }
-  .cb-key[data-command="board.tasks"] .cb-key-name { --cb-caption-size: 0px; --cb-icon: "☰"; }
-  .cb-key[data-command="board.back"] .cb-key-name { --cb-caption-size: 0px; --cb-icon: "↶"; }
-  .cb-key[data-command="play.warp"] .cb-key-name { --cb-caption-size: 0px; --cb-icon: "↗"; }
-  .cb-key[data-command="play.up"] .cb-key-name { --cb-caption-size: 0px; --cb-icon: "↑"; }
-  .cb-key[data-command="play.down"] .cb-key-name { --cb-caption-size: 0px; --cb-icon: "↓"; }
-  .cb-key[data-command="play.left"] .cb-key-name { --cb-caption-size: 0px; --cb-icon: "←"; }
-  .cb-key[data-command="play.right"] .cb-key-name { --cb-caption-size: 0px; --cb-icon: "→"; }
-  .cb-key[data-command="play.zoomIn"] .cb-key-name { --cb-caption-size: 0px; --cb-icon: "Zoom+"; }
-  .cb-key[data-command="play.zoomOut"] .cb-key-name { --cb-caption-size: 0px; --cb-icon: "Zoom−"; }
-  .cb-key[data-command="play.mapFocus"] .cb-key-name { --cb-caption-size: 0px; --cb-icon: "Map"; }
-  .cb-key[data-command="play.use"] .cb-key-name { --cb-caption-size: 0px; --cb-icon: "Use"; }
-  .command-board .cb-key .cb-key-name::after {
-    content: var(--cb-icon, none);
-    font: 600 11px/1 var(--immersion-reading, "Locus Text", monospace);
-  }
-  .command-board .cb-key[data-command="board.search"] .cb-key-name::after {
-    display: block;
-    transform: rotate(-45deg);
+    font-size: 10px; line-height: 1;
   }
   .cb-key[data-code=PrintScreen] kbd { --cb-short-glyph: "⎙"; }
   .cb-key[data-code=ScrollLock] kbd { --cb-short-glyph: "⇳"; }
@@ -265,7 +238,7 @@
 @media (max-height: 480px) {
   .command-board { --cb-gap: 2px; }
   .command-board .cb-row .cb-key { gap: 1px; padding-block: 1px; }
-  .command-board .cb-row .cb-key-name { font-size: var(--cb-caption-size,10px); }
+  .command-board .cb-row .cb-key-name { font-size: 10px; }
 }
 
 :root .command-board .cb-row > [data-loadout-key],:root .command-board[data-layout-edit] .cb-row > .cb-key {
@@ -431,6 +404,8 @@
 .bumper-editor {display:flex;flex-wrap:wrap;align-items:end;gap:4px 8px;}
 .bumper-editor label {display:grid;gap:2px;font-size:12px;}
 .bumper-editor select {width:auto;max-width:min(100%,240px);}
+/* Detached widgets keep their coordinates while the open board takes focus. */
+.command-board.cb-expanded:not([data-layout-edit]) {z-index:22;}
 .command-board.cb-expanded:not([data-layout-edit]) .cb-grid {pointer-events:auto;touch-action:none;}
 .command-board:not([data-layout-edit]) .cb-key:disabled {pointer-events:none;}
 @media (pointer:coarse) {
@@ -438,14 +413,113 @@
   .cave-bumper .bumper-arrow {min-height:24px;}
 }
 
-/* The history travels with the single keyboard. A long branch scrolls
+/* Compact and cropped keyboards share the physical cap, colors and typography.
+   The ANSI measurements stay available to the loadout editor and widgets. */
+.command-board .cb-grid[data-compact] { grid-template-rows: repeat(4,minmax(0,1fr)); }
+.command-board .cb-grid[data-compact]:not([data-packed]) > .cb-row:nth-child(-n+2) { display:none; }
+.command-board .cb-grid[data-compact] .cb-field { --cb-x:1.75 !important; --cb-width:6 !important; }
+:root .command-board .cb-grid[data-compact] .cb-row > .cb-key {
+  left:calc(100% * var(--cb-face-x) / var(--cb-units));
+  width:calc(100% * var(--cb-face-width) / var(--cb-units) - var(--cb-gap));
+}
+:root .command-board .cb-grid[data-compact] .cb-row > .cb-key[data-loadout-key] {
+  left:calc(100% * var(--cb-face-x) / var(--cb-units) + var(--cb-dx,0px));
+  width:var(--cb-edited-w,calc(100% * var(--cb-face-width) / var(--cb-units) - var(--cb-gap)));
+}
+:root .command-board .cb-grid[data-packed] {
+  grid-template-columns:repeat(var(--cb-columns,3),minmax(0,1fr));
+  grid-template-rows:none;
+  grid-auto-rows:minmax(0,1fr);
+}
+.command-board .cb-grid[data-packed] > .cb-row { display:contents; }
+.command-board .cb-field:empty { display:none; }
+:root .command-board .cb-grid[data-packed] .cb-row > .cb-key {
+  position:relative;left:auto;top:auto;width:100%;height:100%;
+  container: cap / size;
+  padding-inline:clamp(3px,.65vw,9px);
+}
+:root .command-board .cb-grid[data-packed] .cb-key-name {
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  font-size:clamp(10px,23cqh,15px);
+}
+.command-board .cb-inline {
+  display:flex;gap:2px;position:absolute;right:0;
+  bottom:calc(100% + 3px + var(--cb-lift,0px));
+  z-index:2;pointer-events:auto;touch-action:manipulation;
+}
+.command-board[data-tools-below] > .cb-inputs > .cb-grid > .cb-inline {top:calc(100% + 3px);bottom:auto;}
+.command-board .cb-inline button {
+  box-sizing:border-box;display:grid;place-items:center;height:27px;min-width:33px;padding:0 3px;
+  border:1px solid #5a7476;border-bottom-width:2px;border-radius:4px;
+  background:#23393c;color:#b8f0df;font:inherit;cursor:pointer;touch-action:manipulation;
+}
+.command-board .cb-inline button:is(:focus-visible,:hover) {border-color:#b3f5e0;background:#39625d;}
+.command-board .cb-inline [data-symbols] {font-size:12px;}
+/* Icon first. Small zoom keys must never collapse to two identical letters. */
+:root .command-board:not([data-tour]) .cb-row .cb-key-name[data-icon]::before {
+  content:attr(data-icon);display:inline-block;margin-right:.35em;
+}
+:root .command-board:not([data-tour]) .cb-row .cb-key-name[data-icon="⚲"]::before {transform:rotate(-45deg);}
+@container cap (width > 78px) {
+  :root .command-board:not([data-tour]) .cb-row .cb-key-name:is([data-icon="Use"],[data-icon="Map"])::before {
+    display:none;
+  }
+}
+@container cap (max-width:78px) {
+  :root .command-board:not([data-tour]) .cb-row .cb-key-name[data-icon] {
+    display:block;min-width:0;max-width:100%;font-size:0;overflow:visible;
+  }
+  :root .command-board:not([data-tour]) .cb-row .cb-key-name[data-icon]::before {
+    margin:0;font:600 clamp(10px,44cqi,16px)/1 var(--immersion-reading,"Locus Text",monospace);
+  }
+  :root .command-board:not([data-tour]) .cb-row .cb-key-name:is([data-icon="Use"],[data-icon="Map"])::before {
+    font-size:clamp(8px,31cqi,11px);
+  }
+}
+@container cap (max-height:27px) {
+  :root .command-board .cb-key:is([data-command="play.zoomIn"],[data-command="play.zoomOut"]) kbd {display:none;}
+  :root .command-board .cb-key:is([data-command="play.zoomIn"],[data-command="play.zoomOut"]) .cb-key-name[data-icon] {
+    display:block!important;font-size:0;overflow:visible;
+  }
+  :root .command-board .cb-key:is([data-command="play.zoomIn"],[data-command="play.zoomOut"]) .cb-key-name::before {
+    font:600 12px/1 var(--immersion-reading,"Locus Text",monospace);margin:0;
+  }
+}
+/* The field and its path already carry the entry label on short screens. */
+@media (orientation:landscape) and (max-height:32rem) {
+  #plate:has(.command-board[data-view=field]) .plate-feature-content[data-feature-id=feature-text-entry] {display:none;}
+}
+:root .command-board .cb-grid[data-compact]:not([data-packed]) .cb-key-name {
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+@container cap (max-width:180px) {
+  :root .command-board .cb-grid[data-packed] .cb-key-name[data-brief] {font-size:0;}
+  :root .command-board .cb-grid[data-packed] .cb-key-name[data-brief]::before {
+    content:attr(data-brief);font:500 clamp(10px,12cqi,13px)/1 var(--immersion-reading,"Locus Text",monospace);
+  }
+}
+/* The bumper belongs to a separate stacking context above the game.
+   Keep its dock measurements while the grid owns every edit target. */
+body:has(.cb-placement) :is(.cave-bumper,#live-car-entry) {visibility:hidden;}
+.cb-layout-editor.cb-placement {background:#08122485;touch-action:none;}
+.cb-placement .cb-frame {background:#10374530;overflow:visible;touch-action:none;}
+.cb-placement .cb-frame[aria-pressed=true] {z-index:1;background:#116c6526;}
+.cb-placement .cb-frame .cb-widget-grip {width:28px;height:28px;right:0;bottom:0;}
+.cb-placement .cb-layout-readout {top:auto;bottom:5px;z-index:2;}
+.cb-placement .command-board[data-view=placement] {
+  width:min(296px,94%);height:46px;top:6px;left:50%;transform:translateX(-50%);
+}
+.cb-placement .command-board[data-view=placement][data-bottom] {top:auto;bottom:39px;}
+.cb-placement .command-board .cb-key {pointer-events:auto;}
+
+/* The history travels with the keyboard. A long branch scrolls
    horizontally without changing any key's hit box or custom position. */
 .command-board .cb-history {
   box-sizing: border-box;
   position: absolute;
   left: 0;
-  bottom: calc(100% + 3px);
-  width: 100%;
+  bottom: calc(100% + 3px + var(--cb-lift,0px));
+  width: calc(100% - var(--cb-actions,0px));
   padding: 4px 8px;
   background: #101714ed;
   color: #b9cec7;

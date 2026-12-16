@@ -872,12 +872,11 @@ function showDialogKeys(id, title) {
   render();
 }
 let drivingSession=null;
-function openDrivingTrails(){
+function openDrivingTrails({back}={}){
   if(program)return;
   if(commandBoard){
     if(panel.open)closeDialog();
-    openPassAppCommands(startFeature('PassApp'));
-    return;
+    return openPassAppCommands(startFeature('PassApp','comma',{back}));
   }
   drivingSession??=createDrivingSession();
   openDialog('comma','Driving trails',drivingSession.element);
@@ -893,9 +892,10 @@ function closeLA(avatar=false){
   laVisit=laRequest=null;
   delete root.dataset.cabinetMap;
 }
-function laLibrary(){
+function laLibrary(map,back){
   if(panel.open)closeDialog();
-  return openPassAppCommands(startFeature('PassApp'),{savedDrives:true}).catch(error=>toast(error.message));
+  const resume=()=>map===laMap?showMapCommands(startFeature('LA map','car'),back):back();
+  return openPassAppCommands(startFeature('PassApp','comma',{back:resume}),{savedDrives:true}).catch(error=>toast(error.message));
 }
 function laAvailable(s){
   return localCourtyard(s,world.status()) && !world.drives(s.map) && !world.watching &&
@@ -1068,7 +1068,10 @@ function updateDrivingControls(initial) {
 }
 function showCarPage(ctx,{visible,permission,visit,enterPlay,showRide,canView,label,nearby}){
   const d=game.driving,items=[];
-  const add=(id,label,run)=>items.push({id,label,run});
+  const legends={view:'View Car',avatar:'Return',allow:'Wi-Fi',teleport:'Teleport',play:'Play',world:'World',
+    lens:d.camera==='director'?'Follow':'Cinema',saved:'Drives',details:d.details?'Hide':'Details',
+    toggle:d.enabled?'Turn off':'Turn on',nearby:'Nearby'};
+  const add=(id,label,run)=>items.push({id,label,run,short:legends[id]});
   const act=run=>()=>{closeDialog();return run();};
   if(visible && (d.camera || laVisit))add('avatar',label,act(()=>selectCarCamera(null)));
   if(visible && !d.camera){
@@ -1084,8 +1087,9 @@ function showCarPage(ctx,{visible,permission,visit,enterPlay,showRide,canView,la
     if(!touchDemo?.active && !world.live() && game.getState().mode==='demo')takeControl();
   }));
   if(game.mapId!==hubId)add('world','Enter World',act(()=>enter(hubId)));
-  if(laMap)add('map','LA map',()=>showMapCommands(ctx));
-  add('saved','Saved driving trails',openDrivingTrails);
+  const returnToCar=()=>openCarMode({back:ctx.back});
+  if(laMap)add('map','LA map',()=>showMapCommands(ctx,returnToCar));
+  add('saved','Saved driving trails',()=>openDrivingTrails({back:returnToCar}));
   add('details',d.details?'Hide vehicle details':'Show vehicle details',()=>changeDriving({details:!d.details}));
   add('toggle',d.enabled?'Turn car mode off':'Turn car mode on',()=>changeDriving({car:!d.enabled}));
   if(nearby)add('nearby','Open nearby Comma',()=>{
@@ -1093,23 +1097,23 @@ function showCarPage(ctx,{visible,permission,visit,enterPlay,showRide,canView,la
   });
   ctx.show({id:'car',title:'Car mode',refreshKey:'car',content:carInfo,items});
 }
-function showMapCommands(ctx){
+function showMapCommands(ctx,back=closeDialog){
   const map=laMap;
-  if(!map)return openCarMode();
+  if(!map)return back();
   const place=mode=>()=>{if(map===laMap)map.setMode(mode);closeDialog();};
   const items=[{id:'start',label:'Set start',run:place('start')},
     {id:'finish',label:'Set finish',run:place('finish'),disabled:!map.canFinish},
-    {id:'saved',label:'Saved drives',run:laLibrary}];
+    {id:'saved',label:'Saved drives',run:()=>laLibrary(map,back)}];
   if(map.selectedReplay)items.push({id:'play',label:'Play / pause',run:()=>{map.toggle();closeDialog();}});
   const choices=map.choices();
   if(choices.length>1)for(const [i,choice] of choices.entries())items.push({id:'trail-'+i,label:choice.label,
-    pressed:choice.selected,run:()=>{choice.pick();showMapCommands(ctx);}});
-  ctx.show({id:'car-map',title:'LA map',content:tex('p',map.caption(),'car-reading'),items,back:openCarMode});
+    pressed:choice.selected,run:()=>{choice.pick();showMapCommands(ctx,back);}});
+  ctx.show({id:'car-map',title:'LA map',content:tex('p',map.caption(),'car-reading'),items,back});
 }
-function openCarMode(){
+function openCarMode({back=closeDialog}={}){
   if(!commandBoard || program)return;
   if(panel.open)closeDialog();
-  carPage=startFeature('Car mode');
+  carPage=startFeature('Car mode','car',{back});
   controlsKey='';
   updateDrivingControls(true);
 }
@@ -1232,7 +1236,7 @@ function pickCabinet(id,point) {
   }
   if(id===laVisit?.id && laMap && !program && game.mapId===hubId){
     if(point)laMap.place(point.u,point.v);
-    else showMapCommands(startFeature('LA map'));
+    else showMapCommands(startFeature('LA map','car'));
     return;
   }
   if(!game.driving.manual)return;
@@ -2124,7 +2128,8 @@ function openLinkPlates(selectedId) {
 function openSnapshots() {
   if(commandBoard){
     if(panel.open)closeDialog();
-    openDevelopmentCommands({...startFeature('Saved work'),movementLibrary,workshop});
+    openDevelopmentCommands({...startFeature('Saved work'),movementLibrary,workshop,
+      inspectGeometry:selection=>renderer?.fields?.inspectGeometry?.(selection)});
     return;
   }
   const view=createSnapshotPanel(snapshot=>{
@@ -2750,7 +2755,7 @@ function finishCabinetTransfer(proceed){
 function ratPracticeAvailable(s){
   return !!world && !!commandBoard && !!renderer && !!s?.map?.worldFoundation &&
     localCourtyard(s,world.status()) && !world.drives(s.map) && !world.watching &&
-    !world.savedEnvironment && !world.recorder.frozen && !world.recorder.running &&
+    !world.savedEnvironment && !world.recorder.frozen && !world.recorder.running && !world.recorder.privateFlight &&
     !world.jungle?.reservedOrRacing && !world.jungle?.pendingResume && !world.jungle?.blocked &&
     !world.jungle?.watching && !s.terrainLoading && !s.courseLoading && !game.archiveDependency &&
     (!s.arcadeRide || s.arcadeRide.id==='drive-rat-race') && game.driving.manual && !game.driving.camera &&
@@ -2789,7 +2794,7 @@ function openRatMapCommands(){
   }
   const lens=ratLens;
   releaseInputs();
-  return lens.panel(startFeature('Rat Race'),{
+  return lens.panel(startFeature('Rat Race','rat-race'),{
     resume(){if(ratLens===lens)resumeRatMap();},
     leave(){if(ratLens===lens)leaveRatMap();}
   });
@@ -3446,7 +3451,7 @@ function buildMenuPage(present) {
       button('Camera',openCameraViews),...(extraViewVisible?[button('Holographic view',openMapSettings)]:[]),...inventory,
       ...(state.mapId!==hubId?[button('Return to plate',()=>enter(hubId))]:[]),button('Screens & OBS',openScreens),button('Runner profile',openRunnerBoard),
       ...(canChooseMovement?[button('Movement component',openMovement)]:[]),
-      button('Car mode',openCarMode),button('Driving trails',openDrivingTrails),button('Network receipts',openReceipts),button('Gravy Globs',openGlobs),
+      button('Car mode',()=>openCarMode({back:openMenu})),button('Driving trails',()=>openDrivingTrails({back:openMenu})),button('Network receipts',openReceipts),button('Gravy Globs',openGlobs),
       button('Key bindings',openInstruments),
       button('Cabinets',openCabinets),...(installerStation&&state.mapId===hubId?[button('Teleport to MAX Installers',goToInstallerCabinet)]:[]),button('Text world',openTextWorld),button('World destinations',openWorld),button('Play online',openOnline),
       button(state.mode === 'demo' ? 'Take control' : 'Demo', () => { closeDialog(); state.mode === 'demo' ? takeControl() : switchToDemo(); }),lookField,button('Axiom Gauge',()=>gauge.show()),button('TextMe',openTextMe),button('Engine tutorial',openTutorial),
@@ -4262,8 +4267,8 @@ function localReplayState(display){
   return localCourtyard(state,world.status())?state:null;
 }
 const traversalScene=createTraversalScene(localReplayState,game.driving);
-function startFeature(title){
-  const ctx=featureKeyboard.begin(title);
+function startFeature(title,instance,options){
+  const ctx=featureKeyboard.begin(title,instance,options);
   if(window.maxAndroid)ctx.openAndroidRecorder=back=>openAndroidRecorder({...ctx,renderer,
     invalidate:()=>{settingsFrame=null;}},window.maxAndroid,showAndroidWorld,back);
   return Object.assign(ctx,{game,world,toast,traversalScene,releaseInputs,navigation:textNavigation,parkSavedScenePlayback,openLATrail,
@@ -4381,7 +4386,7 @@ if (commandBoard) {
       ...(tourAvailable()?[{id:'courtyard-tour',label:'Two-bot courtyard tour',keywords:'demo replay Cards World 1-1',run:openCourtyardTour}]:[]),
       {id:'car-store',label:'Car Store',keywords:'phone photo storefront inventory orders pickup QR',run:()=>openCarStoreCommands(startFeature('Car Store'))},
       {id:'copy-evidence',label:'Game copy evidence',keywords:'private photo camera import saved game copy',run:()=>openCopyEvidence()},
-      {id:'snapshots',label:'Saved work',keywords:'development editor save reopen import export replay pins',run:openSnapshots},
+      {id:'snapshots',label:'Saved work',keywords:'development editor save reopen import export replay pins MAX Studio flight macros',run:openSnapshots},
       {id:'inspect-geometry',label:'Inspect geometry',keywords:'source physical mesh bounds display representation field',
         run:()=>openGeometryInspection(startFeature('Inspect geometry'),()=>renderer?.fields)},
       ...recordApps.filter(app=>app.id!=='textme'),
@@ -4962,12 +4967,12 @@ function frame(time) {
   if (practice.visible && $('mapobjective').textContent!==practice.status) $('mapobjective').textContent=practice.status;
   const showWorldLabels=mapAvailable && showForwardVision() && !panel.open && !commandsBlocked && !practice.visible;
   const showPortals=!game.ratLens && local.mapId===hubId && !world.waitRooms.state().currentRoom && !program && !isHollowSoul() && !reviveActive() && !raceSpectator;
-  localPortalWalk(showPortals && !game.driving.mounted && !world.live() && localCourtyard(local,world.status()) && local.mode==='play'?local:null);
+  localPortalWalk(showPortals && !world.recorder.privateFlight && !game.driving.mounted && !world.live() && localCourtyard(local,world.status()) && local.mode==='play'?local:null);
   renderPortalNetwork(world.live()?(world.portalState?.gates??[]):ARCHITECT_GATES,renderer.projectSpeech,showPortals&&showWorldLabels&&(!local.ratRaceActive || local.raceExteriorVisible!==false));
   const {outer:outerMetres,observer}=renderer.fields.displayState();
   renderSpeech(world,renderer.projectSpeech,local.actor,outerMetres,showWorldLabels);
   nearbyRoom=renderWaitRooms(world,renderer.projectSpeech,local.actor,outerMetres,showWorldLabels,time);
-  if (!program && broadcast?.frameDue(time)) {
+  if (!program && !world.recorder.privateFlight && broadcast?.frameDue(time)) {
     // A local car or seated viewpoint never enters the shared program feed.
     const source=state.drivingBodies?baseWorld:courtyardTour?.active?local:state,scope=game.ratLens || courtyardTour?.active?null:observer;
     broadcast.send({...source, observationAvatar:scope && {...scope,mapId:source.mapId}});

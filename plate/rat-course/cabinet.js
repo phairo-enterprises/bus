@@ -257,7 +257,11 @@ export function openRatLens(s,id,{root,history=()=>{},seatView=false}={}){
  function panel(ctx,{resume,leave},page='map',offset=0){
   if(closed)return;
   const show=(next='map',at=0)=>panel(ctx,{resume,leave},next,at);
-  const item=(key,label,run,extra)=>({id:'rat-'+key,label,run,...extra});
+  const captions={focus:active()?'Resume':layer==='glass'?'Jungle':'Drive',eye:'Enter',
+   rows:'Seat '+seat,field:size===1?'Solo':size+' racers',carry:carry+' coins',results:'Places',
+   retire:'End run',reset:'Starts',guide:'Guide',back:layer==='glass'?'Leave':'Back',
+   'guide-back':'Back','places-back':'Back','results-more':'Next',continue:'Resume'};
+  const item=(key,label,run,extra)=>({id:'rat-'+key,label,run,short:captions[key],...extra});
   const rootBack=()=>{if(back())resume();else leave();};
   if(page==='rows')return ctx.show({id:'rat-rows',title:'Starting places',description:'Front pairs, stage turn, lower bank and plank',
    items:Array.from({length:10},(_,i)=>item('range-'+i,(10*i+1)+'–'+(10*i+10),()=>show('seats',10*i))),

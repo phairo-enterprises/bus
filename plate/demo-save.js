@@ -8,8 +8,9 @@ const limit=192*1024;
 // routes. #270–#279 use current Gravy steering. Each still has to reopen
 // through the registered network, contact, task and ledger checks.
 const earlierTitles=['a2eb1240058a','e9d7fd73a0c1','f85d305e8679','12783c08b6df','3c580f1a92c9','f19b464a5202','35d3618f7f68','3f4837e9fc6b','e2acaa88f240','03d97e48560e','8a6fea737ae3','99bdea205d74'];
-// #280 uses this same registered World and network.
-earlierTitles.push('4663738a4d5e');
+// #280 through #282 share this registered World and network. Local Jungle
+// practice borrows the cabinet display and never replaces a Demo route.
+earlierTitles.push('4663738a4d5e','ff9425683ea9','d66e46e47d2e');
 export function entryDemoSave(build,storage){
   return demoSave(build,storage,earlierTitles);
 }

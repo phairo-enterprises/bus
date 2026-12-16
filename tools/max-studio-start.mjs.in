@@ -1,0 +1,49 @@
+// Root of the extracted portable. Reuse MAX's static preview and the reviewed Chrome launcher.
+import {createServer} from 'node:http';
+import {createReadStream,existsSync,readFileSync} from 'node:fs';
+import {stat} from 'node:fs/promises';
+import {spawn} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import path from 'node:path';
+import {maxDownloads} from './plate/max-installer-cabinet.js';
+
+if(Number(process.versions.node.split('.')[0])!==24){
+  console.error('MAX Studio requires Node.js 24.');process.exit(1);
+}
+const root=path.dirname(fileURLToPath(import.meta.url));
+const mime={'.html':'text/html','.css':'text/css','.js':'text/javascript','.mjs':'text/javascript',
+  '.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png','.webp':'image/webp',
+  '.jpg':'image/jpeg','.jpeg':'image/jpeg','.svg':'image/svg+xml','.woff':'font/woff','.woff2':'font/woff2','.txt':'text/plain'};
+const manifest=JSON.parse(readFileSync(path.join(root,'map-stream-manifest.json'),'utf8'));
+const files=new Set([...Object.keys(manifest.files),'/map-stream-manifest.json','/map-stream-version.js','/map-stream-worker.js']);
+const downloads=new Set(maxDownloads.map(item=>'/downloads/'+item.file));
+const host='127.0.0.1',port=3192,origin='http://'+host+':'+port;
+const server=createServer(async(req,res)=>{
+  try{
+    if(req.headers.host!==host+':'+port || !['GET','HEAD'].includes(req.method))return res.writeHead(403).end();
+    let name=decodeURIComponent(new URL(req.url,origin).pathname);
+    if(downloads.has(name))return res.writeHead(302,{Location:'https://backupstrats.com'+name}).end();
+    if(name.endsWith('/'))name+='index.html';
+    if(!files.has(name))return res.writeHead(404).end();
+    const parts=name.split('/').filter(Boolean);
+    if(parts.some(part=>part.startsWith('.') || /[:\\\0]/.test(part)))return res.writeHead(400).end();
+    const file=path.join(root,...parts),info=await stat(file);
+    if(!info.isFile())return res.writeHead(404).end();
+    res.writeHead(200,{'Content-Type':mime[path.extname(file)]??'application/octet-stream','Content-Length':info.size,
+      'Cache-Control':'no-cache','X-Content-Type-Options':'nosniff'});
+    if(req.method==='HEAD')return res.end();
+    createReadStream(file).on('error',()=>res.destroy()).pipe(res);
+  }catch{if(!res.headersSent)res.writeHead(404);res.end();}
+});
+server.on('error',error=>{console.error(error.message);process.exitCode=1;});
+server.listen(port,host,()=>{
+  const address=origin+'/';
+  console.log('MAX Studio '+address);
+  if(process.platform!=='win32'||process.argv.includes('--no-browser'))return;
+  const chrome=['ProgramFiles','ProgramFiles(x86)','LOCALAPPDATA'].filter(k=>process.env[k])
+    .map(k=>path.join(process.env[k],'Google','Chrome','Application','chrome.exe')).find(existsSync);
+  const manual=()=>console.error('Open the local address above in Chrome.');
+  if(!chrome){manual();return;}
+  const browser=spawn(chrome,[address],{detached:true,stdio:'ignore',windowsHide:true});
+  browser.on('error',manual);browser.unref();
+});

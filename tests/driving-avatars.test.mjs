@@ -390,7 +390,7 @@ test('a car visit never moves a remote seat or an unrelated avatar',t=>{
   assert.equal(d.camera,null);
 });
 
-test('the measured car uses a single World sphere, with no duplicate resident or separate vehicle mesh',()=>{
+test('the local car admits exactly one display body and no synthetic resident vehicle',()=>{
   const actor={x:0,y:0,z:0,lookX:0,lookZ:-1024};
   const state={mapId:'backup-strats',map:{},mode:'play',actor};
   const d=createDrivingAvatars();
