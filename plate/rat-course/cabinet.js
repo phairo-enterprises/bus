@@ -88,6 +88,29 @@ export function openRatLens(s,id,{root,history=()=>{},seatView=false}={}){
   root.append(dock);
  }
  const active=()=>layer==='avatar'||layer==='inside';
+ // The full street map is assembled only when the player chooses Levels.
+ // Keep the local heat unchanged on a failed or cancelled selection.
+ let atlas=null,walking=false,pages=null,waiting=null;
+ function loadAtlas(){
+  if(atlas)return Promise.resolve(true);
+  if(closed||r)return Promise.resolve(false);
+  return waiting??=import('./atlas/session.js').then(({openAtlas,atlasPanel})=>{
+   if(closed||r)return false;
+   atlas=openAtlas(world);pages=atlasPanel;return true;
+  }).catch(()=>false).finally(()=>{waiting=null;});
+ }
+ function selectLevel(n,reverse=false,tour=false){
+  if(!atlas||closed||r&&!r.walk||tour&&r||!atlas.choose(n,reverse,tour))return false;
+  walking=true;return setLayer('glass');
+ }
+ function practice(){
+  if(r||closed)return false;
+  walking=false;return setLayer('glass');
+ }
+ function pick(u,v){
+  const n=walking&&atlas.picked(u,v,layer);
+  return n?selectLevel(n):focus();
+ }
  function clear(){keys.clear();pulse.clear();stick=null;previous=null;lag=0;}
  function changed(){dirty=true;serial++;}
  function setLayer(next){
@@ -95,15 +118,15 @@ export function openRatLens(s,id,{root,history=()=>{},seatView=false}={}){
   clear();layer=next;changed();return true;
  }
  function selectSeat(n){
-  if(closed||r||!Number.isSafeInteger(n)||n<1||n>100)return false;
+  if(closed||r||walking||!Number.isSafeInteger(n)||n<1||n>100)return false;
   seat=n;return setLayer('solid');
  }
  function setSize(value){
-  if(closed||r||![1,5,100].includes(value)||value===100&&!table)return false;
+  if(closed||r||walking||![1,5,100].includes(value)||value===100&&!table)return false;
   size=value;changed();return true;
  }
  function setCarry(value){
-  if(closed||r||![0,25,50,75].includes(value))return false;
+  if(closed||r||walking||![0,25,50,75].includes(value))return false;
   carry=value;changed();return true;
  }
  async function prepare(){
@@ -128,7 +151,8 @@ export function openRatLens(s,id,{root,history=()=>{},seatView=false}={}){
   r.body.lookX=Math.round(x*BASIS_SCALE/d);r.body.lookZ=Math.round(z*BASIS_SCALE/d);
  }
  function release(){
-  if(r?.phase==='running')heat.retire(r);
+  if(r?.walk)atlas.stop();
+  else if(r?.phase==='running')heat.retire(r);
   heat=null;r=null;field=null;inputs.clear();basis.clear();ready=false;
   return setLayer('solid');
  }
@@ -136,7 +160,10 @@ export function openRatLens(s,id,{root,history=()=>{},seatView=false}={}){
   if(closed)return false;
   if(layer==='glass')return setLayer('solid');
   if(layer==='solid'){
-   if(!r)lineup();
+   if(!r){
+    if(walking)r=atlas.start();
+    else lineup();
+   }
    return setLayer('avatar');
   }
   if(layer==='avatar')return setLayer('inside');
@@ -182,7 +209,9 @@ export function openRatLens(s,id,{root,history=()=>{},seatView=false}={}){
   for(const k of ['jump','dive','dash'])if(pulse.has(k))input[k]=true;
   if(keys.has('jump'))input.jumpHeld=true;
   if(keys.has('dive'))input.diveHeld=true;
-  pulse.clear();inputs.set(driver,input);
+  pulse.clear();
+  if(walking){atlas.advance(input,localBasis(r.body));changed();return;}
+  inputs.set(driver,input);
   field.fill(inputs);basis.set(driver,localBasis(r.body));
   heat.advance(inputs,basis);changed();
  }
@@ -206,10 +235,12 @@ export function openRatLens(s,id,{root,history=()=>{},seatView=false}={}){
   if(r.bank<cost)return 'Need '+(cost-r.bank)+' more   •   Look up for gold';
   return r.gate===1?'Gate 2   •   Either side counts':'Follow gold to gate '+(r.gate+1);
  }
- const cues={glass:'Use to select Jungle   •   Map for starting places',
-  solid:'Use to control your racer   •   Map for settings',
+ const cues={glass:'Use for Jungle   •   Map for levels and seats',
+  solid:'Use to drive   •   Map for levels and seats',
   avatar:'Use for first person   •   Map to pause or step back',inside:'Map to pause or step back'};
  function view(){
+  if(walking)return atlas.view({layer,id,outside,pane:layer==='inside'?null:cabinetScreenFrame(device),
+   actor:r?bodyView(r,outside):null});
   const message=status();
   const racers=field?.roster.filter(p=>['registered','running'].includes(p.phase))
    .map(q=>({...bodyView(q,outside),name:q.owner}))??[];
@@ -219,6 +250,7 @@ export function openRatLens(s,id,{root,history=()=>{},seatView=false}={}){
    taken:heat?.taken,racers,target:guide(r,heat),ticks:heat?.clock??0,short:message,message,hint:cues[layer]};
  }
  function caption(){
+  if(walking)return atlas.caption();
   const details=['Seat '+seat,size===1?'Solo':size+' racers','Gates '+(r?.gate??0)+'/3','Coins '+(r?.bank??carry)];
   if(r?.phase==='finished')details.push('Place '+r.place,formatTime(r.elapsed));
   return details.join(' • ');
@@ -232,6 +264,9 @@ export function openRatLens(s,id,{root,history=()=>{},seatView=false}={}){
   const actor=inside?lensState.actor:faceScreen(cabinet,device);
   const eye={view:'first',zoom:1,yaw:eyeHeading(actor)+Math.PI,pitch:-actor.lookPitch};
   if(!inside)return {...cabinet,actor,demoCamera:eye,ratLens:{...lensState,feed:image()}};
+  if(walking)return {...state,map:atlas.world,mapId:atlas.world.id,actor,nearDeviceId:null,
+   arcadeRide:null,drivingBodies:null,peers:[],raceExteriorVisible:true,ratRaceActive:true,
+   demoCamera:eye,markers:[],race:null,ratLens:lensState,tick:r.clock,mapTick:r.clock};
   const local=p=>Math.abs(p.x-actor.x)<9000&&Math.abs(p.y-actor.y)<9000&&Math.abs(p.z-actor.z)<9000;
   const pickups=heat.coins.filter(p=>!heat.taken.has(p.id));
   const markers=lensState.racers.filter(local).map(q=>({id:'practice-'+q.name,kind:'ratRival',...q}));
@@ -251,13 +286,31 @@ export function openRatLens(s,id,{root,history=()=>{},seatView=false}={}){
   dock.hidden=layer!=='inside'||paused;
   if(!dirty||time-lastPaint<1000/24)return;
   const state=view(),canvas=layer==='inside'?dock:screen;
-  if(layer==='inside')dock.setAttribute('aria-label',title+' • '+caption()+' • '+state.short);
-  drawProjection(canvas.getContext('2d'),model,state,canvas.width,canvas.height,{mini:layer==='inside'});
+  if(layer==='inside')dock.setAttribute('aria-label',(walking?'Rat Race':title)+' • '+caption()+' • '+state.short);
+  if(walking)atlas.draw(canvas.getContext('2d'),state,canvas.width,canvas.height,{mini:layer==='inside'});
+  else drawProjection(canvas.getContext('2d'),model,state,canvas.width,canvas.height,{mini:layer==='inside'});
   lastPaint=time;dirty=false;revision=serial;
  }
  function panel(ctx,{resume,leave},page='map',offset=0){
   if(closed)return;
   const show=(next='map',at=0)=>panel(ctx,{resume,leave},next,at);
+  const root=()=>show();
+  function connected(next='walk'){
+   return pages(ctx,{atlas,layer,active:active(),walking,select:selectLevel,resume,focus,
+    back,leave,practice,root,end:()=>{release();setLayer('glass');}},next);
+  }
+  async function levels(){
+   if(atlas)return connected('levels');
+   ctx.show({id:'rat-map-loading',title:'Opening the connected map',
+    description:'The street map shares the restored Jungle start.',items:[],back:root});
+   const current=ctx.currentVisit(),ok=await loadAtlas();
+   if(closed||!current())return;
+   if(ok)return connected('levels');
+   return ctx.show({id:'rat-map-unavailable',title:'Map unavailable',
+    description:'The other routes could not be loaded. Jungle practice is still available.',
+    items:[{id:'rat-map-retry',label:'Open levels again',short:'Retry',run:levels}],back:root});
+  }
+  if(walking)return connected();
   const captions={focus:active()?'Resume':layer==='glass'?'Jungle':'Drive',eye:'Enter',
    rows:'Seat '+seat,field:size===1?'Solo':size+' racers',carry:carry+' coins',results:'Places',
    retire:'End run',reset:'Starts',guide:'Guide',back:layer==='glass'?'Leave':'Back',
@@ -308,7 +361,8 @@ export function openRatLens(s,id,{root,history=()=>{},seatView=false}={}){
   if(!r){
    actions.push(item('rows','Seat '+seat+'   Change start',()=>show('rows')),
     item('field',size===1?'Solo   Change field':size+' racers   Change field',()=>show('field')),
-    item('carry',carry+' practice coins',()=>show('coins')));
+    item('carry',carry+' practice coins',()=>show('coins')),
+    item('levels','Walk levels 1–100',levels,{short:'Levels'}));
   }else{
    actions.push(item('results','Finish order',()=>show('results')));
    const reset=()=>{release();show();};
@@ -319,8 +373,9 @@ export function openRatLens(s,id,{root,history=()=>{},seatView=false}={}){
   actions.push(item('guide','How to race',()=>show('guide')),item('back',layer==='glass'?'Leave cabinet map':'Back one layer',rootBack));
   return ctx.show({id:'rat-map',title:title+' • '+caption(),description:(r?status():trial)+'   •   '+cues[layer],items:actions,back:rootBack});
  }
- return {id,world,device,mounted,focus,scroll,back,close,view,caption,display,hold,analog,clear,
-  selectSeat,setSize,setCarry,prepare,release,panel,refresh,pick:focus,tick,
+ return {id,get world(){return walking?atlas.world:world;},device,mounted,focus,scroll,back,close,view,caption,display,hold,analog,clear,
+  selectSeat,setSize,setCarry,prepare,release,panel,refresh,pick,tick,loadAtlas,selectLevel,practice,
+  get walking(){return walking;},get walker(){return walking?atlas.r:null;},
   turn(dx,dy,bank){if(active()&&!closed){turnEye(r.body,dx,dy,bank);changed();}return true;},
   image,
   get closed(){return closed;},get active(){return active()&&!closed;},get layer(){return layer;},
