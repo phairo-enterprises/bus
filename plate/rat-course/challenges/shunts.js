@@ -6,7 +6,7 @@ import {PLATE_SCALE as S} from '../../plate-movement.js';
 const paid=new Set([8,32,53,94,95,99]);
 const play=r=>r.phase==='running';
 const touching=(a,b)=>Math.hypot(a.body.x-b.body.x,a.body.y-b.body.y,a.body.z-b.body.z)<=(reachBody(a)+reachBody(b))*S;
-export function shunts(level,objective,say,choice){
+export function shunts(level,objective,say,choice,practiceStake=true){
  const field=objective.field;
  let enabled=false,list=[];
  const hit=new Map();
@@ -15,7 +15,7 @@ export function shunts(level,objective,say,choice){
   // Keep the existing native wallet and free route controls separate from
   // this rehearsal. A sparse field needs a proposed opening stake to play.
   enabled=!!objective.scene?.inventory||(choice??(paid.has(level)&&(list.length>1||level===99)));
-  if(!enabled)return;
+  if(!enabled||!practiceStake)return;
   for(const r of list)if(!r.bank&&level!==99&&!r.food){
    r.bank=level===53?60:12;say(r,'practice-stake',{value:r.bank});
   }

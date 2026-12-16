@@ -952,31 +952,31 @@ test('the first blocked frame keeps a new command contact and still clears gamep
     const a=ui.indexOf(from),b=ui.indexOf(to,a+1);
     assert.ok(a>=0 && b>a,from);return ui.slice(a,b);
   };
-  for(const kind of ['grid','bumper','lesson']){
+  for(const kind of ['grid','bumper','lesson','entry']){
     const f=ownershipFixture(),calls=[];
     const frame=runInNewContext([
       section('function clearMovementInputs(', 'const startOrUse ='),
       section('const controlsBlocked=()=>', 'const textNavigation=createTextNavigation('),
       'let commandsBlocked=false; ()=>{',section('  const blocked=controlsBlocked();','  pollPad(time);'),'}'
     ].join('\n'),{
-      touchDeck:f.board,lessonOpen:kind==='lesson',lookLock:{release:()=>calls.push('release')},
+      touchDeck:f.board,lessonOpen:kind==='lesson',choosingEntry:kind==='entry',lookLock:{release:()=>calls.push('release')},
       game:{clearInput:()=>calls.push('clear')},world:{clear(){}},reviveActive:()=>false,
       heldSources:new Map(),pressedKeys:new Map(),flightStick:{},reviveStick:{},document:{querySelectorAll:()=>[]}
     });
     f.win.emit('keydown',{target:f.canvas,code:'KeyW'});
-    if(kind!=='lesson'){
+    if(kind!=='lesson' && kind!=='entry'){
       const choose=()=>calls.push('selected');
       f.board.openPage({id:'inner',title:'Inner',items:[{id:'choice',label:'Choice',run:choose}],back:choose});
     }
     const button=kind==='grid'?f.cap('KeyQ'):f.back,host=kind==='grid'?f.panel:f.back;
     const e={pointerId:91,detail:1,pointerType:'touch',target:button};
-    if(kind!=='lesson')host.emit('pointerdown',e);
+    if(kind!=='lesson' && kind!=='entry')host.emit('pointerdown',e);
     frame();frame();
     assert.deepEqual(f.keys.map(([id,down])=>[id,down]),[['up',true],['up',false]]);
     f.doc.hit=button;
     if(kind==='grid')f.win.emit('pointerup',e);
     if(kind==='bumper'){button.emit('pointerup',e);button.emit('click',e);}
-    assert.deepEqual(calls,kind==='lesson'?['release','clear']:['release','clear','selected'],kind);
+    assert.deepEqual(calls,kind==='lesson'||kind==='entry'?['release','clear']:['release','clear','selected'],kind);
   }
 });
 

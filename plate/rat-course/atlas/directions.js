@@ -30,6 +30,15 @@ function network(model){
  for(const q of table){
   if(q.number===87)continue;
   const [enter,exit]=walks[q.number].map(v=>resolve(q.number,v));
+  if(q.number===1&&model.raceLine){
+   // The old audience walk ends at the gallery. On this registration the
+   // entry is the starting line. Reverse the actual board path at the common
+   // hook, retaining the same street landing, exit and endpoint validation.
+   const hook=enter.findIndex(p=>p.id==='rat-001/hook');
+   const opening=q.path.indexOf(enter[hook]);
+   if(hook<0||opening<1)throw Error('Missing Jungle approach');
+   enter.splice(hook+1,enter.length-hook-1,...q.path.slice(0,opening).reverse());
+  }
   const on=landing.get(exit.at(-1).id),off=landing.get(enter[0].id);
   if(enter.at(-1)!==q.entry||exit[0]!==q.terminal||on==null||off==null)
    throw Error('Unknown transfer '+q.title);

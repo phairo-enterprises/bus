@@ -2,14 +2,14 @@
 export function localPlayChoices({courseName,stages,lessons,resume,bonus,demoSave}){
   return [
     {id:'runCourse',label:courseName,description:'Rat Race · Seven precision jumps'},
-    {id:'resume',label:'Resume local position',description:'Continue your saved World activity on this device.',available:Boolean(resume)},
+    {id:'resume',label:'Resume local position',description:'Continue your saved activity on this device.',available:Boolean(resume)},
     {id:'campaign',label:'Subgame Zero',description:'Story files · '+stages+' mapped stages'},
     {id:'bonus',label:'Subgame Zero Bonus',description:'AiAi · The Finish Line Is Early',available:Boolean(bonus)},
     {id:'proof',label:'Four-Gate Proof Course',description:'Timed run · Race the best local replay'},
     {id:'population',label:'Residents & activity',description:'Inspect meals, routes and payments',link:true},
     {id:'housing',label:'Housing & furniture',description:'Inspect households, furniture and deliveries',link:true},
     {id:'tutorial',label:'Engine tutorial',description:lessons+' lesson rooms',link:true},
-    {id:'enable',label:'Use local SpacetimeDB',description:'Start the Windows local launcher, then connect this demo.',link:true,available:Boolean(demoSave?.canEnable)},
+    {id:'enable',label:'Use local SpacetimeDB',description:'Start the Windows local launcher, then connect this World.',link:true,available:Boolean(demoSave?.canEnable)},
     {id:'restoreFromDatabase',label:'Load database save',description:'Download this browser’s copy before loading the database.',link:true,available:Boolean(demoSave?.conflict)}
   ];
 }
@@ -61,7 +61,7 @@ export function localPlayPanel(options){
       saveStatus.textContent=demoSave.status;
       controls.get('enable').hidden=!demoSave.canEnable;
       controls.get('restoreFromDatabase').hidden=!demoSave.conflict;
-      if(controls.has('resume'))controls.get('resume').hidden=!demoSave.canCheckpoint;
+      if(controls.has('resume'))controls.get('resume').hidden=!(demoSave.canResume??demoSave.canCheckpoint);
     }
     const best=bestTime();
     const description=courseDescription+(best?' · Local best '+best:'');

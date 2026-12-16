@@ -1,6 +1,7 @@
 // A single native registration contract for the cabinet and practice heat.
 // The seven-column pack transport trial uses millimetres and stays separate.
 import {openingId} from '../stage.js';
+import {levelOneId,levelOneFormation} from '../level-one-stage.js';
 import {practiceCoins} from './treasury.js';
 import {standingOn} from '../../survey-support.js';
 const memo=new WeakMap();
@@ -65,10 +66,13 @@ export function registration(map,level){
  if(!g)throw Error('Unknown registered course');
  if(level===1){
   const race=map.ratWorld.race;
+  const paid=c.raceRecordId===levelOneId&&c.lineup.formation===levelOneFormation&&
+   [levelOneId,levelOneId+'/atlas-1'].includes(map.space.terrainRevision)&&race.entryFee===1;
+  if(!paid&&(c.raceRecordId!==openingId||race.entryFee!==undefined))throw Error('Incompatible native registration');
   if(c.coins!==race.coins||c.exit!==race.exit||c.checkpoints!==race.checkpoints||
-     c.lineup.seats.length!==100||c.raceRecordId!==openingId||c.lineup!==map.ratWorld.lineup||
+     c.lineup.seats.length!==100||c.lineup!==map.ratWorld.lineup||
      c.lineup.seats.some((s,i)=>s.number!==i+1))throw Error('Incompatible native registration');
-  return {course:g.id,level,id:c.raceRecordId,seats:c.lineup.seats,start:point(c.lineup.start),
+  return {course:g.id,level,id:c.raceRecordId,...(paid?{entryFee:race.entryFee}:{}),seats:c.lineup.seats,start:point(c.lineup.start),
    coins:c.coins,checkpoints:c.checkpoints,exit:point(c.exit),source:'R11 repair / Jungle Cliffside ¶274–306'};
  }
  if(!memo.has(map))memo.set(map,new Map());

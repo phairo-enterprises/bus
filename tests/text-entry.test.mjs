@@ -105,7 +105,7 @@ test('the public text URL opens the text view only after the courtyard has mount
   assert.deepEqual(entry.menus,[]);
 });
 
-test('rapid activation while opening starts exactly one mount and one Demo',async t=>{
+test('rapid activation while opening starts exactly one mount and one entry',async t=>{
   const entry=createTitle();
   entry.ready();
   entry.click('immersion-prompt');
@@ -115,6 +115,8 @@ test('rapid activation while opening starts exactly one mount and one Demo',asyn
   await t.waitFor(()=>assert.ok(entry.playing));
   assert.equal(entry.fetches,1);
   assert.equal(entry.menus.length,1);
+  assert.equal(entry.game.publicEntry,true);
+  assert.equal(Object.hasOwn(entry.game,'demoSlot'),false);
 });
 
 test('the title consumes Space and Enter once and releases both at the mounted scene',async t=>{
@@ -132,7 +134,7 @@ test('the title consumes Space and Enter once and releases both at the mounted s
 test('the cave keeps the original lone prompt, with game lettering and styles only during play', async t => {
   const overlay=title.match(/<div id="shell-overlay">([\s\S]+?)<\/div>/)[1];
   assert.deepEqual(overlay.match(/<button\b.*?<\/button>/gs),
-    ['<button id="immersion-prompt" type="button">// INITIATE IMMERSION //</button>']);
+    ['<button id="immersion-prompt" type="button">// ENTER GAME //</button>']);
   assert.doesNotMatch(overlay,/new-demo|entry-resume|entry-initial|Resume|Demo/);
   assert.doesNotMatch(shell,/entry-resume|new-demo|labelEntry/);
   const rule=entryStyles.match(/\.single-shell:not\(\.playing\) #immersion-prompt,[^{]+\{([^}]+)/)[1];

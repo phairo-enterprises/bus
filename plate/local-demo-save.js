@@ -151,7 +151,19 @@ export function createLocalDemoSave(browser,request=(revision,checkpoint)=>callL
       launchWriter?.();
     });
   }
-  let status='Saving the engine demo in this browser.',restoring=false;
+  // Offer an existing position on the same top-level device. Merely
+  // reading it does not start a writer or authorize a database connection.
+  function canResume(){
+    if(blocked || !hasCheckpoint())return false;
+    if(enabled || continued)return true;
+    if(!pendingCheckpoint)return false;
+    try{
+      const scene=parseSceneSnapshot(storage.getItem(localPlayerKey));
+      return !scene.sharedPlate?.registeredRace &&
+        !['reserved','racing'].includes(scene.sharedPlate?.jungleSchedule?.ticket?.phase);
+    }catch{return false;}
+  }
+  let status='Local play on this device.',restoring=false;
   function changedDuringRestore(revision){
     blocked=true;
     status='This browser and the local database have different saves.';
@@ -313,7 +325,7 @@ export function createLocalDemoSave(browser,request=(revision,checkpoint)=>callL
       if(permission?.state!=='granted')return;
     }catch{return;}
     enabled=true;
-    status='Looking for the engine demo on this computer.';
+    status='Looking for the local World on this computer.';
     await flush();
     if(connected || blocked)launchWriter?.();
     else enabled=false;
@@ -336,7 +348,7 @@ export function createLocalDemoSave(browser,request=(revision,checkpoint)=>callL
     browser.location.reload();
   }
   return {initialize:()=>flush(true),start,enterDemo,enable,restoreFromDatabase,get conflict(){return blocked;},get enabled(){return enabled;},get canCheckpoint(){return enabled || continued;},
-    get pendingCheckpoint(){return pendingCheckpoint;},
+    get pendingCheckpoint(){return pendingCheckpoint;},get canResume(){return canResume();},
     get canEnable(){return publicTitle && !!storage && !enabled;},retainPlayer,racePlayer,
     get status(){return playerIssue?(blocked?playerIssue+' '+status:playerIssue):status;},flush};
 }

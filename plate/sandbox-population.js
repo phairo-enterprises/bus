@@ -601,7 +601,7 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
   }
   async function transact(bot,human,observe){
     const perform=()=>{
-      if(!canWrite())return 'The local demo is paused in this tab.';
+      if(!canWrite())return 'Local play is paused in this tab.';
       const previous=read('economy',state);
       state={...previous,reveals:{...previous.reveals},misses:{...previous.misses},observed:{...previous.observed},receipts:[...previous.receipts]};
       if(!Number.isSafeInteger(bot)||bot<0||bot>=bots||coveredBots.has(bot))return 'Local bot unavailable.';

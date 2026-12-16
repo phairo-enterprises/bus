@@ -102,7 +102,7 @@ export function sandboxPanel(sandbox){
         visit?.phase==='arrived'?'Visiting '+visit.title:'Returning to the newsroom';
       meal.textContent=visit?location:'No dining record for this resident.';recent.textContent='';
     }
-    if(sandbox.online)clue.textContent='Continue in local demo to investigate assignments.';
+    if(sandbox.online)clue.textContent='Continue locally to investigate assignments.';
     else if(isHuman)clue.textContent='Select a bot to investigate its assignment.';
     else clue.textContent=b.owner?b.bot+' belongs to '+b.owner:[b.clue,b.trace,'Local fee '+b.fee+' · bounty 10 locked credits'].filter(Boolean).join(' · ');
     observe.disabled=!b || !sandbox.housing.canAdvance || b.recorded || !c.nearbyBots.includes(ordinal);

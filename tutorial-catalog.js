@@ -68,7 +68,7 @@ const networkLessons = [
   room('network','net-arrival','Local play & online admission',[
     'The title, local courtyard and shared world use the same game shell. A player can enter and move locally before requesting a network seat.',
     'Admission requires a reachable host. A failed join should leave local play and the active local body available. A successful join establishes a shared seat.'
-  ],'Move a few steps in local World play. At Backup Strats, choose Play online, type a player name, and choose Play. Online session shows nearby players when live. With a second player on the same host, take turns moving and have each person confirm the other sphere moved; your own motion alone can also happen locally. Watch Rat Race uses a feed without taking a racer seat. If Shared connection interrupted appears, choose Rejoin shared world, Resume saved World position when offered, or Continue in local demo.',['world-mobile','net-straw','play-cabinets']),
+  ],'Move a few steps in local play. At Backup Strats, choose Play online, type a player name, and choose Play. Online session shows nearby players when live. With a second player on the same host, take turns moving and have each person confirm the other sphere moved; your own motion alone can also happen locally. Watch Rat Race uses a feed without taking a racer seat. If Shared connection interrupted appears, choose Rejoin shared world, Resume saved World position when offered, or Continue locally.',['world-mobile','net-straw','play-cabinets']),
   room('network','net-straw','Strawmen & peer rendezvous',[
     'A strawman gives a participant a cheaper representation between observations. The rendezvous introduces peers. A direct channel can then carry eligible nearby interactions.',
     'A predicted pose can be drawn while the next sample is in flight. Record the last observed tick so the prediction can be revised.'
@@ -120,13 +120,13 @@ const playLessons = [
   room('play','play-teach','Teach a script',[
     'A lesson is a title, a sequence of teaching lines and a practical exercise. The bot supplies the voice and identity. The same lesson can be taught by any selected instructor.',
     'Open Write a teaching script, give the lesson a title and enter one line per step. Save it in this room, then switch instructors and read the same script again.',
-    'Return to local World play. Open Saved work, MAX Studio, Game brief and New brief. Describe loading a van in 60 seconds, choose trunk space and supplies, then select Draft locally.',
+    'Return to local play. Open Saved work, MAX Studio, Game brief and New brief. Describe loading a van in 60 seconds, choose trunk space and supplies, then select Draft locally.',
     'In Review edits, check the six placements. Choose Swap east and west, then check the new positions. Approve the private fork, press Play, carry an item to the van and Stow. Discard to return to your parked World.'
   ],'Write two lines that distinguish arriving at a porch from handing over a meal. Ask two different bots to teach them.',['world-bots','field-delivery']),
   room('play','play-input','QWERTY, touch & gamepad',[
     'The command board presents the actions available in the current context. A physical key, a gamepad or a touch control can invoke the same game action.',
     'The input bumper has keyboard and pointer functions. A camera change, a text field and an active lesson change where input should go.',
-    'In local World play, open Saved work, MAX Studio and Flight. Choose Record, name the flight, then press Rise and Finish recording. Replay from the same view and compare the trace. Back restores your player.'
+    'In local play, open Saved work, MAX Studio and Flight. Choose Record, name the flight, then press Rise and Finish recording. Replay from the same view and compare the trace. Back restores your player.'
   ],'Move in the world, open a lesson and focus its text field. Type a movement key there. Close the lesson and try the movement binding again.',['move-properties','play-title']),
   room('play','play-title','Title inside the world',[
     'Initiate Immersion opens the title experience. Entering the arcade reveals playable cabinets inside World’s Fastest. The same sphere can approach a screen before an online seat exists.',
@@ -152,7 +152,7 @@ const playLessons = [
   room('play','play-rat','Rat Race & course gates',[
     'The local Jungle trial requires its gates in order. A race feed identifies each racer, gate progress and rank. A spectator can watch those records without becoming a competitor.',
     'The larger Rat Race design adds the 100-player field and pack interactions. A solo gate trial exercises course ordering with a single body.'
-  ],'In local World play open Cabinets → Practice Safe Side Jungle. Press V for Map, choose Levels and its number range, then select 87. Focus the cabinet glass, focus again to drive its map avatar, then enter first person from that same body. Open Map and choose another level without ending the walk: the route changes from where your avatar is standing. Use Map and Backspace to step back through the views; leave the cabinet to return to the parked World player. A walk does not award race wins or secret-mission credit. In the separate Jungle trial, compare skipping a gate with taking them in order.',['net-packs','net-spectate','net-contact']),
+  ],'In local play open Cabinets → Practice Safe Side Jungle. Press V for Map, choose Levels and its number range, then select 87. Focus the cabinet glass, focus again to drive its map avatar, then enter first person from that same body. Open Map and choose another level without ending the walk: the route changes from where your avatar is standing. Use Map and Backspace to step back through the views; leave the cabinet to return to the parked World player. A walk does not award race wins or secret-mission credit. In the separate Jungle trial, compare skipping a gate with taking them in order.',['net-packs','net-spectate','net-contact']),
   room('play','play-revive','MAX! Level Revive',[
     'Subgame Zero, Rat Race and MAX! Level Revive share the creator district’s starting ground. Other Revive arenas are separate destinations reachable from World’s Fastest through the cabinet.',
     'Tagging and capture have different consequences from moving through a gate. The rule belongs to the active game inside the cabinet.'

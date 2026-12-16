@@ -127,7 +127,7 @@ export function housingPanel(housing,{actor,close}){
     const residentsList=v.residents,items=v.furniture,accounts=economy?.accounts??[];
     homes=v.homes;ownHome=homes.find(h=>h.ownerId===player);
     const writable=v.writable && !v.frozen,owner=accounts.find(a=>a.id===player);
-    const where=v.frozen?'Frozen during online play':writable?'Local demo running':'Local demo read-only';
+    const where=v.frozen?'Frozen during online play':writable?'Local play running':'Local play read-only';
     stateText.textContent=where+' · '+homes.length+' homes · '+(v.deliveries??0)+' deliveries'+(v.storageStatus?' / '+v.storageStatus:'');
     setChoices(residents,residentsList.map(r=>[r.id,labelFor(r.id)]));
     const r=residentsList.find(r=>r.id===residents.value),h=homes.find(h=>h.id===r?.homeId);
