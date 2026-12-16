@@ -7,7 +7,7 @@ import {createRaceDemo} from '../plate/rat-race-demo.js';
 import {feet} from '../plate/runner-forecast.js';
 import {occupiesStartingBlock} from '../plate/jungle-lineup.js';
 import {crossSection,standingOn} from '../plate/survey-support.js';
-import {solidsInBounds} from '../plate/tectonic-plates.js';
+import {plateFloorAt,solidsInBounds} from '../plate/tectonic-plates.js';
 import {mountRegisteredSurvey} from '../plate/survey-stage.js';
 import {raceCue} from '../plate/rat-race-opening.js';
 
@@ -21,10 +21,18 @@ test('50 staggered pairs share actual support with the rendered numbers while Wo
   const heat=createRaceDemo(base);
   const map=heat.frame({map:base}).map;
   assert.notEqual(map,base);
-  assert.equal(map.space,base.space);
+  assert.notEqual(map.space,base.space);
+  assert.equal(map.space.terrainRevision,'rat-001/safe-side-1');
+  assert.equal(map.sharedJungle.raceRecordId,map.space.terrainRevision);
   const course=map.sharedJungle,{seats}=course.lineup;
   assert.equal(course.lineup.start,source.lineup.start);
-  for(const key of ['space','coins','checkpoints','exit'])assert.equal(course[key],source[key]);
+  for(const key of ['space','coins','checkpoints','exit'])assert.notEqual(course[key],source[key]);
+  assert.deepEqual(course.checkpoints.map(g=>g.reverse),[false,true,false]);
+  assert.deepEqual(course.checkpoints.map(g=>g.y),[170,-310,-1000]);
+  assert.deepEqual(course.exit,[-12086,-1170,33592]);
+  assert.deepEqual([seats[0].x,seats[0].y,seats[0].z],course.lineup.start);
+  assert.deepEqual(course.coins.map(c=>c.value),source.coins.map(c=>c.value));
+  assert.deepEqual([1,2,3].map(n=>course.coins.filter(c=>c.area===n).reduce((s,c)=>s+c.value,0)),[250,350,400]);
   assert.equal(seats.length,100);
   assert.equal(heat.players.length,100);
   assert.equal(new Set(seats.map(s=>s.x+','+s.z)).size,100);
@@ -33,11 +41,13 @@ test('50 staggered pairs share actual support with the rendered numbers while Wo
     assert.equal(s.number,i+1);
     assert.equal(heat.players[i].seat,s);
     assert.deepEqual(standingOn(map.space,s.x,s.z,s.support),[s.x,s.y,s.z]);
-    if(i>=50&&i<92){
+    if(i>=50&&i<74){
       assert.equal(s.support,'s9-tee-02-001');
       const overhead=crossSection(map.space,s.x,s.z,0);
       assert.ok(overhead.some(p=>p.id==='s9-tee-01-002'&&p.bottom<s.y-32));
     }
+    if(i>=74&&i<80)assert.equal(s.support,'s9-tee-02-001');
+    if(i>=80&&i<92)assert.match(s.support,/^s9-gallery-00[1-4]$/);
     if(i>=92){
       assert.equal(s.support,'s9-plank-01-001');
       assert.equal(s,source.lineup.seats[i]);
@@ -56,6 +66,13 @@ test('each numbered mark retains the exact R11 contact face used by the native p
   const {space,sharedJungle}=createRaceDemo(base).frame({}).map;
   for(const s of sharedJungle.lineup.seats){
     const point=new T.Vector3(...s.surface),normal=new T.Vector3(...s.normal);
+    const plate=space.plates.find(p=>p.id===s.support);
+    if(plate){
+      assert.deepEqual(s.surface,[s.x,plateFloorAt(plate,s.x,s.z),s.z]);
+      assert.ok(Math.abs(normal.dot(new T.Vector3(...s.forward)))<1e-8);
+      assert.ok(normal.y<0);
+      continue;
+    }
     const found=solidsInBounds({space},s.x,s.x,s.z,s.z,space.roundSolids).some(face=>{
       if(face.owner!==s.support||face.shape!=='triangle')return false;
       const triangle=new T.Triangle(...face.vertices.map(p=>new T.Vector3(...p)));
@@ -69,7 +86,7 @@ test('each numbered mark retains the exact R11 contact face used by the native p
 
 test('the actual driver walk, countdown and GO keep every rider and pylon apart',t=>{
   const heat=createRaceDemo(base);
-  const course=heat.frame({map:base}).map.sharedJungle;
+  const {space,sharedJungle:course}=heat.frame({map:base}).map;
   const group=new T.Group(),resources=new Set();
   const own=o=>{resources.add(o);return o;};
   t.after(()=>{for(const o of resources)o.dispose();});
@@ -87,7 +104,7 @@ test('the actual driver walk, countdown and GO keep every rider and pylon apart'
       for(const other of posts)assert.ok(!b.intersectsBox(other));
       for(let k=132;k<136;k++){
         const v=p(k),seat=course.lineup.seats[n-1];
-        const foot=crossSection(base.space,v.x,v.z,0).find(q=>q.id===seat.support);
+        const foot=crossSection(space,v.x,v.z,0).find(q=>q.id===seat.support);
         assert.ok(foot&&Math.abs(foot.top+v.y)<1,'post foot '+n);
       }
       assert.equal(n,posts.push(b));
@@ -107,7 +124,7 @@ test('the actual driver walk, countdown and GO keep every rider and pylon apart'
       if(tick===0||tick===191||tick===551){
         const actual=feet(heat.players[i].body);
         assert.deepEqual([a.x,a.y,a.z],[actual.x,actual.y,actual.z]);
-        assert.equal(occupiesStartingBlock(base.space,course.lineup.seats[i],actual),tick>0||i!==6);
+        assert.equal(occupiesStartingBlock(space,course.lineup.seats[i],actual),tick>0||i!==6);
       }
       for(let j=0;j<i;j++){
         const b=actors[j],dx=Math.abs(a.x-b.x),dy=Math.abs(a.y-b.y),dz=Math.abs(a.z-b.z);

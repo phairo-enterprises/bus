@@ -5,7 +5,7 @@ import {sharedJungleWorld} from '../plate/shared-jungle-world.js';
 import {PLATE_HZ as hz,PLATE_SCALE as S} from '../plate/plate-movement.js';
 import {raceMap} from '../plate/rat-race-registration.js';
 import {touchFraction,sweptDistance2} from '../plate/rat-race-pack.js';
-import {createRaceDemo} from '../plate/rat-race-demo.js';
+import {createRaceDemo,nextRaceLine} from '../plate/rat-race-demo.js';
 import {focusSeat,loadStart,decodeStart,startTicks} from '../plate/rat-race-start.js';
 import {data} from '../plate/rat-race-start-data.js';
 import {raceCue} from '../plate/rat-race-opening.js';
@@ -15,12 +15,33 @@ import {demoSave} from '../plate/demo-save.js';
 import {createDemoTraffic} from '../plate/demo-traffic.js';
 
 const map=sharedJungleWorld(createCourtyardMap(null,true));
-const course=map.sharedJungle;
+const level=raceMap(map),course=level.sharedJungle;
 const field=await loadStart(map);
 const open=s=>createRaceDemo(map,s,{field});
 const copy=a=>JSON.parse(JSON.stringify(a));
 const heading=r=>raceCue(r.frame({}).raceDisplay);
 const sum=r=>r.players.reduce((n,p)=>n+p.bank,0);
+
+test('only the 50-coin gate accepts the cut in reverse, after the first payment',()=>{
+  const [x,y,z]=course.exit;
+  const lines=[...course.checkpoints,{x,y,z}];
+  for(const [n,line] of lines.entries()){
+    const a={...line,z:line.z-2},b={...line,z:line.z+2};
+    for(let paid=0;paid<=4;paid++){
+      const forward=nextRaceLine(course,paid,a,b),back=nextRaceLine(course,paid,b,a);
+      assert.equal(forward?.direction,n===paid?1:undefined);
+      assert.equal(back?.direction,n===1&&n===paid?-1:undefined);
+    }
+    // The old floor at Y=430 lies outside all four raised wickets.
+    assert.equal(nextRaceLine(course,n,{...a,y:430},{...b,y:430}),undefined);
+    const miss=line.x+(n===3?32:28)+1/S;
+    assert.equal(nextRaceLine(course,n,{...a,x:miss},{...b,x:miss}),undefined);
+  }
+  for(const key of ['exit','coins','checkpoints']){
+    const mixed={...level,sharedJungle:{...course,[key]:map.sharedJungle[key]}};
+    assert.equal(raceMap(mixed),undefined);
+  }
+});
 
 test('the original driver walks to the registered block before the three-second clock releases the entire field',()=>{
   const race=open(),hero=race.players[focusSeat-1];
@@ -28,14 +49,17 @@ test('the original driver walks to the registered block before the three-second 
   const initial=race.frame(state);
   assert.equal(heading(race),'Speed Lobby');
   assert.equal(initial.mode,'demo');
-  assert.equal(initial.map.sharedJungle.lineup.formation,'r11-pairs-2');
-  assert.equal(initial.map.space,map.space);
-  assert.equal(course.lineup.formation,undefined);
+  assert.equal(initial.map,level);
+  assert.equal(initial.map.sharedJungle.lineup.formation,'safe-side-pairs-1');
+  assert.equal(initial.map.sharedJungle.raceRecordId,'rat-001/safe-side-1');
+  assert.notEqual(initial.map.space,map.space);
+  assert.equal(map.sharedJungle.lineup.formation,undefined);
+  assert.equal(map.sharedJungle.raceRecordId,'rat-001/super-s9-r11-1');
   assert.equal(initial.peerSpace,'local-demo');
   assert.equal(initial.peers.length,99);
   assert.equal(initial.actor.ordinal,focusSeat);
   assert.ok([initial.actor,...initial.peers].every(p=>p.synthetic));
-  assert.equal(occupiesStartingBlock(map.space,hero.seat,feet(hero.body)),false);
+  assert.equal(occupiesStartingBlock(level.space,hero.seat,feet(hero.body)),false);
   race.tick(60);
   assert.ok(race.frame(state).actor.z>initial.actor.z);
   while(race.phase==='lobby'&&race.clock<2*hz)race.tick(1);
@@ -43,7 +67,7 @@ test('the original driver walks to the registered block before the three-second 
   assert.equal(hero.body.vx,0);
   assert.equal(hero.body.vz,0);
   assert.equal(new Set(race.players.map(p=>p.seat.number)).size,100);
-  assert.ok(race.players.every(p=>occupiesStartingBlock(map.space,p.seat,feet(p.body))));
+  assert.ok(race.players.every(p=>occupiesStartingBlock(level.space,p.seat,feet(p.body))));
   const grid=race.players.map(p=>feet(p.body));
   for(const cue of ['3','2','1']){
     assert.equal(heading(race),cue);
@@ -133,16 +157,23 @@ test('only a contact within the current tick can use an item, including a grazin
 test('the full local heat resolves each pickup once, all three gates in order and the eleven formerly stalled seats',()=>{
   const race=open(),before=copy(course.coins);
   race.tick(551);
-  const width=32*S,seen=new Set();
+  const width=32*S,seen=new Set(),reverse=new Set();
   let last=race.players.map(r=>r.body);
   while(race.phase!=='finished'&&race.clock<30000){
     race.tick(1);
-    if(race.phaseTick<=6000&&race.phase==='running'){
+    if(race.phase==='running'||race.phase==='finished'){
       for(const [i,p] of race.players.entries()){
         const a=p.body;
+        if(p.place&&a===last[i])continue;
+        if(last[i].z>=course.checkpoints[1].z*S&&a.z<course.checkpoints[1].z*S&&p.gate===2){
+          const hit=nextRaceLine(course,1,feet(last[i]),feet(a));
+          assert.equal(hit?.direction,-1);
+          reverse.add(p.number);
+        }
         if(!a.grounded&&a===last[i])assert.fail('Airborne pause at '+race.clock+' seat '+p.number);
         for(let j=0;j<i;j++){
           const b=race.players[j].body;
+          if(race.players[j].place&&b===last[j])continue;
           if(Math.abs(a.z-b.z)>90*S||Math.abs(a.x-b.x)>90*S)continue;
           if(sweptDistance2(last[i],a,last[j],b)<width*width)assert.fail('Contact overlap '+race.clock+' seats '+p.number+','+(j+1));
         }
@@ -163,6 +194,8 @@ test('the full local heat resolves each pickup once, all three gates in order an
     }
   }
   assert.equal(seen.size,100);
+  assert.equal(reverse.size,race.players.filter(p=>p.route.cut).length);
+  assert.ok(reverse.size>0&&reverse.size<100);
   assert.equal(race.phase,'finished');
   assert.equal(race.place,100);
   const of=kind=>race.events.filter(e=>e[2]===kind);

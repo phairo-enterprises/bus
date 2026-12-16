@@ -1,22 +1,16 @@
-import {pairedDemoMap} from './paired-starts.js';
+import {levelOneMap,levelOneId,levelOneFormation} from './rat-course/level-one.js';
 
-// This opening belongs to one measured Level 1 revision. The resident
-// course and all of its terrain stay untouched outside the Demo.
-export const courseKey='rat-001/super-s9-r11-1';
-const terrain='7ae4a028f3ea3c7b8dcf7b786540cdd1672d01a04af97f92d37c1268e0073048';
-const formation='r11-pairs-2',registered=new WeakMap();
-
+// The playing field and the renderer must receive the same mounted terrain.
+// Earlier R11 registrations remain the resident outside the Demo.
+export const courseKey=levelOneId;
 export function raceMap(resident){
-  const c=resident?.sharedJungle;
-  if(c?.raceRecordId!==courseKey||resident.space?.terrainRevision!==terrain||
-      c.lineup?.seats?.length!==100||c.coins?.length!==27||c.checkpoints?.length!==3)return;
-  if(c.lineup.formation)return c.lineup.formation===formation?resident:undefined;
-  if(!registered.has(resident)){
-    const map=pairedDemoMap(resident);
-    if(map?.sharedJungle.lineup.formation!==formation)return;
-    registered.set(resident,map);
-  }
-  return registered.get(resident);
+  const map=levelOneMap(resident),course=map?.sharedJungle;
+  const race=map?.ratWorld?.race;
+  if(!race||course?.coins!==race.coins||course.checkpoints!==race.checkpoints||course.exit!==race.exit||
+     course.raceRecordId!==courseKey||map.space.terrainRevision!==courseKey||
+     course.lineup.formation!==levelOneFormation||course.lineup.seats.length!==100||
+     course.coins.length!==27||course.checkpoints.length!==3)return;
+  return map;
 }
 
 export function startOrigins(lineup){

@@ -13,11 +13,11 @@ import {raceWindow} from './rat-race-window.js';
 import {surveyWindow} from './rat-course/survey-window.js';
 import {crossed,cell,coinCells} from './rat-course/race.js';
 const paint=[0xff3333,0x00ffff,0xff00ff,0xffff00,0x00ff00,0xff8000,0x2244ff,0x00ffbf,0xff0080,0xccff33];
-const entryFee=1,carriedCoins=100;
+const carriedCoins=100;
 function point(a,b,t){
   return {x:(a.x+(b.x-a.x)*t)/S,y:(a.y+(b.y-a.y)*t)/S-16,z:(a.z+(b.z-a.z)*t)/S};
 }
-function driver(b,seat){
+function driver(b,seat,entryFee){
   return {body:b,seat,number:seat.number,id:'race-'+seat.number,owner:seat.number,age:0,flight:0,stage:0,air:-5000,last:-5000,bank:carriedCoins+entryFee,gate:0,carrying:true,stuck:0};
 }
 function pose({body:b,id,number,seat}){
@@ -25,17 +25,25 @@ function pose({body:b,id,number,seat}){
     lookX:b.lookX,lookZ:b.lookZ,lookPitch:0,lookRoll:0,facing:b.facing,id,ordinal:number,bot:true,kind:'bot',
     synthetic:true,color:paint[(number-1)%paint.length],plateId:seat.support,strawman:false};
 }
+// Only test the next unpaid line. The western cut reaches the second
+// gate from behind. An early finish and a reverse finish earn nothing.
+export function nextRaceLine(course,paid,p,q){
+  const g=course.checkpoints[paid],end=course.exit;
+  if(!g&&paid!==course.checkpoints.length)return;
+  const hit=g?crossed(p,q,g):crossed(p,q,{x:end[0],y:end[1],z:end[2]},32,60);
+  if(hit&&(hit.direction===1||paid===1&&g?.reverse===true))return hit;
+}
 export function createRaceDemo(resident,saved,{native=false,field=null}={}){
  const map=raceMap(resident);
  if(!map)return;
- const course=map.sharedJungle;
+ const course=map.sharedJungle,entryFee=course.entryFee;
  if(!compatible(field,map))field=null;
  let available=field,recording=null,waiting=false;
  const loading=!native&&!field?loadStart(map):null;
  const cells=coinCells(course.coins),taken=new Map(),contacts=[],lines=[];
  const thresholds=course.checkpoints.map(g=>g.requiredCoins);
  const survey=native?surveyWindow(map):raceWindow(map),at=(x,y,z)=>spawnPlateBody(x,y,{...map,space:{...map.space,spawnZ:z}});
- const players=course.lineup.seats.map(seat=>driver(at(seat.x,seat.y,seat.z),seat));
+ const players=course.lineup.seats.map(seat=>driver(at(seat.x,seat.y,seat.z),seat,entryFee));
  const hero=players[focusSeat-1],start=standingOn(map.space,287,-5360,hero.seat.support);
  if(!start||players.some(p=>!occupiesStartingBlock(map.space,p.seat,feet(p.body))))return;
  hero.body=at(...start);
@@ -83,13 +91,13 @@ export function createRaceDemo(resident,saved,{native=false,field=null}={}){
    events.push([clock,r.number,'Banana Split',hits.map(h=>h.number)]);
  }
  function run(r,previous){
-   const p=feet(previous),q=feet(r.body),g=course.checkpoints[r.gate],end=course.exit;
+   const p=feet(previous),q=feet(r.body),g=course.checkpoints[r.gate];
    for(const coin of cells.get(cell(q.x,q.z))??[]){
      if(!taken.has(coin) && Math.abs(coin.x-q.x)<=22 && Math.abs(coin.y-q.y)<=22 && Math.abs(coin.z-q.z)<=20)
        contacts.push({r,coin,d:Math.hypot(q.x-coin.x,q.z-coin.z)});
    }
-   const hit=g?crossed(p,q,g):crossed(p,q,{x:end[0],y:end[1],z:end[2]},32,60);
-   if(hit?.direction===1)lines.push({r,g,hit});
+   const hit=nextRaceLine(course,r.gate,p,q);
+   if(hit)lines.push({r,g,hit});
  }
  function step(){
    clock++;time++;
@@ -111,7 +119,6 @@ export function createRaceDemo(resident,saved,{native=false,field=null}={}){
      if(Math.hypot(vx,vz)>S*.15) {
        const a=Math.atan2(vx,vz)-yaw;yaw+=Math.atan2(Math.sin(a),Math.cos(a))*.03;
      }
-     // R11 coins are defined by their coordinates, with no practice ID.
      // Resolve same-tick contenders by distance, then by starting seat.
      contacts.sort((a,b)=>a.d-b.d||a.r.number-b.r.number);
      for(const {r,coin} of contacts){

@@ -1,4 +1,4 @@
-import {solidsInBounds} from './tectonic-plates.js';
+import {plateFloorAt,solidsInBounds} from './tectonic-plates.js';
 import {crossSection,standingOn} from './survey-support.js';
 
 // R11 placement study for the disposable Demo only. These are supported
@@ -17,11 +17,17 @@ function unit(x,y,z){
   return [x/length,y/length,z/length];
 }
 
-function mark(space,seat,x,z,support,fx=seat.forward[0],fz=seat.forward[2]){
+export function mark(space,seat,x,z,support,fx=seat.forward[0],fz=seat.forward[2]){
   // Contact height includes the body footprint. The mark uses the surface
   // under the exact center, aligned to the local tangent of that same face.
   const foot=standingOn(space,x,z,support);
   if(!foot)return;
+  const plate=space.plates.find(p=>p.id===support);
+  if(plate){
+    const dx=(plate.gradeX||0)/(plate.maxX-plate.minX),dz=(plate.gradeZ||0)/(plate.maxZ-plate.minZ);
+    return {...seat,x,y:foot[1],z,support,surface:[x,plateFloorAt(plate,x,z),z],
+      normal:unit(dx,-1,dz),forward:unit(fx,fx*dx+fz*dz,fz)};
+  }
   // Use the exact upward survey triangle, including the diagonal of board
   // 001. The contact painter matches the unrounded point and plane normal.
   for(const face of solidsInBounds({space},x,x,z,z,space.roundSolids)){
