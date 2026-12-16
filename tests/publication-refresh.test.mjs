@@ -24,10 +24,10 @@ function deployed(name){
 const one=deployed('first'),two=deployed('second');
 const address=v=>origin+'/.plate-content/'+encodeURIComponent(tag(v));
 
-function mounted(revision,site){
+function mounted(revision,site,bare=false){
   const events={},ports=[],cache=new Set(revision.cache.map(address));
   const marker=address(revision.cache[0])+'?offline';cache.add(marker);
-  const self={location:new URL('/map-stream-worker.js?release='+revision.release,origin),
+  const self={location:new URL('/map-stream-worker.js'+(bare?'':'?release='+revision.release),origin),
     addEventListener:(name,fn)=>events[name]=fn};
   const src=worker.replace(/^const version=.+;$/m,'const version="'+revision.release+'";');
   runInNewContext(src,{self,URL,crypto,atob,btoa,fetch:site.fetch,AbortSignal,Response,TextDecoder,TextEncoder,
@@ -120,6 +120,56 @@ async function visit(site=publish(),previous=mounted(one,site),next=mounted(two,
     set mount(value){mount=value;},get reloads(){return reloads;},get timers(){return timeouts.size;},
     retry(){const fn=timeouts.keys().next().value;timeouts.delete(fn);fn();}};
 }
+
+for(const wake of ['online','visibilitychange']){
+  test('a worker installed without a release query follows a verified deployment on '+wake,async t=>{
+    const site=publish(),previous=mounted(one,site,true);
+    const v=await visit(site,previous);
+    assert.equal(v.registered.length,0);
+    const atBoot=site.requested.length;
+    v.navigator.onLine=false;v.emit(wake);await turn();
+    assert.equal(site.requested.length,atBoot);
+    v.navigator.onLine=true;v.emit(wake);
+    await t.waitFor(()=>assert.equal(site.requested.length,atBoot+1));
+    assert.equal(v.timers,0);assert.equal(v.reloads,0);
+    v.player.hidden=false;v.classes.add('playing');site.files=two.src;v.emit(wake);
+    v.player.hidden=true;v.classes.clear();v.mount={canRefreshGame:()=>false};v.emit('shellstatechange');
+    await turn();assert.equal(site.requested.length,atBoot+1);
+    v.mount=null;v.emit(wake);v.emit(wake);
+    await t.waitFor(()=>assert.equal(v.reloads,1));
+    v.ding();v.emit('online');await turn();
+    assert.equal(v.reloads,1);assert.equal(v.registered.length,1);
+    assert.equal(v.store.get('map-stream:applied'),two.release);
+    assert.equal(v.timers,0);
+  });
+}
+
+test('a replacement before the first bare-worker wake never registers the old deployment',async t=>{
+  const site=publish(),v=await visit(site,mounted(one,site,true));
+  v.service.controller=v.next;v.ding();
+  await t.waitFor(()=>assert.equal(v.timers,1));
+  assert.equal(v.registered.length,0);assert.equal(v.reloads,0);
+  site.files=two.src;v.retry();await t.waitFor(()=>assert.equal(v.reloads,1));
+  assert.equal(v.registered.length,0);
+});
+
+test('only the same bare controller can answer for its release',async t=>{
+  const site=publish(),previous=mounted(one,site,true);
+  const v=await visit(site,previous),atBoot=site.requested.length;
+  site.files=two.src;
+  let reply;
+  previous.postMessage=(message,[port])=>{
+    assert.equal(message,'map-stream:release');reply=value=>port.postMessage(value);
+  };
+  v.emit('online');assert.ok(reply);reply('invalid');await turn();await turn();
+  assert.equal(site.requested.length,atBoot);assert.equal(v.timers,0);
+  reply=null;v.emit('online');await t.waitFor(()=>assert.ok(reply));
+  v.service.controller={scriptURL:origin+'/other.js',postMessage:()=>assert.fail('unrelated worker')};
+  reply(one.release);await turn();await turn();
+  v.emit('online');await turn();
+  assert.equal(site.requested.length,atBoot);assert.equal(v.timers,0);
+  assert.equal(v.registered.length,0);assert.equal(v.reloads,0);
+});
 
 test('an early completion waits for propagation and duplicate or stale events never reload twice',async t=>{
   const v=await visit(),n=v.site.requested.length;

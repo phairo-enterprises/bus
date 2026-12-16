@@ -106,7 +106,8 @@ globalThis.mapStreamReady=(async()=>{
       const url=new URL(worker.scriptURL),id=url.searchParams.get('release');
       if(url.origin===location.origin&&url.pathname==='/map-stream-worker.js'&&/^[a-f0-9]{64}$/.test(id))return id;
     };
-    const entered=stamp(previous??service.controller);
+    const initial=previous??service.controller,bareURL=location.origin+'/map-stream-worker.js';
+    let entered=stamp(initial);
     // A controller change is the public site's only completion signal.
     // Activation of the existing retained-document worker pins busy games.
     let reading=false,queued=false,done=false,timer,retry=0;
@@ -130,7 +131,16 @@ globalThis.mapStreamReady=(async()=>{
       if(reading||!safe()){queued=true;return;}
       reading=true;queued=false;
       try{
-        const worker=service.controller,active=stamp(worker);
+        const worker=service.controller;
+        let active=stamp(worker);
+        // A first install without the marker uses the bare worker URL.
+        // Ask that exact controller for its digest, as at cold launch.
+        if(!active&&worker?.scriptURL===bareURL){
+          active=await askWorker(worker,'map-stream:release',500);
+          if(worker!==service.controller||typeof active!=='string'||!/^[a-f0-9]{64}$/.test(active))return;
+          if(worker===initial)entered??=active;
+          if(!safe()){queued=true;return;}
+        }
         if(!active)return;
         const release=await publishedRelease();
         if(!release){if(active!==entered)later();return;}
@@ -145,6 +155,9 @@ globalThis.mapStreamReady=(async()=>{
         if(worker!==service.controller){queued=true;return;}
         if(!safe()){queued=true;return;}
         if(active!==release){
+          // A replacement can win the race with the first bare-worker reply.
+          // If the site still names this page, wait instead of reinstalling it.
+          if(!entered&&initial?.scriptURL===bareURL&&title===current){later();return;}
           const next=await registerRelease(release);
           const incoming=next.installing||next.waiting;
           if(incoming?.state==='installing')await settled(incoming);
