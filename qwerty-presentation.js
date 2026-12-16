@@ -198,11 +198,19 @@ window.MAXKeyboardLayout = (() => {
     };
   }
 
+  // The hosted app may mount before its native port arrives. A connected
+  // physical keyboard does not decide which caps fit on the phone screen.
+  function phone(win=window){
+    const agent=win.navigator;
+    return !!win.maxAndroid || agent?.userAgentData?.mobile===true ||
+      /\b(?:Android|iPhone|iPod)\b/.test(agent?.userAgent??'');
+  }
   function defaultBox(w,h,old={}) {
     const scale=({small:.72,normal:1,large:1.28})[old.size]||1;
     const clearance=Math.max(h*.15,h*.1+36);
-    const width=Math.min(800,w*.9)*scale, height=Math.min(250,h-clearance-12)*scale;
+    const available=phone()&&!old.size?Math.max(w*.9,w-12):w*.9;
+    const width=Math.min(800,available)*scale, height=Math.min(250,h-clearance-12)*scale;
     return {width,height,left:(w-width)*(old.x??.5),top:(h-height-clearance)*(old.y??1)};
   }
-  return {rows,width,keycapFace,buildGrid,surface,compactGrid,project,essentials,icons,controls,punctuation,fieldKey,defaultBox};
+  return {rows,width,keycapFace,buildGrid,surface,compactGrid,project,essentials,icons,controls,punctuation,fieldKey,phone,defaultBox};
 })();

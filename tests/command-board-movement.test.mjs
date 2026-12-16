@@ -3504,3 +3504,28 @@ test('a projected command changing face releases the cap that originally lit up'
   assert.ok(!remap.hasAttribute('data-physical'));
   assert.deepEqual(f.keys,[]);
 });
+
+test('a phone launch starts compact after leaving the tour even with a saved desktop face',()=>{
+  const saved=JSON.stringify({extended:true,layouts:{'play.arcade':{'play.up':'Digit8'}}});
+  const memory=new Map([['max.command-board.v1',saved]]);
+  for(const [width,height] of [[390,844],[844,390]]){
+    for(const visit of [1,2]){
+      const f=fixture(memory);
+      f.win.navigator=visit===1?{userAgent:'Mozilla/5.0 (Linux; Android 15; Phone; wv)'}:{userAgentData:{mobile:true}};
+      sizeBoard(f,width,height);
+      f.context({id:'demo',demo:{id:'activity',path:['World'],keys:[{code:'KeyW',id:'exit',label:'Exit Demo'}]}});
+      f.context({id:'arcade',demo:null});
+      f.board.openFull();
+      assert.deepEqual(visibleCodes(f.panel),compactCodes);
+      assert.ok(['Insert','Delete','F1','F12','Escape'].every(code=>f.cap(code).hidden));
+      assert.equal(f.command('play.up').dataset.source,'Digit8');
+      assert.equal(f.win.MAXKeyboardLayout.defaultBox(width,height).width,Math.min(800,width-12));
+      f.reformat();tapKey(f,f.command('board.extended'));f.board.openFull();
+      assert.ok(!f.cap('F1').hidden&&!f.cap('Insert').hidden&&f.cap('Escape').hidden);
+      f.board.close();
+      assert.equal(memory.get('max.command-board.v1'),saved);
+    }
+  }
+  const desktop=fixture(memory);desktop.board.openFull();
+  assert.ok(!desktop.cap('F1').hidden&&desktop.cap('Escape').hidden);
+});
