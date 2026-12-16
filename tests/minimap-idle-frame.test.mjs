@@ -90,7 +90,7 @@ function displayFixture(){
     preparePinMap:()=>{},lastPinSample:{},observationMap:mapCanvas,minimapPins:{revision:0},courtyardCadence,hubId:scene.mapId,originalCourtyard:true,terrainPaint:idle,
     shellActive:on,savedSceneHolds:new Set(),document:{},currentDialog:'settings',controlsBlocked:off,commandsBlocked:false,pollPad:idle,
     isMapWalk:off,freeFlight:off,courtyardTour:null,program:false,raceSpectator:null,spiralPortals:{},transfer:null,
-    world:{tick:time=>ticks.push(time),view:identity,live:off,status:idle,waitRooms:{state:()=>({})}},
+    world:{tick:time=>ticks.push(time),view:identity,live:off,status:idle,recorder:{privateFlight:false},waitRooms:{state:()=>({})}},
     game:{getState:()=>scene,notePaint:(_time,_cost,_gap,_budget,active)=>activePaints.push(active),driving:{view:identity}},playBudget:()=>({rendering:false}),gauge:{syncScope:idle},
     revive:{getState:()=>({})},hollowScene:{getState:()=>({})},lessonOpen:false,lastLessonRoom:null,
     canvas:{clientWidth:960,clientHeight:540,before(el){this.underlay=el;},
@@ -109,6 +109,22 @@ function displayFixture(){
   return {frame,sync,runtime,renderer,lens,mapCanvas,panel,panes,allowed,toast,submissions,ticks,activePaints,
     hold:()=>{hold=true;},get releases(){return releases;},get closed(){return closed;},get cleared(){return cleared;}};
 }
+
+test('Studio flight pauses local portal entry and the program feed until World play returns',()=>{
+  const {frame,runtime}=displayFixture();
+  const walks=[],sent=[];
+  runtime.localPortalWalk=scene=>walks.push(scene?.mapId??null);
+  runtime.broadcast={frameDue:()=>true,send:scene=>sent.push(scene.mapId)};
+  frame(0);
+  runtime.world.recorder.privateFlight=true;
+  frame(100);
+  assert.deepEqual(walks,['backup-strats',null]);
+  assert.deepEqual(sent,['backup-strats']);
+  runtime.world.recorder.privateFlight=false;
+  frame(200);
+  assert.deepEqual(walks,['backup-strats',null,'backup-strats']);
+  assert.deepEqual(sent,['backup-strats','backup-strats']);
+});
 
 test('the live deadline runs before the driving view, even on a pending timeout',()=>{
   const {frame,runtime}=displayFixture(),order=[];

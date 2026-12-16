@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {EngineLessons} from '../tutorial-catalog.js';
 import {createPlateGame} from '../plate/plate-runtime.js';
+import {recordTutorialMacro} from '../plate/tutorial-macro.js';
 import {createTutorialMap, tutorialRoomAt} from '../plate/tutorial-rooms.js';
 
 test('every lesson has a unique, grounded teaching location and existing linked destinations', () => {
@@ -45,4 +46,26 @@ test('Gravy walks the west gallery ramps between all category decks', () => {
   } finally {
     game.destroy();
   }
+});
+
+test('the direction check taught in the dash room matches native movement', () => {
+  const room = createTutorialMap(EngineLessons).tutorial.rooms.find(r => r.id === 'move-dash');
+  assert.ok(room?.station && room.related.includes('move-macros'));
+  const lesson = EngineLessons.byId.get(room.id);
+  assert.match(lesson.exercise, /Dash with no direction/);
+  assert.match(lesson.exercise, /hold Right/);
+  const distance = action => {
+    const last = recordTutorialMacro([{action, ticks: 12}]).frames.at(-1);
+    return Math.hypot(last.x, last.z);
+  };
+  assert.equal(distance('dash'), 0);
+  assert.ok(distance('dash-right') > distance('right'));
+});
+
+test('distance-band room links the chosen view and snapshot exercises', () => {
+  const map = createTutorialMap(EngineLessons);
+  const room = map.tutorial.rooms.find(r => r.id === 'render-bands');
+  assert.equal(room?.category, 'render');
+  assert.ok(room.related.includes('render-camera'));
+  assert.ok(room.related.includes('render-far'));
 });

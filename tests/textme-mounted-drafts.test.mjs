@@ -113,7 +113,12 @@ function mount(t,indexedDB=new IDBFactory()){
     assert.ok(input&&input===doc.activeElement&&input.isConnected);
     assert.equal(input.getAttribute('inputmode'),'none');
     for(const code of codes){
-      const target=f.cap(code);
+      if(/^(Digit[0-9]|Period)$/.test(code)&&f.cap(code).hidden){
+        const symbols=grid.querySelector('[data-symbols]');
+        assert.ok(symbols&&!symbols.hidden);
+        symbols.emit('click');
+      }
+      const target=code==='Enter'?grid.querySelector('[data-edit=Enter]'):f.cap(code);
       assert.ok(target?.dataset.qkey&&!target.hidden&&!target.disabled&&!target.hasAttribute('data-concealed'),code);
       const pointerId=++pointer;
       grid.emit('pointerdown',{target,pointerId});grid.emit('pointerup',{target,pointerId});

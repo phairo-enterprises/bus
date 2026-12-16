@@ -18,7 +18,7 @@ import {lodDistance,objectLodChoices,WORKSHOP_DETAIL_METRES} from './object-lod.
 import {cabinetHologram} from './cabinet-hologram.js';
 import {ZERO_CAST} from './zero-cast.js';
 import {buildTeleportPads} from './zero-pad-mesh.js';
-import {pixelPose,applyCameraFraction,defaultFollowLift,cameraModes,createCameraViewState,createFollowCameraHeight,applyNearEndpoint,shoulderZoomPivot,stabilizeFollowFrame,setSecondViewEye,secondViewZoom,hasFollowHeight,atAvatarEye,avatarCrownHeight,projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,avatarScreenFootprint,cameraBasis as opticalBasis} from './plate-camera.js';
+import {pixelPose,applyCameraFraction,defaultFollowLift,cameraModes,createCameraViewState,createFollowCameraHeight,applyNearEndpoint,shoulderZoomPivot,stabilizeFollowFrame,setSecondViewEye,secondViewZoom,hasFollowHeight,atAvatarEye,avatarCrownHeight,avatarRadius,projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,avatarScreenFootprint,cameraBasis as opticalBasis} from './plate-camera.js';
 import {buildCourseTerrain} from './course-terrain.js';
 import {checkpointFaces} from './course-sign.js';
 import {paintMarbleShell} from './marble-surface.js';
@@ -40,7 +40,9 @@ import {buildWaitRoomScene} from './wait-room-scene.js';
 import {buildWorldActivity} from './activities-world.js?v=local-world-20261202-2';
 import {cabinetArtwork} from './court-signage.js';
 import {cabinetBodies,cabinetGlass,mountCabinetBody,cabinetScreenAspect,cabinetScreenFrame} from './cabinet-shell.js';
-import {buildArcadeDistrict,cockpitBody,residentVehicles} from './arcade-district.js';
+import {buildArcadeDistrict,cockpitBody} from './arcade-district.js';
+import {createVehicleFleet,seatedShell,focusedCar,passengerScale} from './comma-vehicles.js';
+import {createVehicleRaster,resolveDepthFace,positionSeat} from './vehicle-finish.js';
 import {arcadeColors,courtyardFinish,originalCourtyard,courseColors,sceneColors,swatchCss,tesseractLook} from './arcade-palette.js';
 import {createPlateMaterials,createCabinetGlassFinish,finishWorldMarkers,selectGlass} from './plate-materials.js';
 import {actorInks} from './actor-inks.js';
@@ -78,30 +80,16 @@ function createDockRaster(doc,w,h){
   layer.width=w;layer.height=h;
   const pen=layer.getContext('2d'),image=pen.createImageData(w,h),data=image.data;
   const depths=new Float32Array(w*h);
+  const buffer={w,h,left:0,top:0,sx:1,sy:1,height:h,depths,data};
   function paint(context,faces,paintPrimitive){
     depths.fill(0);data.fill(0);
     const overlays=[];
     for(const f of faces){
       const {p,q,r}=f;
-      if(!r || !p || f.tile || f.opacity!==1 || f.item?.object?.material?.transparent){
+      if(!r || !p || f.tile || (!f.vehicleGlass && (f.opacity!==1 || f.item?.object?.material?.transparent))){
         overlays.push(f);continue;
       }
-      const left=Math.max(0,Math.ceil(Math.min(p.x,q.x,r.x)-.5)),right=Math.min(w-1,Math.max(p.x,q.x,r.x)-.5);
-      const top=Math.max(0,Math.ceil(Math.min(p.y,q.y,r.y)-.5)),bottom=Math.min(h-1,Math.max(p.y,q.y,r.y)-.5);
-      if(right<left || bottom<top)continue;
-      const ax=q.x-p.x,ay=q.y-p.y,bx=r.x-p.x,by=r.y-p.y,det=ax*by-ay*bx;
-      if(!det)continue;
-      const d=1/p.d,da=1/q.d-d,db=1/r.d-d;
-      const ink=parseInt(f.color.slice(1),16);
-      for(let y=top;y<=bottom;y++)for(let x=left;x<=right;x++){
-        const dx=x+.5-p.x,dy=y+.5-p.y,u=(dx*by-dy*bx)/det,v=(dy*ax-dx*ay)/det;
-        if(u<0 || v<0 || u+v>1)continue;
-        const index=x+y*w,depth=d+u*da+v*db;
-        if(depth<depths[index])continue;
-        depths[index]=depth;
-        const i=index*4;
-        data[i]=ink>>16;data[i+1]=(ink>>8)&255;data[i+2]=ink&255;data[i+3]=255;
-      }
+      resolveDepthFace(f,buffer);
     }
     pen.putImageData(image,0,0);
     context.drawImage(layer,0,0);
@@ -273,7 +261,8 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     return colorsByTint.get(tint);
   }
   const travelerParts=new Map();
-  const transports=new Map();
+  const transports=new Map(),vehicleRaster=createVehicleRaster();
+  const paneBox=new T.Box3();
   let fleet;
   function indexTraveler(group){
     const parts=[];
@@ -282,7 +271,8 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       const geometry=object.geometry, indices=geometry.index.array;
       const vertices=geometry.getAttribute('position');
       const points=Array.from({length:vertices.count},()=>new T.Vector3());
-      parts.push({object,indices,points,facePaint:facePaint(object,indices),centerField:true});
+      parts.push({object,indices,points,facePaint:facePaint(object,indices),centerField:true,
+        vehicle:!!group.userData.residentVehicle});
     });
     travelerParts.set(group,parts);
   }
@@ -744,7 +734,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     const volume=verts[indices[groups?groups.ranges[0]:start]]?.volume;
     let color='#'+material.color.getHexString();
     const opacity=material.opacity??1;
-    const body=drawContours && !panoramaFace && !line && volume && object.isMesh;
+    const body=drawContours && !item.vehicle && !panoramaFace && !line && volume && object.isMesh;
     const marks=body && object.userData?.startingEnds && material.transparent && !material.depthWrite && opacity>0 &&
       startingContours(object.userData.startingEnds);
     const outline=marks || (body && material.depthWrite && !material.transparent && opacity===1);
@@ -756,6 +746,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       }
       const edges=outline?outlineEdges(next??=outlineNeighbors(points,indices),indices,verts,i,p,q,r,!!marks):0;
       const face={d:r?(p.d+q.d+r.d)/3:(p.d+q.d)/2,p,q,r,color,opacity,item,masks,edges};
+      if(material.userData.vehicleGlass)face.vehicleGlass=true;
       if(marks)marks(i,face);
       if(item.startingFaces)face.startingFace=item.startingFaces[i/3];
       queue.push(face);
@@ -786,7 +777,9 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         for(const path of f.masks)context.clip(path,'evenodd');
       }
     }
-    if(f.shell){
+    if(f.vehicleRuns){
+      context.fillStyle=f.color;context.fill(f.vehicleRuns);
+    }else if(f.shell){
       context.save();context.globalAlpha*=f.opacity;context.fillStyle=f.color;
       context.beginPath();context.moveTo(...f.shell[0]);
       for(let i=1;i<f.shell.length;i++)context.lineTo(...f.shell[i]);
@@ -857,6 +850,10 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
 
   // Hold disjoint patches until something must paint over them. Overlapping
   // pixels retain painter order across opaque surfaces and glass.
+  function fieldScale(pitch,referenceRatio,out){
+    const t=Math.min(1,(pitch-1)/.125),blend=t*t*(3-2*t);
+    return out+(referenceRatio/pitch-out)*blend;
+  }
   const surfaceHistory=[];
   let cutPath=null;
   function paintFields(queue,w,h,referenceRatio,corePitch,inspecting,focalPixels) {
@@ -890,9 +887,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       pending.delete(batch.key);
       // Enter from the rounded drawing buffer's exact grid before moving
       // to the authored Center reference ratio.
-      const t=Math.min(1,(batch.pitch-1)/.125),blend=t*t*(3-2*t);
-      const scale=referenceRatio/batch.pitch;
-      const sx=outX+(scale-outX)*blend,sy=outY+(scale-outY)*blend;
+      const sx=fieldScale(batch.pitch,referenceRatio,outX),sy=fieldScale(batch.pitch,referenceRatio,outY);
       if(!gutter && sameNearestGrid(sx,sy,outX,outY,w,h)){
         // Rasterize at the original source transform. The nearest blit would
         // copy each resulting texel to exactly the pixel already beneath it.
@@ -1128,7 +1123,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     const sphereOnly=!optic && comparison.active();
     const capturePair=!optic && !sphereOnly && typeof options.compareFrame==='function';
     drawContours=!optic && !sphereOnly && !capturePair;
-    let queue=[],usingSource=sphereOnly;
+    let queue=[],usingSource=sphereOnly,closeCar,referenceCar;
     const observed=new Set(),resolvedHandoffs=new Set(),handoffs=[];targets=[];surveyBodies=[];surveyByX=null;surveyMaxRadius=0;surveyPass++;surveySelection=state.selectedDeviceId;
     function enqueueTrails(){
       if(androidView?.root.visible){
@@ -1379,11 +1374,15 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         else classify(item);
       }
       if(eyeOpacity>0){
-        let outline=physicalFootprint??avatarScreenFootprint(camera,zoomAnchor,w,h);
+        const riding=state.drivingBodies?.mounted && state.drivingBodies.car && !atAvatarEye(view,zoom) && !optic;
+        const anchor=riding?zoomAnchor.clone():zoomAnchor;
+        if(riding)anchor.y-=seatedShell.lower;
+        let outline=riding?avatarScreenFootprint(camera,anchor,w,h,avatarRadius*seatedShell.scale):
+          physicalFootprint??avatarScreenFootprint(camera,zoomAnchor,w,h);
         if(outline.length>=3){
           const scale=avatarDisplayScale(insetAnchor,referenceRatio);
           if(scale>1)outline=outline.map(([x,y])=>[insetAnchor.x+(x-insetAnchor.x)*scale,insetAnchor.y+(y-insetAnchor.y)*scale]);
-          const point=projectAt(zoomAnchor,camera.near);
+          const point=projectAt(anchor,camera.near);
           const xs=outline.map(p=>p[0]),ys=outline.map(p=>p[1]);
           const left=Math.min(...xs),right=Math.max(...xs),top=Math.min(...ys),bottom=Math.max(...ys);
           eyeShell={d:point.d,point:{x:(left+right)/2,y:(top+bottom)/2},
@@ -1402,29 +1401,52 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
           enqueue(part,projectSubject,focal,w,h,queue);
         }
       }
-      function peerBall(peer){
-        const vehicle=peer.vehicle;
-        if(vehicle){
-          fleet??=residentVehicles(T,own);
-          let ride=transports.get(vehicle.form);
-          if(!ride){
-            ride=fleet.create(vehicle.form);
-            if(ride){indexTraveler(ride);transports.set(vehicle.form,ride);}
-          }
-          if(ride){
-            fleet.pose(ride,vehicle);ride.position.set(peer.x,-peer.y,peer.z);
-            ride.updateMatrixWorld(true);
-            for(const part of travelerParts.get(ride)){
-              part.verticesMoved=true;
-              enqueue(part,project,focal,w,h,queue);
-            }
+      function drawVehicle(peer,vehicle){
+        fleet??=createVehicleFleet(T,own);
+        let ride=transports.get(vehicle.form);
+        if(!ride){
+          ride=fleet.create(vehicle.form);
+          if(!ride)return;
+          indexTraveler(ride);transports.set(vehicle.form,ride);
+        }
+        fleet.pose(ride,vehicle);ride.position.set(peer.x,-peer.y,peer.z);
+        ride.updateMatrixWorld(true);
+        const pane=ride.children[1];
+        paneBox.copy(pane.geometry.boundingBox).applyMatrix4(pane.matrixWorld);
+        const range=mapScope?Math.min(paneBox.distanceToPoint(origins[0]),paneBox.distanceToPoint(origins[1])):
+          paneBox.distanceToPoint(origins[0]);
+        selectGlass(pane,optic && !dock?0:range,comparison.configured.center*unit,comparison.configured.outer*unit);
+        if(vehicle.form==='car' && !optic && !(capturePair && usingSource)){
+          const bounds=new T.Box3().setFromObject(ride),center=bounds.getCenter(new T.Vector3());
+          const radius=bounds.getSize(new T.Vector3()).length()/2;
+          surveyBodies.push({object:ride,key:peer.id,color:ride.userData.enamelAccent,bounds,center,radius,surveyPass});
+        }
+        // Keep the resident's World field, including all other cars and pilots.
+        const focused=vehicle.form==='car' && !optic && focusedCar(state,carLens);
+        const vehicleProject=focused?point=>projectAt(point,camera.near):project;
+        const first=queue.length;
+        for(const part of travelerParts.get(ride)){
+          if(!part.object.visible)continue;
+          part.verticesMoved=true;
+          enqueue(part,vehicleProject,focal,w,h,queue);
+        }
+        if(!dock){
+          const pitch=focused || optic || usingSource || sphereOnly?1:centerRasterPitch(corePitches[0],0);
+          vehicleRaster.resolve(queue,first,w,h,fieldScale(pitch,referenceRatio,bufferWidth/w),
+            fieldScale(pitch,referenceRatio,bufferHeight/h));
+          if(focused){
+            positionSeat(queue,first);
+            closeCar=queue.slice(first);
+            for(const face of closeCar)face.surfacePitch=1;
+            if(eyeShell)closeCar.push(eyeShell);
           }
         }
-        ball(peer,peerTint(peer),16,'peer:'+peer.id,true,16,undefined,true);
       }
-      for(const peer of displayedPeers)peerBall(peer);
-      const first=atAvatarEye(view,zoom);
-      forEachDrivingBody(state,first,peerBall);
+      for(const peer of displayedPeers){
+        if(peer.vehicle && peer.vehicle.form!=='car')drawVehicle(peer,peer.vehicle);
+        ball(peer,peerTint(peer),16*passengerScale(peer.vehicle?.form),'peer:'+peer.id,true,16,undefined,true);
+      }
+      forEachDrivingBody(state,atAvatarEye(view,zoom),(car,heading)=>drawVehicle(car,{form:'car',heading}));
       for(const marker of state.markers||[]) {
         if(marker.kind==='shot')ball({...marker,y:marker.y-14},actorCss.shot,3,'marker:'+marker.id);
         else if(marker.kind==='localRegion')ball(marker,actorCss.localRegion,9,marker.id,false,24);
@@ -1513,6 +1535,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       usingSource=true;
       collectWorld();
       paintQueue(referenceContext,queue);
+      referenceCar=closeCar;closeCar=null;
       queue=[];counts={near:0,middle:0,far:0,hidden:0};usingSource=false;
     }
     collectWorld();
@@ -1562,19 +1585,21 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
           cutPath.moveTo(p.x,p.y);cutPath.lineTo(q.x,q.y);cutPath.lineTo(r.x,r.y);cutPath.closePath();
         });
       }
-      function closeRear(context){
+      function closeRear(context,seat){
         if(options.projection){
           context.save();context.globalCompositeOperation='destination-out';context.fillStyle='#000';
           context.fill(cutPath);context.restore();
         }else{context.fillStyle=exterior;context.fill(cutPath);}
-        if(eyeShell){
-          // The backing just replaced these pixels, including their original
-          // shell blend. Paint the shell once on the restored background.
-          context.save();context.clip(cutPath);paintPrimitive(context,eyeShell);context.restore();
+        if(seat || eyeShell){
+          // Restore only the focused car and resident over this backing.
+          // The usual eye cuts remain in force for everything else.
+          context.save();context.clip(cutPath);
+          if(seat)paintQueue(context,seat);else paintPrimitive(context,eyeShell);
+          context.restore();
         }
       }
-      closeRear(ctx);
-      if(referenceContext)closeRear(referenceContext);
+      closeRear(ctx,closeCar);
+      if(referenceContext)closeRear(referenceContext,referenceCar);
     }
     if(capturePair){
       options.compareFrame('fields',surface);
@@ -1751,7 +1776,8 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   const stopTracking=renderingResources.register(visit=>{
     for(const image of [surface,centerImage,coverageImage,integratedImage])visit.image('surfaces',image);
     visit.image('comparisons',comparisonSurface);
-    dockRaster?.allocations(visit);sphereComparison.allocations(visit);panorama.allocations(visit);
+    vehicleRaster.allocations(visit);dockRaster?.allocations(visit);
+    sphereComparison.allocations(visit);panorama.allocations(visit);
     for(const item of all)if(item.surveyGroups){
       visit.buffer('geometry',item.surveyGroups.bounds);visit.buffer('geometry',item.surveyGroups.ranges);
     }

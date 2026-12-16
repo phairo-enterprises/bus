@@ -155,8 +155,118 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
     if(!drag)return;
     drag=null;save();
   }
+  // Saved frames are plain viewport fractions, scoped like the other HUD
+  // controls. Reading or fitting a frame never mutates the imported values.
+  function limit(frame,b,{w,h}){
+    const width=clamp(b.w,Math.min(1,frame.minW/w),1),height=clamp(b.h,Math.min(1,frame.minH/h),1);
+    return {x:clamp(b.x,width/2,1-width/2),y:clamp(b.y,height/2,1-height/2),w:width,h:height};
+  }
+  function frame(p,id,label,rect,minW,minH,bounds){
+    const {w,h}=bounds,{left,top,width,height}=rect;
+    const base={x:(left+width/2)/w,y:(top+height/2)/h,w:width/w,h:height/h};
+    const item={id,label,base,minW,minH,rect,box:base};
+    const saved=prefs.keyboards?.[orientation()]?.[p]?.[id];
+    if(saved&&['x','y','w','h'].every(key=>Number.isFinite(saved[key]))&&saved.w>0&&saved.h>0)
+      item.box=limit(item,saved,bounds);
+    return item;
+  }
+  let endPlacement,cancelGesture;
+  function arrange(p,frames,preview){
+    if(editor||!frames.length)return;
+    const axis=orientation(),bounds=extent();
+    let selected=frames.at(-1),gesture;
+    editor=make('section','cb-layout-editor cb-placement');
+    editor.setAttribute('aria-label','Move or resize keyboard');
+    const stage=make('div','cb-layout-stage'),readout=make('output','cb-layout-readout');
+    readout.setAttribute('aria-live','polite');
+    const tools=win.MAXKeyboardLayout.surface(doc,['KeyR','KeyX','Backspace']);
+    tools.panel.dataset.view='placement';tools.panel.setAttribute('aria-label','Keyboard position');
+    editor.append(stage,readout,tools.panel);mount().append(editor);
+    const snap=n=>Math.round(n*50)/50;
+    function drawFrames(){
+      for(const [i,node] of Array.from(stage.children).entries()){
+        const frame=frames[i];
+        place(node,frame.box);node.setAttribute('aria-pressed',String(frame===selected));
+      }
+      const {x,y,w,h}=selected.box;
+      readout.textContent=selected.label+' · '+Math.round(w*bounds.w)+' × '+Math.round(h*bounds.h);
+      editor.dataset.selected=selected.id;
+      tools.panel.toggleAttribute('data-bottom',y<.5);
+      preview(frames,bounds);
+    }
+    function update(next){
+      selected.box=limit(selected,next,bounds);
+      selected.dirty=true;selected.reset=false;drawFrames();
+    }
+    cancelGesture=()=>{
+      if(!gesture)return;
+      const {box,dirty,reset}=gesture;gesture=null;
+      Object.assign(selected,{box,dirty,reset});drawFrames();
+    };
+    for(const frame of frames){
+      const el=make('button','cb-layout-control cb-frame');
+      el.dataset.id=frame.id;el.setAttribute('aria-label',frame.label);
+      const grip=make('span','cb-widget-grip');grip.title='Resize '+frame.label;
+      el.append(grip);stage.append(el);
+      el.addEventListener('pointerdown',e=>{
+        if(e.button!==0||gesture)return;
+        e.preventDefault();selected=frame;
+        gesture={pointer:e.pointerId,x:e.clientX,y:e.clientY,box:frame.box,dirty:frame.dirty,reset:frame.reset,
+          resize:!!e.target.closest?.('.cb-widget-grip')};
+        el.setPointerCapture(e.pointerId);drawFrames();
+      });
+      el.addEventListener('pointermove',e=>{
+        if(gesture?.pointer!==e.pointerId)return;
+        const {box:b,x,y,resize}=gesture;
+        const dx=(e.clientX-x)/bounds.w,dy=(e.clientY-y)/bounds.h;
+        if(!resize){update({...b,x:snap(b.x+dx),y:snap(b.y+dy)});return;}
+        const left=b.x-b.w/2,top=b.y-b.h/2;
+        const w=clamp(snap(b.w+dx),Math.min(b.w,frame.minW/bounds.w),1-left);
+        const h=clamp(snap(b.h+dy),Math.min(b.h,frame.minH/bounds.h),1-top);
+        update({x:left+w/2,y:top+h/2,w,h});
+      });
+      el.addEventListener('pointerup',e=>{if(gesture?.pointer===e.pointerId)gesture=null;});
+      for(const event of ['pointercancel','lostpointercapture'])el.addEventListener(event,e=>{
+        if(gesture?.pointer===e.pointerId)cancelGesture();
+      });
+      el.addEventListener('click',e=>{if(!gesture&&e.detail===0){selected=frame;drawFrames();}});
+    }
+    function reset(){
+      cancelGesture();
+      selected.box=selected.base;selected.reset=selected.dirty=true;drawFrames();
+    }
+    function exit(commit,restore=true){
+      cancelGesture();
+      if(commit&&axis===orientation()&&frames.some(frame=>frame.dirty)){
+        const records=((prefs.keyboards ||= {})[axis] ||= {})[p] ||= {};
+        for(const frame of frames)if(frame.dirty){
+          if(frame.reset)delete records[frame.id];else records[frame.id]=frame.box;
+        }
+        save();
+      }
+      editor.remove();editor=null;editCommands=redraw=toggleBlank=endPlacement=cancelGesture=null;
+      if(restore)finish();
+    }
+    endPlacement=restore=>exit(restore,restore);
+    redraw=()=>exit(false);
+    toggleBlank=()=>exit(true);
+    editCommands=new Map([
+      ['KeyR',['Reset',reset]],['KeyX',['Cancel',()=>exit(false)]],['Backspace',['Done',()=>exit(true)]]
+    ]);
+    for(const [code,{cap,name}] of tools.caps){
+      const [label,run]=editCommands.get(code);
+      name.textContent=label;cap.setAttribute('aria-label',label);
+      cap.addEventListener('click',run);
+    }
+    for(const [code,axis,delta] of [['ArrowLeft','x',-.02],['ArrowRight','x',.02],['ArrowUp','y',-.02],['ArrowDown','y',.02],
+      ['F5','w',-.02],['F6','w',.02],['F7','h',-.02],['F8','h',.02]]){
+      editCommands.set(code,[code,()=>{if(!gesture)update({...selected.box,[axis]:selected.box[axis]+delta});}]);
+    }
+    drawFrames();tools.caps.get('Backspace').cap.focus({preventScroll:true});
+  }
   function close(returnFocus=true){
     if(!editor)return;
+    if(endPlacement){endPlacement(returnFocus);return;}
     // Done can remove the captured element before pointerup is delivered.
     finishDrag();
     editBoard(null);editor.remove();editor=null;editCommands=null;toggleBlank=null;redraw=null;
@@ -375,5 +485,6 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
     el.style.setProperty('--cb-width',source.width);
     el.append(win.MAXKeyboardLayout.keycapFace(doc));
   }
-  return {profile,box,extent,widgets,widgetKeys,placeWidgetKey,entries:controls,place,change,open,close,keyEvent,resize:()=>redraw?.(),toggleKeys:()=>toggleBlank?.(),get editing(){return Boolean(editor);}};
+  return {frame,arrange,cancelGesture:()=>cancelGesture?.(),get arranging(){return !!endPlacement;},
+    profile,box,extent,widgets,widgetKeys,placeWidgetKey,entries:controls,place,change,open,close,keyEvent,resize:()=>redraw?.(),toggleKeys:()=>toggleBlank?.(),get editing(){return Boolean(editor);}};
 };

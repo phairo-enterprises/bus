@@ -37,6 +37,12 @@ export function selectGlass(mesh,distance,inner,outer) {
   const fraction=Math.min(1,Math.max(0,(distance-inner)/(outer-inner)));
   const index=distance>=outer?levels.length-1:Math.floor(fraction*(levels.length-1));
   mesh.material=levels[index];
+  // The final step switches the entire vehicle to its simpler mesh.
+  if(mesh.glassDistant){
+    const {hull,distant}=mesh.glassDistant;
+    distant.visible=index===levels.length-1;
+    hull.visible=mesh.visible=!distant.visible;
+  }
 }
 
 export function createCabinetGlassFinish(T,own,material) {

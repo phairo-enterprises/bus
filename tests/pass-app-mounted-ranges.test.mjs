@@ -58,7 +58,7 @@ test('the one-key Comma offer shares the canonical board without changing held a
 
 function mount(t,openLATrail){
   const notices=[],frames=new Set(),pending=[];
-  const app={id:'comma',label:'PassApp',run:()=>openPassAppCommands({...feature.begin('PassApp'),openLATrail,toast:m=>notices.push(m)})};
+  const app={id:'comma',label:'PassApp',run:()=>openPassAppCommands({...feature.begin('PassApp','comma'),openLATrail,toast:m=>notices.push(m)})};
   const f=fixture(customHud(),undefined,[app]),{board,panel,win,doc,root}=f,grid=panel.querySelector('.cb-grid');
   const feature=createFeatureKeyboard(root,()=>board,m=>notices.push(m));
   const previous=globalThis.document;
@@ -87,19 +87,37 @@ function mount(t,openLATrail){
   });
   const show=board.openPage;
   board.openPage=page=>show({...page,back:track(page.back),items:page.items.map(item=>({...item,run:track(item.run)}))});
-  function key(id){
-    const cap=f.command(id);
-    assert.ok(cap&&!cap.disabled&&!cap.hidden&&!cap.hasAttribute('data-concealed'),id+' on '+board.pageId);
+  function hit(cap){
     const event={code:cap.dataset.code,target:doc.activeElement??f.canvas};
     win.emit('keydown',event);win.emit('keyup',event);
+  }
+  function findKey(id){
+    // Walk the real compact pages. A hidden control or direct callback does
+    // not establish that a player can reach the saved-drive action.
+    for(const direction of ['board.prev-page','board.next-page']){
+      for(let turn=0;turn<64&&!f.command(id);turn++){
+        const step=f.command(direction);
+        if(!step)break;
+        assert.ok(!step.hidden&&!step.disabled);
+        hit(step);
+      }
+    }
+    const cap=f.command(id);
+    assert.ok(cap&&!cap.disabled&&!cap.hidden&&!cap.hasAttribute('data-concealed'),id+' on '+board.pageId);
+    return cap;
+  }
+  function key(id){
+    hit(findKey(id));
     return pending.pop();
   }
   function reading(){
     const content=root.querySelector('.plate-feature-content');
     return content?.querySelectorAll('p').map(el=>el.textContent).join('\n')??'';
   }
+  root.clientWidth=win.innerWidth;root.clientHeight=win.innerHeight;win.emit('resize');
   board.openMenu();key('app.comma');assert.equal(board.pageId,'passapp');
-  return {...f,grid,key,reading,frames,notices,release(id,pointerId){
+  assert.equal(f.command('drives').closest('.command-board').dataset.instance,'comma.passapp');
+  return {...f,grid,key,findKey,reading,frames,notices,release(id,pointerId){
     doc.hit=f.command(id);win.emit('pointerup',{pointerId});panel.releasePointerCapture(pointerId);
     win.emit('lostpointercapture',{pointerId});return pending.pop();
   }};
@@ -372,7 +390,7 @@ for(const [id,request] of [['d3','range read'],['d4','bookmark read'],['d5','nex
       const action=f.key(bookmark?'next-bookmark':'next-range'),release=await started;
       finish=()=>{release();return action;};
     }else{
-      f.panel.emit('pointerdown',{target:f.command(request),pointerId:11});
+      f.panel.emit('pointerdown',{target:f.findKey(request),pointerId:11});
       assert.ok(f.panel.hasPointerCapture(11));
       finish=()=>f.release(request,11);
     }

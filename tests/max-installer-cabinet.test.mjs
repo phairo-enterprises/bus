@@ -44,8 +44,16 @@ test('three reviewed fixed entries request exact same-origin artifacts with no n
  }};
  for(const row of maxDownloads){
   const bytes=readFileSync(new URL('../downloads/'+row.file,import.meta.url));
-  assert.equal(bytes.length,row.bytes);
-  assert.equal(createHash('sha256').update(bytes).digest('hex'),row.sha256);
+  const studio=row===maxDownloads[0];
+  const receipt=studio?JSON.parse(readFileSync(new URL('../downloads/MAX-Studio-20261216.json',import.meta.url),'utf8')):row;
+  assert.equal(receipt.file,row.file);
+  assert.equal(bytes.length,receipt.bytes);
+  assert.equal(createHash('sha256').update(bytes).digest('hex'),receipt.sha256);
+  if(studio){
+    assert.match(receipt.titleBuild,/^[a-f0-9]{12}$/);
+    assert.equal(receipt.signed,false);
+    assert.equal(receipt.channel,'preview');
+  }
   assert.ok(requestMaxDownload(page,row));
  }
  assert.equal(downloads.length,3);

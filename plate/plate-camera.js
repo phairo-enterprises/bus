@@ -285,16 +285,16 @@ const circleDirections=Array.from({length:96},(_,i)=>{
 // near plane or below the screen. For each direction in the image, the
 // silhouette is the tangent to the sphere's circular section in that plane,
 // or a rim of the section where the lens clips it.
-export function avatarScreenFootprint(camera,anchor,width,height){
+export function avatarScreenFootprint(camera,anchor,width,height,radius=avatarRadius){
   const m=camera.matrixWorldInverse.elements;
   const x=anchor.x,y=anchor.y,z=anchor.z;
   const cx=m[0]*x+m[4]*y+m[8]*z+m[12],cy=m[1]*x+m[5]*y+m[9]*z+m[13];
   const depth=-(m[2]*x+m[6]*y+m[10]*z+m[14]);
-  return projectedBall(camera,cx,cy,depth,width,height,camera.near,camera.far);
+  return projectedBall(camera,cx,cy,depth,width,height,camera.near,camera.far,radius);
 }
 
-function projectedBall(camera,cx,cy,depth,width,height,near,far){
-  const p=camera.projectionMatrix.elements,r=avatarRadius;
+function projectedBall(camera,cx,cy,depth,width,height,near,far,r=avatarRadius){
+  const p=camera.projectionMatrix.elements;
   const lo=Math.max(near,depth-r),hi=Math.min(far,depth+r);
   if(hi<=lo)return [];
   const span=d=>Math.sqrt(Math.max(0,r*r-(d-depth)**2));

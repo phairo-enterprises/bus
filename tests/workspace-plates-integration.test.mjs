@@ -21,7 +21,7 @@ function block(start,end){
 }
 const script=[
   block('function refreshWorkshopWorld()','async function readWorkshopNetwork()'),
-  block('function startFeature(title)','async function launchRecordApp('),
+  block('function startFeature(','async function launchRecordApp('),
   block('function openWorkshop()','function openAdvancedWorkshop()'),
   'refreshWorkshopWorld();',
   '('+ui.match(/\{id:'plate-editor',.*?run:openWorkshop\}/)[0]+')'

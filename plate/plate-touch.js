@@ -7,27 +7,33 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose, onSubmit, k
   const listeners = new AbortController();
   const signal = listeners.signal;
   const layout = win.MAXKeyboardLayout;
-  const panel = keyGrid || doc.createElement('section');
-  let standaloneBack;
+  const standalone=!keyGrid&&layout.surface(doc);
+  const panel=keyGrid||standalone.panel;
+  let standaloneControls;
   if (!keyGrid) {
     panel.className = 'command-board cb-expanded';
     panel.dataset.view = 'field';
-    panel.setAttribute('aria-label','Full keyboard');
+    panel.setAttribute('aria-label','Keyboard');
     panel.hidden = true;
-    const inputs = doc.createElement('div'), grid = doc.createElement('div');
-    inputs.className = 'cb-inputs';
-    grid.className = 'cb-grid';
-    inputs.append(grid);
-    panel.append(inputs);
-    for (const [code,{cap}] of layout.buildGrid(grid)) {
-      if (code === 'Escape') {
-        cap.disabled = true;
-      } else if(code==='Backspace') {
-        standaloneBack=cap;
-      } else {
-        cap.dataset.qkey = layout.fieldKey(code) || (/^Meta(Left|Right)$/.test(code) ? 'Meta' : code);
+    const {grid,caps}=standalone;
+    let compact=true;
+    try{compact=JSON.parse(win.localStorage.getItem('max.command-board.v1'))?.extended!==true;}catch{}
+    let expanded=false;
+    const display=layout.controls(grid,null,()=>{releaseAll();expanded=!expanded;paint(!!field);});
+    function paint(editing){
+      const small=compact&&!expanded;
+      layout.compactGrid(grid,caps,small);
+      for(const [code,{cap}] of caps){
+        cap.hidden=cap.disabled=code==='Escape'||small&&!layout.essentials.has(code);
+        if(cap.hidden){delete cap.dataset.qkey;continue;}
+        if(code==='Backspace'){
+          cap.dataset.dismiss='';cap.setAttribute('aria-label','Backspace · Back');
+        }else cap.dataset.qkey=layout.fieldKey(code)||(/^Meta(Left|Right)$/.test(code)?'Meta':code);
       }
+      display(editing,editing,null,editing,small,compact);
     }
+    standaloneControls=editing=>{expanded=false;paint(editing);};
+    paint(false);
     host.append(panel);
   }
   const shifts = new Map(Object.values(layout.punctuation));
@@ -58,11 +64,7 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose, onSubmit, k
       field.setAttribute('inputmode','none');
       win.navigator.virtualKeyboard?.hide?.();
     }
-    if(standaloneBack){
-      standaloneBack.toggleAttribute('data-dismiss',!field);
-      if(field)standaloneBack.dataset.qkey='Backspace';else delete standaloneBack.dataset.qkey;
-      standaloneBack.setAttribute('aria-label',field?'Backspace':'Backspace · Back');
-    }
+    standaloneControls?.(!!field);
   }
   // A background WebView can change activeElement without delivering
   // focusin. Never carry a pending edit or repeat into a different field.
@@ -135,7 +137,7 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose, onSubmit, k
   }
   function textKey(id) {
     const el=field;
-    if (id==='Backspace'||id==='Delete') {edit(id==='Backspace'?'deleteContentBackward':'deleteContentForward','');return;}
+    if (id==='Erase'||id==='Delete') {edit(id==='Erase'?'deleteContentBackward':'deleteContentForward','');return;}
     if (id==='Tab') {
       const fields=[...doc.querySelectorAll(textSelector)].filter(editable);
       const next=fields[(fields.indexOf(el)+(active('Shift')?-1:1)+fields.length)%fields.length];
@@ -192,7 +194,7 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose, onSubmit, k
     } else if (!mod) {
       const owner=field;
       textKey(id);
-      if (field===owner && held.get(token)===h && ['Backspace','Delete','ArrowLeft','ArrowRight'].includes(id)) {
+      if (field===owner && held.get(token)===h && ['Erase','Delete','ArrowLeft','ArrowRight'].includes(id)) {
         const repeat=()=>{
           if (held.get(token)!==h) return;
           followFocus();
@@ -255,6 +257,10 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose, onSubmit, k
     else if(e.target===getGameTarget?.())setField(null);
   },{signal});
   if (!keyGrid) {
+    win.addEventListener('keydown',e=>{
+      if(panel.hidden||e.isComposing||e.ctrlKey||e.altKey||e.metaKey||(e.code!=='Backspace'&&e.key!=='Backspace'))return;
+      e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)dismiss();
+    },{signal,capture:true});
     win.addEventListener('resize',placeStandalone,{signal});
     win.addEventListener('max:bumper-layout',placeStandalone,{signal});
   }
@@ -268,7 +274,7 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose, onSubmit, k
       (field||getGameTarget?.())?.focus({preventScroll:true});
     },
     close:hide,
-    refreshKeys:updateKeys,
+    refreshKeys:updateKeys,releaseInputs:releaseAll,
     destroy(){
       hide();listeners.abort();
       if(!keyGrid)panel.remove();
