@@ -282,3 +282,48 @@ test('a cancelled name entry discards late local preparation without creating a 
   back();wait.resolve(true);await settle();
   assert.equal(c.ratLens,null);assert.equal(closed,1);assert.deepEqual(remembered,[]);
 });
+
+test('the connected cabinet paints live entrants through the opening, then walks between the two road trials',async t=>{
+  const {c,menu,f,pick,submit,game,world}=mounted(t);
+  pick('rat');await submit('Ria');
+  await t.waitFor(()=>assert(c.ratLens));
+  const lens=c.ratLens,opening=lens.heat,parked=world.view(game.getState());
+  const {PLATE_SCALE:S}=await import('../plate/plate-movement.js');
+  const first=new Map(),moved=new Set();
+  for(let tick=0;tick<=2400;tick++){
+    const frame=lens.display(parked),view=frame.ratLens;
+    assert.equal(frame.tick,tick);assert.equal(view.racers.length,4);
+    for(const item of [view.actor,...view.racers]){
+      const {body:b}=opening.players.get(item.name);
+      assert.deepEqual([item.x,item.y,item.z],[b.x/S,b.y/S,b.z/S]);
+      if(!first.has(item.name))first.set(item.name,[b.x,b.y,b.z]);
+      else if(first.get(item.name).some((v,i)=>v!==[b.x,b.y,b.z][i]))moved.add(item.name);
+    }
+    for(const guest of view.visitors)assert.ok(!opening.players.has(guest.name));
+    if(tick<2400)lens.tick();
+  }
+  assert.equal(moved.size,5);
+  order(f,menu,76,21);lens.tick();
+  assert.equal(lens.heat.level,21);assert.equal(lens.heat.players.size,3);
+  assert.equal(opening.players.get('Ria').phase,'retired');
+  const body=lens.trial.r.body;
+  for(const target of [57,21]){
+    const prior=lens.heat,r=lens.trial.r;
+    order(f,menu,27,target);
+    if(prior.level===21){
+      for(let i=0;i<120;i++)lens.tick();
+      lens.hold('dash',true);lens.tick();lens.hold('dash',false);
+      assert.equal(lens.trial.bots.status().thought,'control');
+      lens.tick();assert.equal(lens.trial.bots.status().thought,'play');
+    }
+    let road=false;
+    for(let i=0;i<44000&&lens.heat===prior;i++){
+      lens.tick();
+      if(r.physical===87)road=true;
+    }
+    assert.equal(r.phase,'finished');assert.equal(prior.order.length,3);
+    assert.ok(road);assert.equal(lens.heat.level,target);assert.equal(lens.trial.r.body,body);
+    if(prior.level===21){assert.equal(r.place,1);assert.equal(r.elapsed,1355);}
+    t.diagnostic(JSON.stringify({from:prior.level,target,elapsed:r.elapsed,travel:r.travelClock}));
+  }
+});
