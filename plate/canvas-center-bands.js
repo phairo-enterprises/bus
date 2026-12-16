@@ -101,12 +101,12 @@ function sameInputs(previous,current){
   return previous && previous.length===current.length && current.every((v,i)=>Object.is(v,previous[i]));
 }
 
-export function createCanvasCenterSampler(T,origin,radius,core,view,w,h,sx,sy,history){
+export function createCanvasCenterSampler(T,origin,radius,core,view,w,h,sx,sy,history,profile){
   // A renderer owns one previous projection per observer. Never keep a
   // native path alive beyond its normal queue or picking lifetime.
   let previous,next;
   if(history && typeof WeakRef==='function' && typeof Path2D==='function'){
-    const stamp=[Path2D,radius,core,w,h,sx,sy,view.fov];
+    const stamp=[Path2D,radius,core,w,h,sx,sy,view.fov,Boolean(profile)];
     for(const p of [origin,view.eye,view.forward,view.right,view.up])stamp.push(p.x,p.y,p.z);
     if(sameInputs(history.stamp,stamp))previous=history.planes;
     history.stamp=stamp;history.planes=next=new Map();
@@ -120,10 +120,10 @@ export function createCanvasCenterSampler(T,origin,radius,core,view,w,h,sx,sy,hi
     let lo=0,hi=1;
     for(let i=0;i<20;i++){
       const mid=(lo+hi)/2;
-      if(centerRasterPitch(core,mid)>=pitch)lo=mid;else hi=mid;
+      if(centerRasterPitch(core,mid,profile)>=pitch)lo=mid;else hi=mid;
     }
     radii.push(radius*(lo+hi)/2);
-    pitch=centerRasterPitch(core,hi);
+    pitch=centerRasterPitch(core,hi,profile);
     pitches.push(pitch);
   }
   const set=(v,p)=>v.set(p.wx,p.wy,p.wz);

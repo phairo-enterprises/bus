@@ -313,16 +313,55 @@ export function centerPixelPitch(width,height,projectionY,observerDepth,radius){
   return Math.max(1,closePitch*Math.min(1,chord/Math.min(width,height)));
 }
 
-// Project a constant-size sample through a linearly increasing depth. The
-// two calibrations are the selected pitch at the body and one reference
-// pixel on the inner rim. Textures beyond it minify on that same raster.
-export function centerPitchAt(corePitch,distanceFraction){
+// In the normal player view the 64-cell facing diameter subtends
+// 2*focal*radius/(depth-radius). Retain the chosen close detail floor
+// when the ball is small. Bound the footprint to a screenful and unwind
+// the magnification as the lens passes the crown into first person.
+export function playerSampling(width,height,camera,origin,radius,bodyRadius,canvasSpan){
+  if(centerRasterMode()!=='standard' || worldRasterMode()!=='standard' ||
+     !(radius>0 && bodyRadius>0))return null;
+  const projectionY=camera.projectionMatrix.elements[5],m=camera.matrixWorldInverse.elements;
+  const depth=-(m[2]*origin.x+m[6]*origin.y+m[10]*origin.z+m[14]);
+  const floor=centerPixelPitch(width,height,projectionY,depth,radius);
+  if(!(floor>1))return null;
+  const focal=height*.5*Math.abs(projectionY);
+  const diameter=Math.min(width,height,canvasSpan??2*focal*bodyRadius/Math.max(1,depth-bodyRadius));
+  const t=Math.max(0,Math.min(1,depth/(3*bodyRadius)));
+  const core=floor+Math.max(0,diameter/64-floor)*t*t*(3-2*t);
+  return {core,floor};
+}
+
+// Share this expression across the rim, its composite and the existing
+// contour pass. Ranges stay relative to the original physical Center radius.
+export const playerPitchShader=`
+  uniform vec4 playerPortrait[4];
+  float portraitPitch(vec2 pixel){
+    for(int i=0;i<4;i++){
+      vec4 disk=playerPortrait[i];
+      if(disk.w==0.)break;
+      vec2 delta=pixel-disk.xy;
+      if(dot(delta,delta)<=disk.z*disk.z)return disk.w;
+    }
+    return 0.;
+  }
+  float playerPitch(float core,float r){
+    return mix(core,1.,smoothstep(.75,1.,r));
+  }`;
+
+export function centerPitchAt(corePitch,distanceFraction,profile){
+  if(profile){
+    // Hold the marble grid through the first three quarters of Center.
+    // Resolve to the original full grid at its boundary with the Donut.
+    const u=Math.max(0,Math.min(1,4*distanceFraction-3));
+    return 1+(corePitch-1)*(1-u*u*(3-2*u));
+  }
+  // Custom tiers retain their original projected scale and native endpoint.
   const t=Math.max(0,Math.min(1,distanceFraction));
   return corePitch/(1+(corePitch-1)*t);
 }
 
-export function centerRasterPitch(corePitch,distanceFraction){
-  const pitch=centerPitchAt(corePitch,distanceFraction);
+export function centerRasterPitch(corePitch,distanceFraction,profile){
+  const pitch=centerPitchAt(corePitch,distanceFraction,profile);
   // Canvas clips spans on a finite set of grids. Snap to the closest
   // quarter-octave (at most 9.1% pitch error), including the two endpoints.
   if(pitch===1 || pitch===corePitch)return pitch;

@@ -51,7 +51,7 @@ import {actorInks} from './actor-inks.js';
 import {getArcadeLook} from './arcade-look.js';
 import {graphicsEdition} from './graphics-edition.js';
 import {observedDistance} from './avatar-vision.js';
-import {createFieldComparison,worldPixelRatio,centerBufferSize,centerPixelPitch,centerRasterMode,centerRasterPitch,centerSoftEdges,farImageFits,farBoundsInsideField} from './plate-display.js';
+import {createFieldComparison,worldPixelRatio,playerSampling,centerBufferSize,centerPixelPitch,centerRasterMode,centerRasterPitch,centerSoftEdges,farImageFits,farBoundsInsideField} from './plate-display.js';
 import {fieldObserver,PLATE_UNITS_PER_METRE as unit} from './plate-fields.js?v=void-20261202-1';
 import {BASIS_SCALE} from './plate-movement.js?v=void-20261202-1';
 import {cameraStations,createCinematicCamera,cinematicFov} from './cinematic-camera.js';
@@ -1280,14 +1280,15 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       if(item.object && !borders.admits(item.object))return;
       item.centerField=!usingSource && distance<centerDistance;
       if(item.centerField){
-        item.centerPitch=item.object?.userData.newsroomDetail?1:centerRasterPitch(corePitches[owner],distance/centerDistance);
+        item.centerPitch=item.ball && profile?centerRasterPitch(profile.floor,distance/centerDistance):
+          item.object?.userData.newsroomDetail?1:centerRasterPitch(corePitches[owner],distance/centerDistance,profile);
         item.surfaceOwner=null;
         if(item.object && item.centerPitch>1){
           const {min,max}=item.bounds,origin=origins[owner],radius=centerDistance*unit;
           const farX=Math.max(Math.abs(min.x-origin.x),Math.abs(max.x-origin.x));
           const farY=Math.max(Math.abs(min.y-origin.y),Math.abs(max.y-origin.y));
           const farZ=Math.max(Math.abs(min.z-origin.z),Math.abs(max.z-origin.z));
-          const farPitch=centerRasterPitch(corePitches[owner],Math.hypot(farX,farY,farZ)/radius);
+          const farPitch=centerRasterPitch(corePitches[owner],Math.hypot(farX,farY,farZ)/radius,profile);
           if(farPitch!==item.centerPitch)item.surfaceOwner=owner;
         }
       }
@@ -1305,6 +1306,17 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     const bonusSubject=bonusTraveler.update(state,optic?'first':view,zoom);
     const subject=bonusSubject || campaignSubject;
     const eyeOpacity=optic?0:avatarEyeOpacity(state,view,camera,zoomAnchor,zoom);
+    // Canvas paints the pigment across a clipped 2D footprint. Fit that
+    // width instead of projecting a second curved surface over the first.
+    const playerOutline=eyeOpacity>0 && !carLens ? physicalFootprint??avatarScreenFootprint(camera,zoomAnchor,w,h):null;
+    let profile;
+    if(!optic && !mapScope && !options.scoped && !sphereOnly && !capturePair && !options.program && !inspecting &&
+       !carLens && !state.ratLens && hasMarbleShell(state.map)){
+      const x=playerOutline?.map(p=>p[0]);
+      profile=playerSampling(w*referenceRatio,h*referenceRatio,camera,origins[0],centerDistance*unit,avatarRadius,
+        x?.length?(Math.max(...x)-Math.min(...x))*referenceRatio:0);
+      if(profile)corePitches[0]=profile.core;
+    }
     let eyeShell=null;
     function collectWorld(){
       try{collectItems();}finally{borders.restore();}
@@ -1434,7 +1446,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         const anchor=riding?zoomAnchor.clone():zoomAnchor;
         if(riding)anchor.y-=seatedShell.lower;
         let outline=riding?avatarScreenFootprint(camera,anchor,w,h,avatarRadius*seatedShell.scale):
-          physicalFootprint??avatarScreenFootprint(camera,zoomAnchor,w,h);
+          playerOutline??physicalFootprint??avatarScreenFootprint(camera,zoomAnchor,w,h);
         if(outline.length>=3){
           const scale=avatarDisplayScale(insetAnchor,referenceRatio);
           if(scale>1)outline=outline.map(([x,y])=>[insetAnchor.x+(x-insetAnchor.x)*scale,insetAnchor.y+(y-insetAnchor.y)*scale]);
@@ -1635,7 +1647,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         const owner=f.item?.surfaceOwner;
         if(owner==null || !f.item.centerField || !f.p)continue;
         const sample=surfaceSamplers[owner]??=createCanvasCenterSampler(T,origins[owner],centerDistance*unit,
-          corePitches[owner],cameraBasis,w,h,bufferWidth/w,bufferHeight/h,surfaceHistory[owner]??={});
+          corePitches[owner],cameraBasis,w,h,bufferWidth/w,bufferHeight/h,surfaceHistory[owner]??={},profile);
         sample.defer(f);
       }
       for(const sample of surfaceSamplers)sample?.resolve();
