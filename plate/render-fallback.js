@@ -38,6 +38,8 @@ import {buildAxiomWorld} from './axiom-world.js';
 import {buildTutorialScene,buildTutorialGate} from './tutorial-scene.js';
 import {buildWaitRoomScene} from './wait-room-scene.js';
 import {buildWorldActivity} from './activities-world.js?v=local-world-20261202-2';
+import {paintLight} from './rat-course/hologram.js';
+import {mountRatTerrain} from './rat-course/terrain-mesh.js';
 import {cabinetArtwork} from './court-signage.js';
 import {cabinetBodies,cabinetGlass,mountCabinetBody,cabinetScreenAspect,cabinetScreenFrame} from './cabinet-shell.js';
 import {buildArcadeDistrict,cockpitBody} from './arcade-district.js';
@@ -278,6 +280,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   }
   const traveler=createHollowSoulTraveler(T,indexTraveler);
   const bonusTraveler=createBonusTraveler(T,indexTraveler);
+  let ratLight;
   let all=[], mapId, roomSignature, plateLayout, updateActivity, scope=null, surveySelection, targets=[];
   const surveyEntries=new WeakMap();
   let surveyPass=0, surveyBodies=[], surveyByX=null, surveyMaxRadius=0;
@@ -476,6 +479,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         course={...course,checkpoints:[...(course.checkpoints??[]),{x,y,z,label:'Finish'}],exit:null};
       }
       buildCourseTerrain(T,stage,own,course,trialBlock,material,checkpointFaces(T,canvas.ownerDocument,own),false,!!builtFoundation);
+      if(state.map.ratWorld)mountRatTerrain(T,stage,own,state.map.ratWorld);
       for(const root of stage.children.slice(first))if(!jungleRoots.has(root))jungleRoots.set(root,'ground');
     }
     stage.updateMatrixWorld(true);
@@ -1448,6 +1452,9 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       }
       forEachDrivingBody(state,atAvatarEye(view,zoom),(car,heading)=>drawVehicle(car,{form:'car',heading}));
       for(const marker of state.markers||[]) {
+        if(marker.kind==='ratRival'){
+          ball(marker,actorCss.drop,16,marker.id);continue;
+        }
         if(marker.kind==='shot')ball({...marker,y:marker.y-14},actorCss.shot,3,'marker:'+marker.id);
         else if(marker.kind==='localRegion')ball(marker,actorCss.localRegion,9,marker.id,false,24);
         else ball(marker,marker.kind==='drop'?actorCss.drop:actorCss.loot,7,'marker:'+marker.id);
@@ -1612,6 +1619,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         sphereComparison.clear();comparisonSurface.width=comparisonSurface.height=1;comparisonSurface=null;
       }
     }
+    if(!optic)ratLight=paintLight(T,ctx,camera,w,h,state.ratLens,state.ratLens?.pane?options.screenFeed?.(state.ratLens.device):null);
     avatarHud?.paint(ctx,camera,w,h);
     onFrameVertices?.(frameVertices,opaqueFaces,transparentFaces,texturedFaces);
     lastWork=performance.now()-now;
@@ -1625,6 +1633,10 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     function inPath(path,rule='nonzero'){
       ctx.save();ctx.resetTransform();const inside=ctx.isPointInPath(path,x,y,rule);ctx.restore();
       return inside;
+    }
+    if(!chartOnly&&ratLight){
+      const p=ratLight.hit(x,y);
+      if(p)return onCabinet?.(ratLight.device,p);
     }
     if(cutPath && inPath(cutPath))return;
     const cross=(a,b)=>(b.x-a.x)*(y-a.y)-(b.y-a.y)*(x-a.x);
