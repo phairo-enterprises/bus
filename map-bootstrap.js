@@ -89,6 +89,103 @@ globalThis.mapStreamReady=(async()=>{
       });
     }finally{channel.port1.close();}
   }
+  // An existing tab can outlive a deployment. Use the browser's own
+  // installation events and natural returns to the title. No interval or
+  // command from a Worker, frame, page or URL can force a reload.
+  let notifyTitle;
+  async function followPublications(){
+    if(!service.addEventListener || !document.addEventListener ||
+       !['/','/index.html'].includes(location.pathname))return;
+    if(document.readyState==='loading')
+      await new Promise(done=>document.addEventListener('DOMContentLoaded',done,{once:true}));
+    const player=document.getElementById('game-player');
+    const current=document.body?.dataset?.titleBuild;
+    if(!player||!current||globalThis.top!==globalThis.self)return;
+    const stamp=worker=>{
+      if(!worker?.scriptURL)return;
+      const url=new URL(worker.scriptURL),id=url.searchParams.get('release');
+      if(url.origin===location.origin&&url.pathname==='/map-stream-worker.js'&&/^[a-f0-9]{64}$/.test(id))return id;
+    };
+    const entered=stamp(previous??service.controller);
+    // A controller change is the public site's only completion signal.
+    // Activation of the existing retained-document worker pins busy games.
+    let reading=false,queued=false,done=false,timer,retry=0;
+    const safe=()=>{
+      if(document.hidden||navigator.onLine===false||!player.hidden)return false;
+      const classes=document.body.classList;
+      if(['playing','loading-game','paused','qwerty-visible','cave-debug'].some(name=>classes.contains(name)))return false;
+      if(document.activeElement?.closest?.('input,textarea,select,[contenteditable]'))return false;
+      const mounted=document.getElementById('plate');
+      return !mounted||mounted.canRefreshGame?.()===true;
+    };
+    const verify=(worker,release)=>askWorker(worker,{type:'map-stream:confirm-publication',release},9000);
+    function later(){
+      // Only a known new publication may have a propagation delay. Bound
+      // retries to this event. Resume on the next real lifecycle change.
+      if(done||timer||retry>=3)return;
+      timer=setTimeout(()=>{timer=null;check();},[1500,5000,15000][retry++]);
+    }
+    async function check(){
+      if(done)return;
+      if(reading||!safe()){queued=true;return;}
+      reading=true;queued=false;
+      try{
+        const worker=service.controller,active=stamp(worker);
+        if(!active)return;
+        const release=await publishedRelease();
+        if(!release){if(active!==entered)later();return;}
+        if(release===entered){
+          if(active!==entered)later();
+          return;
+        }
+        if(worker!==service.controller){queued=true;return;}
+        if(!safe()){queued=true;return;}
+        const title=await verify(worker,release);
+        if(!title){later();return;}
+        if(worker!==service.controller){queued=true;return;}
+        if(!safe()){queued=true;return;}
+        if(active!==release){
+          const next=await registerRelease(release);
+          const incoming=next.installing||next.waiting;
+          if(incoming?.state==='installing')await settled(incoming);
+          if(stamp(service.controller)===release)queued=true;
+          else if(!incoming||incoming.state==='redundant')later();
+          // Only the new controller can confirm its own completed cache.
+          return;
+        }
+        if(title===current)return;
+        const applied='map-stream:applied';
+        if(sessionStorage.getItem(applied)===release)return;
+        sessionStorage.setItem(applied,release);
+        done=true;clearTimeout(timer);
+        location.reload();
+      }catch{later();}
+      finally{
+        reading=false;
+        if(queued&&!timer&&safe()&&!done)void check();
+      }
+    }
+    function wake(){
+      if(done)return;
+      if(!reading&&!timer)retry=0;
+      if(!timer)void check();
+    }
+    notifyTitle=wake;
+    service.addEventListener('message',event=>{
+      if(!event.isTrusted||event.origin!==location.origin||event.source!==service.controller||
+        event.data?.type!=='map-stream:installed'||event.data.release!==stamp(service.controller)||
+        event.data.release===entered)return;
+      wake();
+    });
+    service.addEventListener('controllerchange',()=>{
+      if(stamp(service.controller)!==entered)wake();
+    });
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)wake();});
+    document.addEventListener('shellstatechange',()=>{if(player.hidden)wake();});
+    globalThis.addEventListener('online',wake);
+    globalThis.addEventListener('pageshow',event=>{if(event.persisted)wake();});
+    if(stamp(service.controller)!==entered)wake();
+  }
   // A warm title can open the installed game while a replacement is downloading.
   // Switch the displayed title once safe, including when the player returns from a game.
   async function followDeferredInstallation(registrationPromise){
@@ -112,7 +209,9 @@ globalThis.mapStreamReady=(async()=>{
       if(worker.state==='redundant'){stop();return;}
       if(document.body.classList.contains('loading-game') || document.body.classList.contains('playing'))return;
       if(service.controller && service.controller!==previous){
-        stop();location.reload();return;
+        stop();
+        if(notifyTitle)notifyTitle();else location.reload();
+        return;
       }
       if(worker.state==='installed' && !asking){
         asking=true;
@@ -201,5 +300,6 @@ globalThis.mapStreamReady=(async()=>{
     if(previous)sessionStorage.removeItem('map-stream:recover-control');
   }finally{
     service.controller?.postMessage('map-stream:prepare-offline');
+    void followPublications().catch(()=>{});
   }
 })();

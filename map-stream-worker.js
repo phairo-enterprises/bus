@@ -1,8 +1,8 @@
 import {assetCache,cacheAddress,readMapResource,removeObsolete} from './plate/worker/map-storage.js?asset=LsKfYSrsJB--WH7T-pBXGtZzmRMB3D16ErSTCmQlC20';
 
 // The build stamps this worker and its storage dependency after hashing the shell.
-const version="3d4ea479d9f963188f470705013e3381522345cc0286ed7b020eaed91e00bcae";
-const manifestChange=null;
+const version="94eadae987b86509fe7c9dda7b9f2e26496ad4e8dabc01c8d1ee89c8ff06c787";
+const manifestChange={"from":"sha256-PU6kedn5YxiPRwcFAT4zgVIjRcwChu17Ag6u2R4AvK4=","bytes":127166,"edits":[[18,43,"N29Ebzl2b052enpQTzNhd0NpTi8yaDNQbElLdnpHYURsWktmQWNoU3pTVQ=="],[1911,43,"WFBFMDNYcW5Gc0pJdGgxNkRaUG1SMHZPV09YZUI4aWZLVHVXWmJQeDJDYw=="],[4141,59,"RlRqek1LbFM2SXVFOEExYzVMdnpFUVlYYjlBaktZdDhPK3dpYmdUZnluWT0iLCJieXRlcyI6MTQ4NTk="],[30075,43,"bHlaNVdmbzRrQUpicFRsNTg0SXljSnhqQWV5RlZnMmJQU1Z5VmhuWDVJVQ=="],[56758,60,"d3pDQ2swUWMrbW12Y3pEZXFGOTlFd1JXelAvbE03M0c3dC9Ebmh5bHhPdz0iLCJieXRlcyI6Mjg1MjUw"],[120237,0,"dWkuanMiOnsiZnJvbSI6InNoYTI1Ni1vNEhiWnZzRHhWK3V3eDlVWWVqd0dmZDgzV1RHY2NwdHJTUjkwZ0pHdGRFPSIsImJ5dGVzIjoyODM5OTcsImVkaXRzIjpbWzE2NjYyMCw0NSwiYlc5MWJuUmxaRUoxYVd4a1BYSnZiM1F1WkdGMFlYTmxkQzUwYVhSc1pVSjFhV3hrT3dvZ0lHTnZibk4wSUdKMWFXeGtTVzVtYnoxYmJXOTFiblJsWkVKMWFXeGtKaVluUW5WcGJHUWdKeXR0YjNWdWRHVmtRblZwYkdRc2MyTnlaV1Z1SmlZblIyRnRaU0J6WTNKbFpXNGdKeXR6WTNKbFpXNWRMbVpwYkhSbGNpaENiMjlzWldGdUtTNXFiMmx1S0NjZ3dyY2dKeWs3Q2lBZ1kyOXVjM1FnWW5WcGJHUTlkR1Y0S0Nkd0p5eGlkV2xzWkVsdVptOD0iXSxbMTcwMDU5LDU2LCJZblZwYkdSSmJtWnZQMkoxYVd4a1NXNW1ieXNuSU1LM0lGSmxiR1ZoYzJVZ0p5dHlaV3hsWVhObE9pZFNaV3hsWVhObElDY3JjbVZzWldGelpRPT0iXSxbMjgzMzcwLDAsIk93b3ZMeUJDWVdOcklIUnZJR2x0YldWeWMybHZiaUJqWVc0Z1lXeHpieUJvYVdSbElHRWdiR2wyWlNCeVlXTmxJRzl5SUdGdUlHVmthWFF1SUU5dWJIa2dZU0JqYkc5elpXUUtMeThnY0dsamEyVnlJRzl5SUdFZ1kyeGxZVzRnY21WMGRYSnVJSGRwZEdnZ2RHaGxJRzl5YVdkcGJtRnNJR3h2WTJGc0lHSnZaSGtnYVhNZ1lTQnpZV1psSUdWNGFYUXVDbVoxYm1OMGFXOXVJR05oYmxKbFpuSmxjMmhIWVcxbEtDbDdDaUFnYVdZb0lYSnZiM1F1YUdsa1pHVnVmSHhsYm5SeWVWWnBjMmwwZkh4d1lXNWxiQzV2Y0dWdWZIeGpiMjF0WVc1a1FtOWhjbVEvTG1Wa2FYUnBibWQ4Zkd4bGMzTnZiazl3Wlc1OGZITmhkbVZrVTJObGJtVkliMnhrY3k1emFYcGxmSHdLSUNBZ0lISmhkRXhsYm5OOGZISmxkbWwyWlVGamRHbDJaU2dwZkh4MGNtRnVjMlpsY254OGNtRmpaVk53WldOMFlYUnZjbng4WTI5MWNuUjVZWEprVkc5MWNqOHVZV04wYVhabGZIeGpZWEprVkdGaWJHVjhmR3hoVm1semFYUjhmR3hoVW1WeGRXVnpkSHg4Q2lBZ0lDQjNiM0pzWkM1c2FYWmxLQ2w4ZkhkdmNteGtMbmRoZEdOb2FXNW5mSHgzYjNKc1pDNXFkVzVuYkdVL0xuSmxjMlZ5ZG1Wa1QzSlNZV05wYm1kOGZIZHZjbXhrTG1wMWJtZHNaVDh1Y0dWdVpHbHVaMUpsYzNWdFpYeDhDaUFnSUNCM2IzSnNaQzVxZFc1bmJHVS9MbUpzYjJOclpXUjhmSGR2Y214a0xuTmhkbVZrUlc1MmFYSnZibTFsYm5SOGZIZHZjbXhrTG5KbFkyOXlaR1Z5TG1aeWIzcGxibng4ZDI5eWJHUXVjbVZqYjNKa1pYSXVjblZ1Ym1sdVozeDhDaUFnSUNCM2IzSnNaQzV5WldOdmNtUmxjaTV3Y21sMllYUmxSbXhwWjJoMGZIeGtaVzF2VTJGMlpUOHVZMjl1Wm14cFkzUjhmR2RoYldVdVlYSmphR2wyWlVSbGNHVnVaR1Z1WTNrcGNtVjBkWEp1SUdaaGJITmxPd29nSUdsbUtDRjNiM0pzWkM1allXNURZWEIwZFhKbEtDbDhmQ0ZiSjJ4dlkyRnNKeXduYVdSc1pTZGRMbWx1WTJ4MVpHVnpLSGR2Y214a0xuTjBZWFIxY3lncExtMXZaR1VwS1hKbGRIVnliaUJtWVd4elpUc0tJQ0JwWmloamFHOXZjMmx1WjBWdWRISjVLWEpsZEhWeWJpQWhkMjl5YkdRdWNHeGhlV1Z5VG1GdFpUc0tJQ0JqYjI1emRDQnpkR0YwWlQxbllXMWxMbWRsZEZOMFlYUmxLQ2s3Q2lBZ2NtVjBkWEp1SUNGeVpXMWxiV0psY2t4dlkyRnNVR3hoZVdWeUppWm5ZVzFsTG5Cc1lYbGxjbE5oZG1WUWIzTnBkR2x2Ymt0bGVTZ3BQVDA5Wlc1MGNtRnVZMlZRYjNOcGRHbHZiaVltQ2lBZ0lDQnpkR0YwWlM1dFlYQkpaRDA5UFdoMVlrbGtKaVloYzNSaGRHVXViV0Z3TG5kdmNteGtRV04wYVhacGRIa21KaUZ6ZEdGMFpTNWhjbU5oWkdWU2FXUmxKaVloYzNSaGRHVXViV0Z3TG5kaGFYUlNiMjl0SmlZS0lDQWdJQ0Z6ZEdGMFpTNWpiM1Z5YzJWTWIyRmthVzVuSmlZaGMzUmhkR1V1ZEdWeWNtRnBia3h2WVdScGJtYzdDbjBLYVdZb2NIVmliR2xqUlc1MGNua3BjbTl2ZEM1allXNVNaV1p5WlhOb1IyRnRaVDFqWVc1U1pXWnlaWE5vUjJGdFpRPT0iXV19LCIvcGxhdGUvcGxhdGUt"],[125176,1983,""]],"target":127148,"undo":"VVhpTTRNaWhtU1FqS2NpU0ZNMzNXcndtbTJ2clYyUmsrQjdKMTF6eGZzUWVYUjFjU2hOcEtGUFIzejVDTU5vcDY4RUI3bmhSUE5BUTdRMm42UDJ5R2dWTkUwbDhaNU9vYmdyT0JwUTA3cHR4ZjZkdy9BNVpHTldRVFN5b3ZGK1M0PSIsImJ5dGVzIjoxMDE3M01yWElsM1N1SnBYVnhsOXFtZEZNV1MxL1puZlVoWkUxY3Q3MkdRV2pSOVFvNEhiWnZzRHhWK3V3eDlVWWVqd0dmZDgzV1RHY2NwdHJTUjkwZ0pHdGRFPSIsImJ5dGVzIjoyODM5OTciXV19LCIvcGxhdGUvcmF0LWNvdXJzZS9jaGFsbGVuZ2VzL2dvYWxzLmpzIjp7ImZyb20iOiJzaGEyNTYtcVNEQ0ZSa3RjS0x4T3JsU0NTQThyL2NmV0xhbU1oUFBUNjlWdUdmb0V2Yz0iLCJieXRlcyI6MTM3MDIsImVkaXRzIjpbWzIxOSwwLCJhWE5GZUdocFltbDBhVzl1ZlNCbWNtOXRJQ2N1TDIxcGMzTnBiMjV6TG1wekp6c0thVzF3YjNKMElIcz0iXSxbMTMyNjgsMTQsImFYTkZlR2hwWW1sMGFXOXVLRzRwIl0sWzEzNjUyLDE0LCJhWE5GZUdocFltbDBhVzl1S0c0cCJdXX0sIi9wbGF0ZS9qdW5nbGUtc2Vzc2lvbi5qcyI6eyJmcm9tIjoic2hhMjU2LXcyN1czS1I2L1FZYXVWY3hPdGlCUUthd0pJWnhTVEE4VG1XZllTR1RUdkU9IiwiYnl0ZXMiOjE1Mjg2LCJlZGl0cyI6W1sxMTY2LDAsImJHVjBJSEpsWTI5eVpITTdDaUFnIl0sWzEyMjIsMCwiTEdKbGMzUnoiXSxbMTQyNSwwLCJjbVZqYjNKa2N6MWlaWE4wY3pzS0lDQWdJQ0FnIl0sWzI0NDQsMCwiSUNCa1pYWnBZMlV1Y21WamIzWmxjbFJwYldVb2NtVmpiM0prY3lrN0NpQWdJQ0E9Il0sWzI5NjQsMTAsImMyVjBkR3hsVUdWaGEzTW9abWxzWlN4eVpXTnZjbVJ6TENGMmFYTnBkQ0I4ZkNCMmFYTnBkQzVtYVc1cGMyaHBibWM9Il1dfSwiL3BsYXRlL3JhdC1jb3Vyc2UvY2hhbGxlbmdlcy9kZXNrLmpzIjp7ImZyb20iOiJzaGEyNTYtSUZLM0FLamJuOWF6c0JCK2R2Z3JkZWxIWHE3QUYwRTV4TTVSeHlqRFNmND0iLCJieXRlcyI6MTUzNTksImVkaXRzIjpbWzQ4LDAsImFYTkZlR2hwWW1sMGFXOXVmU0JtY205dElDY3VMMjFwYzNOcGIyNXpMbXB6SnpzS2FXMXdiM0owSUhzPSJdLFsxMjMyNiwwLCJZMjl1YzNRZ2FHbG5hR1Z5UFhZOVBuWXViblZ0WW1WeVBtTmhjbVJ6TG05eWFXZHBiaVltSVdselJYaG9hV0pwZEdsdmJpaDJMbTUxYldKbGNpazdDaUE9Il0sWzEyNDQ0LDAsIlkyOXVjM1FnWm1seWMzUTlhVDArYlc5a1pXd3VZMjkxY25ObGN5NXpiR2xqWlNneE1DcHBMREV3S21rck1UQXBMbVpwYm1Rb2FHbG5hR1Z5S1M1dWRXMWlaWEk3Q2lBZyJdLFsxMjU5NSwzMCwiWm1seWMzUW9hUT09Il0sWzEyODQ5LDI0LCJhR2xuYUdWeSJdXX0sIi9wbGF0ZS9wbGF0ZS1kaXNwbGF5LmpzIjp7ImZyb20iOiJzaGEyNTYtb3M2OENWZFRnaTVxVEZDQSs3VWRDanZXQ21lN1diTGkyQmM2WW5NSUpabz0iLCJieXRlcyI6MTU2ODksImVkaXRzIjpbWzYxOCw1OSwiZDJsMGFDQjBhR1VnYzJGdFpTQm1jbVZ6YUNCMmFXVjNjRzl5ZENCaWRXUm5aWFFnYjI0Z1pYWmxjbmtnYzJOeVpXVnUiXSxbOTEyNCwyMzYsImJHVjBJSGR2Y214a1VtRnpkR1Z5T3dvdkx5QkNkV1JuWlhRZ2RHaGxJR3hwZG1VZ2NHRnpjMlZ6SUdsdVpHVndaVzVrWlc1MGJIa2diMllnWkdsemNHeGhlU0JFVUVrdUlFRnVJR1Y0Y0d4cFkybDBJR05vYjJsalpTd0tMeThnYVc1amJIVmthVzVuSUVaMWJHd2dVRU1nYjNJZ1lTQnNaV2RoWTNrZ2JtRjBhWFpsSUhCeVpXWmxjbVZ1WTJVc0lHRnNkMkY1Y3lCM2FXNXpMZ3BsZUhCdmNuUWdZMjl1YzNRZ2QyOXliR1JTWVhOMFpYSk5iMlJsUFNncFBUNTNiM0pzWkZKaGMzUmxjajgvSjNOMFlXNWtZWEprSnc9PSJdXX0sIi9wbGF0ZS90b3VjaC1kZW1vLmpzIjp7ImZyb20iOiJzaGEyNTYtSStwV1ZLWHNYQmZnRUpaeEo2TEppbkRKTnBlT3hMWDZwZzhIS3JVUTlUUT0iLCJieXRlcyI6MTI4MTUsImVkaXRzIjpbWzg3MjksMCwiTEdsdVYyOXliR1E9Il0sWzg4NDIsMCwiYVc1WGIzSnNaQ0I4ZkNBPSJdLFs4OTgyLDAsIklIeDhJR2x1VjI5eWJHUWdKaVlnSVdOdmJXMWhibVJ6TG5Od2JHbDAiXSxbOTQyMiwwLCJJQ1ltSUNGcGJsZHZjbXhrIl0sWzEyMDIzLDAsIllteHBibVJQY0dGamFYUjVPazlpYzJWeWRtRjBhVzl1VFdGd0xteGhlV1Z5YzFzd1hTNW9iMnh2WjNKaGJTdz0iXSxbMTIwODAsNDUsIkNpQWdJQ0FnSUdSeVlYZE5ZWEE2YVc1WGIzSnNaRDArYldGd1YyOXlhejF0WVhCR2NtRnRaU2h6ZEdGMFpTeDBhVzFsTEdsdWMyVjBMR2x1VjI5eWJHUT0="};
 const requested=new URL(self.location.href).searchParams.get('release');
 if(requested && requested!==version)throw Error('The release worker has changed.');
 const digestOf=release=>'sha256-'+btoa(String.fromCharCode(...release.match(/../g).map(pair=>parseInt(pair,16))));
@@ -454,6 +454,55 @@ self.addEventListener('install',event=>{
     }
   })());
 });
+// Only a verified site deployment can complete this handshake. The message
+// carries a digest, never a URL to fetch or permission to reload a page.
+const titleWindow=client=>{
+  if(!client?.url||client.type!=='window'||client.frameType==='nested')return false;
+  const url=new URL(client.url);
+  return url.origin===self.location.origin&&['/','/index.html'].includes(url.pathname);
+};
+async function confirmPublication(release){
+  if(!isRelease(release))return false;
+  const check='?release-check='+crypto.randomUUID(),signal=AbortSignal.timeout(8000);
+  async function read(path,expected){
+    // Require the actual bare entrance as well as the fresh marker.
+    const response=await fetch(new URL(path==='/'?path:path+check,self.location.origin),{
+      mode:'same-origin',credentials:'same-origin',cache:'no-store',redirect:'error',signal
+    });
+    if(response.status!==200||response.redirected)throw Error('Publication pending.');
+    const bytes=await response.arrayBuffer();
+    if(expected&&await digestBytes(bytes)!==expected)throw Error('Publication in progress.');
+    return new TextDecoder().decode(bytes);
+  }
+  const marker=await read('/map-stream-version.js');
+  if(!marker.includes('export const version="'+release+'";'))return false;
+  const title=/export const titleBuild="([a-f0-9]{12})";/.exec(marker)?.[1];
+  if(!title)return false;
+  const {files,startup}=JSON.parse(await read('/map-stream-manifest.json',digestOf(release)));
+  const pages=await Promise.all(titles.map(path=>read(path==='/index.html'?'/':path,files[path].integrity)));
+  if(!pages.every(page=>page.includes('data-title-build="'+title+'"')))return false;
+  if(release!==version){
+    // Check propagation before populating a new immutable worker URL.
+    const worker=await read('/map-stream-worker.js');
+    return worker.includes('const version="'+release+'";')?title:false;
+  }
+  // A replacement is installed only after the manifest and every startup
+  // dependency are verified and stored. Recheck availability after eviction.
+  const cache=await caches.open(assetCache),key=cacheAddress(integrity);
+  const stored=new Set((await cache.keys()).map(request=>request.url));
+  if(!stored.has(key)||!stored.has(key+'?offline')||
+    await (await cache.match(key+'?offline'))?.text()!=='complete'||
+    !startup.every(path=>stored.has(cacheAddress(files[path].integrity))))return false;
+  return title;
+}
+let publishedCheck;
+function confirmOnce(release){
+  if(publishedCheck?.release===release)return publishedCheck.result;
+  const result=confirmPublication(release).catch(()=>false).finally(()=>{
+    if(publishedCheck?.result===result)publishedCheck=null;
+  });
+  publishedCheck={release,result};return result;
+}
 self.addEventListener('activate',event=>{
   event.waitUntil((async()=>{
     // Reconcile tabs opened/closed during installation. Failure to read the
@@ -473,6 +522,13 @@ self.addEventListener('activate',event=>{
       if(state.previous && state.previous!==version)await (await caches.open(clientCache)).delete(stateKey(state.previous));
     })().catch(()=>{});
     await self.clients.claim();
+    // Installation completion is a hint for open titles, including old tabs
+    // pinned to a retained document. An unavailable window is harmless.
+    if(prepared)try{
+      for(const client of await self.clients.matchAll({type:'window'})){
+        if(titleWindow(client))client.postMessage?.({type:'map-stream:installed',release:version});
+      }
+    }catch{}
   })());
 });
 self.addEventListener('message',event=>{
@@ -491,6 +547,10 @@ self.addEventListener('message',event=>{
       new URL(event.source.url).origin===self.location.origin && new URL(event.source.url).pathname===path)){
     event.waitUntil(recoverLegacyRelease(event).then(result=>event.ports[0].postMessage(result),
       ()=>event.ports[0].postMessage(false)));
+    return;
+  }
+  if(event.data?.type==='map-stream:confirm-publication'&&titleWindow(event.source)&&event.ports[0]){
+    event.waitUntil(confirmOnce(event.data.release).then(result=>event.ports[0].postMessage(result)));
     return;
   }
   if(event.data==='map-stream:document-release' && event.source?.id && event.ports[0]){
