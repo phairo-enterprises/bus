@@ -115,7 +115,9 @@ export function openRatLens(s,id,{root,history=()=>{},seatView=false}={}){
  function changed(){dirty=true;serial++;}
  function setLayer(next){
   if(closed||!layers.includes(next))return false;
-  clear();layer=next;changed();return true;
+  // Avatar and first-person views control the same running body.
+  if(!(active()&&(next==='avatar'||next==='inside')))clear();
+  layer=next;changed();return true;
  }
  function selectSeat(n){
   if(closed||r||walking||!Number.isSafeInteger(n)||n<1||n>100)return false;

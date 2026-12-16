@@ -262,3 +262,24 @@ test('walk from the cabinet through the mounted keyboard, retarget without a war
  assert.deepEqual(game.getState().actor,stationary);assert.equal(game.getState().map,before.map);
  assert.equal(game.getState().tick,before.tick);assert.deepEqual(f.launches,[]);
 });
+
+test('holding forward and tapping jump across the direct Jungle camera switch stays on the same movement trace',t=>{
+ const run=change=>{
+  const {f,c,key,send,tap,pick}=keyboardStation(t);
+  key.board.openApps();pick('app.rat-map');
+  tap('Equal');tap('KeyE');
+  const l=c.ratLens;assert.equal(l.layer,'avatar');
+  const body=l.heat.players.get('You').body;
+  send('KeyW',true);l.refresh(0);l.refresh(17);
+  send('Space',true);
+  if(change)tap('KeyE');
+  l.refresh(25);l.refresh(50);l.refresh(66);
+  send('Space',false);send('KeyW',false);
+  assert.equal(l.heat.players.get('You').body,body);
+  return {clock:l.heat.clock,body:structuredClone(body),layer:l.layer};
+ };
+ const control=run(false),switching=run(true);
+ assert.equal(control.layer,'avatar');assert.equal(switching.layer,'inside');
+ assert.equal(control.clock,7);assert(!control.body.grounded);
+ assert.deepEqual({clock:switching.clock,body:switching.body},{clock:control.clock,body:control.body});
+});
