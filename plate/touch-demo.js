@@ -255,7 +255,8 @@ export function createTouchDemo({root,canvas,renderer,local,deck,leave,canPlay,p
     }
     const resident=local(),demo=(heat??traffic).frame(resident),tick=(heat??traffic).clock;
     if(heat && demo.raceDisplay&&!demo.demoCamera){
-      Object.assign(demo,raceView(demo.actor,demo.raceDisplay,demo.raceDisplay.heading,reducedMotion.matches));
+      Object.assign(demo,raceView(demo.actor,demo.raceDisplay,demo.raceDisplay.heading,reducedMotion.matches,
+        (commands.split?canvas:root).clientWidth/Math.max(1,root.clientHeight)));
     }
     const pick=camera.selection();
     const cam=demo.demoCamera=camera.frame(demo.actor,tick,heat?demo.demoCamera:null);

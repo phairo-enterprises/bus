@@ -141,15 +141,14 @@ const scene = new THREE.Scene();
         scene.add(cave);
         
         function artifactLineMaterial() {
-            const opacity = immersionEntry ? .92 : .5;
-            const material = new THREE.LineBasicMaterial({ color: 0xFFFFFF, transparent: true, opacity });
+            const material = new THREE.LineBasicMaterial({ color: 0xFFFFFF, transparent: true, opacity: 0.5 });
             // r128 keys the same basic shader differently for these untextured
             // lines and meshes. Match the two unused mesh defaults.
             if (THREE.REVISION === '128') {
                 material.combine = THREE.MultiplyOperation;
                 material.skinning = false;
             }
-            material.userData.baseOpacity = opacity;
+            material.userData.baseOpacity = 0.5;
             return material;
         }
 
@@ -239,8 +238,9 @@ const scene = new THREE.Scene();
                 artifact.position.set(CAROUSEL_RADIUS * Math.sin(angle), 0, CAROUSEL_RADIUS * Math.cos(angle) - (immersionEntry ? 0 : CAROUSEL_RADIUS));
                 if (immersionEntry) {
                     artifact.rotation.set(0.27, 0.42, 0);
-                    for (const part of artifact.children) if (part.isMesh && part.material.visible) {
-                        part.material.opacity = part.material.userData.baseOpacity = .42;
+                    for (const part of artifact.children) {
+                        if (part.isLineSegments) part.material.opacity = part.material.userData.baseOpacity = .92;
+                        else if (part.isMesh && part.material.visible) part.material.opacity = part.material.userData.baseOpacity = .42;
                     }
                 }
                 artifact.visible = true;

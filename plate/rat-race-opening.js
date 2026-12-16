@@ -12,15 +12,18 @@ export function raceCue({phase,phaseTick}){
 
 // Heading is measured from +Z. The view and the subject's forward mask
 // must look down the same lane. Apply only to the disposable render pose.
-export function raceView(pose,{phase,phaseTick},heading=0,still=false){
+export function raceView(pose,{phase,phaseTick},heading=0,still=false,aspect=1){
   const {x,y,z}=pose;
   const dx=Math.sin(heading),dz=Math.cos(heading);
   const actor={...pose,lookX:round(dx*BASIS_SCALE),lookZ:round(dz*BASIS_SCALE)};
   const swing=phase==='countdown'&&!still ? .31*Math.sin(Math.PI*phaseTick/(3*hz)):0;
   const gain=phase==='running'&&!still?Math.min(1,phaseTick/hz):0;
-  const arm=260-45*gain;
-  const eye={x:x-Math.sin(heading+swing)*arm,y:y-146,z:z-Math.cos(heading+swing)*arm};
-  const target={x:x+dx*62,y:y-30,z:z+dz*62};
+  // The cinematic lens maintains its horizontal field on a tall display.
+  // Bring the racer nearer so the blind area fits below the starting grid.
+  const tall=Math.max(0,Math.min(1,(1-aspect)*1.9));
+  const arm=260-100*tall-(45-25*tall)*gain;
+  const eye={x:x-Math.sin(heading+swing)*arm,y:y-146+18*tall,z:z-Math.cos(heading+swing)*arm};
+  const target={x:x+dx*62,y:y-30-44*tall,z:z+dz*62};
   const shot={id:'demo/rat-race',name:'Rat Race',eye,target,stand:true,adjustable:false};
   return {actor,demoCamera:{view:'director',zoom:1,shot,name:shot.name}};
 }
