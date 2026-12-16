@@ -4,6 +4,7 @@ import {createPeerJournal,createPeerRace} from './peer-race.js';
 import {createPeerTurns} from './peer-turns.js';
 import {replayDigest} from './replay-digest.js';
 
+const raceConnected='Direct race connected.',raceRecovering='Using shared pressure turns while the direct link recovers.';
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const samePose=(a,b)=>a && b && ['x','y','z'].every(k=>Number.isSafeInteger(a[k]) && a[k]===b[k]);
 const emptyDiscovery=()=>({peers:[],links:[]});
@@ -39,7 +40,7 @@ export function createNearbyPeers(browser,signal,readPose,readTariff,{visit,hear
     if(!connected(a))return;
     if(!a.turnDriver){detach(a,noteText);return;}
     a.turnDriver.begin('network');
-    note='Using shared pressure turns while the direct link recovers.';
+    note=raceRecovering;
   }
   function openRaceChannel(a){
     return a.channel?.readyState==='open' && a.pc.connectionState!=='disconnected' &&
@@ -163,7 +164,7 @@ export function createNearbyPeers(browser,signal,readPose,readTariff,{visit,hear
           const {local,remote}=a.race.state();
           if(Math.hypot(local.x-remote.x,local.y-remote.y,local.z-remote.z)>=16000)detach(a,'Racers left the nearby field.');
         }catch(e){if(e.peerTransport)channelFailed(a,e.message);else detach(a,e.message);}},1000/30);
-        note='Direct race connected.';
+        note=raceConnected;
       }
       if(a.initiator)void sendHandshake(a,{op:'open',id:a.id,rtcEpoch:a.rtcEpoch});
     };
@@ -248,7 +249,9 @@ export function createNearbyPeers(browser,signal,readPose,readTariff,{visit,hear
       note='';
     }catch(e){note=e.message;}
   }
-  function observe(next){
+  function observe(next,confirmedPose){
+    // A confirmed move retires a pending or open local speaking position.
+    if(localSpeaker?.anchor && confirmedPose && !samePose(localSpeaker.anchor,confirmedPose))localSpeaker=null;
     discovery=next??emptyDiscovery();
     const allowed=l=>l.kind==='race' || discovery.spatialWhisper===1 && ['visit','hearing'].includes(l.kind);
     discovery={...discovery,links:discovery.links.filter(allowed),peers:discovery.peers.map(p=>({...p,
@@ -266,7 +269,10 @@ export function createNearbyPeers(browser,signal,readPose,readTariff,{visit,hear
       if(!listed && index<current.length && current[index++].id===a.id)continue;
       listed??=new Set(current.map(l=>l.id));
       // Preserve strict ID equality even for malformed in-memory input.
-      if(!listed.has(a.id) || Number.isNaN(a.id))detach(a,'',false);
+      if(!listed.has(a.id) || Number.isNaN(a.id)){
+        const ended=a.race && (note===raceConnected || note===raceRecovering);
+        detach(a,ended?'The admitted peer race ended.':'',false);
+      }
     }
     if(browser.RTCPeerConnection)for(const link of current)void connect(link);
   }
@@ -312,9 +318,9 @@ export function createNearbyPeers(browser,signal,readPose,readTariff,{visit,hear
     let sent=0;
     try{
       if(here){
-        if(!a || !samePose(a.anchor,origin) || a.expires<Date.now()){
+        if(!a?.visitId || !samePose(a.anchor,origin) || a.expires<Date.now()){
           review?.(here,a);
-          const id=browser.crypto.randomUUID(),request={id,here:true};
+          const id=browser.crypto.randomUUID(),request={id,here:true,anchor:origin};
           localSpeaker=request;
           const opened=await signal({op:'speakHere',id});
           if(localSpeaker!==request)throw Error('The speaking session changed.');

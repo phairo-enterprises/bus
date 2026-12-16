@@ -68,7 +68,7 @@ import {bonusRoute} from './bonus-route.js';
 import {atBonusEntrance} from './bonus-gallery.js';
 import {BONUS_MAPS} from './bonus-maps.js';
 import {courseInventory,runtimeCoursePlacements} from './course-inventory.js';
-import {WORLD_ACTIVITY_MAPS} from './activities-world.js?v=local-world-20261202-2';
+import {WORLD_ACTIVITY_MAPS,RAT_RACE_GATES} from './activities-world.js?v=local-world-20261202-2';
 import {createTextWorldView} from './text-world-view.js';
 import {getLightExchange,holdLightingTraffic} from './light-exchange.js';
 import {unitsPerMetre as surveyUnit} from './community-geometry.js';
@@ -1332,7 +1332,7 @@ function stopSpectating(){
 }
 function watchRatRace(){
   if(!world.canSpectate){toast('Finish the current World action before spectating.');return;}
-  const local=!!world.localRaceSample(true) || !currentWorldHost();
+  const local=!!world.localRaceSample() || !currentWorldHost();
   raceSpectator=raceSpectatorPanel({local,read:local?()=>localRaceSnapshot(world.localRaceSample(true)):world.spectate,leave:closeDialog});
   openDialog('race-spectator','Rat Race spectator',raceSpectator.root);
   game.setPaused(true);
@@ -1574,6 +1574,11 @@ function openSharedConnection(ctx,done=ctx.back){
   show({id:'feature-connection',title:'Shared connection',back:world.live()?done:ctx.back,items,
     description:[status.message,host?.server,host?.database].filter(Boolean).join(' · ')||'Choose the host for the shared world.'});
 }
+function sessionPeerLabel(world) {
+  const pack=world.frame?.packRace;
+  const count=pack?pack.racers.length+pack.strawmen.length:world.peerCount;
+  return count+' other '+(pack?'racer':'player')+(count===1?'':'s');
+}
 function openOnline(fromText=false,present=openDialog) {
   const inText=fromText===true;
   const chooseHost=()=>openHost(inText);
@@ -1604,7 +1609,7 @@ function openOnline(fromText=false,present=openDialog) {
   if (session.mode==='live' || session.mode==='local') {
     present('session','Online session',tex('p',session.message),
       ...(session.localHost || session.mode==='live'?[button('Choose shared host',chooseHost)]:[]),
-      ...(session.mode==='live'?[tex('p',world.peerCount+' nearby players'),
+      ...(session.mode==='live'?[tex('p',sessionPeerLabel(world)),
         button('Session details',()=>openDialog('world-session','Session details',createWorldSessionPanel(world)))]:[]),
       button('World destinations',openWorld),...(world.canSpectate?[button('Watch Rat Race',watchRatRace)]:[]),button('Demo mode',switchToDemo),
       ...(game.getState().unlocked ? [button('Play Dev Spiral',()=>enter('dev-spiral'))] : []),
@@ -3770,7 +3775,7 @@ function ticketStatus(state){
   if(world.jungle?.peaksResult)return ticketLine(world.jungle.peaksResult);
   return state.ratRaceActive && !state.race && ticket?ticketLine(ticket):'';
 }
-function updateRaceLine(state,hub,status='',timedPeaks=false) {
+function updateRaceLine(state,hub,status='',timedPeaks=false,app=null) {
   let line=status;
   if(!line && hub && spiralPortals.active){
     const run=spiralPortals.active;
@@ -3778,11 +3783,18 @@ function updateRaceLine(state,hub,status='',timedPeaks=false) {
       (run.started===null?' · Reach start':' · '+raceTime(Math.max(0,state.tick-run.started)));
   } else if (!line && state.race && !hub) {
     const race = state.race;
-    const lines = [raceTime(race.elapsedTicks)];
+    const shared=state.ratRaceActive && app?.room==='rat' && app.matchKind==='regular' && Number.isFinite(app.elapsed) && Number.isInteger(app.gate);
+    const lines = shared ? [
+      (app.racing?'Shared race ':'Shared finish ')+raceTime(Math.round(app.elapsed*120/1000)),
+      'Gates '+app.gate+'/'+RAT_RACE_GATES.length,'Local course'
+    ] : [raceTime(race.elapsedTicks)];
     if(timedPeaks && !race.ranked)lines.push('Unranked');
     if (race.bestTicks) lines.push('Best ' + raceTime(race.bestTicks));
     if (race.gateCount) lines.push('Gates ' + race.gateIndex + '/' + race.gateCount);
-    if (race.coins) lines.push('Coins ' + race.coins);
+    if (shared || race.coins) {
+      const required=shared && race.checkpoints?.[race.gateIndex]?.requiredCoins;
+      lines.push('Coins '+race.coins+(required?' / '+required+' for gate '+(race.gateIndex+1):''));
+    }
     if(state.monkey?.equipped)lines.push(state.monkey.boosted?'Monkey Ball boost':'Monkey Ball');
     line = lines.join('   ·   ');
   } else if (!line && state.globRun) {
@@ -3807,7 +3819,8 @@ function updateHud(state) {
   const hub = state.mapId === hubId, demo = state.mode === 'demo', title = demo && hub && !world.watching;
   const ticket=ticketStatus(state);
   if(currentDialog==='jungle-tickets')refreshTicketPage(state,ticket);
-  updateRaceLine(state,hub && !state.ratRaceActive,ticket,world.jungle?.peaksStart!=null);
+  updateRaceLine(state,hub && !state.ratRaceActive,ticket,world.jungle?.peaksStart!=null,
+    state.ratRaceActive && world.live()?world.frame?.app:null);
   // Rebuild controls on a visible state transition. Physics can tick 120 times a second.
   if (state.warpSequence !== lastWarpSequence) {
     lastWarpSequence = state.warpSequence;
