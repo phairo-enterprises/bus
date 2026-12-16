@@ -7,7 +7,7 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
     entrance:['Entrance',[]],arcade:['Courtyard',common],
     flight:['Free camera',[...directions,'jump','dive','camera','zoomIn','zoomOut','mapFocus','mapVisibility']],
     hollow:['Hollow Soul · Walk',[...directions,'use']],loaded:['Hollow Soul · Loaded control',['use']],
-    retry:['Hollow Soul · Retry',['use']],revive:['Revive',[...directions,'fire','grab']]
+    retry:['Hollow Soul · Retry',['use']]
   };
   for(const side of [false,true])for(const spicy of [false,true])for(const gear of ['','armed','multimode']){
     const group=['course',side?'side':'',spicy?'spicy':'',gear].filter(Boolean).join('-');
@@ -33,7 +33,6 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
   function profile(context) {
     if(context.id==='cave')return 'entrance';
     if(context.inputContext?.startsWith('hollow-soul:'))return context.hudState||'hollow';
-    if(context.id==='revive')return 'revive';
     const keys=context.keys||[];
     const group=context.inputContext==='free-camera'?'flight':context.id==='course'?
       ['course',keys.includes('up')?'':'side',context.inputContext?.endsWith(':spicy')?'spicy':'',
@@ -406,7 +405,7 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
       const focus=doc.activeElement?.closest?.('.cb-layout-keyboard')&&doc.activeElement;
       stage.replaceChildren();
       const state=profiles.get(chosenProfile);
-      const scope=state.group.startsWith('course')?'course':state.group==='entrance'?'cave':state.group==='revive'?'revive':'arcade';
+      const scope=state.group.startsWith('course')?'course':state.group==='entrance'?'cave':'arcade';
       const modules=widgets(chosenProfile);
       // A loadout switch can retain the highlighted widget. Insert must follow that selection.
       if(modules.includes(chosenControl))activeWidget=chosenControl;

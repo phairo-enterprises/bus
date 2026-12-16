@@ -34,7 +34,7 @@ function fixture(t,story=false){
     textViewActive:()=>true,isHollowSoul:off,reviveActive:off,hollowScene:hidden,revive:hidden,updateHud:noop};
   const nav=runInNewContext([
     section('function enter(id,','function openTextMe('),
-    section('const textNavigation=createTextNavigation(', 'const reviveStick='),
+    section('const textNavigation=createTextNavigation(', 'const featureKeyboard='),
     'textNavigation'
   ].join('\n'),shell);
   return {nav,jobs,shell,state:game.getState};

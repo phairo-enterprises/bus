@@ -154,9 +154,9 @@ const playLessons = [
     'The larger Rat Race design adds the 100-player field and pack interactions. A solo gate trial exercises course ordering with a single body.'
   ],'In local play open Cabinets → Practice Safe Side Jungle. Press V for Map, choose Levels and its number range, then select 87. Focus the cabinet glass, focus again to drive its map avatar, then enter first person from that same body. Open Map and choose another level without ending the walk: the route changes from where your avatar is standing. Use Map and Backspace to step back through the views; leave the cabinet to return to the parked World player. A walk does not award race wins or secret-mission credit. In the separate Jungle trial, compare skipping a gate with taking them in order.',['net-packs','net-spectate','net-contact']),
   room('play','play-revive','MAX! Level Revive',[
-    'Subgame Zero, Rat Race and MAX! Level Revive share the creator district’s starting ground. Other Revive arenas are separate destinations reachable from World’s Fastest through the cabinet.',
-    'Tagging and capture have different consequences from moving through a gate. The rule belongs to the active game inside the cabinet.'
-  ],'At the Revive cabinet, inspect the practice controls. Identify the action that changes round state and the control that returns to the outer world.',['play-cabinets','net-replay']),
+    'Subgame Zero, Rat Race and MAX! Level Revive share the creator district’s starting ground.',
+    'The Revive cabinets are exhibits. A visit leaves the player in World’s Fastest.'
+  ],'Find the shared starting ground and the two landing pads in the creator district.',['play-cabinets','net-replay']),
   room('play','play-hollow','The Hollow Soul district',[
     'Hollow Soul has its own starting ground on the Dark Souls side of the unnamed architect’s creator area. Its district connects the campaign environments in World’s Fastest.',
     'Across the creator area, Grand Theft Auto AI faces the AI district, near Jet War and the GTA V and VI areas.'

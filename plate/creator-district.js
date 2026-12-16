@@ -25,7 +25,8 @@ export const gameSupercuts=[
     arrival:{x:1390,y:floor,z:2770},endX:504},
   {mapId:'revive:solo',name:'UFO landing pads',campaign:'MAX! Level Revive',cabinet:'subgame-3',
     arrival:{x:1166,y:floor,z:3270}}
-].map(cut=>({...cut,id:'course-'+cut.mapId,type:'district',...cut.arrival,prompt:'Enter '+cut.campaign}));
+].map(cut=>({...cut,id:'course-'+cut.mapId,type:'district',...cut.arrival,
+  prompt:cut.cabinet==='subgame-3'?'MAX! Level Revive · Exhibit only':'Enter '+cut.campaign}));
 
 export function creatorPaths() {
   const result=[],paint=0x557193;
