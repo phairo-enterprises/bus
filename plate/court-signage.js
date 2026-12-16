@@ -1,3 +1,4 @@
+import {installerService,offersInstallers} from './max-installer-cabinet.js';
 import {locusText} from './locus-canvas.js';
 import {arcadeColors,courtyardFinish,mixSwatches,swatchCss} from './arcade-palette.js';
 
@@ -100,7 +101,7 @@ export function courtLabels(T,canvas) {
   function build(device) {
     const label=doc.createElement('span');
     label.className='court-marquee';
-    label.textContent=device.name;
+    label.textContent=offersInstallers(device)?device.name+' · '+installerService.name:device.name;
     const finish=courtyardFinish(device.color);
     label.style.cssText='position:absolute;left:0;top:0;background:'+swatchCss(finish.shadow)+'ed;color:#f0f9f6;'+
       'font-size:clamp(11px,1.2vw,15px);line-height:1.18;text-align:center;padding:3px 6px;'+
