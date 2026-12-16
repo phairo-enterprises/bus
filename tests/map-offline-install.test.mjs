@@ -330,7 +330,7 @@ test('prepared scripts and styles use one named lookup with ordinary recovery on
   await full.prepare();
   await full.request('/kept.js');
   assert.equal(attempts,0);
-  for(const path of ['/main.js','/local-world/cards/rules/tour-opening.json','/index.html','/archive.png']){
+  for(const path of ['/main.js','/local-world/cards/rules/tour-opening.json','/plate/rat-course/atlas/progress.json','/index.html','/archive.png']){
     let probes=0;
     const tab=release({path,marker:true,async lookup(){probes++;}});
     await tab.prepare();
