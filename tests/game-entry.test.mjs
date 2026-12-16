@@ -4,6 +4,9 @@ import {runInNewContext} from 'node:vm';
 import {setImmediate as settle} from 'node:timers/promises';
 import test from 'node:test';
 import {createFeatureKeyboard} from '../plate/feature-keyboard.js';
+import {arrivalBank,atArrival,withArrivalBank,loadInspection} from '../plate/arrival-cabinets.js';
+import {districtServiceAt} from '../plate/district-service.js';
+import {atBonusEntrance} from '../plate/bonus-gallery.js';
 import {createPlateGame} from '../plate/plate-runtime.js';
 import {createWorldPlay} from '../plate/world-play.js';
 import {sharedJungleWorld} from '../plate/shared-jungle-world.js';
@@ -49,6 +52,7 @@ function mounted(t,remote){
   if(!remote)game.start({mode:'play'});
   game.setPaused(true);
   const c={root,game,world,entryName,entryNameHint,sameGuest,openGameEntry,entryDestinations,
+    arrivalBank,atArrival,loadInspection,districtServiceAt,atBonusEntrance,
     commandBoard:true,program:false,touchDeck:board,renderer:{},canvas,openRatLens,openBotMenu,
     sandbox:null,laVisit:null,laRequest:null,transfer:null,courtyardTour:null,touchDemo:null,raceSpectator:false,
     isHollowSoul:()=>false,hubId:'backup-strats',
@@ -62,7 +66,9 @@ function mounted(t,remote){
     part('function localCourtyard(','function runWorldAction('),
     part('function ratPracticeAvailable(','function openDevice('),
     part('function chooseDestination(','function observerOrName('),
-    '({start:chooseDestination,edit:editDisplayCase,leave:leaveRatMap,map:openRatMapCommands})'
+    part('function interact() {','function message(title, text)'),
+    part('function pickCabinet(id,point)','function stepDevice(delta)'),
+    '({start:chooseDestination,edit:editDisplayCase,leave:leaveRatMap,map:openRatMapCommands,use:interact,tap:pickCabinet})'
   ].join('\n'),c);
   t.after(()=>{board.close();c.ratLens?.close();game.destroy();});
   function pick(id){
@@ -352,4 +358,127 @@ test('the connected cabinet paints live entrants through the opening, then walks
     if(prior.level===21){assert.equal(r.place,1);assert.equal(r.elapsed,1355);}
     t.diagnostic(JSON.stringify({from:prior.level,target,elapsed:r.elapsed,travel:r.travelClock}));
   }
+});
+
+
+async function walkToArrival(t,view){
+  const h=mounted(t),{game,pick,submit,world}=h;
+  pick('free');await submit('Orla');assert.equal(world.playerName,'Orla');
+  let state=game.getState();
+  const bank=arrivalBank(state),door=bank.find(d=>d.view===view);
+  assert.deepEqual(bank.map(d=>d.view),['atlas','hall','park','main']);assert(door);
+  assert.equal(atArrival(state),null);
+  assert.equal(withArrivalBank(state).devices.length,state.devices.length+bank.length);
+  assert(!state.map.devices.some(d=>d.id===door.id));
+  for(let i=0;i<180&&atArrival(state)!==door;i++){
+    game.setAnalog((door.x-state.actor.x)/74,(door.z+50-state.actor.z)/74);
+    game.step();state=game.getState();
+    assert(state.actor.grounded);
+  }
+  game.clearInput();assert.equal(districtServiceAt(state,true),door);
+  assert.equal(districtServiceAt(state,false),null);
+  return {...h,door};
+}
+
+test('named free spawn reaches all four arrival doors on foot and leaves the same body parked',async t=>{
+  let matched;
+  for(const view of ['atlas','hall','park','main']){
+    const {menu,c,board,back,game,door,notices,world,f}=await walkToArrival(t,view);
+    const before=game.getState();
+    const mod=await loadInspection(door.id);
+    assert.equal(!!mod.park,view==='park');
+    if(view==='park'){
+      assert.equal(mod.inspectMap(before,door.id,null),null);
+      assert.equal(mod.inspectMap(before,door.id,null,{...mod.park,revision:'stale'}),null);
+    }
+    if(view==='hall')menu.tap(door.id);else assert(menu.use());
+    assert.equal(board.pageId,'rat-inspect-loading');
+    await t.waitFor(()=>assert(c.ratLens,notices.join(' ')),{timeout:15000});
+    const lens=c.ratLens;
+    assert.equal(lens.id,door.id);assert.equal(lens.layer,'glass');assert(lens.mounted(before));
+    assert.equal(lens.walking,true);assert(!lens.practice());assert(!await lens.loadTrials());
+    assert(!lens.heat);assert(!lens.playing);
+    assert.equal(lens.view().placementOverview,view==='atlas'||view==='park');
+    assert.equal(lens.view().inspection.candidate,view==='hall'||view==='park');
+    const exterior=p=>p.id.startsWith('rat-001-park-');
+    assert.equal(lens.world.ratWorld.pieces.filter(exterior).length,view==='park'?17:0);
+    assert.equal(lens.world.space.plates.filter(exterior).length,view==='park'?17:0);
+    assert.equal(before.map.space.plates.some(exterior),false);
+    assert.equal(!!lens.world.ratWorld.approach,view==='park');
+    assert.equal(!!lens.world.ratWorld.gallery,view==='hall');
+    assert.equal(lens.world.worldLayout.places.length,0);
+    assert.equal(lens.world.jungleGround.exterior.plates.length,0);
+    assert.equal(lens.world.ratWorld.courses.length,100);
+    assert.equal(lens.world.space.terrainRevision,'rat-001/safe-side-1/atlas-1');
+    lens.refresh(0);assert(lens.image());
+    menu.map();assert.equal(board.pageId,'rat-walk');
+    assert(!c.touchDeck.editingField);
+    for(const key of ['rat-trials','rat-practice'])assert(!f.command(key));
+    const advance=()=>{assert(menu.use());};
+    // The first Back leaves the glass through the real Map page. Enter
+    // again, then step into the projection with ordinary Use.
+    back();assert.equal(c.ratLens,null);
+    assert(menu.use());await t.waitFor(()=>assert(c.ratLens));
+    for(const layer of ['solid','avatar','inside']){
+      advance();assert.equal(c.ratLens.layer,layer);
+    }
+    const current=c.ratLens,scene=current.display(game.getState());
+    assert.equal(scene.devices.length,0);assert.deepEqual(scene.peers,[]);
+    assert.equal(scene.raceExteriorVisible,false);
+    assert.equal(scene.actor.grounded,true);assert(!scene.race);
+    if(view==='park'){
+      assert.equal(current.walker.support,'rat-001-gallery-turn');
+      const {eyeHeading}=await import('../plate/avatar-eye.js');
+      const {PLATE_SCALE:S}=await import('../plate/plate-movement.js');
+      const {park}=await loadInspection(door.id),b=current.walker.body;
+      current.turn(eyeHeading(b)/.008,0);
+      for(const [n,support]of [[2,'park-turn'],[3,'park-terrace'],[2,'park-turn'],[1,'gallery-turn']]){
+        const [x,y,z]=park.route[n];
+        for(let j=0;j<1700;j++){
+          const dx=x-b.x/S,dz=z-b.z/S,d=Math.hypot(dx,dz);
+          const slow=Math.max(18,d),stop=d<2.2&&b.grounded;
+          current.analog(stop?0:-dx/slow,stop?0:-dz/slow);current.tick();
+          assert.equal(current.walker.phase,'running');assert.equal(current.walker.body,b);
+          assert(!b.warpSequence);assert(!current.heat);
+          if(stop&&Math.hypot(b.vx,b.vz)<.001*S)break;
+        }
+        current.analog(0,0);
+        assert.equal(current.walker.support,'rat-001-'+support);
+        assert(Math.hypot(x-b.x/S,y-b.y/S,z-b.z/S)<4);
+      }
+      assert.equal(game.getState().map.space.plates.some(exterior),false);
+      t.diagnostic('Void approach and return '+current.walker.clock+' ticks');
+    }
+    if(view==='main'||view==='hall'){
+      assert.equal(current.walker.support,'rat-011-records');
+      if(!matched)matched=structuredClone(current.walker.body);
+      else assert.deepEqual(current.walker.body,matched);
+    }
+    const start=structuredClone(current.walker.body);
+    current.hold('forward',true);for(let k=0;k<12;k++)current.tick();current.hold('forward',false);
+    assert.notDeepEqual(current.walker.body,start);assert(!current.walker.body.warpSequence);
+    game.step(600);assert.equal(game.getState().tick,before.tick);
+    for(const layer of ['avatar','solid','glass']){
+      menu.map();back();assert.equal(c.ratLens.layer,layer);
+    }
+    menu.map();back();assert.equal(c.ratLens,null);
+    assert(!current.image());assert.equal(world.playerName,'Orla');
+    const after=game.getState();
+    assert.equal(before.arrival,after.arrival);assert.equal(before.tick,after.tick);
+    assert.equal(before.map,after.map);assert.deepEqual(before.actor,after.actor);
+    assert.equal(before.selectedDeviceId,after.selectedDeviceId);
+    game.step();assert.equal(game.getState().tick,before.tick+1);
+  }
+});
+
+test('leaving or losing a door while loading cannot take the controller back',async t=>{
+  const {c,menu,board,back,game}=await walkToArrival(t,'atlas');
+  let finish;
+  const wait=new Promise(resolve=>{finish=resolve;});
+  c.loadInspection=()=>wait;
+  assert(menu.use());assert.equal(board.pageId,'rat-inspect-loading');back();
+  finish(await loadInspection());await settle();assert.equal(c.ratLens,null);
+  c.loadInspection=loadInspection;
+  assert(menu.use());game.setRatRaceActive(true);await settle();
+  assert.equal(c.ratLens,null);assert.equal(arrivalBank(game.getState()).length,0);
 });

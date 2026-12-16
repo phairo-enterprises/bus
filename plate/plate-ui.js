@@ -134,6 +134,7 @@ import {reviewableWorkshopGames} from './workshop-city-games.js';
 import {createCityAttention} from './city-attention.js';
 import {createCityArchivePanel} from './city-example-archive.js';
 import {activateAxiomWorld,setAxiomWorldPage,axiomWorldArrival} from './axiom-world.js';
+import {arrivalBank,atArrival,withArrivalBank,loadInspection} from './arrival-cabinets.js';
 import {districtServiceAt} from './district-service.js';
 import {textMePanel} from './textme-panel.js';
 import {ZERO_CAST} from './zero-cast.js';
@@ -1239,6 +1240,11 @@ function pickCabinet(id,point) {
   }
   if(!game.driving.manual)return;
   const state=game.getState();
+  if(!program && arrivalBank(state).some(d=>d.id===id)){
+    if(atArrival(state)?.id===id)openArrivalInspection(id);
+    else toast('Move up to that cabinet and press Use.');
+    return;
+  }
   if (program || isHollowSoul() || state.mapId!==hubId || !devices.has(id)) return;
   if (state.mode==='demo') takeControl();
   selectDevice(id,false);
@@ -2466,6 +2472,7 @@ function interact() {
   const state=world.view(game.getState());
   const service=districtServiceAt(state,game.driving.manual);
   if(localCourtyard(state,world.status()) && atBonusEntrance(state.actor)){openBonus();return true;}
+  if(service?.id?.startsWith('arrival-')){openArrivalInspection(service.id);return true;}
   if(service?.id===newsroomId){pickLandmark(newsroomId);return true;}
   if(state.map.engineTutorial){
     const room=tutorialRoomAt(state.map,state.actor),junction=tutorialJunctionAt(state.map,state.actor);
@@ -2795,6 +2802,28 @@ function resumeRatMap(){
 function leaveRatMap(next){
   ratLens?.close(next);ratLens=null;
   resumeRatMap();syncShell();lastPinSample=null;paintedMap=null;previousHud='';
+}
+async function openArrivalInspection(id){
+  const start=game.getState(),door=atArrival(start);
+  if(ratLens || !door || door.id!==id || !touchDeck || !ratPracticeAvailable(start))
+    return toast('Use this cabinet in local play with no active ticket.');
+  releaseInputs();
+  const ctx=startFeature(door.name,'rat-race');
+  ctx.show({id:'rat-inspect-loading',title:door.name,description:'Opening the connected map',
+    items:[],back:resumeRatMap});
+  const current=ctx.currentVisit();
+  try{
+    const {inspectMap,park}=await loadInspection(id);
+    if(!current())return;
+    const s=game.getState();
+    if(ratLens||s.arrival!==start.arrival||atArrival(s)?.id!==id||!ratPracticeAvailable(s))return resumeRatMap();
+    const next=inspectMap(s,id,root,park);
+    if(!next)throw Error('Station unavailable');
+    ratLens=next;
+    game.setPaused(true);resumeRatMap();
+  }catch{
+    if(current()){resumeRatMap();toast('Map unavailable. Use the cabinet to retry.');}
+  }
 }
 function openRatMapCommands(){
   if(!ratLens){
@@ -4938,7 +4967,7 @@ function frame(time) {
         blindOpacity:!compare && (film || behindDock)?hologram:0,
         drawMap:showMap?drawMap:null,projection:behindDock || showMap && viewMode==='projection'};
     if(compare)drawFrameComparison(compare,cameraState,drawOptions);
-    else renderer.draw(cameraState,drawOptions);
+    else renderer.draw(program||newsroom.expanded?cameraState:withArrivalBank(cameraState),drawOptions);
     if(feeds.length)dockViews.draw(feeds,state,renderer,{screenFeed:screenFeeds.drawable,
       screenFeedRevision:screenFeeds.revision,reducedMotion:reducedMotion.matches},ObservationMap.paintFeed);
     if(renderTurns){

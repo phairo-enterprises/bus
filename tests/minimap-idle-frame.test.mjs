@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {runInNewContext} from 'node:vm';
 import {createRequire} from 'node:module';
+import {withArrivalBank} from '../plate/arrival-cabinets.js';
 import {rearDeckHeight} from '../plate/dock-views.js';
 import {createPinMapFrame} from '../plate/pin-map-frame.js';
 import {courtyardCadence} from '../plate/courtyard-cadence.js';
@@ -81,7 +82,7 @@ function displayFixture(){
     }
   };
   const runtime={
-    traversalScene:createTraversalScene(()=>scene),effectiveRenderingLabel,
+    traversalScene:createTraversalScene(()=>scene),effectiveRenderingLabel,withArrivalBank,
     graphicsEdition:()=>'5.0',root:{dataset:{},querySelector:()=>null},renderer,panel,performance,advanceCabinetTurn:idle,showTurnForecast:idle,isOpeningWalk:off,
     createTurnRendering:()=>({prepare:()=>({hold,paint:false}),painted:idle,reset:idle}),
     extraViewVisible:true,statusVisible:true,commandBoard:{loadoutVisible:id=>allowed[id]},

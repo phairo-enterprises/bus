@@ -43,7 +43,14 @@ export function cabinetArtwork(T,doc,device,own) {
   const line=points=>{c.beginPath();points.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));c.stroke();};
   const polygon=points=>{c.beginPath();points.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));c.closePath();c.fill();};
   function ring(x,y,r){c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.stroke();}
-  if(device.id==='la-cabinet') {
+  if(device.id?.startsWith('arrival-') && device.badge){
+    c.fillStyle=swatchCss(finish.shadow);c.fillRect(0,0,192,128);
+    c.fillStyle=ink;c.fillRect(10,10,172,6);c.fillRect(10,112,172,6);
+    c.textAlign='center';c.textBaseline='middle';c.font='32px "Locus Text"';
+    locusText.reading.fill(c,device.badge,96,48,173);
+    c.font='19px "Locus Text"';
+    locusText.reading.fill(c,device.view==='hall'||device.view==='park'?'PROPOSAL':device.view==='main'?'LIVE MAP':'RAT RACE',96,86,172);
+  } else if(device.id==='la-cabinet') {
     device.drawLAPreview(c,192,128);
   } else if(device.id==='hollow-soul') {
     c.font='bold 69px monospace';c.textAlign='center';locusText.fill(c,'HS',96,87);
