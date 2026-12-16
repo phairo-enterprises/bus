@@ -30,7 +30,7 @@ function fixture(t){
     now=end;
   }
   async function player(name){
-    const actor={name,hold:null},profile=name.toLowerCase();
+    const actor={name,hold:null,notices:[]},profile=name.toLowerCase();
     db.globPlayer.insert({owner:profile,balance:10n});
     const browser=Object.assign(new EventTarget(),{
       location:new URL('http://127.0.0.1:3181/'),document:{cookie:''},performance:{now:()=>now},
@@ -58,7 +58,7 @@ function fixture(t){
       }
     });
     const game=createPlateGame(null);game.start({mode:'play'});
-    const world=createWorldPlay(game,()=>null,()=>{},browser),rooms=world.waitRooms;
+    const world=createWorldPlay(game,()=>null,message=>actor.notices.push(message),browser),rooms=world.waitRooms;
     t.after(()=>world.disconnect());
     async function connect(){
       await world.join(name);await advance();
@@ -432,4 +432,13 @@ test('returning to an interior does not bring back a pose from before departure'
   assert.deepEqual(owner.world.visibilityPeers.map(p=>p.name),['Third']);
   await f.advance(600);
   assert.deepEqual(owner.world.visibilityPeers.map(p=>p.name).sort(),['Guest','Third']);
+});
+test('ordinary name-only admission tells the player when their native World seat is live',async t=>{
+  const f=fixture(t),player=await f.player('Visitor');
+  assert.equal(player.notices[0],'Joining the game server…');
+  assert.equal(player.notices.includes('Waiting for the first server acknowledgement…'),true);
+  assert.equal(player.notices.filter(s=>s==='Visitor · Online').length,1);
+  const before=player.notices.length;
+  await f.advance(2000);
+  assert.equal(player.notices.slice(before).includes('Visitor · Online'),false);
 });

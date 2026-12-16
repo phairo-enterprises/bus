@@ -45,10 +45,16 @@ export function createWorldSessionPanel(world) {
     finally {send.disabled=false;}
   };
   let lastChoices='';
-  function peerPanel(active){
+  function peerPanel(active,retrying){
     const p=world.peerSession?.state();
     direct.hidden=!active || !p?.available;
     if(direct.hidden)return;
+    if(retrying){
+      choices.hidden=whisper.hidden=true;
+      peerStatus.textContent='Nearby player updates are paused while reconnecting.';
+      return;
+    }
+    choices.hidden=false;
     const key=JSON.stringify([p.peers,p.links]);
     if(key!==lastChoices){
       lastChoices=key;choices.replaceChildren();
@@ -89,7 +95,7 @@ export function createWorldSessionPanel(world) {
   let previousRows='',previousConduct='',previousFrame,previousStatus;
   function render() {
     const status=world.status(),f=world.frame;
-    peerPanel(status.mode==='live' && !!f);
+    peerPanel(status.mode==='live' && !!f,status.connection==='retrying');
     if (f===previousFrame && status===previousStatus) return;
     previousFrame=f;previousStatus=status;
     const name=status.name||'Player';
@@ -100,7 +106,7 @@ export function createWorldSessionPanel(world) {
     const app=f.app;
     const profile={device:'Progress saved on this device.',tab:'Progress available in this tab.',
       unavailable:'Playing without a saved device profile.'}[status.profileStatus];
-    title.textContent=[name,status.message?.startsWith(name)?'Online':status.message,profile].filter(Boolean).join(' · ');
+    title.textContent=[name,status.message===name+' · Online'?'Online':status.message,profile].filter(Boolean).join(' · ');
     audit.disabled=app.room!=='world';
     gear.disabled=gravity.disabled=audit.disabled || world.courtyardPose;
     audit.textContent=world.courtyardPose?'Check position receipts':'Audit free-roam movement';
