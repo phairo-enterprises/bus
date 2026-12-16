@@ -1,3 +1,5 @@
+import {projector} from './rat-course/hologram.js';
+import {mountRatTerrain} from './rat-course/terrain-mesh.js';
 import {mountRegisteredSurvey} from './survey-stage.js';
 import {renderingResources} from './rendering-resources.js';
 import {createCourtBatches} from './court-batches.js';
@@ -625,6 +627,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const boxEdges = own(new T.EdgesGeometry(box));
   const panel = own(new T.PlaneGeometry(1,1));
   const pickupShape = own(new T.OctahedronGeometry(1));
+  const ratBallShape=own(new T.SphereGeometry(1,12,8));
   const pickups=Object.fromEntries(Object.keys(pickupLook).map(kind=>[kind,makePickupMesh(T,own,kind)]));
   const globObjects=new Map();
   let lastGlobs;
@@ -759,7 +762,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     }
   }
   const markerStyle={loot:[actorInks.loot,7,10],drop:[actorInks.drop,7,10],shot:[actorInks.shot,3,17],zeroShot:[actorInks.zeroShot,3,0],
-    localRegion:[actorInks.localRegion,9,24]};
+    localRegion:[actorInks.localRegion,9,24],ratRival:[actorInks.drop,16,16]};
   const badges=createSessionBadges(T,canvas.ownerDocument);
   const transports=residentVehicles(T,own),rides=new WeakMap();
   function placePeers(poses,state,firstPerson) {
@@ -812,7 +815,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       const [color,size,height]=style;
       let mesh=roomMarkers.get(id);
       if (!mesh) {
-        mesh=new T.Mesh(pickupShape,material(color));
+        mesh=new T.Mesh(kind==='ratRival'?ratBallShape:pickupShape,material(color));
         mesh.scale.setScalar(size);
         stage.add(mesh);
         fields.trackObject(mesh);
@@ -976,7 +979,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     spatialStage=Boolean(map.space || map.room);
     sky.visible=Boolean(map.space);
     const cosmic=hub || Boolean(map.bonus);
-    starSky.points.visible=cosmic;
+    starSky.points.visible=cosmic && !map.ratWorld;
     const skyPaint=sky.material.uniforms;
     const sea=hub && originalCourtyard?arcadeColors.cave:dataVoid.sea;
     skyPaint.upper.value.setHex(cosmic?sea:sceneColors.skyUpper);
@@ -1064,6 +1067,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     } else if (!map.space) for(const [x,y,width] of map.platforms) addFloor(x,y,width,12,48,0,floorWindows);
     // The registered World uses the surveyed vertex colors in both displays.
     if((jungle && !map.waitRoom) || course.surveyRevision)mountRegisteredSurvey(T,stage,perMap,course,!builtFoundation,!!builtFoundation);
+    if(map.ratWorld)mountRatTerrain(T,stage,perMap,map.ratWorld);
     for(const slope of course.slopes??[])addCourseSlope(T,stage,perMap,slope,material(stagePaint.slope,'platform'));
     addDepthCourse(T,stage,perMap,course.depthCourse);
     addJungleTree(T,stage,perMap,course);
@@ -1201,6 +1205,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     if (Number.isFinite(dx)) yaw=(yaw-dx*.008)%(Math.PI*2);
     if (Number.isFinite(dy)) pitch=(pitch+dy*.006)%(Math.PI*2);
   }
+  const ratProjector=projector(T,scene);
   const raycaster=new T.Raycaster();
   raycaster.layers.enable(NEAR_FIELD_LAYER);
   const ndc=new T.Vector2();
@@ -1209,6 +1214,10 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const bounds=canvas.getBoundingClientRect();
     if (x<bounds.left || x>=bounds.right || y<bounds.top || y>=bounds.bottom) return;
     if(canvas.style.opacity==='0')return;
+    if(!chartOnly&&ratProjector.device){
+      const p=ratProjector.hit((x-bounds.left)/bounds.width,(y-bounds.top)/bounds.height);
+      if(p)return onCabinet?.(ratProjector.device,p);
+    }
     const labelId=signage.pick(x,y);
     if (labelId) {if(!chartOnly && !screenOnly)onCabinet?.(labelId); return;}
     ndc.set((x-bounds.left)*2/bounds.width-1,1-(y-bounds.top)*2/bounds.height);
@@ -1554,6 +1563,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       monitor.group.userData.screenRevision=revision ?? (monitor.feed ? state.tick : '');
       if(revision==='')monitor.image=null;
     }
+    ratProjector.refresh(camera,state.ratLens,state.ratLens?.pane?options.screenFeed?.(state.ratLens.device):null);
     if(!showExterior)maskExterior();
     androidView?.frame(camera,volume.origin,canvas,state.mapId,(ray,object,hit)=>{
       if(!visiblePoint(hit.point))return false;
@@ -1785,6 +1795,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     occupants.dispose();
     signage.destroy();
     commaRoad?.dispose();
+    ratProjector.drop();
     trailPass.dispose();
     nearPass.dispose();outline.dispose();
     canvas.removeEventListener('webglcontextrestored',releaseComparison);

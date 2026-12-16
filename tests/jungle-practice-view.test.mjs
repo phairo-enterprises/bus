@@ -1,0 +1,150 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {createHash} from 'node:crypto';
+import {surveyedTerrain} from '../plate/recovered-terrain.js';
+import {createPlateGame} from '../plate/plate-runtime.js';
+import {sharedJungleWorld} from '../plate/shared-jungle-world.js';
+import {cabinetScreenFrame} from '../plate/cabinet-shell.js';
+import {avatarCrownHeight} from '../plate/plate-camera.js';
+import {openRatLens} from '../plate/rat-course/cabinet.js';
+import {projector,paintLight,relief} from '../plate/rat-course/hologram.js';
+import {mountRatTerrain} from '../plate/rat-course/terrain-mesh.js';
+import {eyeHeading} from '../plate/avatar-eye.js';
+import {routes} from './jungle-practice-inputs.mjs';
+import {controlsAt} from '../plate/rat-course/field.js';
+import {drawProjection} from '../plate/rat-course/projection.js';
+import {mountRegisteredSurvey} from '../plate/survey-stage.js';
+const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
+const equal=(a,b)=>assert(Math.abs(a-b)<1e-7,a+' ≠ '+b);
+function prepare(deviceId){
+ const game=createPlateGame(null,{sharedJungleGround:sharedJungleWorld,onDevice:()=>{}});
+ game.start({mode:'play'});game.setRatRaceActive(true);game.selectDevice(deviceId);
+ if(deviceId==='drive-rat-race')game.interact(deviceId);
+ const lens=openRatLens(game.getState(),deviceId);
+ const state=lens.view(),s=lens.display(game.getState());
+ const scene=new T.Scene(),screen=projector(T,scene);
+ function eye(w,h,fov){
+  const cam=new T.PerspectiveCamera(fov,w/h,1,18000);
+  const {actor:a,demoCamera:c}=s;
+  cam.position.set(a.x,avatarCrownHeight-a.y,a.z);
+  const r=c.yaw+Math.PI,t=Math.cos(c.pitch);
+  cam.lookAt(a.x+Math.sin(r)*t*60,cam.position.y-Math.sin(c.pitch)*60,a.z+Math.cos(r)*t*60);
+  return cam;
+ }
+ return {game,lens,state,scene,screen,eye};
+}
+const context=()=>new Proxy({images:0,drawImage(){this.images++;}},{get(obj,k){
+ if(k in obj)return obj[k];
+ if(k==='canvas')return undefined;
+ return (...a)=>{for(const v of a)if(typeof v==='number')assert(Number.isFinite(v));};
+}});
+test('the projector stays on the eye-to-cabinet line, fits three aspects and shares projected taps with the software view',()=>{
+ for(const id of ['drive-rat-race','subgame-2']){
+  const {game,lens,state,screen,scene,eye}=prepare(id),{pane}=state;
+  assert.deepEqual(pane,cabinetScreenFrame(lens.device));
+  const source={frame:1,image:{width:912,height:666}};
+  const ctx=context();
+  for(const [w,h,f]of [[1366,768,46],[390,844,58],[1024,768,52]]){
+   const camera=eye(w,h,f),entry=screen.refresh(camera,state,source);
+   const soft=paintLight(T,ctx,camera,w,h,state,source);
+   assert.equal(screen.device,id);assert.equal(scene.children.length,1);
+   assert(entry.x>.04&&entry.right<.96&&entry.y>.09&&entry.base<.91);
+   equal(entry.width/entry.height,912/666);
+   const a=camera.position.distanceTo(entry.center),b=camera.position.distanceTo(new T.Vector3(pane.x,pane.y,pane.z));
+   assert(Math.abs(a/b-.68)<1e-4);assert.equal(screen.hit(.01,.01),null);
+   drawProjection(ctx,state.model,state,912,666);
+   const buttons=[{x:.1,y:.2},{x:.5,y:.5},{x:.9,y:.89}];
+   for(const button of buttons){
+    const x=entry.x+(entry.right-entry.x)*button.x,y=entry.y+(entry.base-entry.y)*button.y;
+    for(const click of [screen.hit(x,y),soft.hit(x*w,y*h)]){
+     equal(button.x,click.u);equal(button.y,click.v);
+    }
+   }
+   assert(screen.group.children[2].geometry.attributes.position.count>0);
+  }
+  assert.equal(ctx.images,3);
+  lens.focus();const p=lens.view(),layers=relief(p.model,p);
+  assert(layers.some(f=>f.id==='rat-001-first-gold'));
+  assert(layers.every(f=>f.pts.every(([x,y,z])=>x>=0&&x<=1&&y>82/666&&y<1-93/666&&z>0&&z<.026)));
+  screen.refresh(eye(1024,768,52),p,source);assert.equal(screen.group.children[2].material.opacity,.44);
+  lens.focus();lens.focus();screen.refresh(eye(1024,768,52),lens.view(),null);
+  assert.equal(scene.children.length,0);assert(!screen.hit(.5,.5));
+  screen.drop();lens.close();game.destroy();
+ }
+});
+
+test('the registered surveyed ground and the raised route both mount on the World with finite opaque and glass faces',()=>{
+ const {game,lens}=prepare('drive-rat-race');
+ const stage=new T.Group(),owned=[],own=p=>{owned.push(p);return p;};
+ const {ratWorld:model,sharedJungle:course}=lens.world;
+ assert(mountRegisteredSurvey(T,stage,own,course,false,true));
+ const source=surveyedTerrain(),study=model.geometry;
+ assert.equal(study.parts.length-source.parts.length,39);
+ assert.deepEqual(source.parts.filter(q=>study.footprints.get(q.id)!==q).map(q=>q.id).sort(),
+  ['s9-basin-04-002','s9-basin-04-003','s9-basin-04-005','s9-tee-02-003','s9-tee-02-004']);
+ assert.equal(createHash('sha256').update(JSON.stringify(study.parts)).digest('hex'),
+  '79937868026e15e1d593b70871deef9198416ff6f094f359038fbf3145f6425c');
+ const surveyed=stage.children.length;
+ const {batches,faces}=mountRatTerrain(T,stage,own,model);
+ assert.equal(faces,458*12);assert.equal(stage.children.length,surveyed+batches);
+ assert.deepEqual(model.courses.map(c=>[c.number,c.plates.length]),[[1,363],[99,89],[87,6]]);
+ let count=0,opaque=0,glass=0;
+ for(const mesh of stage.children.slice(surveyed)){
+  assert(mesh.userData.ratSurface);assert(mesh.userData.staticGround);
+  assert(mesh.isMesh);assert(!mesh.isPoints);
+  if(mesh.material.transparent)glass++;else opaque++;
+  for(const key of ['position','color','normal'])assert(mesh.geometry.getAttribute(key).array.every(Number.isFinite));
+  count+=mesh.geometry.getAttribute('position').count/3;
+ }
+ assert(glass>0 && opaque>0);assert.equal(count,faces);
+ for(const obj of owned)obj.dispose?.();lens.close();game.destroy();
+});
+test('the cabinet stick and buttons reproduce both legal routes in first person, including the repeat crossing',()=>{
+ const {game,lens}=prepare('drive-rat-race');
+ const keys=['forward','backward','left','right','dash','jump','dive','clutch'];
+ const opposite=['backward','forward','right','left','dash','jump','dive','clutch'];
+ for(const k of ['forward','reverse']){
+  lens.selectSeat(1);lens.setSize(1);lens.focus();lens.focus();
+  const r=lens.heat.players.get('You'),body=r.body;
+  // Face the finish. The stored directions use World axes. Rotate the actual
+  // input by half a turn and leave the body to the regular fixed-step solver.
+  lens.turn(eyeHeading(body)/.008,0);
+  for(const q of routes[k])for(let i=0;i<q[0];i++){
+   const a=controlsAt(q,i),s=a.stick;
+   for(const [index,key]of keys.entries())lens.hold(opposite[index],!!a[key]);
+   if(s){const n=s.strength/Math.hypot(s.x,s.z)/1024;lens.analog(-s.x*n,-s.z*n);}
+   else lens.analog(0,0);
+   lens.tick();
+  }
+  assert.equal(r.phase,'finished');assert.equal(r.body,body);assert.equal(lens.layer,'inside');
+  assert.equal(r.support,'rat-001-finish-line');assert.equal(r.elapsed,k==='forward'?23236:17536);
+  const log=lens.heat.journal.filter(e=>e.kind==='gate');
+  assert.deepEqual(log.map(e=>e.direction),k==='forward'?[1,1,1]:[1,-1,1,1]);
+  assert.equal(log.filter(e=>e.accepted).length,3);
+  if(k==='reverse')assert.equal(log[2].reason,'repeat');
+  const end=lens.display(game.getState());
+  assert.equal(end.race.pickups.length,200-r.bank/5);
+  assert.equal(end.race.gateIndex,3);
+  assert.equal(end.actor.x,body.x/4096);assert.equal(end.actor.z,body.z/4096);
+  lens.release();
+ }
+ lens.close();game.destroy();
+});
+test('all start labels and gate tabs fit the cabinet face without overlapping one another',()=>{
+ const {game,lens}=prepare('drive-rat-race');
+ for(let n=1;n<=100;n++){
+  lens.selectSeat(n);const state=lens.view(),c=context();
+  const tabs=[],labels=[];
+  c.strokeRect=(x,y,w,h)=>tabs.push({x,y,w,h});
+  c.fillText=(label,x,y)=>labels.push([label,x,y]);
+  drawProjection(c,state.model,state,912,666);
+  assert(labels.some(([text])=>text==='Start '+n));assert(labels.some(([text])=>text==='YOU'));
+  assert.equal(tabs.length,6);
+  for(const [i,a]of tabs.entries()){
+   assert(a.x>=0&&a.y>=0&&a.x+a.w<=912&&a.y+a.h<=491);
+   for(const b of tabs.slice(i+1))assert(a.x+a.w+5<b.x||a.y+a.h+5<b.y||a.x>b.x+b.w+5||a.y>b.y+b.h+5);
+  }
+ }
+ lens.close();game.destroy();
+});
