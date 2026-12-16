@@ -119,7 +119,7 @@ void main(){
 // A ray reaches a cube face when its signed major coordinate is at least
 // the magnitudes of the other two. Compare the box's largest major coordinate
 // with its closest point to each other axis. Include both faces at a seam.
-function cubeFaces(box,eye){
+export function cubeFaces(box,eye){
   const {min,max}=box;
   const fringe=1e-6*Math.max(1,Math.abs(eye.x),Math.abs(eye.y),Math.abs(eye.z),
     Math.abs(min.x),Math.abs(min.y),Math.abs(min.z),Math.abs(max.x),Math.abs(max.y),Math.abs(max.z));

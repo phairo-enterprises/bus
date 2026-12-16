@@ -4,14 +4,14 @@ import test from 'node:test';
 import {createPlateFields,PLATE_UNITS_PER_METRE} from '../plate/plate-fields.js';
 import {createNearFieldPass,NEAR_FIELD_LAYER,NEAR_RIM_LAYER} from '../plate/near-field-pass.js';
 import {centerBufferSize,centerPixelPitch,centerPitchAt,centerRasterPitch,setCenterRaster,centerRasterMode,
-  fitFarBands,FAR_FACE_CAPACITY,farImageFits,farBoundsInsideField,worldPixelRatio} from '../plate/plate-display.js';
+  fitFarBands,FAR_FACE_CAPACITY,farImageFits,farBoundsInsideField,worldPixelRatio,worldRasterMode,setWorldRaster} from '../plate/plate-display.js';
 import {createVisionVolume} from '../plate/vision-volume.js';
 import {createAvatarDepth} from '../plate/avatar-depth.js';
 import {createAvatarClipPass,createEyeSurfacePass} from '../plate/plate-render.js';
 
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
 
-test('phone defaults budget the common world raster in both orientations and honor saved display choices',async t=>{
+test('fresh desktop and phone views budget the common raster and honor saved display choices',async t=>{
   const media={matches:true};
   const storage=new Map();
   for(const [key,value] of Object.entries({
@@ -43,6 +43,11 @@ test('phone defaults budget the common world raster in both orientations and hon
   reloadWorldRaster();
   assert.equal(worldRasterMode(),'standard');
   media.matches=false;
+  assert.equal(worldPixelRatio(1920,1080,2),2/3);
+  assert.equal(worldPixelRatio(3840,2160,1),1/3);
+  assert.equal(storage.size,0);
+  setWorldRaster('display');
+  reloadWorldRaster();
   assert.equal(worldPixelRatio(1920,1080,2),2);
 });
 
@@ -76,7 +81,8 @@ test('Center pitch follows the inner Donut projection across zoom, aspect, tiers
   }finally{setCenterRaster(original,false);}
 });
 
-test('a single surface through the rim draws native fragments and keeps both Center targets bounded',()=>{
+test('a single surface through the rim draws native fragments and keeps both Center targets bounded',t=>{
+  const initial=worldRasterMode();setWorldRaster('display',false);t.after(()=>setWorldRaster(initial,false));
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(46,16/9,1,5000);
   const mesh=new T.Mesh(new T.PlaneGeometry(1400,900),new T.MeshBasicMaterial({transparent:true}));
   mesh.position.z=-400;mesh.layers.set(NEAR_FIELD_LAYER);scene.add(mesh);
@@ -261,7 +267,7 @@ test('a texel matching the Center rim continues to shrink across both outer fiel
   const width=1920,height=1080,center=12,outer=21.75;
   const camera=new T.PerspectiveCamera(60,width/height,.01,1000);
   const ratio=worldPixelRatio(width,height,1,8192);
-  assert.equal(ratio,1);
+  assert.equal(ratio,2/3);
   for(const retreat of [0,6,40]){
     camera.position.z=retreat;camera.updateMatrixWorld();
     const texel=2*(retreat+center)/(height*ratio*camera.projectionMatrix.elements[5]);

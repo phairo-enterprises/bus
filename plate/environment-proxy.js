@@ -1,5 +1,6 @@
 import {bakePrimitiveGeometry,primitiveSlices} from './primitive-proxy.js';
 import {createCityParcels} from './city-render-parcels.js';
+import {tileSources} from './scenery-lod.js';
 
 const AXES=['x','y','z'];
 const cross=(a,b,p)=>(b.u-a.u)*(p.v-a.v)-(b.v-a.v)*(p.u-a.u);
@@ -214,7 +215,7 @@ export function createEnvironmentProxies(T,budget={spent:0,unclaimed:0}){
         const o=next.value,d=o.environmentLod;
         const g=d.geometry,key=d.material.vertexColors;
         // A frustum test can compute an entire missing bounding sphere.
-        if(!warmable(d) || cache.get(g)?.has(key)){candidates.delete(o);continue;}
+        if(tileSources.has(o) || !warmable(d) || cache.get(g)?.has(key)){candidates.delete(o);continue;}
         if(o.bounceLightBake || !frustum.intersectsObject(o))continue;
         candidates.delete(o);
         if(!cache.has(g))cache.set(g,new Map());
@@ -280,7 +281,7 @@ export function createEnvironmentProxies(T,budget={spent:0,unclaimed:0}){
     }
   }
   function select(o,metres,threshold,camera,focal){
-    const d=o.environmentLod;if(!d || o.bounceLightBake)return false;
+    const d=o.environmentLod;if(!d || o.bounceLightBake || tileSources.has(o))return false;
     let show=o.visible&&Number.isFinite(metres)&&metres>=threshold;
     if(d.planar?.current && (d.material.vertexColors || !d.planar.current()))d.planar=undefined;
     if(show && d.planar===undefined){

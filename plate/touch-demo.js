@@ -187,11 +187,11 @@ export function createTouchDemo({root,canvas,renderer,local,deck,leave,canPlay,p
   root.addEventListener('pointerdown',press,true);
   root.addEventListener('pointermove',move,true);
   for(const event of ['pointerup','pointercancel','lostpointercapture'])root.addEventListener(event,lift,true);
-  function mapFrame(state,time,inset){
+  function mapFrame(state,time,inset,inWorld){
     const snapshot=renderer.fields.mapFrame();
     const stand=Boolean(state.demoCamera?.shot?.stand);
-    if(!(inset && snapshot?.primary && snapshot.cameraBasis))ObservationMap.clearBackdrop(canvas);
-    if(!snapshot?.primary||!snapshot.cameraBasis){
+    if(inWorld || !(inset && snapshot?.primary && snapshot.cameraBasis))ObservationMap.clearBackdrop(canvas);
+    if(!snapshot?.primary||!snapshot.cameraBasis || inWorld && !commands.split){
       ObservationMap.hide(observationMap);
       return {visionOpacity:1};
     }
@@ -199,7 +199,7 @@ export function createTouchDemo({root,canvas,renderer,local,deck,leave,canPlay,p
     const solids=(bounds,filter,metrics)=>renderer.fields.mapSolids(state.selectedDeviceId,bounds,filter,metrics);
     const projection=ObservationMap.blindSpots(state.map,solids,time,{stand,normal});
     if(!commands.split)return paintObservationPanes(snapshot,projection,false,hologram);
-    if(inset)ObservationMap.drawBackdrop(canvas,surface(),snapshot,projection,hologram,palette);
+    if(inset && !inWorld)ObservationMap.drawBackdrop(canvas,surface(),snapshot,projection,hologram,palette);
     prepare??=createPinMapFrame(globalThis.THREE);
     const angle=minimapPins.angle(state.mapId),basis=ObservationMap.cameraFor(snapshot,false,angle);
     const actorColor=state.actor.color,pins=minimapPins.forMap(state.mapId);
@@ -245,7 +245,8 @@ export function createTouchDemo({root,canvas,renderer,local,deck,leave,canPlay,p
     const paintStart=performance.now();
     const inset=commands.split&&(!borrowed||!!state.demoCamera?.shot?.stand);
     renderer.draw(state,{openingCamera:cam.view==='director',projection:!commands.split||inset,avatarHud:false,
-      reducedMotion:reducedMotion.matches,wakeMap:panesChanged,drawMap:()=>mapWork=mapFrame(state,time,inset)});
+      blindOpacity:ObservationMap.layers[0].hologram,reducedMotion:reducedMotion.matches,wakeMap:panesChanged,
+      drawMap:inWorld=>mapWork=mapFrame(state,time,inset,inWorld)});
     wake=panesChanged=false;
     caption();marker();
     if(!traffic.paused&&(tick-savedTick>=2*PLATE_HZ||traffic.status().checkpoint.tick!==savedPoint))save();

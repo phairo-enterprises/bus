@@ -17,7 +17,7 @@ import '../plate/observation-map.js';
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
 const ui=readFileSync(new URL('../plate/plate-ui.js',import.meta.url),'utf8');
 const paintPanes=ui.slice(ui.indexOf('function paintObservationPanes('),ui.indexOf('function refreshMapPresentation()'));
-const drawMap=ui.slice(ui.indexOf('  function drawMap(){'),ui.indexOf('  if(showMap!==mapRequested)'));
+const drawMap=ui.slice(ui.indexOf('  function drawMap('),ui.indexOf('  if(showMap!==mapRequested)'));
 
 // Real streamed terrain, renderer fields and map rasterizer. The world frame can
 // stop after the map callback, before any graphics device submission.
