@@ -23,7 +23,7 @@ import {bindLookPointers} from './look-lock.js';
 import {createCommaRoadLines} from './comma-road-lines.js';
 import {createScenePrograms,createExteriorPrograms} from './scene-programs.js';
 import {createDrivingTrailPass} from './driving-trail-pass.js';
-import {pixelPose,applyCameraFraction,defaultFollowLift,cameraModes,createCameraViewState,createFollowCameraHeight,applyNearEndpoint,shoulderZoomPivot,stabilizeFollowFrame,setSecondViewEye,secondViewZoom,hasFollowHeight,atAvatarEye,avatarCrownHeight,projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,avatarScreenFootprint,createDrawingCamera,cameraBasis} from './plate-camera.js';
+import {pixelPose,applyCameraFraction,defaultFollowLift,cameraModes,createCameraViewState,createFollowCameraHeight,applyNearEndpoint,shoulderZoomPivot,stabilizeFollowFrame,setSecondViewEye,secondViewZoom,hasFollowHeight,atAvatarEye,avatarCrownHeight,avatarRadius,projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,avatarScreenFootprint,createDrawingCamera,cameraBasis} from './plate-camera.js';
 import {actorInks} from './actor-inks.js';
 import {ZERO_CAST} from './zero-cast.js';
 import {buildTeleportPads} from './zero-pad-mesh.js';
@@ -37,7 +37,7 @@ import {addJungleTree} from './jungle-monkey.js';
 import {gravyGlobs} from './gravy-run.js';
 import {createPixelSurfaceMaterial} from './pixel-surface.js';
 import {createPlateMaterials,createCabinetGlassFinish,finishWorldMarkers} from './plate-materials.js?v=a2b309878af7';
-import {worldPixelRatio} from './plate-display.js';
+import {playerSampling,worldPixelRatio} from './plate-display.js';
 import {gpuPreference,webglDevice} from './graphics-settings.js';
 import {graphicsEdition} from './graphics-edition.js';
 import {createPlateFields, PLATE_UNITS_PER_METRE} from './plate-fields.js?v=void-20261202-1';
@@ -1780,6 +1780,11 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       if(!drawOuterSphere())paintInward(lens);
     }else{
       const centerProjection=fields.centerProjection();
+      if(!scope && !options.scoped && !options.compareFrame && !options.program && !inspecting && !carLens && !state.ratLens && hasMarbleShell(map)){
+        centerProjection.sampling=playerSampling(canvas.width,canvas.height,camera,centerProjection.primary,
+          centerProjection.radius,avatarRadius);
+        centerProjection.racerGeometry=ratBallShape;
+      }
       const paintWorld=()=>drawEyeSurfaces(detached,()=>fields.drawVisible(()=>drawAvatarField(lens,()=>nearPass.draw(scene,lens,fields.hasVisibleNear() || Boolean(scope) || travelerVisible,selectWorldPlanes,centerProjection,camera,projection,prepared))),lens,options.compareFrame || inWorld?0:centerProjection.radius,projection);
       programs.poll();
       if(options.compareFrame)paintWorld();

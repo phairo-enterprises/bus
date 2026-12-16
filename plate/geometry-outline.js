@@ -1,5 +1,5 @@
 import {startingDistances,startingStyles} from './starting-outline.js';
-import {centerPixelPitch,outlineMode} from './plate-display.js';
+import {centerPixelPitch,outlineMode,playerPitchShader} from './plate-display.js';
 
 // A pencil stroke belongs to the output raster. One projected Center sample
 // limits its width up close, then the apparent size tapers with optical depth.
@@ -18,9 +18,11 @@ const fragment=(precision,transferDepth)=>`
   uniform ${precision} sampler2D depths;
   uniform mat4 inverseLens;
   uniform vec2 texel,core;
+  uniform bool holdCenter;
   uniform vec3 eyes[2];
   uniform float radius,nearOverFar,focal;
   uniform vec2 stroke;
+  ${playerPitchShader}
 
   // Window depth is affine across a planar face. Opposite differences
   // cancel a constant slope, even across the diagonal of an indexed quad.
@@ -29,9 +31,22 @@ const fragment=(precision,transferDepth)=>`
   float axis(vec2 uv,vec2 offset,float depth){
     return (texture2D(depths,uv-offset).r-depth)+(texture2D(depths,uv+offset).r-depth);
   }
-  float edge(vec2 uv,float depth,float threshold,float span){
-    vec2 offset=texel*span;
-    float ridge=max(axis(uv,vec2(offset.x,0.),depth),axis(uv,vec2(0.,offset.y),depth));
+  // A single edge of a held cell is not an outline on a receding
+  // surface. Check that the apparent ridge persists across adjacent
+  // cells before inking it. Keep discontinuities and isolated features.
+  float sampleRidge(vec2 uv,vec2 delta,float depth,float span,float pitch,float threshold){
+    float ridge=axis(uv,delta*span,depth);
+    if(holdCenter && pitch>1. && ridge>threshold){
+      vec2 across=delta*(pitch*2.+.5);
+      float a=texture2D(depths,uv-across).r-depth;
+      float b=texture2D(depths,uv+across).r-depth;
+      if(a*b<0. && min(abs(a),abs(b))>.2*max(abs(a),abs(b)))return 0.;
+    }
+    return ridge;
+  }
+  float edge(vec2 uv,float depth,float threshold,float span,float pitch){
+    float ridge=max(sampleRidge(uv,vec2(texel.x,0.),depth,span,pitch,threshold),
+                    sampleRidge(uv,vec2(0.,texel.y),depth,span,pitch,threshold));
     return smoothstep(threshold,threshold*3.,ridge);
   }
   void main(){
@@ -43,14 +58,18 @@ const fragment=(precision,transferDepth)=>`
     vec2 fraction=clamp(vec2(distance(p,eyes[0]),distance(p,eyes[1]))/radius,0.,1.);
     vec2 cells=core/(1.+(core-1.)*fraction);
     float pitch=max(cells.x,cells.y);
+    if(holdCenter){
+      float face=portraitPitch(gl_FragCoord.xy);
+      pitch=face>0.?face/(1.+(face-1.)*fraction.x):playerPitch(core.x,fraction.x);
+    }
     float width=min(stroke.y,stroke.x*pitch)*min(1.,focal/-p.z);
     // A reduced Center texel can produce a depth step on a flat floor.
     // Scale the rejection threshold by the local pitch and depth precision.
     float tolerance=max(0.00000036,(1.-depth+nearOverFar*depth)*max(.015,5.*pitch/focal));
     float whole=max(1.,floor(width));
-    float ink=edge(uv,depth,tolerance,whole)*min(1.,width);
+    float ink=edge(uv,depth,tolerance,whole,pitch)*min(1.,width);
     if(width>whole){
-      float outer=edge(uv,depth,tolerance,whole+1.);
+      float outer=edge(uv,depth,tolerance,whole+1.,pitch);
       ink=mix(ink,max(ink,outer),width-whole);
     }
     ${transferDepth?'gl_FragColor.rgb*=1.-.72*ink;':'gl_FragColor=vec4(0.,0.,0.,.72*ink);'}
@@ -65,8 +84,10 @@ export function createGeometryOutline(T,renderer,submit){
     gl.getContextAttributes()?.stencil && gl.getParameter(gl.DEPTH_BITS)===24;
   const view=new T.Scene(),camera=new T.Camera(),size=new T.Vector2();
   const eyes=[new T.Vector3(),new T.Vector3()],core=new T.Vector2();
+  const noPortraits=new Float32Array(16);
   const uniforms={
-    markActive:{value:false},eyes:{value:eyes},core:{value:core},texel:{value:new T.Vector2()},
+    playerPortrait:{value:noPortraits},
+    holdCenter:{value:false},markActive:{value:false},eyes:{value:eyes},core:{value:core},texel:{value:new T.Vector2()},
     colors:{value:null},depths:{value:null},inverseLens:{value:null},
     radius:{value:1},nearOverFar:{value:1},focal:{value:1},stroke:{value:new T.Vector2()}
   };
@@ -113,6 +134,9 @@ export function createGeometryOutline(T,renderer,submit){
       const eye=eyes[i].copy(i && field.secondary || field.primary).applyMatrix4(optical.matrixWorldInverse);
       core.setComponent(i,centerPixelPitch(w,h,projectionY,-eye.z,field.radius));
     }
+    const profile=field.sampling;
+    uniforms.holdCenter.value=Boolean(profile);
+    if(profile)core.setScalar(profile.core);
     const style=outlineStyle();
     uniforms.texel.value.set(1/w,1/h);
     uniforms.inverseLens.value=optical.projectionMatrixInverse;
@@ -134,6 +158,7 @@ export function createGeometryOutline(T,renderer,submit){
         paint();
       }
     }finally{uniforms.markActive.value=false;renderer.setRenderTarget(null);}
+    uniforms.playerPortrait.value=profile?.portraits??noPortraits;
     const clear=renderer.autoClear;
     renderer.autoClear=false;
     try{submit(view,camera);}finally{renderer.autoClear=clear;}

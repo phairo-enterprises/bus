@@ -1,6 +1,6 @@
 import {startingStyles,addStartingOutline} from './starting-outline.js';
 import {createPeerSpriteBatch} from './peer-sprite-batch.js';
-import {centerBufferSize,centerPitchAt,centerPixelPitch,centerSoftEdges,worldPixelRatio} from './plate-display.js';
+import {centerBufferSize,playerPitchShader,centerPitchAt,centerPixelPitch,centerSoftEdges,worldPixelRatio} from './plate-display.js';
 import {usesTerrainDrawRange} from './terrain-preview.js';
 import {updateDisplayProgram} from './avatar-depth.js';
 
@@ -41,6 +41,8 @@ const partitionShader=precision=>`
   uniform vec3 centerEyes[2];
   uniform float centerRadius;
   uniform vec2 centerSourceStep;
+  uniform bool holdCenter;
+  ${playerPitchShader}
   float centerCellSize(float pitch){
     return centerGrid.x/max(1.,floor(centerGrid.x/max(1.,pitch)+.5));
   }
@@ -54,15 +56,18 @@ const partitionShader=precision=>`
   float centerPixelSpan(${precision} sampler2D depths,vec2 pixel){
     vec2 location=(pixel-centerRegion.xy)/centerRegion.zw;
     if(any(lessThan(location,vec2(0.))) || any(greaterThan(location,vec2(1.))))return 1.;
+    float face=holdCenter?portraitPitch(pixel):0.;
     float depth=texture2D(depths,location).r;
     if(depth>=1.){
-      location=centerSampleGrid(pixel,max(centerPitch.x,centerPitch.y));
+      location=centerSampleGrid(pixel,face>0.?face:max(centerPitch.x,centerPitch.y));
       depth=texture2D(depths,location).r;
       if(depth>=1.)return 1.;
     }
     vec4 view=centerInverse*vec4(location*2.-1.,depth-1.,1.);
     vec3 p=view.xyz/view.w;
     vec2 r=vec2(distance(p,centerEyes[0]),distance(p,centerEyes[1]))/centerRadius;
+    if(face>0.)return face/(1.+(face-1.)*clamp(r.x,0.,1.));
+    if(holdCenter)return playerPitch(centerPitch.x,r.x);
     vec2 pitch=centerPitch/(1.+(centerPitch-1.)*clamp(r,0.,1.));
     return max(pitch.x,pitch.y);
   }
@@ -95,9 +100,10 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
     for(let i=0;i<8 && depthHookParents.has(hook);i++)hook=depthHookParents.get(hook)(m);
     return hook===T.Material.prototype.onBeforeCompile;
   });
-  const partition={centerScreenScale:{value:new T.Vector2()},centerRegion:{value:region},centerGrid:{value:grid},
+  const portraits=Array.from({length:4},()=>new T.Vector4(0,0,0,0));
+  const partition={playerPortrait:{value:portraits},centerScreenScale:{value:new T.Vector2()},centerRegion:{value:region},centerGrid:{value:grid},
     centerInverse:{value:new T.Matrix4()},centerEyes:{value:fieldEyes},
-    centerPitch:{value:pitches},centerRadius:{value:1},centerSourceStep:{value:new T.Vector2(1,1)}};
+    holdCenter:{value:false},centerPitch:{value:pitches},centerRadius:{value:1},centerSourceStep:{value:new T.Vector2(1,1)}};
   const rimUniforms={...partition,centerRimOnly:{value:false},centerSelectionDepth:{value:null}};
   // The glass replay masks color writes. Only the depth texture is sampled.
   const depthColor=renderer.capabilities?.isWebGL2?T.RedFormat:T.RGBAFormat;
@@ -401,6 +407,7 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
     const originalMask=camera.layers.mask;
     const batches=renderItems(scene,camera,hasNear?originalMask | (1<<NEAR_FIELD_LAYER):originalMask);
     if(selectPlanes && !batches.multipleMaterials)renderer.clippingPlanes=selectPlanes(batches.opaque,batches.transparent,camera);
+    const profile=field?.sampling;
     if (!hasNear) { submit(scene, camera); return; }
     const previousTarget = renderer.getRenderTarget();
     const face = renderer.getActiveCubeFace(), mip = renderer.getActiveMipmapLevel();
@@ -421,9 +428,11 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
     const eyes=[field.primary,field.secondary??field.primary];
     for(let i=0;i<eyes.length;i++){
       const eye=fieldEyes[i].copy(eyes[i]).applyMatrix4(optical.matrixWorldInverse);
-      pitches.setComponent(i,centerPixelPitch(width,height,optical.projectionMatrix.elements[5],-eye.z,field.radius));
+      const projection=optical.projectionMatrix.elements[5];
+      pitches.setComponent(i,profile?.core??centerPixelPitch(width,height,projection,-eye.z,field.radius));
       eye.copy(eyes[i]).applyMatrix4(camera.matrixWorldInverse);
     }
+    partition.holdCenter.value=Boolean(profile);
     // When both projected grids fit one sample, draw every near surface
     // straight into the normal scene, preserving native glass sort order.
     const largest=Math.max(pitches.x,pitches.y);
@@ -437,6 +446,39 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
     // real mesh extents. A rim object with native pitch uses the native pass.
     let left=width,bottom=height,right=0,top=0,coarse=false;
     const {opaque,transparent}=batches;
+    // A resident shares this color/depth crop with the pavement. Retain
+    // its original address in both halves of the split, including one
+    // cell of padding. Merge overflow with the nearest disk, never drop
+    // a resident or submit a second pass over the covered pixels.
+    let count=0;
+    if(profile){
+      profile.portraits=portraits;
+      for(const v of portraits)v.w=0;
+      for(const items of [opaque,transparent])for(const item of items){
+        const o=item.object;
+        if(!item.near || !(o.isSprite && item.material.userData.centerPeerMaterial ||
+           field.racerGeometry && o.geometry===field.racerGeometry))continue;
+        const p=projected.setFromMatrixPosition(o.matrixWorld);
+        const v=corners.set(p.x,p.y,p.z,1).applyMatrix4(projection);
+        if(v.w<=camera.near)continue;
+        spriteScale.setFromMatrixScale(o.matrixWorld);
+        const x=(1+v.x/v.w)*width/2,y=(1+v.y/v.w)*height/2;
+        const k=Math.max(spriteScale.x,spriteScale.y)*(o.isSprite ? .5 : 1);
+        const focal=height*.5*camera.projectionMatrix.elements[5];
+        const size=o.isSprite?k*focal/v.w:k*(focal+Math.hypot(x-width/2,y-height/2))/Math.max(camera.near,v.w-k);
+        const r=size+largest+1;
+        if(count<portraits.length)portraits[count++].set(x,y,r,profile.floor);
+        else{
+          const dist=p=>Math.hypot(p.x-x,p.y-y);
+          const disk=portraits.reduce((a,b)=>dist(a)<dist(b)?a:b);
+          const d=dist(disk);
+          if(disk.z>=d+r)continue;
+          if(r>=d+disk.z){disk.set(x,y,r,profile.floor);continue;}
+          const radius=(d+r+disk.z)/2,t=(radius-disk.z)/d;
+          disk.set(disk.x+t*(x-disk.x),disk.y+t*(y-disk.y),radius,profile.floor);
+        }
+      }
+    }
     const peers=[];
     if(centerSoftEdges()){
       for(const items of [transparent,opaque])for(let j=items.length-1;j>=0;j--){
@@ -465,8 +507,8 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
       for(const item of peers)item.object.material=sampling?item.material:item.sourceMaterial;
     }
     for(const items of [opaque,transparent])for(const item of items){
-      if(!item.near)continue;
       const {object}=item;
+      if(!item.near)continue;
       const bounded=object.isSprite || (object.geometry && !object.isSkinnedMesh && !object.isInstancedMesh);
       if(bounded){
         if(object.isSprite){
@@ -481,7 +523,7 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
           if(!object.geometry.boundingBox)object.geometry.computeBoundingBox();
           bounds.copy(object.geometry.boundingBox).applyMatrix4(object.matrixWorld);
         }
-        const outside=eyes.every((eye,i)=>centerPitchAt(pitches.getComponent(i),bounds.distanceToPoint(eye)/field.radius)<=grid.y);
+        const outside=eyes.every((eye,i)=>centerPitchAt(pitches.getComponent(i),bounds.distanceToPoint(eye)/field.radius,profile)<=grid.y);
         if(outside){item.near=false;item.layers=1;continue;}
       }
       coarse=true;
@@ -491,7 +533,10 @@ export function createNearFieldPass(T, renderer, submit=(scene,lens)=>renderer.r
         const dx=Math.max(Math.abs(bounds.min.x-eye.x),Math.abs(bounds.max.x-eye.x));
         const dy=Math.max(Math.abs(bounds.min.y-eye.y),Math.abs(bounds.max.y-eye.y));
         const dz=Math.max(Math.abs(bounds.min.z-eye.z),Math.abs(bounds.max.z-eye.z));
-        return centerPitchAt(pitches.getComponent(i),Math.hypot(dx,dy,dz)/field.radius)<=Math.max(grid.y,finestCropPitch);
+        const distance=Math.hypot(dx,dy,dz)/field.radius;
+        // A neighboring portrait can still request the fine native rim.
+        const step=count?centerPitchAt(profile.floor,distance):centerPitchAt(pitches.getComponent(i),distance,profile);
+        return step<=Math.max(grid.y,finestCropPitch);
       });
       if(item.spanning){item.layers|=1<<NEAR_RIM_LAYER;bindRimMaterial(item.material);}
       // Disjoint transparent draws can share a color/depth capture and one
