@@ -53,7 +53,9 @@ test('a single Jungle registration survives the world expansion and preserves th
 test('one mounted post for every supported rider, a clear walk to 7, and the first rider exactly on the line',t=>{
  const group=new T.Group(),owned=new Set();
  t.after(()=>{for(const resource of owned)resource.dispose();});
- assert.ok(mountRegisteredSurvey(T,group,q=>{owned.add(q);return q;},course));
+ // Match the live foundation arguments in plate-render. The archive
+ // omits both the walk glass and posts, preserving its surveyed triangles.
+ assert.ok(mountRegisteredSurvey(T,group,q=>{owned.add(q);return q;},course,false,true));
  const posts=[];
  for(const mesh of group.children.filter(q=>q.name==='Starting posts')){
   const coords=mesh.geometry.attributes.position;

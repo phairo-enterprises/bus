@@ -50,9 +50,12 @@ export function openChallenges(world,host,bots=null){
   const h=createHeat(world,{host:'cabinet-practice',id:book.nextId(),level:selected,
    history:book.history,objectives,practiceOnly:true,league:book.league});
   const equipment=book.equipment(selected),number=arrival?.number??bots?.seatFor(selected)??slot;
+  // Named local bots bring only the single practice entry coin. The
+  // existing cabinet selector always specifies a balance BEFORE the fee.
+  const opening=bots?(h.rules.entryFee??0):stake;
   const entrant=h.enroll({owner:driver,number,body:arrival?.body,equipment,ball:book.ball,
    contract:book.trying?.id,rival:selected===21?bots?.rival??'Pace racer':null,
-   carry:selected===1?stake+(h.rules.entryFee??0):selected===23?canopyStake:0,snack:food[selected]??0});
+   carry:selected===1?opening:selected===23?canopyStake:0,snack:food[selected]??0});
   if(!entrant)return false;
   const next=bots?bots.lineUp(h,entrant):practiceField(h,entrant,openingSize,fieldMode());
   if(!next||!h.begin()||entrant.phase!=='running'||bots&&!bots.bind(h,entrant))return false;

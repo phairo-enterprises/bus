@@ -252,6 +252,10 @@ test('a low numeric request crosses from the real Level 1 finish to the next sup
   const lens=c.ratLens,heat=lens.heat,r=lens.trial.r,body=r.body;
   order(f,menu,27,23);
   assert.deepEqual(lens.trial.bots.status().pending,{target:23,urgency:27});
+  assert.equal(heat.journal.filter(e=>e.kind==='entry').length,5);
+  for(const starter of heat.players.values()){
+    assert.equal(starter.carry,1);assert.equal(starter.bank,0);
+  }
   const supports=[];
   let finish;
   for(let i=0;i<30000&&lens.heat===heat;i++){
@@ -259,7 +263,7 @@ test('a low numeric request crosses from the real Level 1 finish to the next sup
     if(r.phase==='finished'&&!finish)finish=i+1;
     if(r.support!==supports.at(-1)&&supports.length<4)supports.push(r.support);
   }
-  assert.ok(finish>0);assert.equal(r.gate,3);assert.equal(r.phase,'finished');assert.ok(!r.eligible);
+  assert.ok(finish>0);assert.equal(r.bank,75);assert.equal(r.count,75);assert.equal(r.gate,3);assert.equal(r.phase,'finished');assert.ok(!r.eligible);
   assert.equal(lens.trial.r.level,23);assert.equal(lens.trial.r.body,body);
   assert.equal(lens.trial.r.body.grounded,true);
   assert.equal(lens.trial.bots.status().game,23);
