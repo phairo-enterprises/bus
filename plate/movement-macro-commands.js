@@ -30,6 +30,7 @@ export function openMovementMacros(ctx,back,browser=globalThis){
   const source=()=>ctx.game.getMovementSource();
   function select(row){
     if(!row)throw Error('Saved macro unavailable.');
+    if(row.version!==1)throw Error('Open flight macros in MAX Studio.');
     saved=row;draft=structuredClone(row);home();
   }
   function retain(row,choice,previous){
@@ -47,7 +48,7 @@ export function openMovementMacros(ctx,back,browser=globalThis){
     }
   }
   function choose(){
-    const store=book(),rows=store.list();
+    const store=book(),rows=store.list().filter(row=>row.version!==2);
     show('choose','Saved Gravy macros',rows.length?'Choose a saved sequence.':'No saved macros.',
       rows.map(row=>key('open-'+row.id,row.name+' · '+row.id.slice(0,8),()=>select(store.open(row.id)))));
   }
@@ -63,7 +64,10 @@ export function openMovementMacros(ctx,back,browser=globalThis){
       try{
         if(file.size>65536)throw Error('The macro exceeds 64 KB.');
         const text=await file.text();
-        if(current())retain(readMovementMacro(text));
+        if(!current())return;
+        const row=readMovementMacro(text);
+        if(row.version===2)throw Error('Open flight macros in MAX Studio.');
+        retain(row);
       }catch(error){if(current())ctx.toast(error.message);}
     };
     picker.click();

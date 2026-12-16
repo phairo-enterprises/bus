@@ -51,7 +51,8 @@ import {buildWorldActivity} from './activities-world.js?v=local-world-20261202-2
 import {createSessionBadges} from './session-badges.js';
 import {cabinetArtwork, courtLabels} from './court-signage.js?v=hollow-cabinet-1';
 import {cabinetBodies,cabinetGlass,mountCabinetBody,cabinetScreenAspect as logoAspect,cabinetScreenFrame,createCabinetScreenView} from './cabinet-shell.js';
-import {buildArcadeDistrict,cockpitBody,residentVehicles} from './arcade-district.js';
+import {buildArcadeDistrict,cockpitBody} from './arcade-district.js';
+import {createVehicleFleet,seatedShell,focusedCar,passengerScale} from './comma-vehicles.js';
 import {arcadeColors,arcadeFinish,courtyardFinish,originalCourtyard,courseColors,sceneColors,stageColors,tesseractLook} from './arcade-palette.js';
 import {cameraStations,createCinematicCamera,cinematicFov} from './cinematic-camera.js';
 import {createCameraAim} from './camera-aim.js';
@@ -513,9 +514,9 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const volume=createVisionVolume(T);
   const submissions=createDrawSubmissions(renderer,onFrameVertices);
   let programsPrepared=false;
-  let sphereComparison=null,sourceRevision=null,hudSourceRevision=null;
+  let sphereComparison=null,sourceRevision=null,hudSourceRevision=null,carSourceRevision=null;
   function releaseComparison(){
-    sphereComparison?.dispose();sphereComparison=null;sourceRevision=hudSourceRevision=null;
+    sphereComparison?.dispose();sphereComparison=null;sourceRevision=hudSourceRevision=carSourceRevision=null;
   }
   const batches=renderer.capabilities.isWebGL2?createCourtBatches(T,stage):null;
   const exteriorPrograms=createExteriorPrograms(T,renderer);
@@ -761,15 +762,30 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const markerStyle={loot:[actorInks.loot,7,10],drop:[actorInks.drop,7,10],shot:[actorInks.shot,3,17],zeroShot:[actorInks.zeroShot,3,0],
     localRegion:[actorInks.localRegion,9,24]};
   const badges=createSessionBadges(T,canvas.ownerDocument);
-  const transports=residentVehicles(T,own),rides=new WeakMap();
-  function placePeers(poses,state,firstPerson) {
+  const transports=createVehicleFleet(T,own),rides=new WeakMap();
+  let measuredCar;
+  function placeCar(car,bearing,subject){
+    measuredCar??=transports.create('car');
+    measuredCar.position.set(car.x,-car.y,car.z);
+    measuredCar.rotation.y=bearing;
+    // The occupied or selected adjacent shell is a subject like the
+    // resident. Draw its outward faces against the same World depth.
+    const parent=subject?cutScene:stage;
+    if(measuredCar.parent!==parent){
+      if(measuredCar.parent)fields.untrackObject(measuredCar);
+      measuredCar.renderOrder=subject?1:0;
+      parent.add(measuredCar);fields.trackObject(measuredCar);
+    }
+    badges.update(measuredCar,car);
+  }
+  function placePeers(poses,state,firstPerson,carLens) {
     const present=new Set();
     function place(peer) {
       if (peer.id==null || ![peer.x,peer.y,peer.z].every(Number.isFinite)) return;
       present.add(peer.id);
       let body=peers.get(peer.id);
       let ride=body && rides.get(body);
-      const form=peer.vehicle?.form;
+      const form=peer.vehicle?.form==='car'?undefined:peer.vehicle?.form;
       const changed=!body || form!==ride?.userData.residentVehicle;
       if(body && changed)fields.untrackObject(body);
       if (!body) {
@@ -781,6 +797,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       }
       if(changed){
         if(ride){body.remove(ride);rides.delete(body);}
+        body.children[0].scale.copy(avatar.children[0].scale).multiplyScalar(passengerScale(form));
         ride=form && transports.create(form);
         if(ride){body.add(ride);rides.set(body,ride);}
       }
@@ -794,7 +811,14 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       badges.update(body,peer);
     }
     for(const peer of poses)place(peer);
-    forEachDrivingBody(state,firstPerson,place);
+    let shown=false;
+    forEachDrivingBody(state,firstPerson,(car,bearing)=>{
+      placeCar(car,bearing,focusedCar(state,carLens));shown=true;
+    });
+    if(!shown && measuredCar?.parent){
+      badges.remove(measuredCar);
+      fields.untrackObject(measuredCar);measuredCar.parent.remove(measuredCar);
+    }
     for (const [id,body] of peers) {
       if (present.has(id)) continue;
       badges.remove(body);
@@ -943,7 +967,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const hiddenExterior=[];
   function maskExterior(){
     for(const root of stage.children){
-      if(!root.visible || jungle.inside.has(root) || root.userData.plateOccupant || root===occupants.dots)continue;
+      if(!root.visible || jungle.inside.has(root) || root.userData.plateOccupant || root===measuredCar || root===occupants.dots)continue;
       root.visible=false;
       hiddenExterior.push(root);
     }
@@ -955,6 +979,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     builtFoundation=isWorldFoundation(state.map)?foundationCabinets(state.devices):null;
     bounceLighting.clear();
     courtyardStage?.clear();courtyardStage=null;
+    if(measuredCar?.parent===cutScene)cutScene.remove(measuredCar);
     stage.clear();
     signage.clear();
     // A same-map layout replacement draws new materials with the old
@@ -1395,11 +1420,11 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     if(hub)updateCities?.();
     drawHousing?.(state.housing);
     const peerPoses=options.peers??state.peers;
-    if (peerPoses?.length || peers.size || state.drivingBodies) {
+    if (peerPoses?.length || peers.size || state.drivingBodies || measuredCar?.parent) {
       const first=atAvatarEye(view,zoom);
       const presented=distantActors.update(peerPoses??[],state.peerSpace??map.id,state.tick,actor,
         fields.farStartMetres()*PLATE_UNITS_PER_METRE,null,options.program?state.observationAvatar:scopeBody,state.peerExits,showExterior);
-      placePeers(presented,state,first);
+      placePeers(presented,state,first,carLens);
     }
     const shots=state.equipment?.shots;
     if(state.mobilePlates)mobileScene(state.mobilePlates);
@@ -1590,6 +1615,10 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     const shell=hasMarbleShell(map) && !fields.outerComparison() && !inspecting?marbleMotion(source,actor,state.arrival):actor;
     if(eyeBody.mesh.visible){
       eyeBody.update(shell,zoomAnchor,eyeOpacity,avatarDisplayScale(insetAnchor,ratio),camera);
+      if(state.drivingBodies?.mounted && measuredCar?.parent===cutScene){
+        eyeBody.mesh.position.y-=seatedShell.lower;
+        eyeBody.mesh.scale.multiplyScalar(seatedShell.scale);
+      }
     }
     if(w!==previousWidth||h!==previousHeight||ratio!==previousScale) {
       renderer.setDrawingBufferSize(w,h,ratio);
@@ -1649,13 +1678,17 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     cut.visible=Boolean(volume.cutPolygons.length) && volume.planes[0].distanceToPoint(camera.position)<0;
     deck.visible=volume.aboveDeck(camera.position) && volume.planes[0].distanceToPoint(camera.position)<0;
     function drawRear(viewLens){
-      if(!deck.visible && !cut.visible && !eyeBody.mesh.visible && !avatarHud?.vehicle.visible)return;
+      const subject=measuredCar?.parent===cutScene;
+      if(!subject && !deck.visible && !cut.visible && !eyeBody.mesh.visible && !avatarHud?.vehicle.visible)return;
       if(deck.visible){
         for(const [i,p] of volume.rearDeck.entries())deckPosition.setXYZ(i,p.x,p.y,p.z);
         deckPosition.needsUpdate=true;
       }
-      const clear=renderer.autoClear;renderer.autoClear=false;
-      try{submissions.world(cutScene,viewLens);}finally{renderer.autoClear=clear;}
+      const clear=renderer.autoClear,mask=viewLens.layers.mask;
+      renderer.autoClear=false;
+      if(subject)viewLens.layers.enable(NEAR_FIELD_LAYER);
+      try{submissions.world(cutScene,viewLens);}
+      finally{viewLens.layers.mask=mask;renderer.autoClear=clear;}
     }
     function paintInward(faceLens){
       const mask=faceLens.layers.mask;
@@ -1674,6 +1707,12 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
         sourceRevision??=createSphereSourceRevision(T);
         const shellInk=eyeBody.mesh.visible?eyeBody.mesh.material.color.getHex():-1;
         revision=sourceRevision(scene,state.tick,volume)+'/'+shellInk;
+        // An incoming heading may change between physics ticks. The close
+        // car lives beside the resident, outside the World revision scan.
+        if(measuredCar?.parent===cutScene){
+          carSourceRevision??=createSphereSourceRevision(T);
+          revision+='/car/'+carSourceRevision(measuredCar,state.tick,volume);
+        }else carSourceRevision=null;
         // Widget faces draw in cutScene, outside the world scan. Their layout
         // and pressed material can change while the camera and tick are held.
         if(avatarHud?.vehicle.visible){

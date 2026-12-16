@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import {createRequire} from 'node:module';
 import {createPlateRenderer} from '../plate/plate-render.js';
+import {createVehicleFleet} from '../plate/comma-vehicles.js';
 import {createSphereSourceRevision} from '../plate/sphere-source-revision.js';
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
 
@@ -104,12 +105,22 @@ test('one-shot comparisons prepare current world matrices without collecting a r
   scene.add(mesh);mesh.position.x=17;
   const context={T,scene,volume,state:{tick:1},canvas:{width:200,height:144},lens:{},camera:{},paintInward(){},
     sourceRevision:null,hudSourceRevision:null,avatarHud:null,eyeBody:{mesh:{visible:false}},
+    carSourceRevision:null,measuredCar:null,cutScene:new T.Scene(),
     sphereComparison:{draw(...args){calls.push([args.at(-1),mesh.matrixWorld.elements[12]]);return true;}},
     createSphereSourceRevision};
   const render=runInNewContext(draw+';drawOuterSphere',context);
   assert.equal(render(false),true);assert.equal(context.sourceRevision,null);
   render();render();mesh.position.x=18;render();
   assert.deepEqual(calls,[[undefined,17],['1/-1',17],['1/-1',17],['2/-1',18]]);
+  // A close vehicle shares the resident's pass outside the scanned scene.
+  // Its heading can change with the main tick and the eye held still.
+  const owned=new Set(),fleet=createVehicleFleet(T,x=>{owned.add(x);return x;});
+  context.measuredCar=fleet.create('car');context.cutScene.add(context.measuredCar);
+  render(false);assert.equal(context.carSourceRevision,null);
+  render();render();context.measuredCar.rotation.y=.73;render();
+  context.cutScene.remove(context.measuredCar);render();
+  assert.deepEqual(calls.slice(4).map(([key])=>key),[undefined,'2/-1/car/1','2/-1/car/1','2/-1/car/2','2/-1']);
+  for(const item of owned)item.dispose();
 });
 
 test('a stationary Outer Sphere recaptures resized, pressed and replaced avatar widgets',t=>{

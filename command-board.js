@@ -70,35 +70,36 @@
         confirmFields(readProfile(stored()));
       } catch {} // Retry unconfirmed changes on the next edit.
     }
-    const panel=createElement('section','command-board');
-    panel.tabIndex=-1;
+    const {panel,inputs,grid,caps}=layout.surface(doc,trim);
+    let entryExtended=false;
+    const inline=!trim&&layout.controls(grid,arrange,()=>{
+      releaseAll();fieldEditor?.releaseInputs?.();
+      entryExtended=!entryExtended;refresh(true);fieldEditor?.refreshKeys?.();
+    });
+    const compact=()=>prefs.extended!==true;
+    let child=null,projection=new Map(),painted=new Map();
+    const sourceOf=cap=>cap.dataset.source||cap.dataset.code;
+    const rendered=code=>painted.get(code)||caps.get(code)?.cap;
     let mount=root;
     panel.setAttribute('aria-label','Command keyboard');
     const fieldSlot=createElement('div','cb-field');
-    const grid=createElement('div','cb-grid');
-    const inputs=createElement('div','cb-inputs');
     const stick=createElement('button','cb-stick');
     stick.type='button';stick.setAttribute('aria-label','Movement stick. Drag in any direction.');
     stick.title='Drag to move; release to stop';
     const stickThumb=createElement('span','cb-stick-thumb');
     stickThumb.setAttribute('aria-hidden','true');
     stick.append(stickThumb);
-    if(trim)inputs.append(grid);
-    else inputs.append(grid,stick);
+    if(!trim)inputs.append(stick);
     const feedback=createElement('div','cb-feedback');
     feedback.setAttribute('role','status');
     const trail=createElement('div','cb-history');
     trail.setAttribute('role','group');
     trail.setAttribute('aria-label','Keyboard path');
     trail.hidden=true;
-    if(trim){
-      panel.dataset.trim=trim;
-      panel.append(inputs);
-    }else{
-      panel.append(inputs,feedback,trail);
+    if(!trim){
+      panel.append(feedback,trail);
       root.append(panel);
     }
-    const caps=layout.buildGrid(grid,trim);
     // Widget controls dispatch into the same command tables and token map.
     // Keep the keyboard slots intact, including hidden and unavailable keys.
     const widgets=createElement('div','cb-widgets');
@@ -113,6 +114,7 @@
     let stickPointer=null, analogAvailable=false,enteringSource=null;
     let launcher=null, feedbackTimer, discovered=null, scopedSearch=null;
     let fieldEditor=null,fieldBack=null,fieldContent=null,editKeys=null;
+    const physicalLights=new Map();
     const held=new Map(), pending=new Map(), externalTasks=()=>typeof tasks==='function'?tasks():tasks||[];
     const searchField=createElement('input','cb-search');
     searchField.type='search';searchField.placeholder='Search commands';searchField.autocomplete='off';
@@ -131,7 +133,10 @@
     const hud=trim?null:win.MAXControlLayout({doc,mount:()=>mount,prefs,save,extraKeys:scope=>Object.keys(bindingsFor(scope)).filter(id=>id.startsWith('app.')),
       keyFor:loadoutKey,ownerFor:(profile,code)=>liveKeys(profile)?.get(code)?.id,
       editBoard,changed:profile=>{if(profile===loadout?.profile)syncLoadout(profile);},
-      finish:()=>{refresh(true);canvas.focus({preventScroll:true});},
+      finish:()=>{
+        refresh(true);
+        (fieldEditor?.field||(typingMode()?searchField:expanded()?panel:canvas)).focus({preventScroll:true});
+      },
       labelFor:id=>id.startsWith('play.')?(captions[id.slice(5)]||actions[id.slice(5)]?.label):null});
     const currentProfile=()=>hud.profile(gameContext());
     const expanded=()=>view!=='play'||full;
@@ -221,6 +226,43 @@
       }
       return assigned;
     }
+    // Prefer a page size that leaves off-page shortcuts vacant. A fully saved
+    // ordering can occupy every letter, so keep normal pagination if none fits.
+    function compactCapacity(items,scope,skip,limit,bindings){
+      const saved=bindingsFor(scope),pinned=[];
+      for(const [code,item] of bindings){
+        if(!item.disabled && layout.essentials.has(code) && (saved[item.id]===code||item.code===code))
+          pinned.push(items.indexOf(item));
+      }
+      // Backspace, the active field, Remap and Search/Type have their own caps.
+      const room=layout.essentials.size-1-skip.size-(view==='page'||view==='search'?2:1);
+      if(!pinned.length)return limit;
+      for(let size=limit;size>0;size--){
+        const pages=Math.ceil(items.length/size),hidden=Array(pages).fill(pinned.length);
+        for(const index of pinned)hidden[Math.floor(index/size)]--;
+        if(hidden.every((n,i)=>n+Math.min(size,items.length-i*size)+Number(i>0)+Number(i+1<pages)<=room))return size;
+      }
+      return limit;
+    }
+    function pageTable(items,displayed,scope,skip,bindings){
+      if(!bindings)return keyLayout(items,scope,skip);
+      const explicit=bindingsFor(scope);
+      // Keep saved bindings and the original digit/punctuation shortcuts on
+      // the physical keyboard, even when the corresponding cap is on another page.
+      const retained=[];
+      for(const [code,item] of bindings){
+        if(displayed.includes(item)||item.disabled)continue;
+        const assigned=explicit[item.id]===code||item.code===code;
+        if(assigned||!layout.essentials.has(code)&&!['PageUp','PageDown'].includes(code))
+          retained.push({code,item,assigned});
+      }
+      retained.sort((a,b)=>Number(b.assigned)-Number(a.assigned));
+      const blocked=new Set(skip),keep=retained.slice(0,Math.max(0,slots.length-skip.size-displayed.length));
+      for(const {code} of keep)blocked.add(code);
+      const table=keyLayout(displayed,scope,blocked);
+      for(const {code,item} of keep)table.set(code,item);
+      return table;
+    }
     function startHold(token,item) {
       widgetImage=null;held.set(token,item);
       for(const host of [panel,widgets])for(const key of host.querySelectorAll('[data-command]')){
@@ -303,12 +345,13 @@
       const key=view==='page'?face.scope:layer;
       const label=view==='field'?'Text entry':face.title||'Commands';
       const active={key,label};
+      if(view==='page'&&crumbs.at(-1)?.key==='page.feature-opening')crumbs.pop();
       const earlier=crumbs.at(-1);
       if(view==='play'){
         crumbs=[boardRoot];lost='';
       }else if(view==='apps'){
         crumbs=[boardRoot,menuRoot];lost='';
-      }else if(view==='page'&&launcher?.pageId===page.id){
+      }else if(atLauncher()){
         crumbs=[boardRoot,menuRoot];
         if(launcher.search)crumbs.push({key:'search',label:'Search'});
         crumbs.push(active);lost='';
@@ -347,14 +390,15 @@
       feedback.textContent='';
       if(page && 'page' in options && page!==options.page)page.onClose?.();
       view=next;
-      searchFinished=false;
-      pageIndex=0;
+      entryExtended=options.position?.entryExtended??false;
+      searchFinished=options.position?.searchFinished??false;
+      pageIndex=options.position?.pageIndex??0;
       if('page' in options)page=options.page;
       if('full' in options)full=options.full;
       revealKeys=false;
       signature='';
       refresh();
-      if(next==='search'){searchField.focus({preventScroll:true});}
+      if(next==='search')(options.results?panel:searchField).focus({preventScroll:true});
     }
     function close() {
       launcher=null;
@@ -370,7 +414,7 @@
       if(view==='play'){if(full)close();else openFull();return;}
       revealKeys=!revealKeys;refresh(true);
     }
-    function openApps(){setView('apps',{page:null});panel.focus({preventScroll:true});}
+    function openApps(position){setView('apps',{page:null,position});panel.focus({preventScroll:true});}
     function openSearch(scope){
       if(scope?.items){
         scopedSearch={...scope,previousQuery:query};
@@ -404,13 +448,16 @@
       if(!next?.id||!Array.isArray(next.items))return;
       // A live repaint can keep a press only while the same command occupies the same key.
       if(view==='page' && next.refreshKey!=null && next.id===page.id && next.refreshKey===page.refreshKey){
+        if(hud.arranging)hud.cancelGesture();
         const previous=activeTable;
         if(next!==page)page.onClose?.();
         page=next;refresh(true);
         for(const [token,press] of pending){
           if(press.kind!=='key')continue;
-          const item=activeTable.get(press.code);
-          if(item?.id!==press.command || item?.targetId!==previous.get(press.code)?.targetId)pending.delete(token);
+          const item=activeTable.get(press.code),prior=previous.get(press.code);
+          // A connection can change from Connect to Disconnect in the same slot.
+          const changed=next.keyboard&&(item?.label!==prior?.label||item?.pressed!==prior?.pressed);
+          if(changed||item?.id!==press.command||item?.targetId!==prior?.targetId)finish(token,false);
         }
         return;
       }
@@ -435,6 +482,7 @@
     }
     function bumperInput(id,token,phase) {
       if(phase==='release'){release(token);return;}
+      if(hud?.editing)return;
       const context=gameContext();
       const item=bumperCommands(context).find(action=>action.id===id);
       if(!item || item.disabled)return;
@@ -454,13 +502,15 @@
         title:id==='warp'?'Warp forward in the direction you face':actions[id].label,
         down:source=>actions[id].down(source,()=>held.has(source)),up:source=>actions[id].up?.(source)}));
     }
+    // A lazy feature keeps the same return target through loading, Retry and its first page.
+    function atLauncher(){return view==='page'&&launcher?.pageId===(page.launcherId??page.id);}
     function launchApp(app) {
-      const origin=view;
+      const origin=view,position={pageIndex,entryExtended,searchFinished};
       const search=origin==='search'?{query,range:[searchField.selectionStart,searchField.selectionEnd,searchField.selectionDirection]}:null;
       close();
       app.run();
       if(view==='page' && (origin==='apps' || origin==='search')) {
-        launcher={pageId:page.id,search};
+        launcher={pageId:page.launcherId??page.id,search,position};
         refresh(true);
       }
     }
@@ -502,7 +552,10 @@
           pressed:movementMode()===id
         })):[]),
         tool('sort-name','Sort menu by name',()=>sortMenu(false)),
-        tool('sort-type','Sort menu by type',()=>sortMenu(true))
+        tool('sort-type','Sort menu by type',()=>sortMenu(true)),
+        {...tool('extended',compact()?'Show large keyboard':'Use compact keyboard',()=>{
+          prefs.extended=compact();save();refresh(true);
+        }),pressed:!compact()}
       ];
     }
     function rankedMatches(items){
@@ -704,14 +757,15 @@
       if(view==='tasks'&&closeTaskMode){closeTaskMode=false;refresh(true);return;}
       if(view==='search'&&page){openPage(page);return;}
       if(['reformat','search','tasks'].includes(view)){openApps();return;}
-      if(view==='page'&&launcher?.pageId===page.id) {
-        const {search}=launcher;
+      if(atLauncher()) {
+        const {search,position}=launcher;
         launcher=null;
         if(search){
           query=search.query;
-          setView('search',{page:null});
+          // Keep physical shortcuts active after a lazy launch returns to completed results.
+          setView('search',{page:null,position,results:page.launcherId && position.searchFinished});
           if(search.range[0]!=null)searchField.setSelectionRange(...search.range);
-        }else openApps();
+        }else openApps(position);
         return;
       }
       if(view==='page'&&page.back){page.back();return;}
@@ -719,15 +773,19 @@
     }
     function finishSearch() {
       // Enter ends the current query without launching a command or changing the saved F3 preference.
-      searchFinished=true;pageIndex=0;refresh(true);
+      entryExtended=false;searchFinished=true;pageIndex=0;refresh(true);
       panel.focus({preventScroll:true});
     }
     function toggleTyping() {
-      prefs.typing=!typingMode();searchFinished=false;save();refresh(true);
+      entryExtended=false;prefs.typing=!typingMode();searchFinished=false;save();refresh(true);
       (typingMode()?searchField:panel).focus({preventScroll:true});
     }
-    function paintKey(code,item,kind,showAll) {
-      const {cap,name}=caps.get(code);
+    function paintKey(code,item,kind,showAll,key=caps.get(code),source=code) {
+      const {cap,name}=key;
+      if(source!==code)cap.dataset.source=source;else delete cap.dataset.source;
+      const icon=item&&(item.icon||layout.icons[item.id]);
+      if(icon)name.dataset.icon=icon;else delete name.dataset.icon;
+      if(item?.short)name.dataset.brief=item.short;else delete name.dataset.brief;
       const text=item?.label||'';
       cap.dataset.kind=kind;
       if(item)cap.dataset.command=item.id;else delete cap.dataset.command;
@@ -735,7 +793,7 @@
       name.textContent=text;
       if(item?.id.startsWith('play.'))name.dataset.short=shortCaption[item.id.slice(5)]||text;
       else if(item?.id==='board.search')name.dataset.short='Find';else delete name.dataset.short;
-      const destination=view==='remap' && !remap.destination && slotSet.has(code);
+      const destination=view==='remap' && !remap.destination && slotSet.has(source);
       cap.disabled=!!item?.disabled || (!item && kind!=='type' && !destination);
       const direction=['play.up','play.down','play.left','play.right'].includes(item?.id);
       cap.toggleAttribute('data-concealed',!showAll && ((!item && cap.disabled) ||
@@ -745,7 +803,7 @@
       // The mounted field editor owns its modifiers until it closes. Search
       // paints its own persistent state again when input refreshes the grid.
       if(!(kind==='type' && fieldEditor)){
-        let pressed=view==='remap' && remap.selected?.code===code?true:item?.pressed;
+        let pressed=view==='remap' && remap.selected?.code===source?true:item?.pressed;
         if(kind==='type' && view==='search'){
           if(code==='CapsLock')pressed=capsLock;
           else if(code==='ShiftLeft'||code==='ShiftRight')pressed=shifted;
@@ -753,13 +811,13 @@
         if(typeof pressed==='boolean')cap.setAttribute('aria-pressed',String(pressed));else cap.removeAttribute('aria-pressed');
       }
       cap.title=item?.title || text || (destination?'Assign a command to '+glyph(code):'');
-      cap.setAttribute('aria-label',(kind==='type'?'Type ':'')+glyph(code)+(item?' · '+(item.title||text):destination?' · Assign a command':''));
+      const binding=code===source?'':' · '+glyph(source);
+      cap.setAttribute('aria-label',(kind==='type'?'Type ':'')+glyph(code)+(item?' · '+(item.title||text)+binding:destination?' · Assign a command':''));
     }
     function utilities() {
       const list=[];
-      // Editing owns deletion. A closed play board has no Back action.
+      if(view!=='play' || full)list.push(tool('back',view==='remap'?'Cancel':'Back',back,'Backspace'));
       if(view==='field')return list;
-      if((view!=='play' || full)&&!typingMode())list.push(tool('back',view==='remap'?'Cancel':'Back',back,'Backspace'));
       if(!scopedSearch && view!=='remap' && view!=='layouts' && activeTable.size && !(mode==='cave' && !full) && !typingMode())list.push(tool('remap','Remap keys',openRemap,'F2'));
       if(view==='remap' && !remap.destination)list.push(tool('key-layouts','Key layouts',openKeyLayouts,'F3'));
       if(view==='search')list.push(tool('typing',typingMode()?'Results':'Type query',toggleTyping,'F3'));
@@ -775,7 +833,48 @@
     const typingMode=()=>view==='search'&&!searchFinished&&prefs.typing!==false;
     const punctuation=layout.punctuation;
     function typeable(code) {
-      return /^(Key[A-Z]|Digit[0-9])$/.test(code)||Object.hasOwn(punctuation,code)||['Space','Backspace','Enter','CapsLock','ShiftLeft','ShiftRight'].includes(code);
+      return /^(Key[A-Z]|Digit[0-9])$/.test(code)||Object.hasOwn(punctuation,code)||['Space','Enter','CapsLock','ShiftLeft','ShiftRight'].includes(code);
+    }
+    function childColumns(width){
+      return Math.min(8,Math.max(1,Math.floor(width/92)));
+    }
+    function clearChild(){
+      child?.panel.remove();child=null;
+      grid.removeAttribute('data-packed');panel.removeAttribute('data-parent');
+    }
+    function updateChild(id,title,keys){
+      if(!keys.length){clearChild();return;}
+      const shape=JSON.stringify([id,keys]);
+      if(child?.shape!==shape){
+        clearChild();
+        child={...layout.surface(doc,keys),id,shape};
+        child.panel.dataset.view='page';child.panel.dataset.instance=id;
+        child.panel.classList.toggle('cb-expanded',true);
+        panel.append(child.panel);
+      }
+      child.panel.setAttribute('aria-label',title);
+      panel.dataset.parent='';grid.dataset.packed='';
+      for(const [index,code] of keys.entries())child.caps.get(code).cap.style.setProperty('order',String(index));
+    }
+    // Assign the display grid separately from the hardware table. A child
+    // borrows the parent's token map, command closures and Back destination.
+    function projectFace({small,nested,face,displayed,table,paged,removedCodes}){
+      layout.compactGrid(grid,caps,!!small);
+      const typing=typingMode()||view==='field';
+      const codes=[...table.keys()].filter(code=>!paged||displayed.includes(table.get(code)));
+      const sources=typing?[...layout.essentials]:
+        [...codes,...toolTable.keys(),...(face.field?['Space']:[])];
+      // Projection uses unassigned slots first, then borrows off-page letters
+      // when the saved ordering would otherwise hide actions or navigation.
+      projection=small?layout.project(sources,removedCodes,table):new Map();
+      painted=new Map();
+      if(nested){
+        const keys=[...projection].filter(([,source])=>table.has(source)&&!toolTable.has(source))
+          .map(([code])=>code);
+        updateChild(page.keyboard,face.title,keys);
+      }else clearChild();
+      inline(expanded(),typing?()=>typeKey('Erase'):null,finishSearch,view==='field',small,compact());
+      panel.style.setProperty('--cb-actions',expanded()?(typing?compact()?141:105:35)+'px':'0px');
     }
     function positionBoard(bounds) {
       if(panel.hidden||hud.editing)return;
@@ -796,16 +895,52 @@
         const edge=trail.hidden?0:32;
         if(top<edge && top+h>edge){h+=top-edge;top=edge;}
       }
-      Object.assign(panel.style,{width:w+'px',height:h+'px',maxHeight:'none',
-        left:left+'px',top:top+'px',bottom:'auto',transform:'none'});
+      const profile=currentProfile(),navHeight=child?Math.min(54,h*.29):h;
+      const main=hud.frame(profile,child?'navigation':'main',child?'Navigation':'Keyboard',
+        {left,top:top+h-navHeight,width:w,height:navHeight},child?172:240,child?36:112,bounds);
+      frames=[main];
+      if(child){
+        const count=child.caps.size;
+        const rows=Math.ceil(count/childColumns(w));
+        const columns=Math.ceil(count/rows);
+        child.grid.style.setProperty('--cb-columns',columns);
+        const width=Math.min(w,columns*156),height=Math.max(1,Math.min(h-navHeight-6,rows*58));
+        frames.push(hud.frame(profile,child.id,child.panel.getAttribute('aria-label'),
+          {left:left+(w-width)/2,top:top+h-navHeight-height-6,width,height},
+          columns*54,rows*36,bounds));
+      }
+      drawFrames(frames,bounds);
+    }
+    let frames=[];
+    function drawFrames(current,{w,h}){
+      const rect=frame=>frame.box===frame.base?frame.rect:{
+        left:(frame.box.x-frame.box.w/2)*w,top:(frame.box.y-frame.box.h/2)*h,width:frame.box.w*w,height:frame.box.h*h};
+      function apply(node,box,x=0,y=0){
+        Object.assign(node.style,{width:box.width+'px',height:box.height+'px',maxHeight:'none',
+          left:box.left-x+'px',top:box.top-y+'px',bottom:'auto',transform:'none'});
+      }
+      const main=rect(current[0]);
+      apply(panel,main);
+      let upper=main.top;
+      if(child&&current[1]){
+        const sub=rect(current[1]);
+        apply(child.panel,sub,main.left,main.top);
+        grid.style.setProperty('--cb-columns',toolTable.size);
+        upper=Math.min(upper,sub.top);
+      }
       if(!trail.hidden){
-        trail.toggleAttribute('data-below',top<32&&height-top-h>=32);
-        // Preserve the saved keys and bumper. Leave the area above the
-        // history strip available for the recording and tick readout.
+        panel.style.setProperty('--cb-lift',Math.round(main.top-upper)+'px');
+        const below=upper<32&&h-main.top-main.height>=32;
+        trail.toggleAttribute('data-below',below);panel.toggleAttribute('data-tools-below',below);
         if(view==='page')mount.style.setProperty('--cb-reading-edge',
-          Math.floor(top-Math.max(36,trail.offsetHeight||0)-7)+'px');
+          Math.floor(upper-Math.max(36,trail.offsetHeight||0)-7)+'px');
         if(scrollPath){scrollPath=false;trail.scrollLeft=trail.scrollWidth;}
       }
+    }
+    function arrange(){
+      if(!frames.length||panel.hidden||hud.editing||!expanded()||!isActive())return;
+      clearPhysical();fieldEditor?.releaseInputs?.();
+      hud.arrange(currentProfile(),frames,drawFrames);
     }
     function placeKey(cap,profile,id,code,bounds){
       const saved=hud.entries(profile)[id],b=hud.box(profile,id,code,bounds);
@@ -821,6 +956,8 @@
         mount.append(panel);panel.removeAttribute('data-layout-edit');signature='';
         return;
       }
+      clearChild();projection.clear();painted.clear();inline(false);
+      layout.compactGrid(grid,caps,false);
       if(panel.parentElement!==host)host.append(panel);
       fieldSlot.replaceChildren();
       panel.hidden=false;panel.dataset.layoutEdit='';panel.dataset.loadout=profile;
@@ -833,7 +970,7 @@
         delete cap.dataset.qkey;
         const cmd=commands.get(code),item=mapped.get(code);
         paintKey(code,cmd?{id:'edit.'+code,label:cmd[0]}:item,'key',true);
-        cap.hidden=false;cap.disabled=false;cap.toggleAttribute('data-concealed',hideBlank&&!cmd&&!item);
+        cap.hidden=cap.disabled=code==='Escape';cap.toggleAttribute('data-concealed',hideBlank&&!cmd&&!item);
         if(item&&!cmd){cap.dataset.layoutId=item.id;placeKey(cap,profile,item.id,code,bounds);}
         else {
           delete cap.dataset.layoutId;
@@ -859,9 +996,9 @@
       for(const id of hud.widgets(profile)){
         const b=hud.box(profile,id,undefined,bounds);
         if(!b.visible||b.removed)continue;
-        const keys=hud.widgetKeys(profile,id,code=>caps.get(code)?.cap.dataset.command).filter(key=>{
-          const cap=caps.get(key.code)?.cap;
-          return cap&&!cap.hidden&&!cap.disabled&&cap.dataset.command===key.command;
+        const keys=hud.widgetKeys(profile,id,code=>activeTable.get(code)?.id).filter(key=>{
+          const item=activeTable.get(key.code);
+          return item&&!item.disabled&&item.id===key.command;
         });
         if(!keys.length)continue;
         // Keep the projected group and its live hit targets while the crop is unchanged.
@@ -880,7 +1017,7 @@
           }
         }
         for(const face of group.children){
-          const original=caps.get(face.dataset.code).cap;
+          const original=rendered(face.dataset.code);
           face.dataset.kind=original.dataset.kind;
           face.setAttribute('aria-label',original.getAttribute('aria-label'));face.title=original.title;
           face.querySelector('.cb-key-name').textContent=original.querySelector('.cb-key-name').textContent;
@@ -940,6 +1077,8 @@
       activeTable=table;currentItems=demo.keys;currentScope='play.demo';
       if(signature===sig&&!panel.hidden&&!force)return;
       if(!panel.hasAttribute('data-tour')){
+        clearChild();projection.clear();painted.clear();inline(false);
+        layout.compactGrid(grid,caps,false);
         releaseAll();forgetPath();win.MAXBumper?.sync(gameContext(),false);
         widgets.replaceChildren();fieldSlot.replaceChildren();
         stick.hidden=true;feedback.textContent='';
@@ -982,6 +1121,7 @@
         if(signature || !panel.hidden){releaseAll();panel.hidden=true;onKeyboardChange?.(false);}
         widgets.replaceChildren();hud.close(false);signature='';return;
       }
+      if(hud.arranging&&(context.demo||hud.profile(context)!==loadout?.profile))hud.close(false);
       if(context.demo){paintDemo(context.demo,force);return;}
       if(panel.hasAttribute('data-tour')){
         panel.removeAttribute('data-tour');lastContext='';lastInputContext='';force=true;
@@ -1008,20 +1148,33 @@
       // Each page uses the same keys. Reserve the spacebar for an editor and
       // the paging keys for long command lists.
       const items=view==='search'?face.items:face.items.filter(item=>!item.disabled);
+      const nested=Boolean(view==='page'&&page.keyboard&&!face.field&&items.length);
+      const small=compact()&&!entryExtended||nested;
+      const pageBounds=nested?hud.extent():null;
       const skip=new Set(face.field?['Space']:[]);
-      const paged=!remapKeys && view!=='play' && items.length>slots.length-skip.size;
-      if(paged){skip.add('PageUp');skip.add('PageDown');}
-      pageCapacity=slots.length-skip.size;
+      // Reserve two navigation caps and two utilities, plus the active field.
+      let capacity=small?23-skip.size:slots.length-skip.size;
+      if(nested){
+        const box=hud.box(profile,'keyboard',undefined,pageBounds);
+        const rows=pageBounds.h<420?2:3;
+        capacity=Math.min(capacity,childColumns(box.w*pageBounds.w)*rows);
+      }
+      const paged=!remapKeys && items.length>capacity && (view!=='play'||small);
+      const bindings=paged&&small&&view!=='play'?keyLayout(items,face.scope,skip):null;
+      if(bindings&&!typingMode())capacity=compactCapacity(items,face.scope,skip,capacity,bindings);
+      if(paged&&!small){skip.add('PageUp');skip.add('PageDown');}
+      pageCapacity=small?capacity:slots.length-skip.size;
       pageCount=paged?Math.ceil(items.length/pageCapacity):1;
       pageIndex=Math.min(pageIndex,pageCount-1);
       const displayed=paged?items.slice(pageIndex*pageCapacity,(pageIndex+1)*pageCapacity):items;
-      const table=remapKeys?remap.table:keyLayout(displayed,face.scope,skip);
+      // Paging a touch loadout must never remove a live physical play binding.
+      const table=remapKeys?remap.table:small?pageTable(items,displayed,face.scope,skip,bindings):keyLayout(displayed,face.scope,skip);
       const entries=hud.entries(profile);
       const removedCodes=new Set();
       if(view==='play')for(const [code,item] of table)if(entries[item.id]?.removed){removedCodes.add(code);table.delete(code);}
-      const sig=JSON.stringify([profile,inputContext,view,full,pageIndex,face.scope,face.title,face.description,!!remap?.selected,prefs.typing,
+      const sig=JSON.stringify([profile,inputContext,view,full,pageIndex,face.scope,face.title,face.description,!!remap?.selected,prefs.typing,small,nested,
         view==='page'&&!!page.back,
-        canUseStick,movementMode(),Array.from(table,([k,v])=>[k,v.id,v.label]),view==='search'&&face.items.map(item=>[item.id,item.label])]);
+        canUseStick,movementMode(),Array.from(table,([k,v])=>[k,v.id,v.label,v.pressed,v.disabled]),view==='search'&&face.items.map(item=>[item.id,item.label])]);
       // Registered pages may refresh their closures even when their visual state is identical.
       activeTable=table;currentItems=face.items;currentScope=face.scope;
       if(held.size){
@@ -1042,7 +1195,7 @@
       panel.classList.toggle('cb-expanded',isExpanded);
       // Read the mount once for this paint. Measuring between individual
       // key writes forces the browser to lay out the board for every key.
-      const bounds=hud.extent();
+      const bounds=pageBounds||hud.extent();
       stick.hidden=view!=='play'||!canUseStick||movementMode()==='keys'||!!entries.stick?.removed;
       if(!stick.hidden){
         const b=hud.box(profile,'stick',undefined,bounds);stick.hidden=!isExpanded&&!b.visible;hud.place(stick,b);
@@ -1063,7 +1216,10 @@
         if(searchField.value!==query)searchField.value=query;
       }
       toolTable=new Map(utilities().map(item=>[item.code,item]));
-      if(view==='play')for(const [code,item] of toolTable)if(entries[item.id]?.removed){removedCodes.add(code);toolTable.delete(code);}
+      for(const [code,item] of [...toolTable]){
+        if(view==='play'&&entries[item.id]?.removed){removedCodes.add(code);toolTable.delete(code);}
+        else if(small&&table.has(code)){toolTable.delete(code);toolTable.set('touch.'+code,item);}
+      }
       // Player-authored edits belong to the physical slot on every keyboard
       // face. A command changing captions must not move or resize the key.
       const savedSlots=new Map();
@@ -1073,31 +1229,43 @@
           if(code)savedSlots.set(code,id);
         }
       }
+      projectFace({small,nested,face,displayed,table,paged,removedCodes});
       for(const code of caps.keys()) {
-        const {cap}=caps.get(code);
-        cap.hidden=removedCodes.has(code);
-        if(cap.hidden){cap.disabled=true;delete cap.dataset.command;continue;}
-        const tool=toolTable.get(code);
-        const id=view==='field'&&layout.fieldKey(code);
+        const original=caps.get(code),nestedKey=child?.caps.get(code);
+        const source=projection.get(code)||code;
+        const tool=toolTable.get(source);
+        const skip=code==='Escape'||removedCodes.has(source)||
+          (small&&!layout.essentials.has(code))||(child&&!nestedKey&&!tool);
+        if(nestedKey||skip){
+          original.cap.hidden=true;original.cap.disabled=true;original.name.textContent='';
+          original.cap.setAttribute('data-concealed','');
+          delete original.cap.dataset.command;delete original.cap.dataset.qkey;
+          delete original.cap.dataset.source;original.cap.removeAttribute('data-physical');
+          if(skip)continue;
+        }
+        const key=nestedKey||original,{cap}=key;
+        cap.hidden=false;
+        painted.set(source,cap);
+        const id=!tool&&view==='field'&&layout.fieldKey(code);
         if(id)cap.dataset.qkey=id;else delete cap.dataset.qkey;
-        if(tool)paintKey(code,tool,'tool',showAll);
+        if(tool)paintKey(code,tool,'tool',showAll,key,source);
         else if(id)paintKey(code,null,'type',true);
         else if(typingMode()){
           paintKey(code,null,typeable(code)?'type':'key',true);
-          // Show the upcoming choices without disabling letters or turning a tap into a launch.
+          // Previewing a match must never turn typing into a launch.
           const preview=query.trim()&&code!=='Enter'&&table.get(code);
           if(preview){
-            caps.get(code).name.textContent=preview.label;
+            key.name.textContent=preview.label;
             cap.title=preview.label;
             cap.setAttribute('aria-label',cap.getAttribute('aria-label')+' · '+preview.label);
           }
         }
-        else paintKey(code,table.get(code),'key',showAll);
+        else paintKey(code,small&&!projection.has(code)?null:table.get(source),'key',showAll,key,source);
         if(code==='Space' && field)cap.removeAttribute('data-concealed');
-        const geometryId=view==='play'?cap.dataset.command:savedSlots.get(code);
+        const geometryId=child?null:view==='play'?cap.dataset.command:savedSlots.get(source);
         cap.toggleAttribute('data-loadout-key',!!geometryId);
         if(geometryId){
-          const b=placeKey(cap,profile,geometryId,code,bounds);
+          const b=placeKey(cap,profile,geometryId,source,bounds);
           if(!isExpanded&&!b.visible)cap.setAttribute('data-concealed','');
         }
         if(code==='Space' && field){
@@ -1113,6 +1281,7 @@
     function firstChoice(){
       return [...activeTable].find(([,item])=>!item.disabled);
     }
+    let querySegments;
     function typeKey(code) {
       searchField.focus({preventScroll:true});
       const start=searchField.selectionStart??query.length, end=searchField.selectionEnd??start;
@@ -1123,10 +1292,12 @@
         return;
       }
       if(code==='Enter'){finishSearch();return;}
-      if(code==='Backspace'){
+      if(code==='Erase'){
         if(start===0 && end===0)return;
-        const previous=Array.from(query.slice(0,start)).at(-1);
-        searchField.setRangeText('',start===end?Math.max(0,start-(previous?.length||0)):start,end,'end');
+        if(!querySegments&&win.Intl?.Segmenter)querySegments=new win.Intl.Segmenter(undefined,{granularity:'grapheme'});
+        const from=start===end?(querySegments?.segment(query).containing(start-1)?.index??
+          start-Array.from(query.slice(0,start)).at(-1).length):start;
+        searchField.setRangeText('',from,end,'end');
       }else {
         let value;
         if(code==='Space')value=' ';
@@ -1154,7 +1325,7 @@
       (dialogResult??item).run?.();
     }
     function press(code,kind,token) {
-      if(held.has(token)||pending.has(token))return;
+      if(held.has(token)||pending.has(token)||hud?.editing||trim&&win.MAXCommandBoard?.editing)return;
       const item=activeTable.get(code);
       if(kind==='key'&&view==='play'&&item?.down) {
         startHold(token,item);
@@ -1177,6 +1348,7 @@
       if(token===legendToken)clearLegend();
       const press=pending.get(token);
       pending.delete(token);release(token);
+      if(hud?.editing||trim&&win.MAXCommandBoard?.editing)return;
       if(press&&commit&&press.command===(press.kind==='tool'?toolTable:activeTable).get(press.code)?.id)
         activate(press.code,press.kind,press.dialogResult);
     }
@@ -1186,37 +1358,55 @@
       e.preventDefault();
       try{host.setPointerCapture(e.pointerId);}catch{}
       const token='pointer:'+e.pointerId;
-      const menu=view==='apps'||view==='page';
-      if(menu&&!trail.hidden&&b.dataset.kind==='key'){
-        const item=activeTable.get(b.dataset.code);
+      const source=sourceOf(b);
+      if(!trail.hidden&&b.dataset.kind==='key'){
+        const item=activeTable.get(source);
         if(item?.label){
           legendToken=token;
           trail.dataset.legend=glyph(b.dataset.code)+' · '+item.label;
         }
       }
-      press(b.dataset.code,b.dataset.kind,token);
+      press(source,b.dataset.kind,token);
+      const contact=pending.get(token);
+      if(contact)contact.cap=b;
     });
     win.addEventListener('pointerup',e=>{
       const token='pointer:'+e.pointerId, cmd=pending.get(token);
       // Commit a tap only if it ends on the same key, even after pointer capture.
       const end=cmd&&doc.elementFromPoint(e.clientX,e.clientY)?.closest?.('button[data-code]');
-      finish(token,!!end && end.dataset.code===cmd.code && end.dataset.kind===cmd.kind &&
-        (trim?panel.contains(end):!end.closest('.command-board[data-trim]')));
+      finish(token,!!end && end===cmd.cap && !end.hidden && !end.disabled &&
+        sourceOf(end)===cmd.code && end.dataset.kind===cmd.kind);
     });
     for(const type of ['pointercancel','lostpointercapture'])win.addEventListener(type,e=>finish('pointer:'+e.pointerId,false));
     for(const host of [panel,widgets])host.addEventListener('click',e=>{
       const b=e.target.closest('button[data-code]');
       if(hud?.editing||!b||b.hidden||b.disabled||b.dataset.qkey||e.detail!==0||e.pointerType||host.hidden||b.hasAttribute('data-concealed'))return;
-      press(b.dataset.code,b.dataset.kind,'assistive');finish('assistive',true);
+      press(sourceOf(b),b.dataset.kind,'assistive');finish('assistive',true);
     });
     function ownsCode(code) {
       return !!activeTable.has(code) || (view==='play'&&currentItems.some(item=>item.code===code));
     }
     function keyEvent(e,down) {
       if(e.code==='Escape'||e.key==='Escape')return;
-      const code=e.key==='Backspace'&&(!e.code||e.code==='Unidentified')?'Backspace':e.code,token='key:'+code;
+      const physicalCode=e.key==='Backspace'&&(!e.code||e.code==='Unidentified')?'Backspace':e.code;
+      const token='key:'+physicalCode;
+      const editing=e.target.matches?.('input,textarea,select,[contenteditable=true]');
+      // A borrowed letter follows its enabled cap only while that page is visible.
+      // The hardware table stays intact for other pages, gameplay and text entry.
+      const projected=projection.get(physicalCode),face=painted.get(projected);
+      const borrowed=view!=='play'&&pageCount>1&&face&&face.dataset.code===physicalCode&&
+        !face.hidden&&!face.disabled&&!face.hasAttribute('data-concealed');
+      const alias=expanded()&&!panel.hidden&&!editing&&view!=='remap'&&
+        !e.altKey&&!e.ctrlKey&&!e.metaKey&&!toolTable.has(physicalCode)&&(!activeTable.has(physicalCode)||borrowed);
+      const code=alias&&projected?projected:physicalCode;
       if(hud.editing){
-        if(down && hud.keyEvent(e)){e.preventDefault();e.stopImmediatePropagation();}
+        const placing=hud.arranging;
+        const handled=down&&hud.keyEvent(e);
+        if(handled||placing&&!e.metaKey&&!e.altKey&&!e.ctrlKey){
+          const interactive=e.target.closest?.('.cb-placement')&&['Tab','Enter','Space'].includes(code);
+          if(handled||!interactive)e.preventDefault();
+          e.stopImmediatePropagation();
+        }
         return;
       }
       if(!isActive())return;
@@ -1240,7 +1430,16 @@
       if(down && code==='F2' && e.altKey && !e.repeat){e.preventDefault();e.stopImmediatePropagation();openLayout();return;}
       if(hud.entries(loadout?.profile).keyboard?.removed)return;
       widgetImage=null;
-      caps.get(code)?.cap.toggleAttribute('data-physical',down);
+      // A menu change can move a projected shortcut between keydown and keyup.
+      // Release the original cap even if the new face assigns that letter elsewhere.
+      if(down&&!e.repeat){
+        const cap=rendered(code);
+        if(cap&&sourceOf(cap)===code){physicalLights.set(physicalCode,cap);cap.setAttribute('data-physical','');}
+      }else if(!down){
+        const cap=physicalLights.get(physicalCode);
+        physicalLights.delete(physicalCode);
+        if(cap&&![...physicalLights.values()].includes(cap))cap.removeAttribute('data-physical');
+      }
       for(const key of widgets.querySelectorAll('[data-code]'))if(key.dataset.code===code)key.toggleAttribute('data-physical',down);
       if(!down&&(held.has(token)||pending.has(token))){
         e.preventDefault();e.stopImmediatePropagation();finish(token,true);return;
@@ -1248,9 +1447,8 @@
       // A hidden loadout still has physical bindings. A suspended board has no active face.
       if(!down || !signature || e.metaKey || e.ctrlKey || e.isComposing)return;
       if((view!=='remap'||remap.destination) && (code==='Space'||code==='Enter') && e.target.closest?.('button,a[href]'))return;
-      const editing=e.target.matches?.('input,textarea,select,[contenteditable=true]');
       const tool=toolTable.get(code);
-      if(code==='Backspace' && (e.altKey||!tool||(editing&&view!=='search')))return;
+      if(code==='Backspace' && (e.altKey||!tool))return;
       if(view==='search'&&code==='Enter'&&(e.target===searchField||typingMode()&&!editing)){
         e.preventDefault();e.stopImmediatePropagation();
         if(!e.repeat)finishSearch();
@@ -1269,7 +1467,7 @@
           if(code==='Enter')activate(first[0],'key');
           else{
             if(typingMode())toggleTyping();
-            caps.get(first[0]).cap.focus({preventScroll:true});
+            rendered(first[0])?.focus({preventScroll:true});
           }
         }
         return;
@@ -1293,7 +1491,7 @@
     function suspend(){
       forgetPath();
       page?.onClose?.();
-      endField();
+      endField();clearChild();projection.clear();painted.clear();
       if(scopedSearch){query=scopedSearch.previousQuery;scopedSearch=null;}
       if(expanded() && !panel.hidden)win.MAXBumper?.sync(gameContext(),false);
       // Keyup may go to another owner while this board is suspended.
@@ -1317,14 +1515,15 @@
       refresh(true);
     }
     function clearPhysical(){
-      widgetImage=null;
+      hud?.cancelGesture();
+      physicalLights.clear();widgetImage=null;
       for(const host of [panel,widgets]){
         for(const key of host.querySelectorAll('[data-physical]'))key.removeAttribute('data-physical');
       }
       releaseAll();
     }
     // A covered page must not refresh over the editor it just opened.
-    const pageShowing=()=>view==='page'&&!hud.editing;
+    const pageShowing=()=>view==='page'&&(!hud.editing||hud.arranging);
     function locateCommand(pageId,id){
       if(!pageShowing()||page.id!==pageId)return false;
       if(pageCount>1){
@@ -1335,7 +1534,7 @@
       if(!located){announce('Command unavailable here');return false;}
       const [code,item]=located;
       if(item.choices)item.run();
-      else {caps.get(code)?.cap.focus({preventScroll:true});announce(glyph(code)+' · '+item.label);}
+      else {const cap=rendered(code);cap?.focus({preventScroll:true});announce(glyph(cap?.dataset.code||code)+' · '+item.label);}
       return true;
     }
     win.addEventListener('blur',clearPhysical);
@@ -1344,16 +1543,26 @@
     // A transient crop borrows the real layout, painter, press tokens and
     // cancellation rules without replacing the current document keyboard.
     if(trim){
+      const codes=Array.isArray(trim)?trim:[trim];
       panel.hidden=true;
       return {
         panel,
-        show(item){
-          if((item??undefined)===activeTable.get(trim))return;
+        show(value){
+          const items=Array.isArray(value)?value:value?[value]:[];
+          if(items.length>codes.length)throw Error('Too many commands for this keyboard.');
+          if(codes.every((code,i)=>activeTable.get(code)===items[i]))return;
           clearPhysical();activeTable.clear();
-          if(item)activeTable.set(trim,item);
-          paintKey(trim,item,'key',false);
-          panel.hidden=!item;
-          if(!item)panel.remove();
+          for(const [index,code] of codes.entries()){
+            const item=items[index];
+            if(item)activeTable.set(code,item);
+            const key=caps.get(code);
+            key.cap.hidden=!item;
+            key.cap.style.setProperty('order',String(index));
+            paintKey(code,item,'key',false);
+          }
+          grid.style.setProperty('--cb-columns',Math.min(8,activeTable.size));
+          panel.hidden=!activeTable.size;
+          if(panel.hidden)panel.remove();
           else if(panel.parentElement!==mount)mount.append(panel);
         }
       };
@@ -1398,7 +1607,13 @@
     handle.refresh();
     return handle;
   }
-  window.MAXCommandBoard={create,spawnTrimmed:(root,code)=>createKeyboard({root},code),current(doc){
+  function spawnTrimmed(root,codes){
+    const keys=Array.isArray(codes)?codes:[codes];
+    if(!keys.length||new Set(keys).size!==keys.length||keys.some(code=>!layout.essentials.has(code)||code==='Backspace'))
+      throw Error('A cropped action needs a letter or Space.');
+    return createKeyboard({root},Array.isArray(codes)?codes.slice():codes);
+  }
+  window.MAXCommandBoard={create,spawnTrimmed,current(doc){
     const shared=keyboards.get(doc);
     return shared && shared.owner.isActive?.()!==false?shared.keyboard:null;
   },get editing(){return !!loadout?.editing();},loadoutVisible:id=>loadout?.visible(id)??true,

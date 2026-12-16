@@ -125,6 +125,164 @@ test('registered land uses the supplied exterior without the old counter, route 
 });
 
 for(const [name,create] of [['WebGL',createPlateRenderer],['Canvas',createFallbackRenderer]]){
+  test(name+' mounts one measured car, carries its real heading and reverses the detailed and distant handoff',async t=>{
+    const {sharedJungleWorld}=await import('../plate/shared-jungle-world.js');
+    const game=createPlateGame(null,{sharedJungleGround:sharedJungleWorld});
+    game.start({mode:'play'});
+    let renderer;
+    t.after(()=>{renderer?.destroy();game.destroy();});
+    renderer=create(graphics(t));
+    renderer.fields.setRadii(12,21.75);
+    const simulation=game.getState(),actor=simulation.actor,driving=game.driving;
+    const xyz=({x,y,z})=>[x,y,z];
+    const original=xyz(actor);
+    let calls=0;
+    function models(view='follow',current=driving.view(game.getState())){
+      renderer.setView(view);
+      let result;
+      renderer.draw({...current,peers:[],tick:current.tick+(++calls)},{wakeMap:true,reducedMotion:true,drawMap(){
+        const entries=renderer.fields.mapSolids();
+        result=entries.filter(e=>e.model?.userData?.residentVehicle==='car');
+        assert.ok(!entries.some(e=>e.surveyId==='peer:local-comma-car'));
+        assert.ok(!entries.some(e=>e.model?.parent?.userData?.plateOccupant));
+        return {visionOpacity:0};
+      }});
+      assert.ok(result);
+      assert.deepEqual(xyz(game.getState().actor),original);
+      return result.map(e=>e.model);
+    }
+    assert.deepEqual(models(),[]);
+    assert.ok(driving.park(simulation));
+    const [car]=models('first');
+    assert.ok(car?.isGroup);
+    const parkedParent=car.parent;
+    assert.equal(car.rotation.y,Math.atan2(-actor.lookX,-actor.lookZ)||0);
+    assert.equal(driving.pose.lookX,undefined);
+    const sample={tMs:1000,xMm:0,yMm:0,zMm:0,yawMrad:749};
+    assert.equal(game.acceptVehicleInput({trip:'2'.repeat(32),segment:0,sample}),true);
+    const [hull,pane,distant]=car.children;
+    assert.ok(pane.glassLod && distant.material===hull.material && !car.userData.plateOccupant);
+    // WebGL attaches the pre-existing floating session name at y=46.
+    for(const child of car.children){
+      if(child.isMesh)assert.ok(!child.material.map && !child.geometry.attributes.uv);
+      else assert.ok(child.isSprite && child.userData.peerLabel && child.position.y===46);
+    }
+    for(const [dz,far] of [[99,false],[930,true],[142,false]]){
+      assert.equal(driving.locate({x:actor.x,y:actor.y,z:actor.z-dz}),true);
+      const displayed=models();
+      assert.equal(displayed.length,1);
+      assert.equal(displayed[0],car);
+      assert.deepEqual(xyz(car.position),[actor.x,-actor.y,actor.z-dz]);
+      assert.equal(car.rotation.y,-.749);
+      assert.deepEqual([hull.visible,pane.visible,distant.visible],[!far,!far,far]);
+      assert.equal(driving.pose.vehicle,undefined);
+    }
+    assert.equal(driving.setMounted(true),true);
+    assert.deepEqual(models('first'),[]);
+    assert.equal(models('follow')[0],car);
+    if(name==='WebGL'){
+      assert.notEqual(car.parent,parkedParent);
+      assert.ok(car.parent.children.some(child=>child.name==='Rear blind spot'));
+    }
+    assert.equal(driving.setMounted(false),true);
+    driving.markStale();
+    assert.equal(models('first')[0],car);
+    assert.equal(car.parent,parkedParent);
+    driving.configure({car:false});
+    assert.deepEqual(models(),[]);
+  });
+
+  test(name+' follows View Car to its real private LA station without duplicating the visitor',async t=>{
+    const {sharedJungleWorld}=await import('../plate/shared-jungle-world.js');
+    const {enterLACabinet}=await import('../plate/la-cabinet.js');
+    const game=createPlateGame(null,{sharedJungleGround:sharedJungleWorld});
+    let renderer;
+    t.after(()=>{renderer?.destroy();game.destroy();});
+    game.start({mode:'play'});
+    renderer=create(graphics(t));
+    const driving=game.driving;
+    driving.bindCamera(renderer.cameraState);
+    const devices=game.getState().devices.map(d=>d.id);
+    assert.ok(driving.park(game.getState()));
+    const visit=enterLACabinet(game);
+    assert.ok(visit && driving.selectCamera('follow'));
+    let mounted;
+    for(let i=0;i<2;i++){
+      const state=visit.display(driving.view(game.getState()));
+      assert.equal(state.mapId,visit.id);
+      renderer.draw({...state,tick:state.tick+i},{wakeMap:true,reducedMotion:true,drawMap(){
+        const bodies=renderer.fields.mapSolids().filter(s=>s.model?.userData?.residentVehicle==='car');
+        assert.equal(bodies.length,1);
+        const model=bodies[0].model;
+        assert.deepEqual(model.position.toArray(),[308,-430,-60]);
+        if(name==='WebGL')assert.ok(model.parent.children.some(c=>c.name==='Rear blind spot'));
+        mounted=model;
+        return {visionOpacity:0};
+      }});
+      assert.ok(mounted);
+      assert.equal(driving.mounted,false);
+      assert.equal(game.getState().mapId,'backup-strats');
+      assert.deepEqual(game.getState().devices.map(d=>d.id),devices);
+      if(!i){
+        const sample={tMs:1,xMm:0,yMm:0,zMm:0,yawMrad:150};
+        assert.ok(game.acceptVehicleInput({trip:'2'.repeat(32),segment:0,sample}));
+        mounted=null;
+      }
+    }
+    assert.equal(mounted.rotation.y,-.15);
+  });
+
+  test(name+' draws only the new resident carriers and releases the ride without dropping its passenger',async t=>{
+    let renderer;
+    t.after(()=>renderer?.destroy());
+    const screen=graphics(t),frames=[];
+    Object.assign(screen.getContext('2d'),{canvas:screen,globalAlpha:1});
+    renderer=create(screen,{onFrameVertices:(...stats)=>frames.push(stats)});
+    const map={id:'backup-strats',spawn:[200,0],waitRoom:{anchor:{x:0,y:0,z:0}},
+      room:{width:480,depth:3200,floor:0,landmarks:[],barriers:[]}};
+    const actor={x:200,y:0,z:50,facing:1,lookX:0,lookZ:1024};
+    const peer={id:'carrier-view',kind:'approximation',ordinal:2,bot:true,color:0xff8000,x:200,y:-28,z:215};
+    let tick=0;
+    renderer.setView('first');
+    renderer.fields.setRadii(12,21.75);
+    function view(form){
+      const vehicle=form && {form,heading:.35,elapsed:3};
+      const state={actor,map,mapId:map.id,devices:[],mode:'play',tick:++tick,peers:[{...peer,vehicle}]};
+      let portrait;
+      renderer.draw(state,{wakeMap:true,reducedMotion:true,drawMap(){
+        const solids=renderer.fields.mapSolids();
+        if(name==='WebGL'){
+          portrait=solids.find(s=>s.model?.parent?.userData?.plateOccupant)?.model;
+          assert.ok(portrait?.isSprite && portrait.visible);
+          return {visionOpacity:0};
+        }
+        assert.equal(solids.filter(s=>s.surveyId==='peer:'+peer.id).length,1);
+        return {visionOpacity:1};
+      }});
+      if(name==='WebGL'){
+        const rides=portrait.parent.children.filter(m=>m.userData.residentVehicle);
+        assert.equal(rides.length,form?1:0);
+        assert.equal(portrait.scale.x,form && form!=='lift' && form!=='cockpit'?18:36);
+        if(form){
+          const [ride]=rides,[,pane,distant,main,tail]=ride.children;
+          assert.equal(ride.userData.residentVehicle,form);
+          assert.ok(pane.visible && pane.glassLod && !distant.visible);
+          if(form==='cockpit' || form==='lift'){
+            assert.ok(tail.isMesh);assert.equal(main.rotation.y,Math.PI/4);
+          }else assert.equal(ride.children.length,3);
+          assert.equal(ride.rotation.y,.35);
+        }
+      }else return frames.at(-1);
+    }
+    const baseline=view(undefined);
+    const faces={cockpit:[438,22],lift:[438,22],compact:[842,22],tourer:[910,22],runabout:[244,4],launch:[222,22]};
+    for(const [form,[solid,glass]] of Object.entries(faces)){
+      const result=view(form);
+      if(name==='Canvas')assert.deepEqual(result.map((n,i)=>n-baseline[i]),[3*(solid+glass),solid,glass,0]);
+    }
+    assert.deepEqual(view(undefined),baseline);
+  });
+
   test(name+' draws the registered foundation without legacy court art and can reopen the previous layout',async t=>{
     const {sharedJungleWorld}=await import('../plate/shared-jungle-world.js');
     const game=createPlateGame(null,{sharedJungleGround:sharedJungleWorld});

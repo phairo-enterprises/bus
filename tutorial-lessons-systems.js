@@ -92,7 +92,7 @@ export const engineSystemLessons = [
     movement('move-dash', 'Dash on the rise and fall', 'engine', [
       'The original Gravy demonstration uses the direction of travel at entry. A rising air dash gains forward reach and ends in an upward curl. A descending air dash carries downward motion during its forward phase. Starting near rest makes the delayed upward motion easier to see.',
       'Tangy Tie can glide, dive and bank upward. A shared opening jump can therefore lead into a different trajectory after a character change.'
-    ], 'Change descent carry and watch the initial path of a falling dash. Compare it with an air dash entered on ascent.', ['move-jump', 'move-cast', 'move-macros'], 'movement', 'descent'),
+    ], 'On a flat part of this room, stop and tap Dash with no direction. Reset to the same point and hold Right as you tap Dash. Compare the two starts. At the descent bench, change descent carry and compare a falling air dash with one entered on ascent.', ['move-jump', 'move-cast', 'move-macros'], 'movement', 'descent'),
     movement('move-tilt', 'Tilt and the contact normal', 'lesson', [
       'A tilted sphere needs a visible orientation cue. Follow a stripe or axis on its surface and compare it with the floor normal. Camera pitch, body tilt and travel direction are three separate quantities.',
       'The architect specifies a basic body tilt control that scripts can extend. An earlier planar collision example uses 15 degrees of tilt. It keeps collision on the current horizontal layer until height crosses a boundary. Camera pitch is independent. The playable Gravy tuning station has no exposed tilt control.'
@@ -128,12 +128,12 @@ export const engineSystemLessons = [
     movement('move-conditions', 'Conditional actions and reverse rollback', 'lesson', [
       'The historical reverse-rollback example registers a landing action while the sphere is falling. When a qualifying landing occurs, the previously registered action can execute even if the player sees that contact later.',
       'A replay needs the tick when the condition was registered and the tick when it became true. These establish the order even on a display that skipped the contact frame.'
-    ], 'Write a falling tick, a registration tick and a landing tick in order. Move registration after landing and identify why the two histories differ.', ['move-ticks', 'move-lip', 'net-replay']),
+    ], 'Write a falling tick, a registration tick and a landing tick in order. What changes if registration happens after landing? In local World play, open Saved work → MAX Studio → Flight. Record a 12-tick Rise and choose Finish recording and Save flight. Save two more flights, one moving left and one moving right. Reopen the rise flight and choose Inspect map → Use sphere rise → Procedure. Enter 61. Choose the left flight for Then play and the right flight for Otherwise play. Choose Run procedure. Repeat with 60 from the same origin. Rise measures 60, so the first run turns left and equality sends the second run right. Back leaves the practice flight and restores the parked body.', ['move-ticks', 'move-lip', 'net-replay']),
 
     render('render-bands', 'Three distance bands', 'engine', [
       'Use one landmark and walk away from it. In the near band its pixels read large. Across the middle band the renderer increases sampling with distance to maintain screen detail as the landmark shrinks. This is the highest-fidelity part of the view.',
-      'Beyond the outer border the renderer can use a panorama. Its resolution and refresh cadence have separate controls. A sharp distant image can still be an older observation.'
-    ], 'Pick a cabinet edge and cross each border slowly. Watch its pixel structure, silhouette and update cadence separately.', ['render-pixels', 'render-far', 'render-culling']),
+      'The middle band is the donut. Beyond it, the outer sphere can show a panorama from an earlier capture. A sharper snapshot can still be older: resolution is how much detail it holds, and refresh is how long it waits for a new capture.'
+    ], 'Pick one cabinet edge. Keep Gravy still and switch between first and third person: notice what changes on screen while the minimap locator stays put. Now keep that view and walk away from the edge. Compare the near pixels with the live donut, then use a moving landmark to spot an outer snapshot that updates in steps. Return to the same edge and compare the silhouette.', ['render-pixels', 'render-far', 'render-culling', 'render-camera']),
     render('render-minimap', 'Read the sphere inside the minimap', 'engine', [
       'The minimap projects the nearby scene around the avatar. The detailed sphere belongs inside the map frame. In the main view a low-detail, transparent body indicator preserves the apparent size of the player.',
       'Look along the lower border while tilting the camera. The frame, backing and terrain should read as one instrument all the way to the edge. The view into open space below is a useful place to spot a gap.'
@@ -194,7 +194,7 @@ export const engineSystemLessons = [
     editor('editor-history', 'Edits, transforms and versions', 'engine', [
       'A local edit can move, tint, remove or undo a placement. Publishing a plate sends a particular revision to the shared library. Changes made afterward can still exist on the editing device.',
       'The broader map design uses base nodes, offsets, additions and seeded patterns. A modified appearance and an erased construction history have different consequences when a map must be rebuilt.'
-    ], 'Move a named piece, then undo the move. Compare its restored transform with the saved version. Identify which revision another device would need to reproduce the same room.', ['editor-shapes', 'editor-streaming']),
+    ], 'In the Tectonic plate editor, choose a practice plate. Use Rename plate and give it a temporary name. Read the local title, then use Undo to discard that edit and check the original title. Try Redo to see the draft again, then Undo before leaving. These are local edits: the revision another device reads only changes when you publish. Leave Plate tools and sharing untouched for this exercise.', ['editor-shapes', 'editor-streaming']),
     editor('editor-streaming', 'Chunks, seams and complete geometry', 'engine', [
       'The courtyard loads detailed terrain from spatial tiles and keeps an overview of more distant plates. A boundary-crossing slab still has one identity even when it is relevant to more than one nearby cell.',
       'The route across a seam should preserve both the floor under the player and the elevation of its continuation. A distant image can look continuous while its collision data is still absent.'

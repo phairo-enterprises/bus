@@ -178,6 +178,23 @@ export function openDevelopmentCommands(ctx,note='',includePins=false){
       ...(ctx.world.rehearsals?[{id:'rehearsal',label:'Local rehearsal actor',run:async()=>{
         const {openRehearsalCommands}=await import('./rehearsal-commands.js');
         if(savedVisit())openRehearsalCommands(ctx,()=>refresh());
+      }}]:[]),
+      ...(ctx.movementLibrary?[{id:'max-studio',label:'MAX Studio',run:async()=>{
+        const {openMaxStudio}=await import('./max-studio-commands.js');
+        const {show,edit,currentVisit,toast}=ctx;
+        if(!savedVisit() || selectedScene()!==file)return;
+        async function flight(io,back){
+          const here=currentVisit();
+          const {openStudioFlight}=await import('./max-studio-flight-commands.js');
+          if(here() && selectedScene()===file)openStudioFlight(ctx,io,back);
+        }
+        function parkSavedScenePlayback(){
+          if(selectedScene()!==file || ctx.world?.live() || ctx.world?.watching ||
+             ctx.world?.status?.().holdScene || ctx.world?.recorder?.frozen)
+            throw Error('Return to local play and reopen Saved work before drafting.');
+          return ctx.parkSavedScenePlayback();
+        }
+        openMaxStudio({show,edit,currentVisit,toast,flight,parkSavedScenePlayback},ctx.movementLibrary,()=>refresh());
       }}]:[])
     ].map(item=>({...item,run:guard(item.run)}))});
   savedVisit=ctx.currentVisit?.()??(()=>true);

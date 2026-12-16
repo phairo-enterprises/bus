@@ -146,7 +146,7 @@ export function openPassAppCommands(ctx,{savedDrives=false}={}){
     ctx.show({id:'passapp-drives',title:'Saved drives',description:[unavailable,query && 'Search · '+query,
       observed.length>0 && 'Select a segment → Export original observations for the full trip.',
       groups.size?result:'No driving captures or fitted replays on this device.'].filter(Boolean).join('\n'),
-      items,back:home});
+      items,back:savedDrives?ctx.back:home});
   }
   function inspect(group){
     const {trip}=group.observed??group.replay;

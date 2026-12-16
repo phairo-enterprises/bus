@@ -59,6 +59,7 @@ class Element extends Events {
   hasPointerCapture(id){return this.captures.has(id);}
   releasePointerCapture(id){this.captures.delete(id);}
 }
+const largeLayout=()=>new Map([['max.command-board.v1',JSON.stringify({extended:true})]]);
 function fixture(memory=new Map(),onControl,apps=[],discover,extraActions=[]) {
   const win=new Events(), doc=new Events();
   Object.assign(win,{innerWidth:390,innerHeight:844,localStorage:{
@@ -399,7 +400,7 @@ test('automatic landscape placement exposes the top row and preserves deliberate
   const f=fit(new Map());
   assert.ok(parseFloat(f.panel.style.top)>=0);
   assert.ok(parseFloat(f.panel.style.top)+parseFloat(f.panel.style.height)<=parseFloat(f.bar.style.top)+.01);
-  assert.equal(f.cap('F2').dataset.command,'board.remap');
+  assert.equal(f.command('board.remap').dataset.source,'F2');
   const stored=new Map([['backup-strats.desktop-bumper.v1',JSON.stringify({positions:{landscape:[.5,.1]}})]]);
   const original=JSON.stringify([...stored]);
   assert.ok(parseFloat(fit(stored).panel.style.top)<0);
@@ -1073,9 +1074,9 @@ test('F4 and the bumper search live modal controls without changing form values 
   assert.equal(f.board.editingField,draft);assert.equal(f.cap('KeyW'),letter);
   assert.equal(opened,2);assert.equal(closed,1);
   f.win.emit('keydown',{code:'Escape',target:draft});
-  f.win.emit('keydown',{code:'Backspace',target:draft});
   assert.equal(f.board.editingField,draft);
-  f.board.back();
+  f.win.emit('keydown',{code:'Backspace',target:draft});
+  assert.equal(f.board.editingField,null);
   assert.equal(closed,2);assert.equal(search.active,false);assert.equal(doc.activeElement,draft);
   dialog.open=false;sync();assert.equal(bumper.parentElement,f.root);
 });
@@ -1383,7 +1384,7 @@ test('removing a held key ends the action, disallows hardware and pointer input,
 });
 
 test('standalone touch fallback uses the full keyboard geometry and releases physical game keys',()=>{
-  const f=fixture(),host=f.doc.createElement('main'),events=[];
+  const f=fixture(largeLayout()),host=f.doc.createElement('main'),events=[];
   runInNewContext(readFileSync(new URL('../plate/plate-touch.js',import.meta.url),'utf8'),{window:f.win,AbortController});
   f.win.KeyboardEvent=class {constructor(type,options){this.type=type;Object.assign(this,options);}};
   f.canvas.dispatchEvent=event=>events.push([event.type,event.code,event.key]);
@@ -1428,8 +1429,8 @@ test('typing into a field reuses the play grid, emits one edit, and restores the
   assert.deepEqual(f.keys.map(([id,down])=>[id,down]),[['left',true],['left',false]]);
 });
 
-function fieldFixture(useSegments=true){
-  const f=fixture(),{win,doc,root,board,panel}=f,grid=panel.querySelector('.cb-grid');
+function fieldFixture(useSegments=true,extended=false){
+  const f=fixture(extended?largeLayout():new Map()),{win,doc,root,board,panel}=f,grid=panel.querySelector('.cb-grid');
   const timers=new Map();
   Object.assign(win,{navigator:{},Intl:useSegments?Intl:{},
     InputEvent:class {constructor(type,options){this.type=type;Object.assign(this,options);}},
@@ -1454,7 +1455,10 @@ function fieldFixture(useSegments=true){
     el.setSelectionRange(value.length,value.length);
     root.append(el);return el;
   }
-  function press(code,pointerId=1){grid.emit('pointerdown',{target:f.cap(code),pointerId});}
+  function press(code,pointerId=1){
+    const target=code==='Erase'?grid.querySelector('[data-edit=Erase]'):f.cap(code);
+    grid.emit('pointerdown',{target,pointerId});
+  }
   function release(pointerId=1){grid.emit('pointerup',{pointerId});}
   function tap(code){press(code,2);release(2);}
   function tick(ms=440){for(const [id,t] of [...timers])if(t.delay===ms&&timers.delete(id))t.fn();}
@@ -1463,7 +1467,7 @@ function fieldFixture(useSegments=true){
 }
 
 test('Position controls returns the field Caps Lock indicator to the same grid',()=>{
-  const f=fieldFixture(),field=f.field(''),grid=f.panel.querySelector('.cb-grid');
+  const f=fieldFixture(true,true),field=f.field(''),grid=f.panel.querySelector('.cb-grid');
   const key=(code,altKey=false)=>{
     f.win.emit('keydown',{code,altKey,target:f.doc.activeElement});
     f.win.emit('keyup',{code,target:f.doc.activeElement});
@@ -1482,7 +1486,7 @@ test('Position controls returns the field Caps Lock indicator to the same grid',
 });
 
 test('Position controls borrows the grid without inheriting or reviving field contacts',()=>{
-  const f=fieldFixture(),field=f.field(''),grid=f.panel.querySelector('.cb-grid');
+  const f=fieldFixture(true,true),field=f.field(''),grid=f.panel.querySelector('.cb-grid');
   const down=()=>grid.querySelectorAll('[data-down]').map(key=>key.dataset.code).sort();
   f.board.openField(field);
   f.press('ShiftRight',9);f.press('KeyK',10);
@@ -1501,10 +1505,10 @@ test('Position controls borrows the grid without inheriting or reviving field co
 
 test('field editing moves by whole characters across lines and keeps the selection anchor',()=>{
   for(const useSegments of [true,false]){
-    const f=fieldFixture(useSegments),el=f.field('q\n🚀x');
+    const f=fieldFixture(useSegments,true),el=f.field('q\n🚀x');
     f.board.openField(el);el.setSelectionRange(1,1);f.tap('ArrowDown');
     assert.equal(el.selectionStart,4);
-    f.tap('Backspace');assert.equal(el.value,'q\nx');
+    f.tap('Erase');assert.equal(el.value,'q\nx');
     el.value='ab\n🚀x';el.setSelectionRange(5,5);f.tap('ShiftLeft');f.tap('ArrowUp');
     assert.deepEqual([el.selectionStart,el.selectionEnd,el.selectionDirection],[1,5,'backward']);
     f.tap('KeyW');assert.equal(el.value,'awx');
@@ -1517,15 +1521,15 @@ test('field editing moves by whole characters across lines and keeps the selecti
 });
 
 test('field editing leaves empty delete ranges silent and allows shortening an oversized draft',()=>{
-  const f=fieldFixture(),el=f.field('abcd');f.board.openField(el);
-  f.tap('Delete');f.tap('Home');f.tap('Backspace');assert.deepEqual(el.events,[]);
+  const f=fieldFixture(true,true),el=f.field('abcd');f.board.openField(el);
+  f.tap('Delete');f.tap('Home');f.tap('Erase');assert.deepEqual(el.events,[]);
   el.maxLength=2;f.tap('Delete');assert.equal(el.value,'bcd');
   assert.deepEqual(el.events,['beforeinput','input']);
 });
 
 test('field editing stops repeat on Tab and returns to the focused field in the nested page',()=>{
-  const f=fieldFixture(),a=f.field('abc'),b=f.field('XYZ');
-  f.board.openField(a);f.press('Backspace');f.tap('Tab');f.tick();f.release();
+  const f=fieldFixture(true,true),a=f.field('abc'),b=f.field('XYZ');
+  f.board.openField(a);f.press('Erase');f.tap('Tab');f.tick();f.release();
   assert.equal(a.value,'ab');assert.equal(b.value,'XYZ');assert.ok(f.board.editingField===b);
   f.board.back();assert.equal(f.board.pageId,'nested');assert.ok(f.doc.activeElement===b);
   assert.deepEqual(f.keys,[]);
@@ -1534,7 +1538,7 @@ test('field editing stops repeat on Tab and returns to the focused field in the 
 test('field editing stops repeat when its target disappears or loses editability',()=>{
   for(const change of [el=>el.remove(),el=>{el.readOnly=true;},el=>{el.disabled=true;}]){
     const f=fieldFixture(),el=f.field('abcd');f.board.openField(el);
-    f.press('Backspace');f.tick();assert.equal(el.value,'ab');
+    f.press('Erase');f.tick();assert.equal(el.value,'ab');
     change(el);f.tick(65);f.release();assert.equal(el.value,'ab');
   }
 });
@@ -1571,7 +1575,7 @@ test('field editing follows activeElement when a WebView focus transfer omits fo
       f.tap('KeyW');
       assert.deepEqual(a.events,['beforeinput']);
     }else if(when==='repeat'){
-      f.press('Backspace');transfer();f.tick();f.release();
+      f.press('Erase');transfer();f.tick();f.release();
       assert.deepEqual(a.events,['beforeinput','input']);
     }else transfer();
     assert.equal(b.value,'XYZ');
@@ -1615,7 +1619,7 @@ test('Q-Star command search restores the launcher query and its backward selecti
   field.setSelectionRange=function(start,end,direction){Object.assign(this,{selectionStart:start,selectionEnd:end,selectionDirection:direction});};
   field.value='q-star';field.emit('input');field.setSelectionRange(1,4,'backward');
   f.win.emit('keydown',{code:'Enter',target:field});tapKey(f,f.command('app.pickup'));
-  tapKey(f,f.cap('F4'));field.value='invite';field.emit('input');field.setSelectionRange(0,2,'forward');
+  tapKey(f,f.command('board.search'));field.value='invite';field.emit('input');field.setSelectionRange(0,2,'forward');
   f.board.back();assert.equal(f.board.pageId,'qstar-group');f.board.back();
   assert.equal(f.panel.dataset.view,'search');assert.ok(f.doc.activeElement===field);
   assert.deepEqual([field.value,field.selectionStart,field.selectionEnd,field.selectionDirection],['q-star',1,4,'backward']);
@@ -1627,7 +1631,7 @@ test('Q-Star command search resumes the covered page once on Back or a result',(
     const f=fixture();let resumed=0;
     f.board.openPage({id:'qstar-group',title:'Group',items:[{id:'archive',label:'History',run:assert.fail}],
       onResume(){assert.equal(f.board.pageId,'qstar-group');resumed++;}});
-    tapKey(f,f.cap('F4'));assert.equal(resumed,0);
+    tapKey(f,f.command('board.search'));assert.equal(resumed,0);
     if(match){
       const field=f.doc.activeElement;field.value='History';field.emit('input');
       f.win.emit('keydown',{code:'Enter',target:field});tapKey(f,f.command('page.qstar-group.archive'));
@@ -1742,7 +1746,7 @@ test('Q-Star command refresh keeps only a continuous press on the same live targ
 
 test('Q-Star command bound to Enter waits for a separate action after submitting a query',()=>{
   for(const type of ['pointerdown','click']){
-    const f=fieldFixture(),grid=f.panel.querySelector('.cb-grid'),field=f.field('parcel');
+    const f=fieldFixture(true,true),grid=f.panel.querySelector('.cb-grid'),field=f.field('parcel');
     let submissions=0,invites=0;
     const page={id:'qstar-group',title:'Group',items:[{id:'invite',label:'Invite',code:'Enter',run:()=>invites++}]};
     f.board.openField(field,assert.fail,()=>{submissions++;f.board.openPage(page);});
@@ -1923,10 +1927,16 @@ test('Insert follows the highlighted widget after switching back to a loadout wi
   for(const board of [f,fixture(f.memory)]){
     const groups=board.root.querySelectorAll('.cb-widget');
     assert.deepEqual(groups.map(group=>group.children.map(key=>key.dataset.code)),[['KeyW','KeyS'],['KeyD']]);
+    const key=groups[0].children[1];
+    board.root.querySelector('.cb-widgets').emit('pointerdown',{target:key,pointerId:66});
+    assert.ok(key.hasAttribute('data-held'));
+    board.win.emit('pointerup',{pointerId:66});
+    assert.ok(!key.hasAttribute('data-held'));
+    assert.deepEqual(board.keys,[['down',true,'pointer:66'],['down',false,'pointer:66']]);
   }
   const saved=JSON.parse(f.memory.get('max.command-board.v1')).hud.portrait;
   assert.deepEqual(saved['arcade.cinematic']['widget-1'].keys,['play.up']);
-  assert.deepEqual(f.keys,[]);
+  assert.deepEqual(saved['arcade.second']['widget-2'].keys,['play.right']);
 });
 
 test('the nested Control layout page stays open until Done returns to Key bindings',()=>{
@@ -2258,7 +2268,7 @@ test('layout copies can be named automatically and backing out or reusing a name
   assert.equal(JSON.parse(f.memory.get('max.command-board.v1')).keyPages['play.arcade'].copies.length,1);
 });
 
-test('menu and remap use the full keyboard caps without auxiliary buttons',()=>{
+test('menu and remap keep one grid without detached controls',()=>{
   const f=fixture();
   const grid=f.panel.querySelector('.cb-grid'),w=f.cap('KeyW');
   f.board.openFull();
@@ -2286,13 +2296,16 @@ test('long command pages and empty remap slots select actions on the same keyboa
   const items=Array.from({length:130},(_,index)=>({id:'item-'+index,label:'Item '+index,run:()=>selected.push(index)}));
   f.board.openPage({id:'many-commands',title:'Commands',items});
   const w=f.cap('KeyW'),seen=new Set(choices(f).map(key=>key.dataset.command));
-  tapKey(f,f.command('board.next-page'));
-  for(const key of choices(f))seen.add(key.dataset.command);
+  while(f.command('board.next-page')){
+    const before=seen.size;tapKey(f,f.command('board.next-page'));
+    for(const key of choices(f))seen.add(key.dataset.command);
+    assert.ok(seen.size>before);
+  }
   assert.equal(seen.size,items.length);
   assert.equal(f.cap('KeyW'),w);
   tapKey(f,f.command('item-129'));
   assert.deepEqual(selected,[129]);
-  tapKey(f,f.command('board.prev-page'));
+  while(f.command('board.prev-page'))tapKey(f,f.command('board.prev-page'));
   assert.ok(f.command('item-0'));
   assert.equal(f.board.locateCommand('many-commands','item-129'),true);
   assert.equal(f.doc.activeElement,f.command('item-129'));
@@ -2351,7 +2364,7 @@ test('menu search lists registered commands, preserves availability and reaches 
 
 test('on-screen Search Enter shows matches without executing, preserves typing on reopen and permits an empty result',()=>{
   const launched=[];
-  const f=fixture(new Map(),undefined,['one','two'].map(id=>({
+  const f=fixture(largeLayout(),undefined,['one','two'].map(id=>({
     id,label:'Cabinet '+id,searchOnly:true,run:()=>launched.push(id)
   })));
   f.board.openSearch();
@@ -2400,7 +2413,7 @@ test('Search previews live ranks and keeps direct Q, E and R selection separate 
   key('F3');assert.equal(f.doc.activeElement.value,'cobalt');
   assert.equal(f.cap('KeyQ').dataset.kind,'type');
   key('Enter');key('KeyE');assert.deepEqual(launched,['Cobalt three']);
-  f.board.openSearch();tapKey(f,f.cap('Enter'));tapKey(f,f.cap('KeyR'));
+  f.board.openSearch();f.panel.querySelector('[data-edit=Enter]').emit('click');tapKey(f,f.cap('KeyR'));
   assert.deepEqual(launched,['Cobalt three','Cobalt four']);
   f.board.openSearch();key('KeyQ',{altKey:true});
   assert.deepEqual(launched,['Cobalt three','Cobalt four','Cobalt']);
@@ -2408,7 +2421,7 @@ test('Search previews live ranks and keeps direct Q, E and R selection separate 
 
 test('Search keeps the full keyboard and pages reachable after Enter',()=>{
   const launched=[];
-  const f=fixture(new Map(),undefined,Array.from({length:170},(_,i)=>({
+  const f=fixture(largeLayout(),undefined,Array.from({length:170},(_,i)=>({
     id:'opt-'+i,label:'Marble '+i,run:()=>launched.push(i)
   })));
   f.board.openSearch();
@@ -2879,12 +2892,16 @@ test('the registered plate keyboard edits the exact toggled assembly, keeps one 
   assert.deepEqual(workshop.document.placements.map(p=>[p.id,p.x,p.z,p.turn]),[[a,7,7,1],[b,12,5,2],[c,10,7,0]]);
   press('undo','assembly','copy-to','to-east');
   const field=f.board.editingField;assert.ok(field);
+  assert.ok(f.cap('Digit5').hidden);
+  grid.querySelector('[data-symbols]').emit('click');
+  assert.ok(!f.cap('Digit5').hidden);
   for(const name of ['5','Space','2','Space','1','Enter']){
     const target=keys.find(cap=>cap.dataset.qkey===name);assert.ok(target);
     if(name==='Enter')assert.equal(field.value,'5 2 1');
     grid.emit('pointerdown',{target,pointerId:1});grid.emit('pointerup',{target,pointerId:1});
   }
   assert.equal(workshop.document.id,'east');
+  assert.ok(f.cap('Digit5').hidden);
   assert.deepEqual(workshop.document.placements.map(p=>[p.x,p.y,p.z,p.turn]),[[15,2,1,0],[17,10,6,1]]);
   press('selection');
   for(const p of workshop.document.placements)assert.equal(f.command('instance-'+p.id).getAttribute('aria-pressed'),'true');
@@ -3111,7 +3128,7 @@ test('resized clone keeps a nested command on its saved key page through loadout
 });
 
 test('Search modifiers keep their pressed state through query edits and the results face',()=>{
-  const f=fixture(),tap=code=>tapKey(f,f.cap(code)),pressed=code=>f.cap(code).getAttribute('aria-pressed');
+  const f=fixture(largeLayout()),tap=code=>tapKey(f,f.cap(code)),pressed=code=>f.cap(code).getAttribute('aria-pressed');
   f.board.openSearch();
   const field=f.root.querySelector('.cb-search');
   Object.assign(field,{
@@ -3136,7 +3153,7 @@ test('Search modifiers keep their pressed state through query edits and the resu
 });
 
 test('A mounted field retains its own toggled and held modifiers on resize, then releases them on return',()=>{
-  const f=fieldFixture(),field=f.field(''),pressed=code=>f.cap(code).getAttribute('aria-pressed');
+  const f=fieldFixture(true,true),field=f.field(''),pressed=code=>f.cap(code).getAttribute('aria-pressed');
   f.board.openField(field);
   f.tap('CapsLock');f.win.emit('resize');
   const locked=pressed('CapsLock');
@@ -3151,4 +3168,339 @@ test('A mounted field retains its own toggled and held modifiers on resize, then
   f.board.back();
   assert.equal(f.board.pageId,'nested');
   for(const code of ['ShiftLeft','ShiftRight','CapsLock'])assert.equal(pressed(code),null);
+});
+
+// A compact cap can point at a different hardware slot. Movement, remapping
+// and release still belong to the original action and the original token.
+const visibleCodes=panel=>panel.querySelectorAll('.cb-key').filter(k=>!k.hidden&&!k.hasAttribute('data-concealed')).map(k=>k.dataset.code);
+const compactCodes=[...'QWERTYUIOPASDFGHJKLZXCVBNM'].map(c=>'Key'+c).concat('Space','Backspace');
+const childOf=f=>f.panel.querySelector('[data-instance]');
+const commandPage=(n,run=()=>{},props={})=>({id:'car',title:'Car mode',keyboard:'car.car',refreshKey:'car',
+  items:Array.from({length:n},(_,i)=>({id:'action.'+i,targetId:i,label:'Action '+i,run:()=>run(i)})),...props});
+function sizeBoard(f,w=360,h=780){
+  f.root.clientWidth=f.win.innerWidth=w;f.root.clientHeight=f.win.innerHeight=h;
+  f.win.emit('resize');return f;
+}
+function contact(f,key,id=5,release=key,end='pointerup'){
+  f.panel.emit('pointerdown',{target:key,pointerId:id});
+  f.doc.hit=release;f.win.emit(end,{target:release,pointerId:id});
+}
+
+test('compact play shows only the essential caps, with unique zoom signs and unmodified hardware slots',()=>{
+  const saved={'play.arcade':{'play.up':'Digit8','play.clutch':'KeyG','play.zoomOut':'Minus','play.zoomIn':'Equal'}};
+  const memory=new Map([['max.command-board.v1',JSON.stringify({layouts:saved})]]);
+  const f=fixture(memory,undefined,[],undefined,['zoomOut','zoomIn','camera','mapVisibility','mapFocus','dash','jump']);
+  f.context({keys:['up','left','down','right','clutch','crawl','mapVisibility','camera','mapFocus','jump','dash','zoomIn','zoomOut']});
+  f.board.openFull();
+  assert.deepEqual(visibleCodes(f.panel),compactCodes);
+  assert.deepEqual([...'GZXCV'].map(c=>f.cap('Key'+c).querySelector('kbd').textContent),[...'GZXCV']);
+  for(const [action,source,mark] of [['zoomIn','Equal','+'],['zoomOut','Minus','−']]){
+    const key=f.command('play.'+action);
+    assert.ok(compactCodes.includes(key.dataset.code));assert.equal(key.dataset.source,source);
+    assert.equal(key.querySelector('.cb-key-name').dataset.icon,mark);
+    assert.ok(f.cap(source).hidden);
+    contact(f,key,6,null,'pointercancel');
+    assert.deepEqual(f.keys.slice(-2),[[action,true,'pointer:6'],[action,false,'pointer:6']]);
+    assert.equal(key.hasAttribute('data-held'),false);
+  }
+  const up=f.command('play.up');
+  for(const code of ['Digit8',up.dataset.code]){
+    for(const type of ['keydown','keyup'])f.win.emit(type,{code,target:f.canvas});
+    assert.deepEqual(f.keys.slice(-2),[['up',true,'key:'+code],['up',false,'key:'+code]]);
+  }
+  assert.deepEqual(JSON.parse(memory.get('max.command-board.v1')).layouts,saved);
+});
+
+test('compact aliases do not intercept a hidden play shortcut or letters typed in an input',()=>{
+  const memory=new Map([['max.command-board.v1',JSON.stringify({layouts:{'play.arcade':{'play.up':'Digit8'}}})]]);
+  const f=fixture(memory);
+  f.board.openFull();
+  const up=f.command('play.up'),letter=up.dataset.code,input=f.doc.createElement('input');
+  const shortcut=f.command('board.remap').dataset.code;
+  const pair=(code,target=f.canvas)=>{
+    for(const type of ['keydown','keyup'])f.win.emit(type,{code,target});
+  };
+  assert.match(letter,/^Key[A-Z]$/);
+  pair(shortcut,input);pair(letter,input);
+  assert.equal(f.panel.dataset.view,'play');assert.deepEqual(f.keys,[]);
+  pair(letter);
+  assert.deepEqual(f.keys,[['up',true,'key:'+letter],['up',false,'key:'+letter]]);
+  f.board.close();f.keys.length=0;
+  pair(letter);assert.deepEqual(f.keys,[]);
+  pair('Digit8');assert.deepEqual(f.keys,[['up',true,'key:Digit8'],['up',false,'key:Digit8']]);
+});
+
+test('Reformat exposes the large layout only by choice and never exposes Escape',()=>{
+  const f=fixture();
+  f.board.openFull();assert.ok(f.cap('F5').hidden&&f.cap('ArrowRight').hidden);
+  f.reformat();tapKey(f,f.command('board.extended'));
+  const g=fixture(f.memory);g.board.openFull();
+  assert.equal(visibleCodes(g.panel).length,86);assert.ok(g.cap('Escape').hidden&&g.cap('Escape').disabled);
+  assert.ok(!g.cap('F5').hidden&&!g.cap('ArrowRight').hidden);
+  g.reformat();tapKey(g,g.command('board.extended'));g.board.openFull();
+  assert.deepEqual(visibleCodes(g.panel),compactCodes);
+  g.board.openLayout();assert.ok(g.cap('Escape').hidden&&g.cap('Escape').disabled);
+  g.board.back();assert.deepEqual(visibleCodes(g.panel),compactCodes);
+});
+
+test('Backspace leaves the current editor once, and the separate erase control edits one grapheme',()=>{
+  const f=fieldFixture(),field=f.field('a🚀');
+  f.board.openField(field);assert.equal(f.cap('Backspace').dataset.qkey,undefined);
+  assert.equal(f.cap('Backspace').dataset.command,'board.back');
+  f.tap('Erase');assert.equal(field.value,'a');f.tap('KeyE');
+  assert.equal(field.value,'ae');assert.equal(f.board.editingField,field);
+  const cancel=code=>f.win.emit('keydown',{code,target:field});
+  cancel('Escape');assert.equal(f.board.editingField,field);
+  cancel('Backspace');assert.equal(f.board.pageId,'nested');
+  assert.equal(field.value,'ae');assert.equal(f.board.editingField,null);
+  f.board.openField(field);contact(f,f.cap('Backspace'));
+  assert.equal(field.value,'ae');assert.equal(f.board.pageId,'nested');
+  assert.deepEqual(f.keys,[]);
+});
+
+test('Car and Comma use separate reduced instances from the same layout with a single hardware owner',async()=>{
+  const {createFeatureKeyboard}=await import('../plate/feature-keyboard.js');
+  const f=sizeBoard(fixture()),deck=createFeatureKeyboard(f.root,()=>f.board,assert.fail);
+  const owner=f.win.MAXCommandBoard.current(f.doc),calls=[];
+  for(const [kind,id,count] of [['car','car',1],['car','car-map',2],['comma','passapp-source',5]]){
+    const page=commandPage(count,i=>calls.push(i),{id});delete page.keyboard;
+    const ctx=deck.begin(kind,kind);ctx.show(page);
+    const child=childOf(f);
+    assert.equal(child.dataset.instance,kind+'.'+id);
+    assert.equal(child.querySelectorAll('.cb-key').length,count);
+    assert.equal(f.root.querySelectorAll('.command-board').length,2);
+    assert.equal(f.win.listeners.get('keydown').length,1);
+    assert.ok(f.win.MAXCommandBoard.current(f.doc)===owner);
+    assert.ok(!child.querySelector('[data-command="board.back"]'));
+    const action=f.command('action.0');
+    assert.ok(action.closest('.command-board')===child);
+    assert.ok(action.querySelector('.wire-cap'));
+    contact(f,action);assert.deepEqual(calls,[0]);calls.length=0;
+    f.win.emit('keydown',{target:f.canvas,code:action.dataset.code});
+    f.win.emit('keyup',{target:f.canvas,code:action.dataset.code});
+    assert.deepEqual(calls,[0]);calls.length=0;
+    contact(f,f.command('board.back'));
+    assert.equal(childOf(f),null);assert.equal(f.panel.dataset.view,'apps');
+    f.board.close();
+  }
+  assert.deepEqual(f.keys,[]);
+});
+
+test('narrow Comma labels distinguish adjacent controls without changing meaning or callbacks',async()=>{
+  const {createFeatureKeyboard}=await import('../plate/feature-keyboard.js');
+  const f=sizeBoard(fixture()),ctx=createFeatureKeyboard(f.root,()=>f.board,assert.fail).begin('PassApp','comma');
+  const actions=[],commands=[
+    ['pair','Disconnect Comma','Disconnect'],['foot','Continue on foot','On foot'],
+    ['export','Export fitted drive','Export fit'],['export-observations','Export original observations','Original'],
+    ['next-range','Next 512 originals','Next 512'],['previous-range','Previous 512 originals','Prev 512']
+  ];
+  ctx.show({id:'passapp-source',title:'Comma connection',
+    items:commands.map(([id,label])=>({id,label,run:()=>actions.push(id)}))});
+  for(const [id,label,short] of commands){
+    const cap=f.command(id);
+    assert.ok(cap&&cap.closest('.command-board')===childOf(f));
+    assert.equal(caption(cap),label);
+    assert.ok(cap.getAttribute('aria-label').includes(label));
+    assert.equal(cap.querySelector('.cb-key-name').dataset.brief,short);
+    contact(f,cap);
+  }
+  assert.deepEqual(actions,commands.map(([id])=>id));
+});
+
+test('Comma cancels a pressed Connect when the same key becomes Disconnect',async()=>{
+  const {createFeatureKeyboard}=await import('../plate/feature-keyboard.js');
+  const f=sizeBoard(fixture()),calls=[],link={};
+  const ctx=createFeatureKeyboard(f.root,()=>f.board,assert.fail).begin('PassApp','comma');
+  const show=label=>ctx.show({id:'passapp-source',refreshKey:link,title:'Comma connection',
+    items:[{id:'pair',label,run:()=>calls.push(label)}]});
+  show('Connect paired Comma');
+  const target=f.command('pair');
+  f.panel.emit('pointerdown',{pointerId:8,target});
+  show('Disconnect Comma');
+  assert.ok(f.command('pair')===target);
+  f.doc.hit=target;f.win.emit('pointerup',{pointerId:8});assert.deepEqual(calls,[]);
+  contact(f,target);assert.deepEqual(calls,['Disconnect Comma']);
+});
+
+test('the compact search correction removes one grapheme or only the current selection',()=>{
+  const f=fixture();f.win.Intl=Intl;f.board.openSearch();
+  const input=f.doc.activeElement,value='query ✍🏽';
+  Object.assign(input,{value,selectionStart:value.length,selectionEnd:value.length,
+    setRangeText(text,a,b){this.value=this.value.slice(0,a)+text+this.value.slice(b);},
+    dispatchEvent(e){this.emit(e.type);}});
+  input.emit('input');
+  const erase=f.panel.querySelector('[data-edit=Erase]');
+  assert.ok(erase&&!erase.hidden);
+  erase.emit('click');assert.equal(input.value,'query ');
+  input.selectionStart=1;input.selectionEnd=5;
+  erase.emit('click');assert.equal(input.value,'q ');
+  assert.equal(f.panel.dataset.view,'search');assert.deepEqual(f.keys,[]);
+});
+
+test('changing a held live target or leaving its child cancels the contact, and a stable repaint runs once',()=>{
+  const f=fixture(),calls=[];
+  const paint=(target,count=2)=>{
+    const page=commandPage(count,i=>calls.push([i,target]));page.items[0].targetId=target;
+    f.board.openPage(page);
+  };
+  const down=id=>f.panel.emit('pointerdown',{pointerId:id,target:f.command('action.0')});
+  const up=id=>{f.doc.hit=f.command('action.0');f.win.emit('pointerup',{pointerId:id});};
+  paint('nearby');down(1);paint('confirmed');up(1);assert.deepEqual(calls,[]);
+  down(2);paint('confirmed');up(2);up(2);assert.deepEqual(calls,[[0,'confirmed']]);
+  down(3);paint('confirmed',1);up(3);
+  down(4);f.win.emit('blur');up(4);
+  down(5);f.win.emit('pointercancel',{pointerId:5});up(5);
+  down(6);f.board.close();paint('confirmed');up(6);
+  assert.deepEqual(calls,[[0,'confirmed']]);
+});
+
+test('each compact child page preserves all 47 choices and the original command location at phone sizes',()=>{
+  for(const [w,h] of [[320,568],[360,780],[568,320],[640,360],[780,360],[832,384],[1440,900]]){
+    const f=sizeBoard(fixture(),w,h),seen=new Set(),runs=[];
+    f.board.openPage(commandPage(47,i=>runs.push(i),{id:'passapp-replay',keyboard:'comma.passapp-replay'}));
+    for(let turn=0;turn<12;turn++){
+      const child=childOf(f),keys=child.querySelectorAll('.cb-key');
+      const rows=Math.ceil(keys.length/Number(child.querySelector('.cb-grid').style['--cb-columns']));
+      assert.ok(parseFloat(child.style.height)/rows>=36);
+      assert.ok(visibleCodes(f.panel).every(code=>compactCodes.includes(code)));
+      for(const key of keys){assert.ok(!seen.has(key.dataset.command));seen.add(key.dataset.command);}
+      const next=f.command('board.next-page');if(!next)break;
+      contact(f,next);
+    }
+    assert.equal(seen.size,47);
+    assert.ok(f.board.locateCommand('passapp-replay','action.0'));
+    assert.ok(f.doc.activeElement===f.command('action.0'));
+    assert.ok(f.board.locateCommand('passapp-replay','action.46'));
+    contact(f,f.command('action.46'));assert.deepEqual(runs,[46]);
+  }
+});
+
+function placeKeyboard(f){
+  f.panel.querySelector('[data-adjust]').emit('click');
+  const editor=f.root.querySelector('.cb-placement');assert.ok(editor);
+  return editor;
+}
+function dragFrame(editor,index,dx,dy,resize=false,end='pointerup'){
+  const el=editor.querySelectorAll('.cb-frame')[index];
+  const target=resize?el.querySelector('.cb-widget-grip'):el;
+  el.emit('pointerdown',{target,pointerId:77,clientX:30,clientY:40});
+  el.emit('pointermove',{target,pointerId:77,clientX:30+dx,clientY:40+dy});
+  if(end)el.emit(end,{target,pointerId:77});
+  return el;
+}
+function pressEditor(editor,code){
+  editor.querySelector('[data-code="'+code+'"]').emit('click');
+}
+const frameValues=node=>['left','top','width','height'].map(k=>parseFloat(node.style[k]));
+test('grid placement commits the selected child only, keeps hardware idle and round-trips plain geometry',()=>{
+  const f=sizeBoard(fixture()),runs=[];
+  f.board.openPage(commandPage(2,i=>runs.push(i)));
+  const before=frameValues(childOf(f)),base=frameValues(f.panel);
+  const old=f.command('action.1');
+  f.panel.emit('pointerdown',{target:old,pointerId:21});
+  const editor=placeKeyboard(f);
+  assert.equal(f.win.MAXCommandBoard.editing,true);assert.equal(f.board.pageId,'car');
+  assert.equal(editor.dataset.selected,'car.car');assert.equal(editor.querySelectorAll('.cb-frame').length,2);
+  f.doc.hit=old;f.win.emit('pointerup',{pointerId:21});
+  contact(f,old);f.win.MAXCommandBoard.current(f.doc).bumperInput('board.apps','bumper:action','click');
+  for(const code of ['KeyW','Space','Escape'])f.win.emit('keydown',{target:f.canvas,code});
+  assert.ok(f.win.MAXCommandBoard.editing);assert.deepEqual(runs,[]);assert.deepEqual(f.keys,[]);
+  dragFrame(editor,1,0,-90,false,'pointercancel');
+  assert.deepEqual(frameValues(childOf(f)),before);
+  dragFrame(editor,1,0,-126);dragFrame(editor,1,-48,30,true);
+  assert.deepEqual(frameValues(f.panel),base);assert.notDeepEqual(frameValues(childOf(f)),before);
+  assert.equal(f.memory.size,0);
+  f.win.emit('keydown',{code:'Backspace',target:f.canvas});
+  assert.ok(!f.win.MAXCommandBoard.editing);assert.equal(f.board.pageId,'car');
+  const edited=frameValues(childOf(f));
+  const profile=JSON.parse(f.memory.get('max.command-board.v1'));
+  const saved=profile.keyboards.portrait['arcade.second'];
+  assert.deepEqual(Object.keys(saved),['car.car']);
+  assert.deepEqual(Object.keys(saved['car.car']).sort(),['h','w','x','y']);
+  assert.ok(Object.values(saved['car.car']).every(v=>Number.isFinite(v)&&v>0&&v<=1));
+  assert.equal(profile.layouts,undefined);assert.equal(profile.hud,undefined);
+  const g=sizeBoard(fixture(new Map([['max.command-board.v1',JSON.stringify({keyboards:profile.keyboards})]])));
+  g.board.openPage(commandPage(2));assert.deepEqual(frameValues(childOf(g)),edited);
+  g.board.openPage(commandPage(2,undefined,{keyboard:'comma.passapp-source',id:'passapp-source'}));
+  assert.deepEqual(frameValues(childOf(g)),before);
+  g.board.openPage(commandPage(2));g.win.ObservationMap={mode:'cinematic'};g.board.refresh(true);
+  assert.deepEqual(frameValues(childOf(g)),before);
+  g.win.ObservationMap.mode='second';g.board.refresh(true);
+  assert.deepEqual(frameValues(childOf(g)),edited);
+  const reset=placeKeyboard(g);pressEditor(reset,'KeyR');pressEditor(reset,'Backspace');
+  assert.deepEqual(frameValues(childOf(g)),before);
+});
+
+test('a position drag cannot survive rotation, owner suspension, blur or an explicit cancel',()=>{
+  const f=sizeBoard(fixture());
+  f.board.openFull();
+  const before=frameValues(f.panel);
+  let editor=placeKeyboard(f);
+  dragFrame(editor,0,0,-150);pressEditor(editor,'KeyX');
+  assert.deepEqual(frameValues(f.panel),before);assert.equal(f.memory.size,0);
+  editor=placeKeyboard(f);dragFrame(editor,0,0,-120,false,null);
+  f.win.emit('blur');assert.deepEqual(frameValues(f.panel),before);
+  const old=dragFrame(editor,0,0,-120,false,null);sizeBoard(f,780,360);
+  old.emit('pointermove',{pointerId:77,clientX:20,clientY:10});old.emit('pointerup',{pointerId:77});
+  assert.equal(f.win.MAXCommandBoard.editing,false);assert.equal(f.memory.size,0);
+  editor=placeKeyboard(f);dragFrame(editor,0,0,30);
+  f.board.suspend();assert.equal(f.win.MAXCommandBoard.editing,false);
+  assert.equal(f.memory.size,0);assert.deepEqual(f.keys,[]);
+});
+
+test('trimmed boards use the requested real caps and never commit across sibling instances',()=>{
+  const f=fixture(),calls=[];
+  const crop=codes=>f.win.MAXCommandBoard.spawnTrimmed(f.root,codes);
+  const a=crop('Space'),b=crop(['KeyW','KeyS','Space']);
+  const item=id=>({id,label:id,run:()=>calls.push(id)});
+  a.show(item('visit'));b.show([item('drive'),item('exit'),item('board')]);
+  assert.deepEqual(visibleCodes(a.panel),['Space']);assert.deepEqual(visibleCodes(b.panel),['KeyW','KeyS','Space']);
+  const cap=node=>node.panel.querySelector('[data-code=Space]');
+  a.panel.emit('pointerdown',{pointerId:4,target:cap(a)});f.doc.hit=cap(b);
+  f.win.emit('pointerup',{pointerId:4});assert.deepEqual(calls,[]);
+  b.panel.emit('click',{target:cap(b)});assert.deepEqual(calls,['board']);
+  b.show([item('one')]);assert.deepEqual(visibleCodes(b.panel),['KeyW']);
+  f.board.openFull();
+  a.panel.emit('pointerdown',{pointerId:5,target:cap(a)});
+  const editor=placeKeyboard(f);
+  f.doc.hit=cap(a);f.win.emit('pointerup',{pointerId:5});
+  assert.deepEqual(calls,['board']);
+  pressEditor(editor,'KeyX');
+  a.show(null);b.show(null);
+  assert.equal(f.root.querySelectorAll('.command-board').length,1);
+  assert.equal(f.win.listeners.get('keydown').length,1);
+  assert.throws(()=>crop('Escape'));assert.throws(()=>crop('Backspace'));
+});
+
+test('compact paging retains reserved hardware remaps, including a later menu command and PageDown',()=>{
+  const ids=[['action.46','Digit8'],['action.45','KeyW'],['action.44','PageDown']];
+  const bindings={layouts:{'page.car':Object.fromEntries(ids)}};
+  const memory=new Map([['max.command-board.v1',JSON.stringify(bindings)]]);
+  const f=sizeBoard(fixture(memory)),runs=[];
+  f.board.openPage(commandPage(47,id=>runs.push(id)));
+  assert.equal(f.command('action.46'),null);
+  for(const [,code] of ids){
+    f.win.emit('keydown',{code,target:f.canvas});
+    f.win.emit('keyup',{code,target:f.canvas});
+  }
+  assert.deepEqual(runs,[46,45,44]);
+  assert.ok(f.command('action.0'));
+  contact(f,f.command('board.next-page'));assert.equal(f.command('action.0'),null);
+  assert.deepEqual(runs,[46,45,44]);
+  assert.deepEqual(JSON.parse(memory.get('max.command-board.v1')),bindings);
+});
+
+test('a projected command changing face releases the cap that originally lit up',()=>{
+  const f=fixture();
+  f.board.openFull();
+  const remap=f.command('board.remap'),code=remap.dataset.code;
+  assert.ok(compactCodes.includes(code));
+  f.win.emit('keydown',{code,target:f.canvas,altKey:true});
+  f.win.emit('keyup',{code,target:f.canvas,altKey:true});
+  assert.equal(f.win.MAXCommandBoard.editing,false);
+  f.win.emit('keydown',{code:'F2',target:f.canvas});
+  assert.equal(f.panel.dataset.view,'remap');
+  f.win.emit('keyup',{code:'F2',target:f.canvas});
+  assert.ok(!remap.hasAttribute('data-physical'));
+  assert.deepEqual(f.keys,[]);
 });

@@ -125,7 +125,7 @@ export function createDrivingAvatars(settings) {
     const actor=mounted?{...state.actor,x:car.x,y:car.y-cockpitSeatHeight,z:car.z,
       lookX:car.lookX??state.actor.lookX,lookZ:car.lookZ??state.actor.lookZ,facing:car.facing??state.actor.facing,lookPitch:0,lookRoll:0,
       vx:0,vy:0,vz:0,grounded:true,inVoid:false,eyeManeuver:false}:state.actor;
-    return {...state,actor,drivingBodies:{car,manual:actor,mounted,camera,
+    return {...state,actor,drivingBodies:{car,manual:actor,mounted,camera,bearing,
       zoom:lens?.zoom,yaw:camera==='follow'?bearing+pan:pan,pitch:tilt},
       commaRoad:details && !stale && preview?{actor:car,preview}:null};
   }
@@ -164,11 +164,11 @@ export function createDrivingAvatars(settings) {
     preferences:()=>({car:enabled,details})};
 }
 
-// The regular player pass already draws the resident. The local car uses
-// the existing peer sphere, hidden only from inside the occupied seat.
+// The regular player pass already draws the resident. Hide the local car
+// only from the occupied seat. A parked heading stays presentation-only.
 export function forEachDrivingBody(state,firstPerson,draw) {
   const bodies=state.drivingBodies;
-  if(bodies?.car && !(firstPerson && bodies.mounted))draw(bodies.car);
+  if(bodies?.car && !(firstPerson && bodies.mounted))draw(bodies.car,bodies.bearing??0);
 }
 
 // The lens can follow a subject without borrowing the subject's eyes.
@@ -206,6 +206,10 @@ export function followDrivingTarget(lens,camera,center,actor){
 }
 
 const interactionReach=69,interactionHeight=58;
+export function atCarDoor(actor,car){
+  return car.grounded && actor.grounded && !actor.inVoid &&
+    Math.hypot(actor.x-car.x,actor.z-car.z)<interactionReach && Math.abs(actor.y-car.y)<=interactionHeight;
+}
 // Use the existing cabinet interaction reach and seating height.
 // The simulation body stays parked during an observation ride, so a recording,
 // network snapshot or autosave never acquires measured car coordinates.
@@ -229,8 +233,7 @@ export function createCarVisit(game,local){
   }
   function canBoard(state=game.getState()){
     const {actor}=state,car=d.pose;
-    return canVisit(state) && car.grounded && actor.grounded && !actor.inVoid &&
-      Math.hypot(actor.x-car.x,actor.z-car.z)<interactionReach && Math.abs(actor.y-car.y)<=interactionHeight;
+    return canVisit(state) && atCarDoor(actor,car);
   }
   function visit(action){
     const state=game.getState();
