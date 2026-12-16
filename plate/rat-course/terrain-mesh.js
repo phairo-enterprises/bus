@@ -16,24 +16,31 @@ for(let i=0;i<4;i++){
 export function mountRatTerrain(T,stage,own,model){
  if(!model)return;
  const bins=new Map(),inks=new Map();
+ const indexed=!!model.atlas,vertices=indexed?[0,1,2,3,4,5,6,7]:faces;
  const opaque=own(new T.MeshStandardMaterial({vertexColors:true,flatShading:true,side:T.DoubleSide}));
  const glass=own(new T.MeshStandardMaterial({vertexColors:true,flatShading:true,side:T.DoubleSide,
   transparent:true,opacity:.4,depthWrite:false}));
  for(const p of model.pieces){
   // The winner’s balcony looks down through the blue observation deck.
   const transparent=p.id==='rat-001-winner-window';
-  const id=p.region+'/'+Math.floor((p.minX+p.maxX)/32768)+'/'+Math.floor((p.minZ+p.maxZ)/32768)+(transparent?'/window':'');
+  // The expanded map groups neighboring colors by spatial tile, even
+  // when the road and the local route meet on different bearings.
+  const id=(indexed?'atlas':p.region)+'/'+Math.floor((p.minX+p.maxX)/32768)+'/'+Math.floor((p.minZ+p.maxZ)/32768)+(transparent?'/window':'');
   if(!bins.has(id))bins.set(id,{parts:[],transparent});
   bins.get(id).parts.push(p);
  }
  for(const [id,{parts,transparent}]of bins){
-  const length=parts.length*faces.length*3;
+  const length=parts.length*vertices.length*3;
+  const indices=indexed?[]:null;
   const positions=new T.Float32BufferAttribute(length,3),colors=new T.Float32BufferAttribute(length,3);
   let i=0;
   for(const p of parts){
    if(!inks.has(p.color))inks.set(p.color,new T.Color(p.color));
    const color=inks.get(p.color),top=quadrilateral(p);
-   for(const index of faces){
+   // Reuse the eight vertices of a plate across its twelve faces.
+   // This also keeps the software renderer's transformed point list small.
+   if(indexed)for(const k of faces)indices.push(i+k);
+   for(const index of vertices){
     const [x,y,z]=top[index%4];
     positions.setXYZ(i,x,-y-(index>3?p.thickness:0),z);
     colors.setXYZ(i++,color.r,color.g,color.b);
@@ -41,6 +48,7 @@ export function mountRatTerrain(T,stage,own,model){
   }
   const geometry=own(new T.BufferGeometry());
   geometry.setAttribute('position',positions);geometry.setAttribute('color',colors);
+  if(indexed)geometry.setIndex(indices);
   geometry.computeVertexNormals();geometry.computeBoundingSphere();
   const mesh=new T.Mesh(geometry,transparent?glass:opaque);
   mesh.name='Rat Race / '+id;

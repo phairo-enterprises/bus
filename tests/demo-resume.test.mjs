@@ -103,7 +103,7 @@ test('entry reopens only known R11 titles and the current title without bypassin
   const session=copy({traffic:src.snapshot()});
   const key='max:demo:continuation', keys=new Map([['world','retained']]);
   const storage={getItem:k=>keys.get(k)??null,setItem:(k,v)=>keys.set(k,v),removeItem:k=>keys.delete(k)};
-  for(const build of ['d66e46e47d2e','ff9425683ea9','4663738a4d5e','99bdea205d74','8a6fea737ae3','03d97e48560e','e2acaa88f240','3f4837e9fc6b','35d3618f7f68','f19b464a5202','3c580f1a92c9','12783c08b6df','f85d305e8679','e9d7fd73a0c1','current']){
+  for(const build of ['a76d5e0275f9','d66e46e47d2e','ff9425683ea9','4663738a4d5e','99bdea205d74','8a6fea737ae3','03d97e48560e','e2acaa88f240','3f4837e9fc6b','35d3618f7f68','f19b464a5202','3c580f1a92c9','12783c08b6df','f85d305e8679','e9d7fd73a0c1','current']){
     const earlier=demoSave(build,storage);
     assert.ok(earlier.write(session));
     const before=keys.get(key);

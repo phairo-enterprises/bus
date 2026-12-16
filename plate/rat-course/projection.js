@@ -4,21 +4,22 @@ import {locusText} from '../locus-canvas.js';
 import {swatchCss,arcadeColors} from '../arcade-palette.js';
 import {paints} from './block.js';
 import {quadrilateral} from './terrain-mesh.js';
+import {atlasFrame} from './atlas/frame.js';
 const ink=swatchCss(0x041429),paper=swatchCss(0x0a233d),snow=swatchCss(arcadeColors.wire);
 const gold=swatchCss(0xffce55),ice=swatchCss(0x65d9e6),light=swatchCss(paints.spray);
 const green=swatchCss(0x9be784),rose=swatchCss(paints.rose),slate=swatchCss(paints.steel);
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
-function line(c,points,fill,stroke,weight=1){
+export function line(c,points,fill,stroke,weight=1){
  if(!points.length)return;
  c.beginPath();c.moveTo(...points[0]);
  for(const p of points.slice(1))c.lineTo(...p);
  if(fill){c.closePath();c.fillStyle=fill;c.fill();}
  if(stroke){c.lineWidth=weight;c.strokeStyle=stroke;c.stroke();}
 }
-function diamond(c,x,y,r,tone,stroke=ink){
+export function diamond(c,x,y,r,tone,stroke=ink){
  line(c,[[x-r,y],[x,y-r],[x+r,y],[x,y+r]],tone,stroke,2);
 }
-function label(c,text,x,y,size,tone,width,align='left'){
+export function label(c,text,x,y,size,tone,width,align='left'){
  c.fillStyle=tone;c.textAlign=align;c.textBaseline='middle';c.font=size+'px "Locus Text"';
  locusText.reading.fill(c,text,x,y,width);
 }
@@ -30,7 +31,7 @@ export function activeFaces(b){
  }
  return shapes.get(b);
 }
-function stage(model){
+export function stage(model){
  if(register.has(model))return register.get(model);
  const fronts=['tee','plank','basin','looking-glass-start','looking-glass-course','wood','cup','wrap','skip'];
  const table=model.geometry.parts.filter(p=>fronts.includes(p.group)).map(part=>{
@@ -42,6 +43,7 @@ function stage(model){
  register.set(model,table);return table;
 }
 export function projectFrame(model,state,width,height){
+ if(state.walk&&model.atlas)return atlasFrame(model,state,width,height);
  const body=state.actor,follow=body&&(state.layer==='avatar'||state.layer==='inside');
  // The axis of the continuous route is +Z. The gap is a side branch below it.
  const box=follow?body:{x:-1550,y:80,z:11600};

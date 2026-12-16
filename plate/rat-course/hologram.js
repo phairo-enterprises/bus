@@ -93,7 +93,7 @@ export function projector(T,scene){
   const attr=fan.geometry.getAttribute('position');let i=0;
   strips(window.low,window.face,row=>{for(const k of corners){const p=row[k];attr.setXYZ(i++,p.x,p.y,p.z);}});
   attr.needsUpdate=true;
-  const key=[state.layer,state.selected,state.movement?.offset,state.movement?.revision].join('/');
+  const key=[state.layer,state.walk,state.selected,state.movement?.offset,state.movement?.revision].join('/');
   if(profile!==key){
    profile=key;
    const vertices=[],colors=[],tone=new T.Color();
