@@ -170,7 +170,24 @@ export function visiblePrimitive(a,b,c,width,height,emit,allowMasks=false){
   clipWorldPrimitive(a,b,c,maskBlockers?undefined:blockers,(p,q,r)=>screenPrimitive(p,q,r,width,height,emit));
 }
 
-function clipWorldPrimitive(a,b,c,blockers,emit){
+// Reuse the eye's actual blocker polygons. Subtract each shadow once and
+// return its interior to the map, including a back-facing surface that
+// never reached the regular painter. The rear half is clipped first.
+export function shadowPrimitive(a,b,c,width,height,field,rejected,emit){
+  if((a.d<a.near && b.d<b.near && c.d<c.near) ||
+    (a.hx<0 && b.hx<0 && c.hx<0) || (a.hy<0 && b.hy<0 && c.hy<0) ||
+    (a.hx>width*a.d && b.hx>width*b.d && c.hx>width*c.d) ||
+    (a.hy>height*a.d && b.hy>height*b.d && c.hy>height*c.d))return;
+  const blockers=rejected?null:a.eyeOcclusion?.blockers(a,b,c);
+  function ink(p,q,r){screenPrimitive(p,q,r,width,height,emit);}
+  const clip={planes:field.planes,floorShadows:blockers===null?[]:a.volume.floorShadows};
+  const point=p=>({...p,volume:clip,inside:false,core:false});
+  if(blockers===null)clipWorldPrimitive(point(a),point(b),point(c),undefined,ink);
+  else if(blockers?.length || clip.floorShadows.length)
+    clipWorldPrimitive(point(a),point(b),point(c),blockers,()=>{},ink);
+}
+
+function clipWorldPrimitive(a,b,c,blockers,emit,hidden){
   if(blockers===null)return;
   const volume=a.volume,line=!c,insideField=a.inside && b.inside && (line || c.inside);
   const shadows=blockers?.length?volume.floorShadows.concat(blockers):volume.floorShadows;
@@ -181,9 +198,9 @@ function clipWorldPrimitive(a,b,c,blockers,emit){
     emit(a,b,c);return;
   }
   let poly=line?[a,b]:[a,b,c];
-  function draw(points){
+  function draw(points,paint=emit){
     if(line){if(points.length>=2)emit(points[0],points[1],null);return;}
-    for(let i=1;i+1<points.length;i++)emit(points[0],points[i],points[i+1]);
+    for(let i=1;i+1<points.length;i++)paint(points[0],points[i],points[i+1]);
   }
   if(!insideField){
     const count=a.core && b.core && (line || c.core)?1:volume.planes.length;
@@ -231,6 +248,7 @@ function clipWorldPrimitive(a,b,c,blockers,emit){
           piece=positive;
         }
       }
+      if(hidden)draw(piece,hidden);
       return; // The remaining piece is inside every plane of this shadow.
     }
     draw(piece);

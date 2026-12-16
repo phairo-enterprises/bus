@@ -8,7 +8,7 @@ export const FAR_RESOLUTION_KEY='max.world.far-snapshot-pixels.v1';
 export const FAR_RESOLUTIONS=Object.freeze([0,512,1024,2048]);
 export const FAR_FACE_CAPACITY=72;
 // One atomic write for a tier or retry. Missing entries continue to use the
-// legacy preferences, including the responsive phone default when no mode was set.
+// legacy preferences, with the same fresh viewport budget on every screen.
 export const RENDERING_KEY='max.world.rendering.v2';
 
 function storedRendering(storage){
@@ -197,9 +197,10 @@ export function displayPixelRatio(width, height, requested = globalThis.devicePi
 export const WORLD_RASTER_KEY='max.world.viewport-resolution.v1';
 export const WORLD_RASTER_MODES=Object.freeze([['low','360p reference'],['standard','720p reference'],['high','1080p reference'],['display','Match display pixels']]);
 const validRaster=id=>WORLD_RASTER_MODES.some(([key])=>key===id);
-const phoneViewport=globalThis.matchMedia?.('(pointer:coarse) and (max-width:600px), (pointer:coarse) and (max-height:600px)');
 let worldRaster;
-export const worldRasterMode=()=>worldRaster??(phoneViewport?.matches?'standard':'display');
+// Budget the live passes independently of display DPI. An explicit choice,
+// including Full PC or a legacy native preference, always wins.
+export const worldRasterMode=()=>worldRaster??'standard';
 export function setWorldRaster(id,persist=true){
   if(id==='native')id='display'; // Older Full PC profiles saved this name.
   if(!validRaster(id))return false;

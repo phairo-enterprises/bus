@@ -88,7 +88,7 @@ test('local release upgrades preserve the published Demo slot without admitting 
   let value;
   const storage={getItem:()=>value,setItem:(k,v)=>{value=v;}};
   const session={traffic:{clock:12},camera:{lens:'auto'},display:{split:false}};
-  assert.ok(demoSave('2fccf453422c',storage).write(session));
+  assert.ok(demoSave('2513e36f5a53',storage).write(session));
   const original=value;
   assert.deepEqual(entryDemoSave('incoming',storage).read(),session);
   assert.equal(value,original);

@@ -4816,7 +4816,7 @@ function frame(time) {
   const showForwardVision=()=>!showMap || normal>0;
   let mapWork=null;
   const feeds=[];
-  function drawMap(){
+  function drawMap(inWorld=false){
     const started=performance.now(),compact=layout==='second';
     const snapshot=renderer.fields.mapFrame();
     if(!snapshot?.primary || !snapshot.cameraBasis){
@@ -4824,7 +4824,13 @@ function frame(time) {
       ObservationMap.hide(observationMap);
       return {visionOpacity:normal};
     }
-    if(film || behindDock){
+    if(inWorld){
+      ObservationMap.clearBackdrop(canvas);
+      if(film){
+        ObservationMap.hide(observationMap);
+        return {visionOpacity:normal};
+      }
+    }else if(film || behindDock){
       let candidates=0;
       const projection=ObservationMap.blindSpots(state.map,(bounds,filter)=>{
         const solids=renderer.fields.mapSolids(local.selectedDeviceId,bounds,filter);
@@ -4933,6 +4939,7 @@ function frame(time) {
         reducedMotion:reducedMotion.matches,program,displayGap:interval?displayGap:undefined,cabinetStills:transfer?.stills,
         demoMenu:(currentDialog==='world' && panel.open) || touchDeck?.pageId==='plate-world',
         openingCamera,scoped,wakeMap:loadoutRepaint || showMap && paintedPinRevision!==minimapPins.revision,
+        blindOpacity:!compare && (film || behindDock)?hologram:0,
         drawMap:showMap?drawMap:null,projection:behindDock || showMap && viewMode==='projection'};
     if(compare)drawFrameComparison(compare,cameraState,drawOptions);
     else renderer.draw(cameraState,drawOptions);
