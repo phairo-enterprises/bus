@@ -26,7 +26,7 @@ Use **Map → Actions** for course controls. Choose a starting seat or practice 
 
 ## What the local book records
 
-The [trial register](RAT-RACE-TRIALS.md) separates local finishes from authored objectives. **Old Hall of Legends** and **Candy City** have exhibition goals. Their finishes count for a local Shadow rehearsal and cannot start a new reward set. There is no public qualification. Only the protected World race can affect live standings.
+The [trial register](RAT-RACE-TRIALS.md) separates local finishes from authored objectives. **Old Hall of Legends** and **Candy City** have exhibition goals. Their finishes count only toward the local Shadow rehearsal. Levels 11 and 84 stay available under Trials. They cannot open, seal or pay ordinary missions, unlock Camera Ball or restock a super jump. Choose a race under Higher to close a held prize. There is no public qualification. Only the protected World race can affect live standings.
 
 The Shadow rehearsal counts each of the 100 different levels once. Finish with the Shadow Ball contract active. In practice, a side route or the reverse Jungle gate followed by the last gate can earn a retry on that level, up to two. Turn **Retry** on before the failure to use one. A loss without stock breaks the streak. These earning and spending details are proposed. A role or skin on a card does not guarantee its separate movement powers are equipped. The practice ball menu exposes the optional movement tests.
 

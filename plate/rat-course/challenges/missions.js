@@ -14,6 +14,8 @@ export const missionSource=Object.freeze({
   film:{at:1643,status:'authored',level:31,reward:'Camera Ball'}
 });
 const valid=n=>Number.isInteger(n)&&n>=1&&n<=100;
+// Both exhibitions count toward the 100-course Shadow exercise only.
+export const isExhibition=n=>n===11||n===84;
 const labels={
   jungle:'Pass 1, take the cut, collect on the far side and return through 2 from behind. Clear 3 and finish.',
   sparkle:'Take the high launch, pair with a different ball and finish.',
@@ -102,12 +104,12 @@ function earned(s,c,r){
 // Offers rotate among earlier venues after a real win. Sparse source outcomes
 // have proposed tests. A caller can supply a curated rotation of those contracts.
 export function offerMissions(s,win,pool,finisher){
-  if(!win.finished||!win.won||!valid(win.level)||s.active||!win.id||!win.host||s.receipts.includes(win.id)||s.wins.includes(win.id))return null;
+  if(!win.finished||!win.won||!valid(win.level)||isExhibition(win.level)||s.active||!win.id||!win.host||s.receipts.includes(win.id)||s.wins.includes(win.id))return null;
   if(!pool){
     pool=['jungle','sparkle','shadow','neverbrake','crazy','film'].map(k=>missionContract(k));
     for(let n=1;n<win.level;n++)pool.push(missionContract('wooden',n),missionContract('tech',n));
   }
-  const choices=pool.filter((v,i)=>v.level<win.level&&v.id&&pool.findIndex(w=>w.id===v.id)===i);
+  const choices=pool.filter((v,i)=>v.level<win.level&&!isExhibition(v.level)&&v.id&&pool.findIndex(w=>w.id===v.id)===i);
   if(choices.length<3||new Set(choices.map(v=>v.level)).size<2)return null;
   const offset=s.rotation%choices.length,ordered=choices.slice(offset).concat(choices.slice(0,offset));
   const offers=ordered.slice(0,Math.min(5,ordered.length));
@@ -121,7 +123,7 @@ export function offerMissions(s,win,pool,finisher){
 export function journey(s,kind,level){
   if(!s.active?.sealedBy)return false;
   if(kind==='tunnel'){s.active.tunnel=true;return true;}
-  if(kind!=='road'||!valid(level)||level<=s.active.origin||s.active.tunnel)return false;
+  if(kind!=='road'||!valid(level)||isExhibition(level)||level<=s.active.origin||s.active.tunnel)return false;
   s.active.travelled=true;s.active.destination=level;
   return true;
 }
@@ -129,6 +131,7 @@ export function settleMission(s,run,contractId){
   const a=s.active;
   if(!a||!run.finished||!run.id||run.id===a.opened||s.receipts.includes(run.id))return 'ineligible';
   const c=a.offers.find(v=>v.id===contractId);
+  if(isExhibition(run.level)&&c?.key!=='crazy')return 'ineligible';
   if(!c||a.cleared.includes(c.id)||!earned(s,c,run))return 'outstanding';
   if(c.id===a.finisher&&!run.won)return 'needs-win';
   a.cleared.push(c.id);a.held.push({id:c.id,key:c.key,level:c.level,target:c.target,reward:c.reward,earned:run.id});
@@ -138,7 +141,7 @@ export function settleMission(s,run,contractId){
 }
 export function cashOut(s,run){
   const a=s.active;
-  if(!a?.sealedBy||!run.finished||!run.won||!run.id||!valid(run.level)||run.level<a.origin||
+  if(!a?.sealedBy||!run.finished||!run.won||!run.id||!valid(run.level)||isExhibition(run.level)||run.level<a.origin||
      s.receipts.includes(run.id)||s.wins.includes(run.id))return null;
   if(run.level>a.origin&&(!a.travelled||a.tunnel||a.destination!==run.level))return null;
   const result={origin:a.origin,level:run.level,won:run.id,items:a.held.slice(),

@@ -1,4 +1,5 @@
 import {wardrobe} from './wardrobe.js';
+import {isExhibition} from './missions.js';
 import {goalPlan} from './goals.js';
 const pad=n=>String(n).padStart(2,'0');
 // Use the same keyboard page object as the World and cabinet actions.
@@ -164,14 +165,16 @@ export function desk(page,at,ctx,session){
     c.text,c.target!==String(c.level)?'Target   '+c.target:'',isFinal?'Win this same race.':'',!blank?'Finish or retire the active entry first.':''].filter(Boolean).join('   '),
     items,()=>show('missions'));
  }
+ const higher=v=>v.number>cards.origin&&!isExhibition(v.number);
  if(page==='higher-groups'&&cards){
   const groups=Array.from({length:10},(_,i)=>i).filter(i=>10*i+10>cards.origin);
+  const first=i=>model.courses.slice(10*i,10*i+10).find(higher).number;
   return open('higher-groups','Higher cash-out','Walk to a registered position. Taking a tunnel removes this option.',
-   groups.map(i=>item('higher-'+i,Math.max(10*i+1,cards.origin+1)+'–'+(10*i+10),()=>show('higher',10*i))),
+   groups.map(i=>item('higher-'+i,first(i)+'–'+(10*i+10),()=>show('higher',10*i))),
    ()=>show('missions'));
  }
  if(page==='higher'&&cards)return open('destinations','Walk to a race','The map follows your existing racer.',
-  model.courses.slice(at,at+10).filter(v=>v.number>cards.origin).map(v=>item('target-'+v.number,number(v.number),()=>walk(v.number))),
+  model.courses.slice(at,at+10).filter(higher).map(v=>item('target-'+v.number,number(v.number),()=>walk(v.number))),
   ()=>show('higher-groups'));
  if(page==='rewards'){
   const recent=state.awards.flatMap(v=>v.items).slice(-10);

@@ -1,6 +1,6 @@
 // Per-cabinet, volatile rehearsal only. No account, network, food, title,
 // history or wallet writes. A selector change cannot issue a finish.
-import {missionState,offerMissions,settleMission,cashOut,dropMission,recoverStake,shadowResult,journey} from './missions.js';
+import {isExhibition,missionState,offerMissions,settleMission,cashOut,dropMission,recoverStake,shadowResult,journey} from './missions.js';
 import {trialAtlas,rotatingPool,reelRack} from './trials.js';
 import {shadowSkins,missionBalls,names,transformation} from './balls.js';
 import {profile} from './specimens.js';
@@ -69,7 +69,7 @@ export function practiceBook(world,{owner='You',shared=claimField(),state=missio
  }
  function cancelSelection(){contract=null;settlement=null;ball='Gravy';preview=null;}
  function risk(level){
-  if(!s.active?.sealedBy||level<s.active.origin||level>100||!Number.isInteger(level))return false;
+  if(!s.active?.sealedBy||level<s.active.origin||level>100||!Number.isInteger(level)||isExhibition(level))return false;
   contract=null;settlement=level;
   notice('closing',level===s.active.origin?'Return and win at the origin.':'Reach the registration on foot without tunnels.');return true;
  }
@@ -159,13 +159,18 @@ export function practiceBook(world,{owner='You',shared=claimField(),state=missio
   const m=r.mission;
   runs.push({id:r.id,host:r.host,level:r.level,seat:r.number,place:r.place,ball:m.ball,phase:r.phase,
     contract:r.attempt?.id??null,practice:true});
-  if(s.cameraFound&&m.won&&!s.cameraUnlocked){
+  const exhibition=plan?.exhibition||isExhibition(r.level);
+  if(!exhibition&&s.cameraFound&&m.won&&!s.cameraUnlocked){
    s.cameraUnlocked=true;notice('camera','Camera Ball unlocked in practice.');
   }
   const before=s.streak.length,stock=s.retries[r.level]??0;
   const completed=shadowResult(s,{...m,failed:!m.finished,earnedRetry:m.seen.includes('side')||m.reverse&&m.gate===3,retry:spendRetry});
   const used=stock>(s.retries[r.level]??0);
   spendRetry=false;
+  // A stale exhibition selection must neither pay nor forfeit held prizes.
+  if(exhibition&&(r.closing||r.attempt&&r.attempt.key!=='crazy')){
+   cancelSelection();return;
+  }
   if(r.closing){
    const result=cashOut(s,m);
    if(result){
@@ -187,7 +192,7 @@ export function practiceBook(world,{owner='You',shared=claimField(),state=missio
    return;
   }
   if(before&&!s.streak.length)notice('streak-ended','Consecutive Shadow wins ended.');
-  if(!m.won||s.active||plan?.exhibition)return;
+  if(!m.won||s.active||exhibition)return;
   const pack=offerMissions(s,m,rotatingPool(model,s));
   if(pack)notice('offers','Choose any mission. The finisher also requires first place.',pack.origin);
  }

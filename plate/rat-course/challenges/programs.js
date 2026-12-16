@@ -4,6 +4,7 @@
 import {PLATE_HZ as H,PLATE_SCALE as S,compileMovement,MOVEMENT_COMPONENTS} from '../../plate-movement.js';
 import {platesAtFixed,plateFloorAtFixed} from '../../tectonic-plates.js';
 import {plain,profile,dawnChoice} from './specimens.js';
+import {isExhibition} from './missions.js';
 import {transformation} from './balls.js';
 const stock=compileMovement(MOVEMENT_COMPONENTS.gravy);
 const clamp=(n,lo,hi)=>Math.max(lo,Math.min(hi,n));
@@ -328,7 +329,7 @@ export function ballPrograms(notify){
    }
   },
   award(r){
-   if(kind(r)==='jump'&&r.place===1){
+   if(kind(r)==='jump'&&r.place===1&&!isExhibition(r.level)){
     const bag=r.kit.bag;bag.supers=Math.min(10,bag.supers+1);
     r.kit.notify('super-earned',{count:bag.supers});
    }
