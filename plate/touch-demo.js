@@ -1,4 +1,5 @@
 import {PLATE_HZ} from './plate-movement.js';
+import {createRaceOpening,raceView} from './rat-race-opening.js';
 import {createDemoCamera} from './demo-camera.js';
 import {createDemoTraffic} from './demo-traffic.js';
 import {createDemoCommands} from './demo-commands.js';
@@ -29,7 +30,7 @@ export function locateTarget(basis,p){
 // The resident World, live inputs, ticket clocks and files never enter this
 // simulation. Render the very same stage and use the existing visibility pass.
 export function createTouchDemo({root,canvas,renderer,local,deck,leave,canPlay,present,keepCheckpoint,orbitCar,
-  observationMap,paintObservationPanes,palette,reducedMotion}){
+  observationMap,paintObservationPanes,palette,reducedMotion,createRace}){
   const hud=make('div','demo-caption'),name=make('strong','demo-name'),role=make('span','demo-role');
   const task=make('div','demo-task'),route=make('div','demo-route'),lens=make('div','demo-lens');
   const mark=make('div','demo-spot'),reward=make('div','demo-proof');
@@ -38,6 +39,7 @@ export function createTouchDemo({root,canvas,renderer,local,deck,leave,canPlay,p
   mark.setAttribute('aria-hidden','true');
   reward.setAttribute('role','status');
   let traffic,camera,commands,previous,carry=0,gesture,prepare,signature,viewport;
+  let heat,opening;
   let wake=true,panesChanged=true,timeout,held=false;
   const ready=()=>!!traffic&&canPlay();
   function layout(){
@@ -51,7 +53,7 @@ export function createTouchDemo({root,canvas,renderer,local,deck,leave,canPlay,p
     if(!proof.ok||proof.official||proof.charged!==0)return;
     clearTimeout(timeout);
     const label=make('strong','demo-winner');
-    write(label,proof.name+' · circuit proved');
+    write(label,commands.displayName(traffic.status().id)+' · '+proof.count);
     reward.replaceChildren(label);
     reward.toggleAttribute('data-still',reducedMotion.matches);
     for(let i=0;i<36;i++){
@@ -66,13 +68,14 @@ export function createTouchDemo({root,canvas,renderer,local,deck,leave,canPlay,p
   }
   function caption(){
     if(!traffic)return;
+    if(heat){write(name,'');write(role,'');write(task,'');write(route,'');return;}
     const a=traffic.status(),paused=traffic.paused;
     // While paused, show the accepted order even during the short return
     // to the last junction. Keep the actual movement key and live leg intact.
     const order=paused&&!!traffic.pin()&&['Go here','Stand watch'].includes(a.taskName);
     const place=order?a.path[0]:a.goal,travel=!order&&a.activity==='Ready'||a.blocked?'':' → '+place;
-    write(name,a.name);
-    write(role,'Demo bot · '+(a.mode==='exact'?'Exact':'Strawman')+(a.control?' · Directing':''));
+    write(name,commands.displayName(a.id));
+    write(role,a.control?'Directing':'');
     write(task,(paused?'Paused · ':'')+(!order&&direction[a.key]?direction[a.key]+' ':'')+(order?a.taskName:a.activity)+travel);
     write(route,a.blocked??commands.caption(a));
     const key=[a.id,a.activity,a.taskName,!!a.key,a.mark?.witness,a.mark?.proved,a.control,paused].join('/');
@@ -82,8 +85,9 @@ export function createTouchDemo({root,canvas,renderer,local,deck,leave,canPlay,p
   function save(){
     if(!traffic||!root.demoSlot)return;
     // Limit attempts even when storage is full or has been revoked.
-    savedTick=traffic.clock;savedPoint=traffic.status().checkpoint.tick;
-    root.demoSlot.write({traffic:traffic.snapshot(),camera:camera.snapshot(),display:commands.snapshot()});
+    savedTick=(heat??traffic).clock;savedPoint=traffic.status().checkpoint.tick;
+    root.demoSlot.write({traffic:traffic.snapshot(),camera:camera.snapshot(),display:commands.snapshot(),
+      ...(createRace?{race:heat?.snapshot?.()??(heat?true:false)}:{})});
   }
   window.addEventListener('pagehide',save);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)save();});
@@ -93,10 +97,16 @@ export function createTouchDemo({root,canvas,renderer,local,deck,leave,canPlay,p
   document.addEventListener('max-car-state',()=>{
     if(traffic && keepCheckpoint?.())keepVisit=true;
   });
+  function releaseHeat(){
+    if(!heat)return;
+    heat=null;opening?.hide();signature=null;previous=null;carry=0;wake=panesChanged=true;
+  }
   function change(){
     if(!traffic)return;
+    if(heat && !['main','camera','stands'].includes(commands.page))releaseHeat();
     if(held!==traffic.paused){held=traffic.paused;previous=null;}
     signature=null;wake=true;panesChanged=true;
+    if(heat)deck.refresh();
     layout();caption();save();
   }
   function context(){
@@ -118,6 +128,10 @@ export function createTouchDemo({root,canvas,renderer,local,deck,leave,canPlay,p
       hasActivePins:()=>minimapPins.forMap(state.mapId).some(pin=>pin.enabled!==false)});
     camera.restore(prior?.camera);
     commands.restore(prior?.display);
+    if(createRace && prior?.race!==false && (!prior || prior.race || (!traffic.paused && !traffic.status().control && !traffic.pin()))){
+      heat=createRace(state.map,prior?.race);
+      if(heat)opening??=createRaceOpening(root);
+    }
     keepVisit=Boolean(keepCheckpoint?.());
     previous=null;carry=0;gesture=null;held=traffic.paused;wake=true;signature=null;panesChanged=true;
     attr(root,'demo','true');
@@ -133,6 +147,7 @@ export function createTouchDemo({root,canvas,renderer,local,deck,leave,canPlay,p
     if(keepVisit || keepCheckpoint?.())save();
     else root.demoSlot?.clear();
     keepVisit=false;
+    releaseHeat();
     ObservationMap.clearBackdrop(canvas);
     traffic=camera=commands=gesture=previous=prepare=null;
     hud.remove();lens.remove();mark.remove();reward.replaceChildren();reward.remove();
@@ -181,8 +196,11 @@ export function createTouchDemo({root,canvas,renderer,local,deck,leave,canPlay,p
     gesture=null;
     if(e.type!=='pointerup'||!ready())return;
     e.preventDefault();e.stopImmediatePropagation();
-    if(g.pick&&!g.drag&&Math.hypot(e.clientX-g.startX,e.clientY-g.startY)<6)
-      commands.tap(pickWalk(traffic.graph,g.basis,g.u,g.v));
+    if(g.pick&&!g.drag&&Math.hypot(e.clientX-g.startX,e.clientY-g.startY)<6){
+      const point=pickWalk(traffic.graph,g.basis,g.u,g.v);
+      if(heat&&!point)return;
+      releaseHeat();commands.tap(point);
+    }
   }
   root.addEventListener('pointerdown',press,true);
   root.addEventListener('pointermove',move,true);
@@ -232,26 +250,37 @@ export function createTouchDemo({root,canvas,renderer,local,deck,leave,canPlay,p
     viewport=size;
     if(!traffic.paused){
       carry+=Math.max(0,Math.min(dt,100))*PLATE_HZ/1000;
-      const n=Math.floor(carry);carry-=n;traffic.tick(n);
+      const n=Math.floor(carry);carry-=n;
+      if(heat)heat.tick(n);else traffic.tick(n);
     }
-    const resident=local(),demo=traffic.frame(resident),tick=traffic.clock;
-    const pick=camera.selection(),cam=demo.demoCamera=camera.frame(demo.actor,tick);
+    const resident=local(),demo=(heat??traffic).frame(resident),tick=(heat??traffic).clock;
+    if(heat && demo.raceDisplay&&!demo.demoCamera){
+      Object.assign(demo,raceView(demo.actor,demo.raceDisplay,demo.raceDisplay.heading,reducedMotion.matches));
+    }
+    const pick=camera.selection();
+    const cam=demo.demoCamera=camera.frame(demo.actor,tick,heat?demo.demoCamera:null);
     // A local observation can temporarily borrow the viewport. Traffic,
     // camera selection, paused clock and pending orders stay on the Demo.
     const state=present?.(demo,resident)??demo,borrowed=state!==demo;
     write(lens,borrowed?(state.drivingBodies.camera==='director'?'Cinematic car':'Follow car'):
-      (pick==='auto'?'Auto · ':'')+cam.name);
+      pick==='auto'?'':cam.name);
     let mapWork;
     const paintStart=performance.now();
     const inset=commands.split&&(!borrowed||!!state.demoCamera?.shot?.stand);
     renderer.draw(state,{openingCamera:cam.view==='director',projection:!commands.split||inset,avatarHud:false,
       reducedMotion:reducedMotion.matches,wakeMap:panesChanged,drawMap:()=>mapWork=mapFrame(state,time,inset)});
     wake=panesChanged=false;
-    caption();marker();
+    if(heat&&!borrowed){
+      opening.draw(demo.raceDisplay,renderer.opticalBasis(),reducedMotion.matches);
+      mark.hidden=true;
+    }else{
+      if(heat)opening.hide();
+      caption();marker();
+    }
     if(!traffic.paused&&(tick-savedTick>=2*PLATE_HZ||traffic.status().checkpoint.tick!==savedPoint))save();
     globalThis.maxDesktopBenchmarkFrame?.({time,cost:performance.now()-paintStart,mode:'demo',mapId:state.mapId,
       adapter:renderer.graphicsDevice?.()??'Canvas 2D',x:state.actor.x,y:state.actor.y,z:state.actor.z,
-      mapWork,activity:traffic.status(),camera:cam,projection:renderer.opticalBasis()});
+      mapWork,activity:demo.raceDisplay??traffic.status(),camera:cam,projection:renderer.opticalBasis()});
   }
   return {start,exit,draw,context,get active(){return !!traffic;},
     repaint(){wake=panesChanged=true;},

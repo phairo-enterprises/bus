@@ -108,7 +108,7 @@ function describe(row){
     'Field · '+(field??'unavailable')+(outside?' · outside view':''),
     'Physical mesh · '+meshLabel(physical)];
   if(!physical)lines.push('Source mesh · '+meshLabel(source));
-  lines.push('World bounds (X, Y up, Z in plate units) · '+bounds(source));
+  lines.push('Bounds (X, Y up, Z in plate units) · '+bounds(source));
   const mesh=['hidden','unavailable'].includes(variant)?'':' · Mesh '+meshLabel(display);
   lines.push('Display · '+variant+mesh);
   if(display && display!==source)lines.push('Display bounds · '+bounds(display));

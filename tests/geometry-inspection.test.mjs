@@ -186,7 +186,7 @@ test('the mounted keyboard selects, searches, refreshes and tears down a tempora
   const command=id=>page.items.find(item=>item.id===id).run;
   open();
   assert.equal(page.id,'inspect-geometry');assert.equal(mounted.size,1);
-  assert.match(page.description,/Placement deck/);assert.match(page.description,/World bounds/);
+  assert.match(page.description,/Placement deck/);assert.match(page.description,/Bounds \(X, Y up, Z in plate units\)/);
   assert.match(page.description,/Physical face 1/);
   const stale=command('next');
   command('face')();assert.match(page.description,/Physical face 2/);

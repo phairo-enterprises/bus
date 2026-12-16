@@ -127,8 +127,8 @@ function cave(ctx){
 }
 
 export function endurance(ctx){
- const B=start(99,ctx,{title:'Endure Madness • whole World',format:'endurance-elimination',
-  known:'Start at the bottom and play across the entire World. No sprint finish.',
+ const B=start(99,ctx,{title:'Endure Madness',format:'endurance-elimination',
+  known:'Start at the bottom and play through all levels. No sprint finish.',
   open:'Exact bottom, qualifying contacts, match duration, roster and game rules.',
   source:'M832 + R02 contact candidate'});
  // Candidate starting contacts, never a catch floor. First point of R10 registered paleReturn.

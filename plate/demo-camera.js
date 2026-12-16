@@ -74,7 +74,13 @@ export function createDemoCamera(){
       offsetY=clamp(offsetY+dy*.0034,-1.3,1.3);
     }
   }
-  function frame(actor,tick){
+  function frame(actor,tick,automatic){
+    // Start a manual orbit at the actual racing camera, including a drag
+    // on the very first frame. A fixed lens remains a deliberate selection.
+    if(lens==='auto'&&automatic?.shot){
+      previous=automatic.shot;subject=null;
+      return automatic;
+    }
     const at=centre(actor),fresh=last===undefined||subject!==actor.id||tick<last;
     if(fresh){
       index=site(actor);end=rear(index,actor);

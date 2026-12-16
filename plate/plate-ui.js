@@ -1796,7 +1796,7 @@ function openCityCompilation(place,back=closeDialog,backLabel){
     });
     helm.push(field,apply,status);
   }
-  openDialog('landmark',place.name,...(place.exampleBasis?[tex('p',place.exampleBasis)]:[]),counts,
+  openDialog('landmark',place.name,...(place.exampleBasis?[tex('p',place.exampleBasis.replace(/^Shared World\. /,'Shared. '))]:[]),counts,
     list(...buttons,toggle,...helm,button(backLabel??(back===closeDialog?'Back to play':'Back to inactive compilations'),back)),archivePanel());
   void cityAttention.read([place.exampleId]).then(metrics=>{if(currentPlace())showMetrics(metrics.get(place.exampleId));})
     .catch(()=>showMetrics(null));
@@ -3569,7 +3569,7 @@ function buildMovementPage(present) {
       const loaded=await loadMovementFile(input.files[0],game,movementLibrary,current);
       if(!loaded||!current())return;
       closeDialog();
-      toast('Movement component · ' + game.getState().movementName+(loaded.saved?'':' · Session only'));
+      toast('Movement component · ' + (game.getState().worldFlight?'Flight':game.getState().movementName)+(loaded.saved?'':' · Session only'));
     } catch (error) { if(current())result.textContent = error.code==='conflict'?
       'Movement identity already saved. Open Saved work → Movement variants to replace or fork.':error.message; }
   };
@@ -3897,7 +3897,7 @@ function updateHud(state) {
   if (state.map.worldActivity) $('mapobjective').textContent=worldSummary || state.map.description;
   if (currentCourse.campaign==='Rat Race' && currentCourse.depthCourse) $('mapobjective').textContent=currentCourse.description;
   if(state.map.componentRoute)$('mapobjective').textContent=state.race.components.length===1?state.map.description:
-    state.movementName+' · Switch components with Mode (K). Land on the upper finish platform with a collected component.';
+    (state.worldFlight?'Flight':state.movementName)+' · Switch components with Mode (K). Land on the upper finish platform with a collected component.';
   if(state.monkey?.prompt)$('mapobjective').textContent=state.monkey.prompt;
   if (state.map.cabinetExhibit) $('mapobjective').textContent='Cross to the green gate to enter '+state.map.cabinetExhibit.name+'. The amber gate returns to the cabinet.';
   if(state.map.engineTutorial)$('mapobjective').textContent=tutorialRoom?'Use · '+tutorialRoom.title:

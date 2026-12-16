@@ -222,7 +222,7 @@ export function thoroughfare(ctx){
   exchange.push({n,local:B.axis(key).id,from:R.axis(names[0]).id,to:R.axis(names.at(-1)).id,
    alignment:'proposed',crossing:known.has(n)?'manuscript':'current direction'});
  }
- if(stops.size!==99)throw Error('Incomplete route through the World');
+ if(stops.size!==99)throw Error('Incomplete route');
  const sequence=[],steps={},reused=new Map([['treeline','upper-bank'],['city-mouth','approach'],['last-corner','rise-in'],['north-exit','north-bend']]);
  const corner=(name,x,h,z,w,t)=>pt(name,x,h,z,w,w,t,82,'district-corner');
  const code=name=>Array.isArray(name)?name[0]:name;
@@ -255,7 +255,7 @@ export function thoroughfare(ctx){
  R.path('everywhere',sequence,{role:'primary',steps,tint:'steel',width:i=>[size(sequence[i-1]),size(sequence[i])],
   note:'Through every other course. Stations are shared ground. No independent race room.'});
  R.stops=exchange;R.open='Bearing, street placement and entry speeds are proposed. No separate level room.';
- R.known='Current direction calls for a continuous race through the World. The manuscript identifies the fourth hill and crossings of 88, 89 and 98.';
+ R.known='The manuscript identifies the fourth hill and crossings of 88, 89 and 98.';
  R.source='M596, M780, M786 + current direction / alignment proposed';
  return exchange;
 }

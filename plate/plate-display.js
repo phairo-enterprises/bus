@@ -221,7 +221,7 @@ export const CENTER_RESOLUTION_KEY='max.world.center-resolution.v1';
 export const CENTER_RESOLUTIONS=Object.freeze([
   ['blob','Up to 24 × 16 · soft',24],['coarser','Up to 48 × 32 · soft',48],['coarse','Up to 96 × 64',96],
   ['low','Up to 192 × 128',192],['standard','Up to 384 × 256',384],['high','Up to 768 × 512',768],
-  ['native','Full world resolution',Infinity]
+  ['native','Full resolution',Infinity]
 ]);
 
 // Width is measured on the output raster. The largest setting follows one

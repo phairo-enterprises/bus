@@ -151,7 +151,7 @@ test('the renderer layout reference is independent of the build and excludes pri
   f.state.map.worldLayout={signature};
   f.shell.open();f.shell.paint();await f.press('export');
   const first=(await decodeComparison(f.download)).metadata;
-  assert.equal(first.effective.layoutSource,'World layout');
+  assert.equal(first.effective.layoutSource,'Map layout');
   assert.equal(first.environmentRevision,'fixture-assets');
   assert.doesNotMatch(JSON.stringify(first),/occupant/);
   f.state.map.room={signature:signature+'alternate'};

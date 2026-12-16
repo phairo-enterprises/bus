@@ -55,7 +55,7 @@ export function captureComparison(renderer,state,options,source={}){
       worldRaster:source.worldRaster??null,lighting:source.lighting??null,cabinetDetail:source.cabinetDetail??null,
       reducedMotion:options.reducedMotion??null},
     effective:{revisionSource:source.environmentRevision?'Scene assets':revision?'Map revision':null,
-      layoutSource:room?'Room':layout?'World layout':null,layoutSha256:layout?replayDigest(layout):null,
+      layoutSource:room?'Room':layout?'Map layout':null,layoutSha256:layout?replayDigest(layout):null,
       scoped:options.scoped??null,screenId:identifier(source.screenId)}
   };
   const pair={metadata};

@@ -139,7 +139,7 @@ test('the cave keeps the original lone prompt, with game lettering and styles on
   assert.match(rule,/top: var\(--initiate-y\);/);
   assert.match(rule,/white-space: nowrap;/);
   assert.doesNotMatch(rule,/font-family|font-weight|letter-spacing|border/);
-  assert.match(title, /<p id="entry-signal" role="status" hidden>II, captain<\/p>/);
+  assert.match(title, /<p id="entry-signal" role="status" hidden>II<\/p>/);
   assert.doesNotMatch(title, /id="open-game"|class="locus-entry"|src="\/plate\/plate-logo\.png"/);
   const themeLinks = [...title.matchAll(/<link\b[^>]*href="([^"]*locus[^"]*)"[^>]*>/g)];
   assert.equal(themeLinks.length, 3);

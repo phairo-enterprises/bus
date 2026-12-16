@@ -100,7 +100,7 @@ export function portalPanel(world){
     fields.append(el('p',(p.trial?'Trial complete':'Point trial pending')+' · '+p.points+' points · '+p.links+' links · '+p.slots+'/12 hub berths'));
     fields.append(el('p','Earned visitor uses · Point '+p.pointUses+' · Link '+p.linkUses+' · Digital '+p.digitalUses));
     button(control?'Return to free movement':'Walk with verified portal timing',()=>send({op:'walk',enabled:!control}));
-    fields.append(el('p','Approach a point on foot to start verified walking automatically. The trial is beside the cabinet aisles at World coordinates X −6.9 m, Z −10.2 m.'));
+    fields.append(el('p','Approach a point on foot to start verified walking automatically. The trial is beside the cabinet aisles at coordinates X −6.9 m, Z −10.2 m.'));
     const name=field('Portal or race name',el('input'));name.maxLength=48;
     button('Place a point here',()=>send({op:'point',label:name.value})).disabled=!p.trial||p.points>=1+p.pointUses;
     const starts=select('Start point',points.filter(g=>g.mine));

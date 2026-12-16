@@ -19,7 +19,7 @@ export function museumRelocationPanel(world){
     try{
       await world.moveMuseumPlate(selected.value,mode,x,z);
       status.textContent=mode==='push'?'Plate moving one metre.':'Plate teleported.';
-    }catch(error){status.textContent=error.message;}
+    }catch(error){status.textContent=error.message.replace('within the World','within the map');}
     finally{for(const b of controls){delete b.dataset.pending;b.disabled=false;}teleport.disabled=!world.live();}
   }
   function button(container,title,run){

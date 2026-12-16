@@ -12,6 +12,9 @@ const actionLabel={go:'Go here',watch:'Stand watch',then:'Then go here'};
 // on confirmation. Invalid taps never clear the running plan or queued work.
 export function createDemoCommands(traffic,camera,{change,exit,celebrate,hasActivePins=()=>false}){
   let page='main',parent='main',batch=0,pick=null,split=false,reach=4,message='',until=0;
+  // Preserve the saved names for compatibility. Show bot numbers on the controls.
+  const labels=new Map(traffic.roster().map((a,i)=>[a.id,'Bot '+(i+1)]));
+  const displayName=id=>labels.get(id)??'Bot';
   const pageSize=6;
   function show(text){
     message=text;until=traffic.clock+300;
@@ -56,8 +59,7 @@ export function createDemoCommands(traffic,camera,{change,exit,celebrate,hasActi
     if(!group){show('No safe return to the current task');change();return;}
     open('main');
     if(group.length>1){
-      const roster=traffic.roster();
-      show(group.map(id=>roster.find(a=>a.id===id).name).join(' · '));
+      show(group.map(displayName).join(' · '));
       change();
     }
   }
@@ -80,7 +82,7 @@ export function createDemoCommands(traffic,camera,{change,exit,celebrate,hasActi
     const proof=traffic.audit(witness);
     open('main');
     if(proof.ok){
-      show(proof.name+' · circuit proved · '+proof.count+' local');
+      show(displayName(traffic.status().id)+' · '+proof.count);
       celebrate(proof);
     }else show(proof.reason);
     change();
@@ -134,7 +136,7 @@ export function createDemoCommands(traffic,camera,{change,exit,celebrate,hasActi
         const all=traffic.roster(),total=Math.ceil(all.length/pageSize);
         path.push((batch+1)+' / '+total);
         for(const bot of all.slice(batch*pageSize,(batch+1)*pageSize))
-          add('see-'+bot.id,bot.name,()=>follow(bot.id),a.id===bot.id);
+          add('see-'+bot.id,displayName(bot.id),()=>follow(bot.id),a.id===bot.id);
         add('prev','Previous',()=>{batch=(batch+total-1)%total;change();});
         add('next','Next',()=>{batch=(batch+1)%total;change();});
       }else if(page==='camera'){
@@ -150,7 +152,7 @@ export function createDemoCommands(traffic,camera,{change,exit,celebrate,hasActi
   }
   function caption(a){
     if(message&&until>traffic.clock)return message;
-    if(page==='audit')return a.name+' · candidate · local input check · no charge';
+    if(page==='audit')return displayName(a.id)+' · local input check';
     if(page==='target')return 'Choose a task for the marked spot';
     if(Object.hasOwn(actionLabel,page))return actionLabel[page]+' · click ground with Mouse';
     if(page==='cast')return 'Follow a demo bot';
@@ -160,12 +162,12 @@ export function createDemoCommands(traffic,camera,{change,exit,celebrate,hasActi
       return role+' · '+a.path.slice(0,4).join(' → ');
     }
     if(page==='camera'||page==='stands')return 'Drag to turn the camera';
-    if(a.mark&&!a.mark.proved)return a.name+' · circuit candidate · audit available';
+    if(a.mark&&!a.mark.proved)return displayName(a.id)+' · Audit';
     if(split)return hasActivePins()?'Placed pins · saved reach and direction':'Point pin · '+reach+'× reach';
     if(a.queued.length)return 'Next · '+a.queued.join(' → ');
     return a.path.length>1?a.path.slice(0,3).join(' → '):'Click to direct · drag to orbit';
   }
-  return {face,caption,tap,pause,nextLens,get split(){return split;},get reach(){return reach;},
+  return {face,caption,displayName,tap,pause,nextLens,get split(){return split;},get reach(){return reach;},
     snapshot:()=>({split,reach}),
     restore(value){split=value?.split===true;if([3,4,5].includes(value?.reach))reach=value.reach;},
     get pick(){return pick;},get page(){return page;}};
