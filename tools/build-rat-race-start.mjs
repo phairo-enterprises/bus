@@ -5,21 +5,28 @@ import {writeFileSync,readFileSync} from 'node:fs';
 import {strict as assert} from 'node:assert';
 import {createCourtyardMap} from '../plate/plate-runtime.js';
 import {sharedJungleWorld} from '../plate/shared-jungle-world.js';
-import {PLATE_HZ as hz} from '../plate/plate-movement.js';
-import {createRaceDemo} from '../plate/rat-race-demo.js';
+import {PLATE_HZ as hz,spawnPlateBody} from '../plate/plate-movement.js';
+import {raceDriver} from '../plate/rat-race-steering.js';
+import {surveyWindow} from '../plate/rat-course/survey-window.js';
 import {focusSeat,startTicks as ticks,startRevision as revision,decodeStart} from '../plate/rat-race-start.js';
 
-const map=sharedJungleWorld(createCourtyardMap(null,true));
-const race=createRaceDemo(map,null,{native:true});
-while(race.phase!=='running'&&race.clock<6*hz)race.tick(1);
-assert.equal(race.phase,'running');
-const rows=race.players.map(({body})=>({
+import {raceMap,startOrigins} from '../plate/rat-race-registration.js';
+
+const map=raceMap(sharedJungleWorld(createCourtyardMap(null,true)));
+// Isolated motion only. A live pack decides whether to take a step,
+// wait for a clear lane or use an item. No elapsed times are recorded.
+const controls=raceDriver(map,surveyWindow(map));
+const pilots=map.sharedJungle.lineup.seats.map(seat=>({
+  number:seat.number,route:controls.route(seat),stage:0,stuck:0,last:-5000,air:-5000,
+  body:spawnPlateBody(seat.x,seat.y,{...map,space:{...map.space,spawnZ:seat.z}})
+}));
+const rows=pilots.map(({body})=>({
   x:body.x,y:body.y,z:body.z,dx:0,dy:0,dz:0,legs:[]
 }));
 for(let t=0;t<ticks;t++){
-  race.tick(1);
-  for(const [i,{number,body:b}] of race.players.entries()){
+  for(const [i,{number,body:b}] of pilots.entries()){
     if(number===focusSeat)continue;
+    controls.advance(pilots[i],pilots[i].route,t+1);
     const r=rows[i],prior=r.legs.at(-1);
     const dx=b.x-r.x,dy=b.y-r.y,dz=b.z-r.z,ground=Number(b.grounded);
     if(prior&&r.dx===dx&&r.dy===dy&&r.dz===dz&&prior.ground===ground)prior.count++;
@@ -27,7 +34,7 @@ for(let t=0;t<ticks;t++){
     Object.assign(r,{x:b.x,y:b.y,z:b.z,dx,dy,dz});
   }
 }
-const end=race.players.map(({number,stage,stuck,body})=>number===focusSeat?null:{number,stage,stuck,body});
+const end=pilots.map(({number,stage,stuck,body,air,last})=>number===focusSeat?null:{number,stage,stuck,body,air,last});
 const payload=[];
 function put(n){
   assert.ok(Number.isSafeInteger(n)&&Math.abs(n)<2**30);
@@ -38,7 +45,9 @@ function put(n){
 for(const {legs} of rows)for(const p of legs){
   put(p.count*2+p.ground);put(p.dx);put(p.dy);put(p.dz);
 }
-const record={level:map.sharedJungle.raceRecordId,terrain:map.space.terrainRevision,hz,ticks,end,revision};
+const {lineup,raceRecordId:level}=map.sharedJungle;
+const record={level,terrain:map.space.terrainRevision,hz,ticks,end,revision,
+  formation:lineup.formation,origins:startOrigins(lineup)};
 const header=Buffer.from(JSON.stringify(record)),size=Buffer.alloc(4);size.writeUInt32LE(header.length);
 const bytes=Buffer.concat([size,header,Buffer.from(payload)]);
 const data=gzipSync(bytes,{level:9}).toString('base64');

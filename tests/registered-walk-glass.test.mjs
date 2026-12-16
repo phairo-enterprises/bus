@@ -98,13 +98,17 @@ test('the live sheet precedes the permanent marks without changing contacts or a
   assert.equal(marks.userData.startingEnds.length,100);
   assert.deepEqual(marks.geometry.attributes.position.array,archive.children.at(-1).geometry.attributes.position.array);
   assert.ok(!archive.children.some(m=>m.userData.surveyWalkGlass));
-  let count=0;
+  let count=0,posts=0;
   for(const [i,m] of archive.children.slice(0,-1).entries()){
     const source=m.geometry.attributes.position;
     assert.deepEqual(source.array,live.children[i].geometry.attributes.position.array);
-    count+=source.count/3;
+    if(m.userData.startingPosts){
+      assert.deepEqual(m.userData.startingPosts,live.children[i].userData.startingPosts);
+      posts+=m.geometry.index.count/3;
+    }else count+=source.count/3;
   }
   assert.equal(count,48576);
+  assert.equal(posts,8000);
   assert.equal(course.space.plates,plates);
   assert.equal(course.space.roundSolids,roundSolids);
   assert.deepEqual([plates.length,roundSolids.length],before);

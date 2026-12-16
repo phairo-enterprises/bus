@@ -121,7 +121,7 @@ const playLessons = [
     'A lesson is a title, a sequence of teaching lines and a practical exercise. The bot supplies the voice and identity. The same lesson can be taught by any selected instructor.',
     'Open Write a teaching script, give the lesson a title and enter one line per step. Save it in this room, then switch instructors and read the same script again.',
     'Return to local play. Open Saved work, MAX Studio, Game brief and New brief. Describe loading a van in 60 seconds, choose trunk space and supplies, then select Draft locally.',
-    'In Review edits, check the six placements. Choose Swap east and west, then check the new positions. Approve the private fork, press Play, carry an item to the van and Stow. Discard to return to your parked World.'
+    'In Review edits, check the six placements. Choose Swap east and west, then check the new positions. Approve the private fork, press Play, carry an item to the van and Stow. Discard to return to the game.'
   ],'Write two lines that distinguish arriving at a porch from handing over a meal. Ask two different bots to teach them.',['world-bots','field-delivery']),
   room('play','play-input','QWERTY, touch & gamepad',[
     'The command board presents the actions available in the current context. A physical key, a gamepad or a touch control can invoke the same game action.',
@@ -152,7 +152,7 @@ const playLessons = [
   room('play','play-rat','Rat Race & course gates',[
     'The local Jungle trial requires its gates in order. A race feed identifies each racer, gate progress and rank. A spectator can watch those records without becoming a competitor.',
     'The larger Rat Race design adds the 100-player field and pack interactions. A solo gate trial exercises course ordering with a single body.'
-  ],'In local play open Cabinets → Practice Safe Side Jungle. Press V for Map, choose Levels and its number range, then select 87. Focus the cabinet glass, focus again to drive its map avatar, then enter first person from that same body. Open Map and choose another level without ending the walk: the route changes from where your avatar is standing. Use Map and Backspace to step back through the views; leave the cabinet to return to the parked World player. A walk does not award race wins or secret-mission credit. In the separate Jungle trial, compare skipping a gate with taking them in order.',['net-packs','net-spectate','net-contact']),
+  ],'In local play open Cabinets → Practice Safe Side Jungle. Press V for Map, choose Levels and its number range, then select 87. Focus the cabinet glass, focus again to drive its map avatar, then enter first person from that same body. Open Map and choose another level without ending the walk: the route changes from where your avatar is standing. Use Map and Backspace to step back through the views. Leave the cabinet to return to the player. A walk does not award race wins or secret-mission credit. In the separate Jungle trial, compare skipping a gate with taking them in order.',['net-packs','net-spectate','net-contact']),
   room('play','play-revive','MAX! Level Revive',[
     'Subgame Zero, Rat Race and MAX! Level Revive share the creator district’s starting ground. Other Revive arenas are separate destinations reachable from World’s Fastest through the cabinet.',
     'Tagging and capture have different consequences from moving through a gate. The rule belongs to the active game inside the cabinet.'

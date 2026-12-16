@@ -319,6 +319,11 @@ for(const [name,create] of [['WebGL',createPlateRenderer],['Canvas',createFallba
     assert.equal(blocks(inside).length,1);
     assert.ok(fixed.userData.staticGround && !fixed.material.map);
     assert.equal(fixed.geometry.index.count,4048*3);
+    for(const label of ['Starting posts','Starting post glass']){
+      const pieces=inside.filter(p=>p.model?.name===label).map(p=>p.model);
+      assert.deepEqual(pieces.flatMap(m=>m.userData.startingPosts),seats.map(s=>s.number),label);
+      assert.ok(pieces.every(m=>m.parent===fixed.parent && !m.material.map && !m.geometry.attributes.uv));
+    }
     assert.ok(ground(inside).length>0);
     for(const piece of ground(inside)){
       assert.ok(piece.geometry.getAttribute('color'),'the surveyed face inks are native vertex colors');

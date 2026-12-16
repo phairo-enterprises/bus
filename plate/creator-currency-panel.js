@@ -48,7 +48,7 @@ export function creatorCurrencyPanel(call){
     const choices=[...names.keys()].map(id=>[id,label(id)]);
     body.append(el('h3','Wallet'));
     for(const b of v.balances)body.append(el('div',label(b.id)+' · '+b.balance));
-    body.append(el('p','World’s Fastest records objective progress. Walking and running count metres on shared city plates. Driving and custom objectives require a World verifier. Server donations carry no game credit.'));
+    body.append(el('p','World’s Fastest records objective progress. Walking and running count metres on shared city plates. Driving and custom objectives require verification. Server donations carry no game credit.'));
     const create=form('Create currency',()=>({action:'create',name:name.value,objective:objective.value,
       required:required.value,reward:reward.value,units:reserve.value}));
     const name=field(create,'Currency name'),objective=field(create,'Objective identifier',{initial:'subgame-zero.all-globs'});

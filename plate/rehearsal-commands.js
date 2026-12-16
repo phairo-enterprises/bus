@@ -10,7 +10,7 @@ function coordinates(text,n){
     throw Error('Use '+n+' space-separated coordinates per point.');
   return fields.map(Number);
 }
-const label=c=>typeof c.source==='string'?MOVEMENT_COMPONENTS[c.source].name:c.source.name;
+const label=c=>typeof c.source==='string'?MOVEMENT_COMPONENTS[c.source].name:c.source.id==='world-flight'?'Flight':c.source.name;
 
 export function openRehearsalCommands(ctx,back,browser=window){
   const {world,game,movementLibrary:library}=ctx,r=world.rehearsals;

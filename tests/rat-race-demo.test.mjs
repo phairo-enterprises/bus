@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createCourtyardMap} from '../plate/plate-runtime.js';
 import {sharedJungleWorld} from '../plate/shared-jungle-world.js';
-import {PLATE_HZ as hz} from '../plate/plate-movement.js';
+import {PLATE_HZ as hz,PLATE_SCALE as S} from '../plate/plate-movement.js';
+import {raceMap} from '../plate/rat-race-registration.js';
+import {touchFraction,sweptDistance2} from '../plate/rat-race-pack.js';
 import {createRaceDemo} from '../plate/rat-race-demo.js';
 import {focusSeat,loadStart,decodeStart,startTicks} from '../plate/rat-race-start.js';
 import {data} from '../plate/rat-race-start-data.js';
@@ -26,6 +28,9 @@ test('the original driver walks to the registered block before the three-second 
   const initial=race.frame(state);
   assert.equal(heading(race),'Speed Lobby');
   assert.equal(initial.mode,'demo');
+  assert.equal(initial.map.sharedJungle.lineup.formation,'r11-pairs-2');
+  assert.equal(initial.map.space,map.space);
+  assert.equal(course.lineup.formation,undefined);
   assert.equal(initial.peerSpace,'local-demo');
   assert.equal(initial.peers.length,99);
   assert.equal(initial.actor.ordinal,focusSeat);
@@ -64,17 +69,22 @@ test('the crowded descent has no recorded player, race result or award and match
   assert.equal(createRaceDemo(later),undefined);
   assert.equal(createRaceDemo({}),undefined);
   await assert.rejects(decodeStart(data,later));
+  const paired=raceMap(map),grid=paired.sharedJungle.lineup;
+  const moved=grid.seats.map((s,i)=>i===0?{...s,x:s.x+1}:s);
+  await assert.rejects(decodeStart(data,{...paired,sharedJungle:{...paired.sharedJungle,lineup:{...grid,seats:moved}}}));
+  assert.equal(createRaceDemo({...paired,sharedJungle:{...paired.sharedJungle,lineup:{...grid,formation:'unregistered'}}}),undefined);
   await assert.rejects(decodeStart(data.slice(0,320),map));
   const a=open(),b=createRaceDemo(map,null,{native:true});
   while(a.phase!=='running'&&a.clock<6*hz){a.tick(1);b.tick(1);}
-  for(let i=0;i<144;i++){
+  for(let i=0;i<4*hz&&a.players[focusSeat-1].carrying;i++){
     a.tick(1);b.tick(1);
     assert.deepEqual(a.players.map(p=>feet(p.body)),b.players.map(p=>feet(p.body)));
     assert.equal(sum(a),10000);
   }
   assert.deepEqual(a.events,b.events);
   assert.ok(a.events.some(e=>e[2]==='Banana Split'&&e[1]===focusSeat&&e[3].length));
-  assert.ok(a.frame({}).raceDisplay.items.length);
+  assert.ok(a.frame({}).raceDisplay.items.some(e=>e.number===focusSeat&&e.hits.length));
+  assert.equal(a.players.every(p=>p.gate===0&&!p.place),true);
   assert.equal(a.frame({}).raceDisplay.item,null);
 });
 
@@ -83,7 +93,7 @@ test('restoring a local pause reproduces movement, active shunts and the handoff
   let serialized;
   const slot=demoSave('fixture',{getItem:()=>serialized,setItem:(k,v)=>{serialized=v;}});
   const a=open();
-  for(const tick of [60,200,550,558,690,2200,551+startTicks-1,551+startTicks+5]){
+  for(const tick of [60,200,550,558,690,845,1500,2200,551+startTicks-1,551+startTicks+5,4400,6200]){
     a.tick(tick-a.clock);
     assert.ok(slot.write({traffic,race:a.snapshot()}));
     assert.ok(serialized.length<192*1024);
@@ -98,7 +108,7 @@ test('restoring a local pause reproduces movement, active shunts and the handoff
 test('malformed local records cannot bypass the countdown or assign a place or extra balance',()=>{
   const a=open();a.tick(400);
   for(const alter of [
-    s=>s.terrain='other',s=>s.rows.pop(),s=>s.rows[0][1]++,s=>s.rows[0][2]=1,
+    s=>s.terrain='other',s=>s.formation='older',s=>s.rows[0][7]=1,s=>s.rows[0][10]=9,s=>s.rows.pop(),s=>s.rows[0][1]++,s=>s.rows[0][2]=1,
     s=>s.rows[0][5]=1,s=>s.rows[0][6].z=0,s=>s.rows[0][6].vx=null,
     s=>s.phase='finished',s=>s.time=3*hz,s=>s.taken=[0,0],s=>s.rows[0][6].motion={}
   ]){
@@ -107,9 +117,52 @@ test('malformed local records cannot bypass the countdown or assign a place or e
   }
 });
 
+test('only a contact within the current tick can use an item, including a grazing pass',()=>{
+  const point=(x,y=0,z=0)=>({x:x*S,y:y*S,z:z*S});
+  const width=32*S,at=point(0),miss=point(31,8);
+  assert.equal(touchFraction(at,point(1),point(34),point(34),width),undefined);
+  assert.equal(touchFraction(at,point(-1),point(32),point(32),width),undefined);
+  assert.equal(touchFraction(at,point(1),point(33),point(32),width),.5);
+  assert.equal(touchFraction(at,at,point(31,-8),miss,width)>0,true);
+  assert.equal(touchFraction(at,at,point(32+1/S,-1),point(32+1/S,1),width),undefined);
+  assert.equal(sweptDistance2(at,at,point(32,-1),point(32,1)),width*width);
+  assert.equal(touchFraction(at,at,point(32,-1),point(32,1),width),.5);
+  assert.equal(sweptDistance2(at,at,point(31,-8),miss),(31*S)**2);
+});
+
 test('the full local heat resolves each pickup once, all three gates in order and the eleven formerly stalled seats',()=>{
   const race=open(),before=copy(course.coins);
-  while(race.phase!=='finished'&&race.clock<30000)race.tick(1);
+  race.tick(551);
+  const width=32*S,seen=new Set();
+  let last=race.players.map(r=>r.body);
+  while(race.phase!=='finished'&&race.clock<30000){
+    race.tick(1);
+    if(race.phaseTick<=6000&&race.phase==='running'){
+      for(const [i,p] of race.players.entries()){
+        const a=p.body;
+        if(!a.grounded&&a===last[i])assert.fail('Airborne pause at '+race.clock+' seat '+p.number);
+        for(let j=0;j<i;j++){
+          const b=race.players[j].body;
+          if(Math.abs(a.z-b.z)>90*S||Math.abs(a.x-b.x)>90*S)continue;
+          if(sweptDistance2(last[i],a,last[j],b)<width*width)assert.fail('Contact overlap '+race.clock+' seats '+p.number+','+(j+1));
+        }
+      }
+      last=race.players.map(r=>r.body);
+    }
+    if(seen.size<100&&race.events.at(-1)?.[0]===race.clock){
+      for(const e of race.frame({}).raceDisplay.items)if(e.age===0){
+        assert.ok(!seen.has(e.number)&&e.fraction>=0&&e.fraction<=1);
+        seen.add(e.number);
+        assert.equal(e.radius,32);
+        for(const h of e.hits){
+          const d=Math.hypot(h.x-e.at.x,h.y-e.at.y,h.z-e.at.z);
+          assert.ok(d<=32&&d>31.999999,'Actual point of contact');
+          assert.equal(h.value,2);
+        }
+      }
+    }
+  }
+  assert.equal(seen.size,100);
   assert.equal(race.phase,'finished');
   assert.equal(race.place,100);
   const of=kind=>race.events.filter(e=>e[2]===kind);
