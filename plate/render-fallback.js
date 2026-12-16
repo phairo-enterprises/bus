@@ -62,6 +62,7 @@ import {createVoidStars,dataVoid,voidTints} from './world-stars.js';
 import {addHollowSoulFloor} from './hollow-soul-floor.js';
 import {createCanvasPanorama,screenPoint,shadowPrimitive,textureTriangle,visiblePrimitive} from './canvas-panorama.js?v=void-20261202-1';
 import {createCanvasSkyTiles} from './canvas-sky-tiles.js';
+import {createDeckShadow} from './local-map.js';
 import {canvasOccludingFaces,createCanvasEyeOcclusion,eyeFaceVisible} from './canvas-eye-occlusion.js';
 import {createCanvasSphereComparison} from './canvas-sphere-comparison.js';
 import {outlineNeighbors,outlineEdges,paintOutline,startingContours} from './canvas-outline.js';
@@ -228,6 +229,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     };
   }
   const borders=createRenderBorders(T),volume=createVisionVolume(T);
+  const deckShadow=createDeckShadow(T,volume);
   const environmentProxies=createEnvironmentProxies(T);
   const eyeOcclusion=createCanvasEyeOcclusion();
   const starField=createVoidStars(),starColors=voidTints.map(swatchCss);
@@ -1165,7 +1167,8 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         p.constant+=plane.distanceToPoint(volume.origin)*(factor-1);
         return p;
       });
-      mapInk={planes,opacity:.42*options.blindOpacity};
+      const deck=deckShadow(camera.position),floor=volume.environment.floorShadows;
+      mapInk={planes,opacity:.42*options.blindOpacity,shadows:deck?[...floor,deck]:floor};
     }
     drawContours=!optic && !sphereOnly && !capturePair;
     let queue=[],usingSource=sphereOnly,closeCar,referenceCar;
@@ -1653,11 +1656,12 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
           context.save();context.globalCompositeOperation='destination-out';context.fillStyle='#000';
           context.fill(cutPath);context.restore();
         }else{context.fillStyle=exterior;context.fill(cutPath);}
-        if(seat || eyeShell){
-          // Restore only the focused car and resident over this backing.
-          // The usual eye cuts remain in force for everything else.
+        if(mapInk || seat || eyeShell){
+          // The deck covers the regular image. Restore just the forward
+          // shadow fragments inside its outline, then the focused subject.
           context.save();context.clip(cutPath);
-          if(seat)paintQueue(context,seat);else paintPrimitive(context,eyeShell);
+          if(mapInk)for(const f of queue)if(f.item===mapItem)paintPrimitive(context,f);
+          if(seat)paintQueue(context,seat);else if(eyeShell)paintPrimitive(context,eyeShell);
           context.restore();
         }
       }

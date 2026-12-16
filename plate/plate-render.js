@@ -61,7 +61,7 @@ import {createCameraAim} from './camera-aim.js';
 import {createObservationCamera,createProofCourseCamera,pullBackToOverview} from './observation-camera.js';
 import {createVisionVolume,visionWallRadius} from './vision-volume.js';
 import {createAvatarDepth,updateDisplayProgram} from './avatar-depth.js';
-import {createLocalMap} from './local-map.js';
+import {createLocalMap,drawMappedRear} from './local-map.js';
 import {withSkyTiles} from './sky-tiles.js';
 import {createVoidSky,dataVoid} from './world-stars.js';
 import {addHollowSoulFloor} from './hollow-soul-floor.js';
@@ -1709,9 +1709,10 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       volume.environment.near,options.compareFrame || fields.outerComparison()?undefined:scene);
     cut.visible=Boolean(volume.cutPolygons.length) && volume.planes[0].distanceToPoint(camera.position)<0;
     deck.visible=volume.aboveDeck(camera.position) && volume.planes[0].distanceToPoint(camera.position)<0;
-    function drawRear(viewLens){
+    function drawRear(viewLens,ink){
       const subject=measuredCar?.parent===cutScene;
-      if(!subject && !deck.visible && !cut.visible && !eyeBody.mesh.visible && !avatarHud?.vehicle.visible)return;
+      const focused=subject || eyeBody.mesh.visible || avatarHud?.vehicle.visible;
+      if(!focused && !deck.visible && !cut.visible)return ink?.();
       if(deck.visible){
         for(const [i,p] of volume.rearDeck.entries())deckPosition.setXYZ(i,p.x,p.y,p.z);
         deckPosition.needsUpdate=true;
@@ -1719,7 +1720,11 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       const clear=renderer.autoClear,mask=viewLens.layers.mask;
       renderer.autoClear=false;
       if(subject)viewLens.layers.enable(NEAR_FIELD_LAYER);
-      try{submissions.world(cutScene,viewLens);}
+      try{
+        const submit=()=>submissions.world(cutScene,viewLens);
+        if(ink)drawMappedRear(cutScene,cut,deck,focused,ink,submit);
+        else submit();
+      }
       finally{viewLens.layers.mask=mask;renderer.autoClear=clear;}
     }
     function paintInward(faceLens){
@@ -1783,8 +1788,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       programs.afterPaint(lens,registered && (options.openingCamera || options.demoMenu),state.peaksReservation,registered);
       if(!programsPrepared && hub && priorResidency)
         programsPrepared=preloadCourtyardPrograms(T,renderer,scene,stage,lens,volume,eyeDepth,nearPass.bindRimMaterial,own);
-      if(inWorld && detached)localMap.draw(lens,fields.farStartMetres()*PLATE_UNITS_PER_METRE,options.blindOpacity);
-      drawRear(lens);
+      drawRear(lens,inWorld && detached?
+        ()=>localMap.draw(lens,fields.farStartMetres()*PLATE_UNITS_PER_METRE,options.blindOpacity,camera.position):null);
       // Link the next view on the parallel compiler. Keep the references
       // until a detached paint has acquired its own material handles.
       programs.prepareDetached(lens,inWorld && !detached?add=>{

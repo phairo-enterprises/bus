@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import test from 'node:test';
-import {createLocalMap} from '../plate/local-map.js';
+import {createDeckShadow,createLocalMap,drawMappedRear} from '../plate/local-map.js';
+import {createVisionVolume} from '../plate/vision-volume.js';
 import {createAvatarDepth} from '../plate/avatar-depth.js';
 import {shadowPrimitive,screenPoint} from '../plate/canvas-panorama.js';
 import {NEAR_FIELD_LAYER} from '../plate/near-field-pass.js';
@@ -11,6 +12,64 @@ const facing=new T.Plane(new T.Vector3(0,0,-1),0);
 const surface=(z,material=new T.MeshBasicMaterial({color:0xe45a14}))=>{
   const m=new T.Mesh(new T.PlaneGeometry(1,1),material);m.position.z=z;return m;
 };
+
+test('the deck shadow matches independent ray hits on the rear rectangle across camera angles and body rotations',()=>{
+  const volume=createVisionVolume(T),shadow=createDeckShadow(T,volume);
+  for(const [yaw,pitch,roll] of [[0,0,0],[1.2,-.3,.5],[-2,.75,-1.25]]){
+    const body={x:506,y:-319,z:-6531,lookX:Math.sin(yaw),lookZ:Math.cos(yaw)};
+    volume.update(body,{},null,pitch,roll,1000);
+    const pose=new T.Matrix4().makeRotationFromEuler(new T.Euler(-pitch,yaw,roll,'YXZ')).setPosition(volume.origin);
+    const at=(x,y,z)=>new T.Vector3(x,y,z).applyMatrix4(pose);
+    assert.equal(shadow(at(0,45,80)),null,'the camera is in front');
+    assert.equal(shadow(at(0,-90,-100)),null,'the camera is below the top face');
+    for(const camera of [at(0,45,-200),at(90,20,-32),at(-2600,50,-105),at(35,150,-2350)]){
+      const edges=shadow(camera),[a,b,c,d]=volume.rearDeck;
+      assert.equal(edges.length,4);
+      let hits=0,misses=0;
+      for(const x of [-100,-19,3,104])for(const y of [-500,-115,-45,12,70])for(const z of [5,47,183]){
+        const p=at(x,y,z);
+        assert.ok(volume.planes[0].distanceToPoint(p)>0);
+        const ray=new T.Ray(camera,p.clone().sub(camera).normalize());
+        const hit=ray.intersectTriangle(a,b,c,false,new T.Vector3()) || ray.intersectTriangle(a,c,d,false,new T.Vector3());
+        const hidden=hit!==null && hit.distanceTo(camera)<p.distanceTo(camera);
+        assert.equal(edges.every(plane=>plane.distanceToPoint(p)>=0),hidden);
+        if(hidden)hits++;else misses++;
+      }
+      assert.ok(misses);
+      if(camera.distanceTo(volume.origin)<500)assert.ok(hits);
+    }
+  }
+});
+
+test('an oblique rear deck closes the world before forward map ink, with the focused body drawn last',()=>{
+  const scene=new T.Scene(),cut=surface(0),deck=surface(3),eye=new T.Group(),hud=new T.Group();
+  scene.add(hud,cut,deck,eye);
+  const original=scene.children,steps=[];
+  const submit=()=>steps.push(scene.children.slice());
+  const ink=()=>{
+    assert.equal(scene.children,original);
+    steps.push('map');
+  };
+  drawMappedRear(scene,cut,deck,true,ink,submit);
+  assert.deepEqual(steps,[[cut,deck],'map',[hud,eye]]);
+  assert.equal(scene.children,original);
+  assert.ok(original.every(o=>o.parent===scene));
+  steps.length=0;
+  drawMappedRear(scene,cut,deck,false,ink,submit);
+  assert.deepEqual(steps,[[cut,deck],'map']);
+  steps.length=0;
+  cut.visible=deck.visible=false;
+  drawMappedRear(scene,cut,deck,true,ink,submit);
+  assert.deepEqual(steps,['map',[hud,eye]]);
+  cut.visible=true;
+  for(const failure of [1,2,3]){
+    let pass=0;
+    function check(){if(++pass===failure)throw new Error('context lost');}
+    assert.throws(()=>drawMappedRear(scene,cut,deck,true,check,check),/context lost/);
+    assert.equal(scene.children,original);
+    assert.deepEqual(original,[hud,cut,deck,eye]);
+  }
+});
 
 test('local map submits only forward local scenery and uses the authored shape at the rim',()=>{
   const stage=new T.Group(),eye=new T.Vector3();
@@ -47,6 +106,8 @@ test('local map submits only forward local scenery and uses the authored shape a
     m.onBeforeCompile(shader,renderer);
     assert.match(shader.fragmentShader,/avatarOccluded\(point,face\)/);
     assert.match(shader.fragmentShader,/if\(!avatarRejected\)discard/);
+    assert.match(shader.fragmentShader,/gl_FragDepth=covered\?0\.:gl_FragCoord.z/);
+    assert.deepEqual(m.uniforms.deckEdges.value[0].toArray(),[0,0,0,-1]);
     assert.match(shader.fragmentShader,/\.42\*strength/);
     assert.match(shader.fragmentShader,/dot\(delta,forward\)<0\./);
     if(count===2)throw new Error('Lost display');
