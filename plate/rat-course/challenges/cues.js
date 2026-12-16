@@ -9,9 +9,13 @@ export function challengeCues(model){
  const shortcut=route('high-cut').concat(route('against-flow').slice(1));
  const cut=main.slice(0,main.findIndex(p=>p.id==='rat-001/flare')).concat(shortcut,route('rock-turn'));
  const start=first.sites['cut-land'];
+ const prison=model.courses[91],climb=id=>prison.routes.find(p=>p.id==='rat-092/'+id).sites.map(k=>sites.get(k));
+ const forge=climb('final'),shaft=climb('shaft');
  return ({heat,r,selected,book,roadRoute,objective,monkey,plan,primed,slot})=>{
   const trial=r?.attempt??book.trying;
   let path=roadRoute?.plan??(trial?.key==='jungle'?cut:model.atlas.table[selected-1].path);
+  if(!book.road&&r?.level===92&&heat.objectives.field.relay.advancing===r.goal.team)
+   path=r.goal.ever.has('spark')?shaft:forge;
   const make=(message,targets=[],hint,short=message)=>({message,targets,hint,short,path});
   if(!r){
    const text=trial?.text??plan.description;
@@ -31,10 +35,14 @@ export function challengeCues(model){
   if(r.garage)return make('No coins   •   Map for results');
   if(r.phase==='finished'){
    const label='Place '+r.place+'   •   '+(r.elapsed/120).toFixed(2)+' s';
-   return make(book.last||label,[],book.last||'Map for results',label+'   •   Map');
+   const winner=r.place>1?'First   '+heat.order[0]:null;
+   return make(winner??(book.last||label),[],winner??(book.last||'Map for results'),label+'   •   Map');
   }
   if(r.phase!=='running')return make(({void:'Outside the course',forfeit:'Off the start',eliminated:'Eliminated'})[r.phase]+'   •   Map');
   const targets=closest(feet,objective.targets);
+  if(r.level===92&&heat.objectives.field.relay.advancing===r.goal.team)
+   return make(objective.label,targets,'Individual climb   •   Reach the summit first');
+  if(primed&&r.level===8&&heat.players.size>1)return make(objective.label,targets,'Map   •   Actions','At court   •   Map to take the flag');
   if(primed)return make(trial?.text??plan.description,targets,objective.label,'Move to start   •   Seat '+r.number);
   if(monkey?.canUse&&(monkey.phase!=='owned'||!trial&&r.mission.ball==='Gravy'))
    return make(monkey.prompt,targets,'Map   •   Actions','Map   •   Talk to the monkey');
@@ -64,6 +72,8 @@ export function challengeCues(model){
   const short=objective.label.length<=41?objective.label:
    (r.level===25?'Cave   '+r.goal.zones.size+'/10   •   Map for actions':targets[0]?.id?
     'Next   '+targets[0].id.slice(8).replaceAll('-',' '):'Map for actions');
-  return make(objective.label,targets,r.kit?.ticker||trial?.text||undefined,short);
+  const lead=heat.order[0];
+  return make(objective.label,targets,lead?'First   '+lead:r.kit?.ticker||trial?.text||undefined,
+    lead&&heat.players.size===2?'Rival finished   •   '+short:short);
  };
 }

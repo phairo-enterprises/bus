@@ -263,6 +263,27 @@ test('walk from the cabinet through the mounted keyboard, retarget without a war
  assert.equal(game.getState().tick,before.tick);assert.deepEqual(f.launches,[]);
 });
 
+test('holding forward and tapping jump across the direct Jungle camera switch stays on the same movement trace',t=>{
+ const run=change=>{
+  const {f,c,key,send,tap,pick}=keyboardStation(t);
+  key.board.openApps();pick('app.rat-map');
+  tap('Equal');tap('KeyE');
+  const l=c.ratLens;assert.equal(l.layer,'avatar');
+  const body=l.heat.players.get('You').body;
+  send('KeyW',true);l.refresh(0);l.refresh(17);
+  send('Space',true);
+  if(change)tap('KeyE');
+  l.refresh(25);l.refresh(50);l.refresh(66);
+  send('Space',false);send('KeyW',false);
+  assert.equal(l.heat.players.get('You').body,body);
+  return {clock:l.heat.clock,body:structuredClone(body),layer:l.layer};
+ };
+ const control=run(false),switching=run(true);
+ assert.equal(control.layer,'avatar');assert.equal(switching.layer,'inside');
+ assert.equal(control.clock,7);assert(!control.body.grounded);
+ assert.deepEqual({clock:switching.clock,body:switching.body},{clock:control.clock,body:control.body});
+});
+
 test('Nested QWERTY opens Trials from a walk preview, operates Neverbrake and leaves World parked',async t=>{
  const {game,c,stationary,key,pick,send,tap,f}=keyboardStation(t);
  const before=game.getState();key.board.openApps();pick('app.rat-map');
@@ -293,4 +314,35 @@ test('Nested QWERTY opens Trials from a walk preview, operates Neverbrake and le
  assert.deepEqual(game.getState().actor,stationary);
  assert.equal(game.getState().map,before.map);assert.equal(game.getState().tick,before.tick);
  assert.deepEqual(f.launches,[]);
+});
+
+test('a Trials opponent and the driver keep their independent inputs through a first-person jump',async t=>{
+ async function run(which){
+  const {game,c,stationary,key,send,tap,pick}=keyboardStation(t);
+  key.board.openApps();pick('app.rat-map');
+  const l=c.ratLens;
+  tap('KeyV');pick('rat-trials');
+  await l.loadTrials();await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(key.board.pageId,'rat-trials');
+  pick('rat-course');pick('rat-trials-0');pick('rat-trial-3');
+  tap('KeyV');pick('rat-control');pick('rat-opponent');pick('rat-rival-2');pick('rat-enter');
+  assert.equal(l.layer,'avatar');assert.equal(l.view().branch,'left column');
+  const h=l.heat,driver=h.players.get('You'),rival=h.players.get('Route rival');
+  const before=structuredClone(rival.body);
+  send('KeyW',true);l.refresh(0);l.refresh(17);send('Space',true);
+  if(which)tap(which);
+  l.refresh(25);l.refresh(50);l.refresh(66);
+  send('Space',false);send('KeyW',false);
+  assert.equal(l.layer,which?'inside':'avatar');
+  assert.equal(h.clock,7);assert(!driver.body.grounded);assert.notDeepEqual(rival.body,before);
+  const sample=[structuredClone(driver.body),structuredClone(rival.body)];
+  assert.equal(l.heat,h);assert(!driver.body.warpSequence);assert(!rival.body.warpSequence);
+  tap('KeyV');l.refresh(366,true);assert.equal(h.clock,7);
+  assert.equal(key.board.pageId,'rat-trials');tap('Backspace');
+  for(let i=0;i<4&&c.ratLens;i++){tap('KeyV');tap('Backspace');}
+  assert(!c.ratLens);assert.deepEqual(game.getState().actor,stationary);
+  return sample;
+ }
+ const direct=await run(null);
+ for(const change of ['KeyE','Equal'])assert.deepEqual(await run(change),direct);
 });

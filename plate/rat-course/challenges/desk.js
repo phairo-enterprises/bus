@@ -5,6 +5,7 @@ const pad=n=>String(n).padStart(2,'0');
 // Back returns to the page that opened the current one.
 export function desk(page,at,ctx,session){
  const {show,item,r,heat,book,model,resume,commit,selected,action,release,walk,slot,setSlot,openingSize,stake,setOpening,bites,setBites,canopyStake,setCanopy}=session;
+ const {pace,rivalSeat,setPace,branch,relayRace,setRelay}=session;
  const state=book.state,cards=state.active,trying=book.trying;
  const playing=r?.phase==='running',away=!!book.road;
  const open=(name,title,description,items,back=()=>show())=>
@@ -14,7 +15,8 @@ export function desk(page,at,ctx,session){
  const blank=!r||(!playing&&!away);
  if(page==='control'){
   const bits=[],plan=heat?.objectives.plan??goalPlan(model,selected);
-  const note=heat&&r?heat.objectives.view(r).label:plan.description;
+  const note=heat&&r?heat.objectives.view(r).label:plan.description+
+   (selected===92&&relayRace&&slot===10?' Three teammates will jump up the shaft. After the last exchange, choose the forge or leap to the spark.':'');
   if(playing){
    const monkey=r.tree?.view(heat.map.sharedJungle,r.body);
    if(monkey?.canUse&&(monkey.phase!=='owned'||!r.attempt&&r.mission.ball==='Gravy'))
@@ -34,7 +36,10 @@ export function desk(page,at,ctx,session){
    }
    if(r.food&&heat.objectives.scene.pad(r))bits.push(opt('launch','Launch   '+heat.objectives.scene.fare+' coins','launch'));
    if(r.level===15&&!r.goal.dial.solved&&heat.objectives.scene.near(r))bits.push(item('dial','Set the clock',()=>show('dial')));
-   if(r.level===8)bits.push(opt('flag','Flag interaction','use'));
+   if(r.level===8){
+    const flag=heat.objectives.field.flag;
+    bits.push(opt('flag',!flag.carrier?'Take flag at the court':flag.carrier===r?'Carry to peak':'Unseat a nearby carrier','use'));
+   }
    if(r.level===99)bits.push(opt('radar','Super radar   5 coins','radar'));
    if(r.attempt?.key==='sparkle')bits.push(opt('pair','Pair with '+r.attempt.target,'pair'));
    if(r.attempt?.key==='camera')bits.push(opt('film','Film this contact   '+book.film.count+' left','film'));
@@ -52,10 +57,14 @@ export function desk(page,at,ctx,session){
    if(r)bits.push(item('again','Release this practice result',()=>{release();show();}));
    else{
     bits.push(item('seat','Starting position   '+slot,()=>show('seat-groups')));
+    if(rivalSeat)bits.push(item('opponent',pace===2?'Rival via '+branch:pace?'Route rival   Seat '+rivalSeat:'Course only   Add a rival',
+     ()=>show('opponent'),{short:pace?'Rival '+rivalSeat:'Rivals',pressed:!!pace}));
     if(plan.relaySize){
      const last=slot===plan.relaySize;
      bits.push(item('legs',last?'Rehearse all legs':'Take the last leg with '+(plan.relaySize-1)+' runners',
       ()=>{setSlot(last?1:plan.relaySize);show('control');},{short:last?'Solo':'Last leg',pressed:last}));
+     if(last)bits.push(item('teams',relayRace?'Race the other team':'Add a second team of '+plan.relaySize,
+      ()=>{setRelay(!relayRace);show('control');},{short:relayRace?'Two teams':'Teams',pressed:relayRace}));
     }
     if(selected===23)bits.push(item('canopy','Tree coins   '+canopyStake,()=>show('canopy')));
     if(selected===24)bits.push(item('reserve','Skyway saves   '+state.skyway.available+(state.skyway.active?'   Use':'   Keep'),()=>show('reserve')));
@@ -91,6 +100,15 @@ export function desk(page,at,ctx,session){
    'Ten bites. One coin each. An empty start ends in the garage. Leave five plus a spare for the jade launch.',
    Array.from({length:limit+1},(_,i)=>item('bites-'+i,i+' now    '+(limit-i)+' left',()=>{setBites(i);show('control');},{pressed:bites===i})),
    ()=>show('control'));
+ }
+ if(page==='opponent'&&blank&&rivalSeat){
+  const note=selected===8?'Use Actions to take the flag at the court.':selected===53?
+   'Defend the open summit and eliminate the other racer.':'The rival drives with recorded controls and can finish before you.';
+  const choice=(v,title,short)=>item('rival-'+v,title,()=>{setPace(v);show('control');},{short,pressed:pace===v});
+  const choices=[choice(0,'Practice the course alone','Solo'),choice(1,'Race against seat '+rivalSeat,'Race')];
+  if(branch)choices.push(choice(2,'Seat '+rivalSeat+' via '+branch,'Side route'));
+  return open('opponent','Practice opponents',note+
+   ' Your choice stays until you leave. A side route defaults to Race where unavailable.',choices,()=>show('control'));
  }
  if(page==='duel'&&blank&&selected===100){
   return open('duel','Chaos Spiral','Seat 1 rides alone. All other seats form one team. Pass either high wing and cross back in front of House 100.',

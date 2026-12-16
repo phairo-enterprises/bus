@@ -7,6 +7,7 @@ import {createHeat} from './race.js';
 import {createObjectives} from './objectives.js';
 import {traffic} from './traffic.js';
 import {practiceField} from './practice-field.js';
+import {hasPace,paceSeat,forkName} from './pace.js';
 import {practiceBook} from './practice.js';
 import {ballView} from './programs.js';
 import {desk} from './desk.js';
@@ -25,7 +26,16 @@ export function openChallenges(world,host){
  const {ratWorld:model}=world,{table}=model.atlas,book=practiceBook(world),driver=book.owner;
  const inputs=new Map(),bases=new Map(),commands=new Set(),cues=challengeCues(model);
  const food={55:0,60:1};
- let openingSize=5,stake=0,canopyStake=0,selected=1,slot=1;
+ let openingSize=5,stake=0,canopyStake=0,selected=1,slot=1,pace=0,relayRace=false;
+ const relayMode=()=>[92,96].includes(selected)&&slot===goalPlan(model,selected).relaySize;
+ const fieldMode=()=>relayMode()?(relayRace?1:0):hasPace(selected)?(pace===2&&!forkName(selected)?1:pace):0;
+ function fieldSize(){
+  if(heat)return heat.players.size;
+  if([1,100].includes(selected))return openingSize;
+  if([92,96].includes(selected))return relayMode()?slot*(relayRace?2:1):1;
+  if(selected===94)return 10;
+  return fieldMode()||[21,32,91,95,99].includes(selected)?2:1;
+ }
  let heat=null,field=null,adjacent=null,r=null,primed=false,ticks=0,roadRoute=null;
  const change=layer=>host.sync(r,heat,layer);
  const name=n=>idx(n)+'  '+table[n-1].area;
@@ -44,7 +54,7 @@ export function openChallenges(world,host){
    contract:book.trying?.id,rival:selected===21?'Pace racer':null,
    carry:selected===1?stake:selected===23?canopyStake:0,snack:food[selected]??0});
   if(!entrant)return false;
-  const next=practiceField(h,entrant,openingSize);
+  const next=practiceField(h,entrant,openingSize,fieldMode());
   if(!h.begin()||entrant.phase!=='running')return false;
   adjacent?.close();adjacent=traffic(h);
   heat=h;r=entrant;field=next;roadRoute=null;
@@ -145,7 +155,7 @@ export function openChallenges(world,host){
   return {walk:true,challenge:true,selected,layer,actor:r?.garage?bodyView(r.garage,outside):actor,
    outside,device:id,model,pane,level:r?.level??selected,district:where(),physical:r?.physical??null,
    support:r?.support,seat:r?.number??slot,gate:r?.gate??0,bank:r?.bank??0,taken:heat?.taken,
-   fieldSize:heat?.players.size??([1,100].includes(selected)?openingSize:1),visitors,racers,
+   fieldSize:fieldSize(),opponent:fieldMode(),branch:fieldMode()===2?forkName(selected):null,leader:heat?.order[0]??null,visitors,racers,
    ball,equipment:equip,monkey,portrait:(c,x,y,radius)=>portrait(c,style,x,y,radius),
    portal:r?.portal?heat.objectives.scene.signal(r):null,doors:r?.portal?heat.objectives.scene.doors(r):null,
    movement:heat?.map.ratWorld.movement,road:road?.level,coins:road?[]:heat?.rules.coins??[],
@@ -161,6 +171,8 @@ export function openChallenges(world,host){
    if(heat.rules.coins.length)a.push(r.bank+' coins');
    if(r.place)a.push('Place '+r.place);
   }else a.push('Seat '+slot,book.ball);
+  if(!book.road&&fieldSize()>1)a.push(fieldSize()+' racers');
+  if(!book.road&&fieldMode()===2)a.push('Rival via '+forkName(selected));
   return a.join(' • ');
  }
  function display(state,actor,eye,v){
@@ -197,6 +209,10 @@ export function openChallenges(world,host){
    items:[item('return','Back to trials',()=>show())],back:()=>show()});
   if(page!=='index')return desk(page,offset,ctx,{show,item,r,heat,book,model,resume,
    commit(k,c){if(commit(k,c))resume();},selected,action,release,walk(n){if(walk(n))resume();},slot,
+   pace:fieldMode(),rivalSeat:hasPace(selected)?paceSeat(selected,slot):null,
+   branch:forkName(selected),relayRace,
+   setPace(v){if(!r&&hasPace(selected)&&([0,1].includes(v)||v===2&&forkName(selected)))pace=v;},
+   setRelay(v){if(!r&&relayMode())relayRace=!!v;},
    openingSize,stake,canopyStake,setCanopy(v){if(!r&&[0,5,10,25].includes(v))canopyStake=v;},
    bites:food[selected],setBites(v){if(!r&&Number.isInteger(v)&&v>=0&&v<=(selected===55?1:10))food[selected]=v;},
    setOpening(v,c){if(!r&&[1,5,100].includes(v)&&[0,25,50,75].includes(c)){openingSize=v;stake=c;}},
@@ -217,8 +233,9 @@ export function openChallenges(world,host){
    item('back',layer==='glass'?'Leave the cabinet':'Back one layer',rootBack,{short:layer==='glass'?'Leave':'Back'}));
   const status=r?book.road?'On foot to '+name(book.road.level):r.phase==='running'?heat.objectives.view(r).label:
    book.last||r.phase:book.trying?.text??course.description;
+  const order=heat?.order.length?'First   '+heat.order[0]+'   •   ':'';
   return ctx.show({id:'rat-trials',title:'Trials  •  '+caption(),
-   description:status+'   •   '+(r?'Practice for this visit':course.notes),items,back:rootBack});
+   description:order+status+'   •   '+(r?'Practice for this visit':course.notes),items,back:rootBack});
  }
  return {choose,advance,start,close,panel,display,view,caption,release,book,
   get selected(){return selected;},get visitor(){return adjacent;},get r(){return r;}};

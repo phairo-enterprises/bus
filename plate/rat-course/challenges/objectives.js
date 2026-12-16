@@ -233,8 +233,31 @@ export function createObjectives({world,level,adventure=null,activity}){
    const aboard=clock<sail.departure,wait=Math.max(0,Math.ceil(((aboard?sail.departure:sail.next)-clock)/120));
    return {label:aboard?'Board now    '+wait+' s':sail.final?'Arrival':wait?'Underway    '+wait+' s':'Switch '+(sail.opened+1)+' open',targets};
   }
-  else if(mode==='flag')keys=[field.flag.location??'peak'];
-  else if(mode==='relay')keys=[field.relay.advancing!==null?'summit':plan.contacts[(field.relay.turns.get(g.team)??0)+1]];
+  else if(mode==='flag'){
+   const f=field.flag;
+   if(field.sets.size>1){
+    const what=f.second?'Final flag':'First flag';
+    if(f.carrier===r)label=what+'   •   Reach the peak';
+    else if(f.carrier)return {label:what+'   •   Catch the rival',targets:[f.carrier.goal.now]};
+    else label=what+(f.looseAt===null?'   •   Map to take at court':'   •   Recover the flag');
+   }
+   keys=[f.location??'peak'];
+  }
+  else if(mode==='relay'){
+   const {advancing,turns}=field.relay;
+   if(advancing!==null){
+    const shaft=g.ever.has('spark'),forge=g.ever.has('forge');
+    const line=shaft?['flint','ember']:forge?['furnace','crown']:[];
+    const next=line.find(k=>!g.ever.has(k));
+    keys=shaft||forge?[next??'summit']:['spark','forge'];
+    label=shaft||forge?'Individual   •   '+(next??'summit'):'Choose the shaft or forge';
+   }else{
+    const done=turns.get(g.team)??0,other=turns.get(1-g.team)??0;
+    keys=[plan.contacts[done+1]];
+    label='Hand off '+Math.min(done+1,plan.relaySize)+' / '+plan.relaySize+
+     (field.sets.size>1?'   •   Rivals '+other+' / '+plan.relaySize:'');
+   }
+  }
   else if(mode==='sudden')label=field.competition.sudden?'Sudden death • 10 coins':'Collect 10,000 coins';
   return {label:scene?.label?.(r)??label,targets:scene?.directions?.(r)??keys.filter(Boolean).flatMap(k=>{
    const p=course.sites[k],d=scene?.map?.ratWorld.movement.index.get(p.support);

@@ -1,12 +1,12 @@
 # Course trials and practice results
 
-Open **World → Cabinets → Practice Safe Side Jungle → Map → Trials → Levels**. Pick a range and number. Use **Entry** for a starting position, field or ball. This visit keeps a single connected ground and a separate record for each race. Read [the mission notes](RAT-RACE-MISSIONS.md) for the first reward set and [the walking register](RAT-RACE-WALKS.md) for the terrain, neighboring routes and gaps in the source.
+Open **World → Cabinets → Practice Safe Side Jungle → Map → Trials → Levels**. Pick a range and number. Use **Entry** for a starting position, field or ball. This visit keeps a single connected ground and a separate record for each race. For another driver or a second relay crew, see [practice opponents](RAT-RACE-OPPONENTS.md). Read [the mission notes](RAT-RACE-MISSIONS.md) for the first reward set and [the walking register](RAT-RACE-WALKS.md) for the terrain, neighboring routes and gaps in the source.
 
 ## How to read the results
 
 Names follow the numbered *Super Jump Ball* headings. Every rule here is local practice. **Adaptation** means a specific source rule or objective informs the trial. **Layout** means the finish or intermediate landings are practice choices based on the route. **Exhibition** means a visit with an optional local finish where the original has no clear winning condition. Trials 11 and 84 count toward the local Shadow exercise only. No entry changes live titles, passes, wallets or records.
 
-The [input replay](tools/rat-trial-drive.mjs) used one cabinet and 104 starts. It took first in the 100 Shadow Ball trials below over **2,323,021 ticks** at 120 ticks per second. 91 runs had one entrant and 9 had other competitors or relay runners. A solo result measures completion. The five neighboring races at Mystic Cave keep their own clocks and never join the tally. Level 87 crosses 99 other districts. Its timed run stops on the return to the fourth hill, before the walking replay comes to rest.
+The table records the original practice replay with optional rivals off. The [input replay](tools/rat-trial-drive.mjs) used one cabinet and 104 starts. It took first in the 100 Shadow Ball trials below over **2,323,021 ticks** at 120 ticks per second. 91 runs had one entrant and 9 had other competitors or relay runners. A solo result measures completion. The five neighboring races at Mystic Cave keep their own clocks and never join the tally. Level 87 crosses 99 other districts. Its timed run stops on the return to the fourth hill, before the walking replay comes to rest.
 
 The other four starts were the opening win at 100, a deliberate retirement from the plank using the retry earned at 1, the Jungle finisher and a new closing win at 100. Crazy Ball and the Jungle prize remained locked until that last win. The 100-seat final used one input driver and 99 cabinet runners. The driver joined the field side. These native control replays leave the physical PC check open.
 

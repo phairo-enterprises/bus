@@ -60,7 +60,11 @@ export function createField(plan,shared){
    if(flag.looseAt!==null&&action(r,'use')&&inZone(r,flag.location)){
     helpers.add(r);continue;
    }
-   if(!flag.carrier&&flag.location&&inZone(r,flag.location)){
+   // Several grid spots can touch the court at once. A seated driver
+   // must act to claim a fresh flag in a contested start. A loose one
+   // still follows the early-return and ninety-second reset rules.
+   if(!flag.carrier&&flag.location&&inZone(r,flag.location)&&
+      (sets.size===1||flag.looseAt!==null||action(r,'use'))){
     if(flag.looseAt!==null){
      points(r,'early-return',5);
      if(flag.helper&&flag.helper!==r)flag.helper.goal.assists.add(r.goal.team);
@@ -79,6 +83,9 @@ export function createField(plan,shared){
       for(const ally of team)if(running(ally))points(ally,'win');
       for(const ally of list)if(ally.goal.assists?.has(q.team)&&ally.goal.team!==q.team)points(ally,'assist');
       score(r,{team:q.team});competition.ranked=true;
+      for(const rival of list)if(rival.goal.team!==q.team){
+       rival.phase='eliminated';say(rival,'castle-lost',{winner:r.owner});
+      }
      }else{
       flag.second=true;flag.carrier=null;flag.location='court';flag.last=null;
       say(r,'second-flag',{spawn:'court'});
@@ -121,7 +128,11 @@ export function createField(plan,shared){
   const winners=list.filter(r=>(!competition.sudden||competition.champions.includes(r.owner))&&r.bank>=target);
   if(!winners.length)return;
   if(winners.length===1){
-   score(winners[0],{sudden:competition.sudden});competition.ranked=true;return;
+   score(winners[0],{sudden:competition.sudden});competition.ranked=true;
+   for(const rival of list)if(rival!==winners[0]){
+    rival.phase='eliminated';say(rival,'sudden-lost',{winner:winners[0].owner});
+   }
+   return;
   }
   competition.sudden=true;competition.champions=winners.map(r=>r.owner);taken.clear();
   for(const r of list){

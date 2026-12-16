@@ -3,6 +3,7 @@
 // poses, direct finish calls, substitutions for a heat or leaderboard writes.
 import {wings,starts,branches} from './wings.js';
 import {relayField} from './relay.js';
+import {paceField} from './pace.js';
 import {linePractice,controlsAt} from '../field.js';
 import {PLATE_SCALE as S,BASIS_SCALE as K} from '../../plate-movement.js';
 const running=r=>r.phase==='running';
@@ -11,8 +12,12 @@ function towards(x,z,strength=1){
  const d=Math.hypot(x,z);
  return d<1?{}:{stick:{x:Math.round(x*K/d),z:Math.round(z*K/d),strength:Math.round(K*strength)}};
 }
-export function practiceField(heat,driver,openingSize=1){
- const relay=relayField(heat,driver);
+export function practiceField(heat,driver,openingSize=1,opponent=0){
+ if(opponent){
+  const field=paceField(heat,driver,opponent);
+  if(field)return field;
+ }
+ const relay=relayField(heat,driver,!!opponent);
  if(relay)return relay;
  if(heat.level===100)return spiralField(heat,driver,openingSize);
  if(heat.level===1)return linePractice(heat,driver,openingSize);

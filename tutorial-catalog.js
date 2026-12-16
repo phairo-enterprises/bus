@@ -68,7 +68,7 @@ const networkLessons = [
   room('network','net-arrival','Local play & online admission',[
     'The title, local courtyard and shared world use the same game shell. A player can enter and move locally before requesting a network seat.',
     'Admission requires a reachable host. A failed join should leave local play and the active local body available. A successful join establishes a shared seat.'
-  ],'Identify the active body before requesting a seat. After the attempt, check which session is actually reporting its movement.',['world-mobile','net-straw','play-cabinets']),
+  ],'Move a few steps in local World play. At Backup Strats, choose Play online, type a player name, and choose Play. Online session shows nearby players when live. With a second player on the same host, take turns moving and have each person confirm the other sphere moved; your own motion alone can also happen locally. Watch Rat Race uses a feed without taking a racer seat. If Shared connection interrupted appears, choose Rejoin shared world, Resume saved World position when offered, or Continue in local demo.',['world-mobile','net-straw','play-cabinets']),
   room('network','net-straw','Strawmen & peer rendezvous',[
     'A strawman gives a participant a cheaper representation between observations. The rendezvous introduces peers. A direct channel can then carry eligible nearby interactions.',
     'A predicted pose can be drawn while the next sample is in flight. Record the last observed tick so the prediction can be revised.'
@@ -152,7 +152,7 @@ const playLessons = [
   room('play','play-rat','Rat Race & course gates',[
     'The local Jungle trial requires its gates in order. A race feed identifies each racer, gate progress and rank. A spectator can watch those records without becoming a competitor.',
     'The larger Rat Race design adds the 100-player field and pack interactions. A solo gate trial exercises course ordering with a single body.'
-  ],'Follow the first gate, skip one, and inspect course progress. Repeat in order and compare the finish.',['net-packs','net-spectate','net-contact']),
+  ],'In local World play open Cabinets → Practice Safe Side Jungle. Press V for Map, choose Levels and its number range, then select 87. Focus the cabinet glass, focus again to drive its map avatar, then enter first person from that same body. Open Map and choose another level without ending the walk: the route changes from where your avatar is standing. Use Map and Backspace to step back through the views; leave the cabinet to return to the parked World player. A walk does not award race wins or secret-mission credit. In the separate Jungle trial, compare skipping a gate with taking them in order.',['net-packs','net-spectate','net-contact']),
   room('play','play-revive','MAX! Level Revive',[
     'Subgame Zero, Rat Race and MAX! Level Revive share the creator district’s starting ground. Other Revive arenas are separate destinations reachable from World’s Fastest through the cabinet.',
     'Tagging and capture have different consequences from moving through a gate. The rule belongs to the active game inside the cabinet.'
