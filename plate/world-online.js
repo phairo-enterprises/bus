@@ -399,7 +399,8 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
         publish('error',owner.name,joinMessage(error));
         return;
       }
-      if (current.connection !== 'retrying') publish(current.mode,owner.name,'Connection interrupted · retrying',
+      if (current.connection !== 'retrying') publish(current.mode,owner.name,peers.size ?
+        'Reconnecting · Nearby positions are last known.' : 'Connection interrupted · retrying',
         {connection:'retrying',profileStatus:owner.profileStatus,holdScene:current.holdScene});
       // The previous request may already have committed. Resend the exact
       // packet and sequence until acknowledged before sampling another input.

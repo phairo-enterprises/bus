@@ -373,7 +373,11 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     game.setWorldLayout(sharedScene ? sharedPlates?.layout ?? null : localPlates.layout);
     const scope=status.mode==='live'?sharedSession:sharedScene?null:localPlates;
     if(notifiedScope!==scope){notifiedScope=scope;catalogChanged();}
-    if (status.mode==='error' || status.mode==='local' || status.mode==='interrupted' || status.connection==='retrying') notify(status.message);
+    // The normal name form closes before admission finishes. Report the
+    // waiting state and the first accepted input in the existing game notice.
+    if (status.mode==='joining' || status.mode==='live' && status.connection==='connected' ||
+        status.mode==='error' || status.mode==='local' || status.mode==='interrupted' ||
+        status.connection==='retrying') notify(status.message);
     if (status.mode==='idle' || status.mode==='error' || status.mode==='local') {
       if (!localRoom) {
         if(frame?.app.room==='rat' && state().ratRaceActive)game.setRatRaceActive(false);
