@@ -1,3 +1,4 @@
+import {installerId,installerService,offersInstallers,maxDownloads,requestMaxDownload} from './max-installer-cabinet.js';
 import {renderingResources} from './rendering-resources.js';
 import {createTraversalScene} from './traversal-scene.js';
 import {EngineLessons} from '../tutorial-catalog.js';
@@ -187,6 +188,8 @@ const tutorialMap=createTutorialMap(EngineLessons);
 const maps = [...PLATE_MAPS,...WORLD_ACTIVITY_MAPS,tutorialMap,...BONUS_MAPS,...componentTraversals];
 const knownMaps = new Map(maps.map(map => [map.id, map]));
 const devices = new Map(PLATE_DEVICES.map(device => [device.id, device]));
+const installerStation=PLATE_DEVICES.find(offersInstallers);
+const cabinetDestinations=installerStation?[...PLATE_DEVICES,installerService]:PLATE_DEVICES;
 const slotColors = {Blue:'#8cb7ff', Teal:'#71dbcf', Magenta:'#f893d6'};
 const preferenceKey = 'max-level-madness.plate.v1';
 function readPreferences(forSave=false){
@@ -2720,6 +2723,17 @@ function finishCabinetTransfer(proceed){
 }
 function openDevice(device,present=openDialog) {
   if (!device || program) return;
+  if(offersInstallers(device)){
+    present(installerId,installerService.name,
+      tex('p',device.name+' · Exhibit only'),
+      tex('p','Studio and Desktop are unsigned portable ZIPs. Extract them before launch.'),
+      tex('p','Studio requires Node.js 24 and Chrome. Desktop requires Microsoft Edge WebView2.'),
+      tex('p','Android 0.5 is the signed public preview.'),
+      list(...maxDownloads.map(entry=>button(entry.label,()=>{
+        if(!requestMaxDownload(document,entry))toast('Open this cabinet on backupstrats.com to download.');
+      })),button('Back to play',closeDialog)));
+    return;
+  }
   switch (device.targetId??device.id) {
     case 'hollow-soul':{
       const choices=list(
@@ -3323,6 +3337,12 @@ function openCourseInventory(map) {
     tex('p','Course coordinates (X, Y, Z). Active effects show current positions.'),
     ...sections,button('Back to settings',openMenu));
 }
+function goToInstallerCabinet(){
+  if(!installerStation || game.mapId!==hubId)return;
+  closeDialog();
+  if(game.getState().mode==='demo')takeControl();
+  selectDevice(installerStation.id,true);
+}
 function openMenu(){return buildMenuPage(openDialog);}
 function buildMenuPage(present) {
   const [lookField,look]=makeSelect('Color scheme (applies on reload)',arcadeLookOptions,getArcadeLook());
@@ -3354,7 +3374,7 @@ function buildMenuPage(present) {
       ...(canChooseMovement?[button('Movement component',openMovement)]:[]),
       button('Car mode',openCarMode),button('Driving trails',openDrivingTrails),button('Network receipts',openReceipts),button('Gravy Globs',openGlobs),
       button('Key bindings',openInstruments),
-      button('Cabinets',openCabinets),button('Text world',openTextWorld),button('World destinations',openWorld),button('Play online',openOnline),
+      button('Cabinets',openCabinets),...(installerStation&&state.mapId===hubId?[button('Teleport to MAX Installers',goToInstallerCabinet)]:[]),button('Text world',openTextWorld),button('World destinations',openWorld),button('Play online',openOnline),
       button(state.mode === 'demo' ? 'Take control' : 'Demo', () => { closeDialog(); state.mode === 'demo' ? takeControl() : switchToDemo(); }),lookField,button('Axiom Gauge',()=>gauge.show()),button('TextMe',openTextMe),button('Engine tutorial',openTutorial),
       ...($('max-mouse')?[button('Mouse',()=>{
         closeDialog();lookLock.release();window.dispatchEvent(new Event('max:toggle-pointer'));
@@ -3372,6 +3392,7 @@ function buildMenuPage(present) {
   ));
 }
 function visitCabinet(id) {
+  if(id===installerId){if(!installerStation)return;id=installerStation.id;}
   if (isHollowSoul() || reviveActive()) return;
   closeDialog();
   if (game.getState().mapId !== hubId) enter(hubId);
@@ -3382,7 +3403,7 @@ function visitCabinet(id) {
 function openCabinets() {
   if (isHollowSoul() || reviveActive()) return;
   if (commandBoard) {
-    const items = PLATE_DEVICES.map(device => {
+    const items = cabinetDestinations.map(device => {
       const name = cabinetMenuName(device);
       const entry=button(name, () => visitCabinet(device.id));
       entry.dataset.bindingLabel=deviceName(device);
@@ -3390,7 +3411,7 @@ function openCabinets() {
     });
     openDialog('cabinet','Cabinets',list(...items));
   } else {
-    const [field, select] = makeSelect('Cabinet', PLATE_DEVICES.map(device => [device.id, cabinetMenuName(device)]), game.getState().selectedDeviceId);
+    const [field, select] = makeSelect('Cabinet', cabinetDestinations.map(device => [device.id, cabinetMenuName(device)]), game.getState().selectedDeviceId);
     openDialog('cabinet','Cabinets',field,button('Go to cabinet',() => visitCabinet(select.value)));
   }
 }
@@ -3774,7 +3795,8 @@ function updateHud(state) {
   if (nearPlace && !nearby) $('mapobjective').textContent=nearPlace.name;
   if(areaName && !nearby)$('mapobjective').textContent=hollowDoorways.has(nearPlace?.id)
     ? (nearPlace.museumCut?'Use to return to the Hollow Soul district':nearPlace.name)+' · '+areaName : areaName;
-  if (nearby?.availability==='unavailable') $('mapobjective').textContent=nearby.name+' · Exhibit only';
+  if (offersInstallers(nearby)) $('mapobjective').textContent='Use · '+installerService.name;
+  else if (nearby?.availability==='unavailable') $('mapobjective').textContent=nearby.name+' · Exhibit only';
   if (state.map.waitRoom) $('mapobjective').textContent=nearbyRoom?'Use to inspect '+nearbyRoom.name:'Use for room access';
   if (state.arcadeRide?.id==='propeller-ride')$('mapobjective').textContent='Propeller ride in flight';
   else if(state.arcadeRide)$('mapobjective').textContent='Use to play · Jump to stand';
@@ -4256,7 +4278,7 @@ if (commandBoard) {
     {id:'housing',label:'Housing & furniture',run:openHousing},
     {id:'engine-tutorial',label:'Engine tutorial',keywords:'lessons training movement guide',run:openTutorial}
   ];
-  const cabinetCommands=PLATE_DEVICES.map(device=>({id:'cabinet-'+device.id,label:cabinetMenuName(device),
+  const cabinetCommands=cabinetDestinations.map(device=>({id:'cabinet-'+device.id,label:cabinetMenuName(device),
     keywords:'cabinet game '+device.id,searchOnly:true,run:()=>visitCabinet(device.id)}));
   const localApp={id:'local-play',label:'Local play',keywords:'jump courses challenges games stats rooms bots credits',run:openLocalPlay};
   const recordApps=workRecordApps({world,game}).map(({id,label,keywords})=>({id,label,keywords,run:()=>launchRecordApp(id,label)}));
