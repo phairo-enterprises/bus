@@ -13,7 +13,7 @@ if(Number(process.versions.node.split('.')[0])!==24){
 const root=path.dirname(fileURLToPath(import.meta.url));
 const mime={'.html':'text/html','.css':'text/css','.js':'text/javascript','.mjs':'text/javascript',
   '.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png','.webp':'image/webp',
-  '.jpg':'image/jpeg','.jpeg':'image/jpeg','.svg':'image/svg+xml','.woff2':'font/woff2','.txt':'text/plain'};
+  '.jpg':'image/jpeg','.jpeg':'image/jpeg','.svg':'image/svg+xml','.woff':'font/woff','.woff2':'font/woff2','.txt':'text/plain'};
 const manifest=JSON.parse(readFileSync(path.join(root,'map-stream-manifest.json'),'utf8'));
 const files=new Set([...Object.keys(manifest.files),'/map-stream-manifest.json','/map-stream-version.js','/map-stream-worker.js']);
 const downloads=new Set(maxDownloads.map(item=>'/downloads/'+item.file));
