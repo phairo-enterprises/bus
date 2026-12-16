@@ -98,8 +98,10 @@ const scene = new THREE.Scene();
         const targetQuaternion = new THREE.Quaternion();
         let swipeHandle;
 
-        const CAROUSEL_RADIUS = 4;
-        const ANGLE_STEP = Math.PI / 5;
+        // On the title the four objects surround one axis. The cube and
+        // pyramid flank the selection instead of stacking on the same ray.
+        const CAROUSEL_RADIUS = immersionEntry ? 9 : 4;
+        const ANGLE_STEP = immersionEntry ? 2 * Math.PI / 4 : Math.PI / 5;
 
         const colorPalette = {
             neutral: new THREE.Color(0x555555),
@@ -139,14 +141,15 @@ const scene = new THREE.Scene();
         scene.add(cave);
         
         function artifactLineMaterial() {
-            const material = new THREE.LineBasicMaterial({ color: 0xFFFFFF, transparent: true, opacity: 0.5 });
+            const opacity = immersionEntry ? .92 : .5;
+            const material = new THREE.LineBasicMaterial({ color: 0xFFFFFF, transparent: true, opacity });
             // r128 keys the same basic shader differently for these untextured
             // lines and meshes. Match the two unused mesh defaults.
             if (THREE.REVISION === '128') {
                 material.combine = THREE.MultiplyOperation;
                 material.skinning = false;
             }
-            material.userData.baseOpacity = 0.5;
+            material.userData.baseOpacity = opacity;
             return material;
         }
 
@@ -234,7 +237,12 @@ const scene = new THREE.Scene();
                 artifact.name = shapeDef.name;
                 const angle = startAngle + index * ANGLE_STEP;
                 artifact.position.set(CAROUSEL_RADIUS * Math.sin(angle), 0, CAROUSEL_RADIUS * Math.cos(angle) - (immersionEntry ? 0 : CAROUSEL_RADIUS));
-                if (immersionEntry && index === initialArtifact) artifact.rotation.set(0.27, 0.42, 0);
+                if (immersionEntry) {
+                    artifact.rotation.set(0.27, 0.42, 0);
+                    for (const part of artifact.children) if (part.isMesh && part.material.visible) {
+                        part.material.opacity = part.material.userData.baseOpacity = .42;
+                    }
+                }
                 artifact.visible = true;
                 artifactGroup.add(artifact);
                 artifacts.push(artifact);
@@ -361,6 +369,7 @@ const scene = new THREE.Scene();
         function setCameraMode(mode) {
             resetInput();
             cameraMode=mode;
+            if (immersionEntry) frameTitle();
             const consoleBox=document.getElementById('consoleContainer');
             consoleBox.style.left=mode==='free'?'10px':'auto';
             consoleBox.style.right=mode==='free'?'auto':'10px';
@@ -419,6 +428,7 @@ const scene = new THREE.Scene();
             hudGroup.visible = visible;
             document.getElementById('consoleContainer').classList.toggle('visible', visible);
             if (immersionEntry) document.body.classList.toggle('cave-debug', visible);
+            if (changed && immersionEntry) frameTitle();
             if (changed) caveBoard?.refresh(true);
             if (visible) engageDiagnostic();
         }
@@ -708,9 +718,18 @@ const scene = new THREE.Scene();
             }
         }
 
+        function frameTitle() {
+            const w=window.innerWidth,h=window.innerHeight;
+            // Move the projection, not the canvas. The touch ray still
+            // passes through the visible wire and diagnostics keep full HUD space.
+            if (immersionEntry && !diagnosticsVisible && cameraMode==='bob' && w && h) {
+                camera.setViewOffset(w,h,0,Math.round(Math.min(w,h)*.085),w,h);
+            } else camera.clearViewOffset();
+        }
         function onWindowResize() {
             const width = window.innerWidth;
             const height = window.innerHeight;
+            if (!width || !height) return;
             if (entrance && !isActive()) return;
             if (!entrance?.resize(width,height,window.devicePixelRatio)) {
                 renderer.setSize(width, height);
@@ -723,7 +742,7 @@ const scene = new THREE.Scene();
             } else {
                 camera.fov = selectedFov;
             }
-            camera.updateProjectionMatrix();
+            frameTitle();
             const zPos = -5;
             const h = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * Math.abs(zPos);
             const w = h * camera.aspect;
@@ -757,8 +776,9 @@ const scene = new THREE.Scene();
             freecamControls.visible = (cameraMode === 'free' && !caveBoard?.visible);
             
             if (cameraMode === 'bob') {
-                cameraRig.position.x = Math.sin(elapsedTime * 0.2) * 1.5;
-                cameraRig.position.y = Math.cos(elapsedTime * 0.3) * 1.0;
+                const title = immersionEntry && !diagnosticsVisible;
+                cameraRig.position.x = Math.sin(elapsedTime * 0.2) * (title ? .28 : 1.5);
+                cameraRig.position.y = Math.cos(elapsedTime * 0.3) * (title ? .18 : 1.0);
                 cameraRig.position.z = 5;
                 camera.lookAt(0,0,0);
                 if (immersionEntry) artifactGroup.position.z = -CAROUSEL_RADIUS * artifactGroup.scale.z;
