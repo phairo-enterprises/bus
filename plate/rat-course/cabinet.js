@@ -223,6 +223,7 @@ export function openRatLens(s,id,{root,history=()=>{},seatView=false}={}){
   if(r?.phase==='finished')details.push('Place '+r.place,formatTime(r.elapsed));
   return details.join(' • ');
  }
+ const image=()=>!closed&&screen&&layer!=='inside'?{image:screen,frame:revision,destination:true}:null;
  function display(state){
   if(closed)return state;
   const inside=layer==='inside',lensState=view();
@@ -230,7 +231,7 @@ export function openRatLens(s,id,{root,history=()=>{},seatView=false}={}){
    arcadeRide:{id,tick:0},nearDeviceId:id,raceExteriorVisible:true}:state;
   const actor=inside?lensState.actor:faceScreen(cabinet,device);
   const eye={view:'first',zoom:1,yaw:eyeHeading(actor)+Math.PI,pitch:-actor.lookPitch};
-  if(!inside)return {...cabinet,actor,demoCamera:eye,ratLens:lensState};
+  if(!inside)return {...cabinet,actor,demoCamera:eye,ratLens:{...lensState,feed:image()}};
   const local=p=>Math.abs(p.x-actor.x)<9000&&Math.abs(p.y-actor.y)<9000&&Math.abs(p.z-actor.z)<9000;
   const pickups=heat.coins.filter(p=>!heat.taken.has(p.id));
   const markers=lensState.racers.filter(local).map(q=>({id:'practice-'+q.name,kind:'ratRival',...q}));
@@ -321,7 +322,7 @@ export function openRatLens(s,id,{root,history=()=>{},seatView=false}={}){
  return {id,world,device,mounted,focus,scroll,back,close,view,caption,display,hold,analog,clear,
   selectSeat,setSize,setCarry,prepare,release,panel,refresh,pick:focus,tick,
   turn(dx,dy,bank){if(active()&&!closed){turnEye(r.body,dx,dy,bank);changed();}return true;},
-  image:()=>!closed&&screen&&layer!=='inside'?{image:screen,frame:revision,destination:true}:null,
+  image,
   get closed(){return closed;},get active(){return active()&&!closed;},get layer(){return layer;},
   get zoom(){return 1+layers.indexOf(layer);},get frame(){return revision;},get heat(){return heat;}};
 }

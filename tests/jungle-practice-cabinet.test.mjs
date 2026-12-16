@@ -55,7 +55,11 @@ test('normal World entry with Jungle active keeps registration, saved favorite a
  entry.open();const lens=context.ratLens;
  assert.equal(lens.id,'drive-rat-race');assert.equal(lens.layer,'glass');
  assert.equal(game.getState().arcadeRide,null);
- assert.equal(lens.display(game.getState()).arcadeRide.id,lens.id);
+ const cabinet=lens.display(game.getState());
+ assert.equal(cabinet.arcadeRide.id,lens.id);
+ assert.equal(cabinet.ratLens.feed.image,lens.image().image);
+ assert.equal(cabinet.ratLens.feed.destination,true);
+ assert.equal(game.getState().ratLens,undefined);
  game.step(240);
  assert.equal(game.getState().tick,start.tick);assert.deepEqual(game.getState().actor,start.actor);
  assert.equal(world.jungle.reservedOrRacing,false);
@@ -74,6 +78,7 @@ test('normal World entry with Jungle active keeps registration, saved favorite a
  const inside=lens.display(game.getState());assert.equal(inside.map,lens.world);
  assert.equal(inside.mapId,start.mapId);assert.equal(inside.demoCamera.view,'first');
  assert.equal(inside.actor.x,body.x/4096);assert.equal(inside.race.coins,50);
+ assert.equal(inside.ratLens.feed,undefined);assert.equal(lens.image(),null);
  assert.equal(inside.arcadeRide,null);assert.notEqual(inside.map.sharedJungle,book);
  assert.equal(lens.heat.players.get('You').body,body);
  entry.open();lens.refresh(350,true);lens.refresh(750,true);

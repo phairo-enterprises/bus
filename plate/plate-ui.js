@@ -4898,18 +4898,18 @@ function frame(time) {
     if(newsroom.expanded && !atNewsroomTable(state))closeDialog();
     const forecast=program?null:newsroom.view(state,time);
     const cameraState=newsroom.expanded?newsroomInspection(state,canvas.clientWidth,canvas.clientHeight):
-      game.ratLens?.display(state)??laVisit?.display(state,laMap?.recorded)??state;
+      pendingFrameComparison && game.ratLens?state:game.ratLens?.display(state)??laVisit?.display(state,laMap?.recorded)??state;
     const compare=pendingFrameComparison;
     pendingFrameComparison=false;
     const paintStart=performance.now();
     // Local displays never enter the world roster or the comparison sources.
-    const localExtras=!game.ratLens && !compare && !program && !newsroom.expanded;
+    const localExtras=!cameraState.ratLens && !compare && !program && !newsroom.expanded;
     const ghost=localExtras && traversalScene.sample(state);
     const rehearsal=localExtras && !scoped && !savedSceneHolds.size && world.rehearsals?.sample(state,localReplayState);
     const extra=ghost || rehearsal ? [...(state.peers??[])] : undefined;
     if(ghost)extra.push(ghost);
     if(rehearsal)extra.push(rehearsal);
-    const ratFeed=game.ratLens?.image(),ratId=game.ratLens?.id;
+    const ratFeed=cameraState.ratLens?.feed,ratId=cameraState.ratLens?.device;
     const drawOptions={observeCabinet:screenFeeds.observe,
         screenFeed:ratFeed?id=>id===ratId?ratFeed:screenFeeds.drawable(id):screenFeeds.drawable,
         screenFeedRevision:ratFeed?id=>id===ratId?'rat-'+ratFeed.frame:screenFeeds.revision(id):screenFeeds.revision,
