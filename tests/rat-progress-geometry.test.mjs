@@ -98,8 +98,8 @@ test('the placement pane reads alternative numbers and preserves unplaced park s
  const {chartSurface}=await import('../plate/rat-course/atlas/placement-glass.js');
  const {progressGround}=await import('../plate/rat-course/atlas/progress-geometry.js');
  const map=progressGround('test'),chart=chartSurface(data,map.ratWorld);
- const text=[],dashes=[];
- const c=new Proxy({fillText:label=>text.push(String(label)),setLineDash:p=>dashes.push(p.join()),
+ const text=[],dashes=[],rows=[];
+ const c=new Proxy({fillText:(label,x,y)=>{text.push(String(label));if(x===631)rows.push(y);},setLineDash:p=>dashes.push(p.join()),
   measureText:s=>({width:s.length*9})},{get:(o,k)=>k in o?o[k]:()=>{}});
  const slot=data.slots[86];
  assert.notEqual(slot.level,87);
@@ -108,6 +108,14 @@ test('the placement pane reads alternative numbers and preserves unplaced park s
  assert(text.includes(slot.candidates.join('  ')));
  assert(text.includes('15 confirmed'));assert(text.includes('85 tentative'));
  assert(dashes.includes('')&&dashes.includes('2,4'));
+ for(const item of data.slots){
+  text.length=rows.length=0;
+  chart.paint(c,{selected:item.level},912,666);
+  assert(text.includes(item.label)&&text.includes('Proposed only'));
+  assert(text.join(' ').includes(data.park.conflicts[1]));
+  assert(rows.length>8&&rows.at(-1)<565);
+  assert(rows.every((y,i)=>!i||y-rows[i-1]>=25));
+ }
  assert.equal(data.park.status,'considered');assert(!data.park.placed);
  assert(!data.slots.some(r=>/https?:|@|\.patch|worker|token|calendar|schedule/i.test(r.reason)));
  assert.equal(map.devices.length,0);assert(!map.worldLayout.places.length);

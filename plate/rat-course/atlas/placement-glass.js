@@ -75,12 +75,12 @@ export function chartSurface(data,model){
   const x=631,side=W-x-15;
   label(c,'SLOT '+num(row.slot),x,108,21,water,side);
   label(c,row.label,x,147,25,snow,side);
-  label(c,selected.firm?'Confirmed link':'Possible levels',x,194,21,selected.firm?mint:gold,side);
-  label(c,row.candidates.map(num).join('  '),x,228,25,selected.firm?mint:gold,side);
-  lines(c,row.reason,x,274,21,side);
-  label(c,'Rat Race Land',x,413,22,water,side);
-  label(c,'Proposed only',x,441,20,gold,side);
-  lines(c,data.park.conflicts.join(' '),x,472,23,side);
+  label(c,selected.firm?'Confirmed link':'Possible levels',x,185,21,selected.firm?mint:gold,side);
+  label(c,row.candidates.map(num).join('  '),x,213,25,selected.firm?mint:gold,side);
+  lines(c,row.reason,x,251,23,side);
+  label(c,'Rat Race Land',x,363,22,water,side);
+  label(c,'Proposed only',x,392,20,gold,side);
+  lines(c,data.park.conflicts.join(' '),x,424,23,side);
   label(c,data.counts.slots+' slots   ·   '+data.counts.throughContacts+' road contacts   ·   Positions can change',18,605,23,snow,W-36);
   label(c,'Use to focus   ·   Tap a number   ·   Map for all levels or Back',18,641,22,water,W-36);
   c.restore();
