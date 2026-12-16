@@ -17,13 +17,13 @@ function span({box,id,points,ink,group}){
  return {...area,id,region:group,color:ink,floor:top,thickness:bottom-top,corners};
 }
 
-export function practiceSurvey(){
+export function practiceSurvey(groupsIn=openingGroups(survey),digest=openingDigest,additionalPlate){
  const base=surveyedTerrain(),parts=[],groups=new Map(),footprints=new Map();
  const source=new Map(survey.groups.map(([name,,rows])=>[name,rows]));
  const planks=new Map(base.space.plates.map(p=>[p.id,p])),plates=[],roundSolids=[];
  const triangles=base.space.roundSolids,faces=survey.faces;
  let cursor=0;
- for(const [assembly,group,boxes]of openingGroups(survey)){
+ for(const [assembly,group,boxes]of groupsIn){
   const rows=source.get(assembly);
   if(!groups.has(group))groups.set(group,[]);
   for(const [i,[ink,data]]of boxes.entries()){
@@ -39,7 +39,7 @@ export function practiceSurvey(){
     if(old)plates.push(old);
     else for(let j=0;j<faces.length;j++)roundSolids.push(triangles[cursor+j]);
    }else{
-    const board=assembly==='s9-lg-span'?span(part):openingPlate(part);
+    const board=assembly==='s9-lg-span'?span(part):openingPlate(part)??additionalPlate?.(part);
     if(board)plates.push(board);
     else for(const face of faces){
      const q=triangleCollider(face.map(k=>part.points[k]));
@@ -54,11 +54,11 @@ export function practiceSurvey(){
  }
  if(cursor!==triangles.length)throw Error('Incomplete R11 survey');
  const space={...base.space,plates,roundSolids};
- return {parts,groups,footprints,space,revision:base.revision,digest:openingDigest};
+ return {parts,groups,footprints,space,revision:base.revision,digest};
 }
 
 // R11 creates a fresh display geometry for each mount. Keep every unchanged
-// batch as is. Rewrite the five inserts on that mount and fold the two new
+// batch as is. Rewrite only the inserts on that mount and fold the added
 // groups into it before the native cap and glass indexes are built.
 export function mountPractice(T,stage,own,scene){
  const first=stage.children.length;
