@@ -52,7 +52,7 @@ function guide(entrant,path,walk=false){
 
 export function trialBots(rawName,admitted,local=null){
   const supported=local?[1,23,...road]:road;
-  const external=new Map([['free','World’s Fastest'],['revive','MAX! Level Revive']]);
+  const external=new Map([['free','World’s Fastest']]);
   const allows=n=>supported.includes(n)||!!(local&&external.has(n)&&local.available(n));
   const name=guestDisplayName(rawName);
   if(!name||typeof admitted!=='function')throw Error('A local name and cabinet are required.');

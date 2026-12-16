@@ -19,8 +19,6 @@ export function entryDestinations(state,{shared,practice,race}){
   const items=[{id:'free',label:'World’s Fastest · Free spawn',short:'Free spawn'}];
   if(has('subgame-2') && (shared?race:practice&&has('drive-rat-race')))
     items.push({id:'rat',label:shared?'Rat Race cabinet':'Rat Race cabinet · Practice',short:'Rat Race'});
-  if(has('subgame-3'))
-    items.push({id:'revive',label:shared?'MAX! Level Revive · Reverse Tag':'MAX! Level Revive · Solo practice',short:'Revive'});
   return items;
 }
 

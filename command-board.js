@@ -150,7 +150,7 @@
     function loadoutKey(profile,id){
       const table=liveKeys(profile);
       if(table)for(const [code,item] of table)if(item.id===id)return code;
-      const scope='play.'+(profile==='entrance'?'cave':profile.startsWith('course')?'course':profile==='revive'?'revive':'arcade');
+      const scope='play.'+(profile==='entrance'?'cave':profile.startsWith('course')?'course':'arcade');
       const saved=bindingsFor(scope)[id],binding=slotSet.has(saved)?saved:undefined,code=movementSlots[id.slice(5)];
       // Keep an unavailable member's place in a crop when its default key was swapped.
       // Resolve it in place of its sibling without changing the live dispatch table.
@@ -968,7 +968,7 @@
       panel.hidden=false;panel.dataset.layoutEdit='';panel.dataset.loadout=profile;
       panel.dataset.view='edit';panel.classList.toggle('cb-expanded',false);
       panel.removeAttribute('data-hud');panel.removeAttribute('data-stick');stick.hidden=true;
-      const scope='play.'+(profile==='entrance'?'cave':profile.startsWith('course')?'course':profile==='revive'?'revive':'arcade');
+      const scope='play.'+(profile==='entrance'?'cave':profile.startsWith('course')?'course':'arcade');
       const keys=ids.filter(id=>id.includes('.')).map(id=>({id,code:loadoutKey(profile,id),label:label(id)}));
       const mapped=keyLayout(keys,scope,new Set(),liveKeys(profile)),bounds=hud.extent();
       for(const [code,{cap}] of caps){

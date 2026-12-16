@@ -36,7 +36,7 @@ function setShellLaunched(launched) {
     let pendingCarEntry = false;
     const localCarStart = location.origin === 'http://192.168.66.1:12783' && !route.has('open');
     let pendingWorldEntry = localCarStart || route.has('store') || route.get('play') === 'online' || route.get('preview') === 'local' ||
-        ['hollow-soul','revive','game-museum','comma','car','zero-bonus','runner-profile'].includes(route.get('open'));
+        ['hollow-soul','game-museum','comma','car','zero-bonus','runner-profile'].includes(route.get('open'));
 
     async function mountGame() {
         await globalThis.mapStreamReady;

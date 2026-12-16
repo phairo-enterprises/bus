@@ -1,8 +1,8 @@
 import {assetCache,cacheAddress,readMapResource,removeObsolete} from './plate/worker/map-storage.js?asset=LsKfYSrsJB--WH7T-pBXGtZzmRMB3D16ErSTCmQlC20';
 
 // The build stamps this worker and its storage dependency after hashing the shell.
-const version="4068b25fe7516315465ef04290ecc985f466c6a38aad66fa6f8ae03d3af0b5c0";
-const manifestChange={"from":"sha256-/7PNs7feUPhI0vkeJmLQdtyPylfvhQPU24oPvMXZwkE=","bytes":127148,"edits":[[1911,43,"bE9YZktiYnhCQTViSmRHUGhmYURVb0xNWS9hanRkZ3hUTnU5cXQ1Q0FIcw=="],[4141,59,"Y1BKZHpBSEU4UXY2ak5adGVrSWZZWHVoRUV3UkNFTHJtRDZITFllWXM1RT0iLCJieXRlcyI6MTYxMzU="],[30075,43,"VlA1VzYrRjB5dCs5OTZ5TUpLY2JOWk0rSVhTTHV5MVBNeWxseTRmbHY5bw=="]],"target":127148,"undo":"MllxYU9HN0w3ZUxSdTY4WWxJWW9aT0ZIVXFsQVV3eVUwdCtteEgrRFhZTVBNY3NVak9uenZxMXUveC9RWGFTaWRKVTBiOFQyMmw3VFBtaml6bjFBWDg9IiwiYnl0ZXMiOjE1NjYwbkRDbmNnOUFEMmVoRldkem1HcjRPa203blBCWWZsRUU5VFdWOGZ3dmFmRQ=="};
+const version="5fcec217b01f42664bdeddc500449bf29ca45ad11c56ed8167549b0cb4d38d40";
+const manifestChange=null;
 const requested=new URL(self.location.href).searchParams.get('release');
 if(requested && requested!==version)throw Error('The release worker has changed.');
 const digestOf=release=>'sha256-'+btoa(String.fromCharCode(...release.match(/../g).map(pair=>parseInt(pair,16))));

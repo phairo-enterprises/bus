@@ -106,8 +106,6 @@ import {spiralPanel,spiralMarker} from './spiral-panel.js';
 import {openSpiralChallenges} from './spiral-challenges.js';
 import {ARCHITECT_GATES} from './digital-portals.js';
 import {createPortalOverlay,createLocalPortalWalk,portalPanel} from './portal-panel.js';
-import {createSharedReviveScene} from './revive-shared.js';
-import {createReviveScene} from './revive-scene.js?v=void-20261202-1';
 import {createSnapshotPanel,selectedScene} from '../world/scene-snapshots.js?v=local-world-20261202-2';
 import {FAR_RESOLUTIONS,WORLD_RASTER_MODES,worldRasterMode,CENTER_RESOLUTIONS,centerRasterMode,OUTLINE_MODES,outlineMode} from './plate-display.js';
 import {changeRendering,refreshRendering,renderingSaveControls} from './rendering-preferences.js';
@@ -187,8 +185,6 @@ const demoSave=program?null:createLocalDemoSave(window);
 await demoSave?.initialize();
 const commandBoard = !program && window.MAXCommandBoard;
 let extraViewVisible=true,statusVisible=true;
-let revive = createReviveScene();
-const reviveActive = () => revive.getState().visible;
 const tutorialMap=createTutorialMap(EngineLessons);
 const maps = [...PLATE_MAPS,...WORLD_ACTIVITY_MAPS,tutorialMap,...BONUS_MAPS,...componentTraversals];
 const knownMaps = new Map(maps.map(map => [map.id, map]));
@@ -349,7 +345,7 @@ const rendererOptions = {
   cameraSmoothing:()=>preferences.cameraSmoothing===true,
   mouseTurn:()=>[2,3].includes(preferences.mouseTurn)?preferences.mouseTurn:1,
   eyeBasis:()=>game.eyeBasis(),
-  turnAvatar:(dx,dy,bank)=>ratLens?.turn(dx,dy,bank) || !touchDemo?.active && !program && !raceSpectator && !isHollowSoul() && !reviveActive() && game.turnAvatar(dx,dy,bank),
+  turnAvatar:(dx,dy,bank)=>ratLens?.turn(dx,dy,bank) || !touchDemo?.active && !program && !raceSpectator && !isHollowSoul() && game.turnAvatar(dx,dy,bank),
   onCabinet:pickCabinet,
   onLandmark:pickLandmark,
   onScreen:openScreens,
@@ -373,7 +369,6 @@ function cabinetDestination(id){
     return view.map.id+'/'+(view.tick??'entrance');
   }
   if(id==='subgame-2')return 'rat-001';
-  if(id==='subgame-3')return 'revive:solo';
   if(id!=='subgame-0')return null;
   const saved=knownMaps.get(preferences.files[preferences.file??'Blue']?.map);
   return saved?.campaign==='Subgame Zero'?saved.id:'safeside-jungle';
@@ -381,7 +376,6 @@ function cabinetDestination(id){
 const cabinetPreview=createCabinetPreview(document,cabinetDestination,async id=>{
   if(id.endsWith('/residents'))return {map:residentScreen.map,livePeers:()=>residentScreen?.peers??[]};
   if(id.startsWith('hollow-soul:'))return hollowScene.cabinetView();
-  if(id==='revive:solo')return createReviveScene().start().plate;
   return {map:await game.prepareMap(id)};
 });
 const screenFeeds = createScreenFeeds(document, id => {
@@ -475,7 +469,7 @@ function openWorkshop(){
   function changeWorkshopView(apply){
     const state=world.view(game.getState());
     if(!renderer || state.mapId!==hubId || state.mode!=='play' || world.watching ||
-       !game.driving.manual || world.savedEnvironment || program || raceSpectator || reviveActive() ||
+       !game.driving.manual || world.savedEnvironment || program || raceSpectator ||
        state.actor.eyeManeuver || courtyardTour?.active || newsroom.expanded || savedSceneHolds.size)
       throw Error('Return to the live courtyard camera first.');
     apply();
@@ -583,7 +577,7 @@ const game = createPlateGame(canvas, {
 Object.defineProperty(game,'ratLens',{get:()=>ratLens});
 refreshWorkshopWorld();
 world=createWorldPlay(game,renderer.movementBasis,toast,window,sandbox,()=>
-  isHollowSoul() || reviveActive() ? {hubPeers:false} :
+  isHollowSoul() ? {hubPeers:false} :
     {lens:reviveOptics?.peerLens,range:renderer.fields.farStartMetres()},
     {packages:()=>workshop.projectedPackages(),pins:minimapPins});
 world.setCommunityParts(editorParts);
@@ -679,7 +673,7 @@ const lookLock=createLookLock(canvas,{
   notice:toast
 });
 function scopeAvailable(){
-  return Boolean(renderer) && game.getState().mode==='play' && !raceSpectator && !isHollowSoul() && !reviveActive();
+  return Boolean(renderer) && game.getState().mode==='play' && !raceSpectator && !isHollowSoul();
 }
 function toggleScope(){
   if(!reviveOptics)return;
@@ -697,8 +691,8 @@ function leaveTextWorld(){
 }
 function openTextWorld(){
   if(program || textViewActive())return;
-  if(game.getState().mode==='demo' && !isHollowSoul() && !reviveActive())takeControl();
-  if(commandBoard && !isHollowSoul() && !reviveActive()){
+  if(game.getState().mode==='demo' && !isHollowSoul())takeControl();
+  if(commandBoard && !isHollowSoul()){
     if(panel.open)closeDialog();
     openWaitTextCommands(startFeature('Text world'));
     return;
@@ -709,7 +703,7 @@ function openTextWorld(){
 }
 function openChat(roomId=null){
   if(program)return;
-  if(isHollowSoul() || reviveActive()){openTextWorld();return;}
+  if(isHollowSoul()){openTextWorld();return;}
   if(game.getState().mode==='demo')takeControl();
   const room=typeof roomId==='string'?roomId:null;
   if(commandBoard){
@@ -760,14 +754,14 @@ function focusDialogCommand(pageId,id){
 function discoverPlatformPages(){
   const builders=[buildMenuPage,buildMapSettingsPage,buildInstrumentsPage,buildScreensPage,buildHelpPage,present=>openGlobs(null,present)];
   if(renderer)builders.push(buildCameraViewsPage,buildGraphicsSettingsPage);
-  if(!isHollowSoul()&&!reviveActive()){
+  if(!isHollowSoul()){
     builders.push(buildWorldMenuPage,buildLocalConnectionPage,present=>openOnline(false,present),present=>openHost(false,present));
     if(canBookJungle(game.getState()))builders.push(buildJungleTickets);
     builders.push(buildBonusPage);
     const state=game.getState();
     if(localCourtyard(state,world.status()))builders.push(present=>openSpiralBoards(undefined,present));
     if(state.mapId===hubId||state.map.campaign==='Dev Spiral'||state.map.componentRoute)builders.push(buildMovementPage);
-    for(const id of ['hollow-soul','subgame-0','subgame-3']){
+    for(const id of ['hollow-soul','subgame-0']){
       const cabinet=devices.get(id);
       if(cabinet){
         builders.push(present=>openDevice(cabinet,present));
@@ -1047,7 +1041,7 @@ function updateDrivingControls(initial) {
   if(!carPage || (initial!==true && !carPage.isPage('car')))return;
   const ctx=carPage;
   const state=carFeed?.state??'idle',canView=Boolean(carFeed?.canView),permission=state==='permission';
-  const visible=(d.enabled || laMap?.recorded) && shellActive() && game.mapId===hubId && !isHollowSoul() && !reviveActive();
+  const visible=(d.enabled || laMap?.recorded) && shellActive() && game.mapId===hubId && !isHollowSoul();
   const focused=d.camera!==null;
   const local=focused && !d.mounted?game.getState():null;
   const enterPlay=local?.mode==='demo' && !touchDemo?.active && !world.live() && canView;
@@ -1129,7 +1123,7 @@ let cardTable=null,courtyardTour=null;
 function tourAvailable(){
   const session=world.status();
   return !program && game.getState().mapId===hubId && ['idle','local','error'].includes(session.mode) &&
-    !session.holdScene && !world.waitRooms.state().currentId && !isHollowSoul() && !reviveActive();
+    !session.holdScene && !world.waitRooms.state().currentId && !isHollowSoul();
 }
 function leaveCourtyardTour(){
   if(!courtyardTour)return;
@@ -1215,7 +1209,7 @@ const railButtons = new Map();
 for (const device of PLATE_DEVICES) {
   const entry = button('', () => selectDevice(device.id), 'slot');
   entry.dataset.device = device.id;
-  const name = deviceName(device);
+  const name = retiredCabinet(device)?cabinetMenuName(device):deviceName(device);
   const tag = device.slot ?? device.badge ?? (device.kind === 'handheld' ? 'HH' : 'BS');
   entry.setAttribute('aria-label', formatDevice(device) + ', ' + name + ', ' + device.kind);
   entry.append(tex('span', tag, 'slot-tag'), tex('span', name, 'slot-name'));
@@ -1273,7 +1267,7 @@ function startSelectedGame() {
   takeControl();
 }
 function switchToDemo() {
-  if (publicEntry || isHollowSoul() || reviveActive()) return;
+  if (publicEntry || isHollowSoul()) return;
   const local=game.getState();
   if(game.ratLens)leaveRatMap();
   if(touchDemo && local.mapId===hubId && local.map.worldFoundation && !world.live() &&
@@ -1296,10 +1290,6 @@ function switchToDemo() {
 }
 function enter(id, storyFile, keepTextView=false, onEntered) {
   if (isHollowSoul()) return;
-  if (reviveActive()) {
-    if (id === hubId) closeRevive();
-    return;
-  }
   const map = knownMaps.get(id);
   if (!map && id !== hubId) return;
   if (id===hubId && (game.getState().map.worldActivity || game.getState().ratRaceActive)) {
@@ -1332,7 +1322,7 @@ function openReceipts(){openDialog('receipts','Network receipts',transactionPane
 function stopSpectating(){
   if(!raceSpectator)return;
   raceSpectator.stop();raceSpectator=null;
-  game.setPaused(!shellActive() || document.hidden || !!game.ratLens || isHollowSoul() || reviveActive());
+  game.setPaused(!shellActive() || document.hidden || !!game.ratLens || isHollowSoul());
 }
 function watchRatRace(){
   if(!world.canSpectate){toast('Finish the current World action before spectating.');return;}
@@ -1600,14 +1590,13 @@ function chooseDestination(){
       if(shared && world.frame?.app.room!=='world')throw Error('Return to World’s Fastest before entering a cabinet.');
       if(id==='rat'){
         if(shared){await game.prepareMap('rat-001');return;}
-        const available=target=>!shared&&ratLens===lens&&!lens.closed&&!reviveActive()&&
-          ratPracticeAvailable(game.getState())&&destinations().some(item=>item.id===target&&target!=='rat');
-        const localBot={available,admitted:()=>!shared&&!reviveActive()&&
+        const available=target=>!shared&&ratLens===lens&&!lens.closed&&
+          ratPracticeAvailable(game.getState())&&target==='free'&&destinations().some(item=>item.id===target);
+        const localBot={available,admitted:()=>!shared&&
           (ratLens===lens||(!ratLens&&choosingEntry))&&ratPracticeAvailable(game.getState()),
           go(target){
           if(!available(target))return false;
           leaveRatMap(target);
-          if(target==='revive')startRevive();
           return true;
         }};
         const lens=openRatLens(game.getState(),'drive-rat-race',{root,seatView:true,playerName:name,localBot});
@@ -1617,12 +1606,6 @@ function chooseDestination(){
           return {lens,discard:()=>lens.close()};
         }catch(error){lens?.close();throw error;}
       }
-      if(id==='revive'){
-        const scene=shared?createSharedReviveScene('round',world.reviveVisit(),false):createReviveScene('solo');
-        try{if(shared)await scene.open();else scene.start(name);}
-        catch(error){stopRevive(scene);throw error;}
-        return {scene,discard:()=>stopRevive(scene)};
-      }
     },
     enter(id,name,ready){
       if(!world.setPlayerName(name))throw Error('The player name changed. Choose a destination again.');
@@ -1631,8 +1614,7 @@ function chooseDestination(){
       choosingEntry=false;
       closeDialog();
       takeControl();
-      if(id==='revive')startRevive(ready);
-      else if(id==='rat'){
+      if(id==='rat'){
         if(shared){if(!enter('rat-001'))toast('The Rat Race cabinet is unavailable.');}
         else{ratLens=ready.lens;resumeRatMap();}
       }
@@ -1661,7 +1643,7 @@ function openOnline(fromText=false,present=openDialog) {
   const done=inText?openTextWorld:closeDialog;
   const back=[button('Strawman peer room',()=>openDialog('strawman-room','Strawman peer room',strawmanPanel(world.strawmanRoom))),
     ...(inText?[button('Back to text world',openTextWorld)]:[])];
-  if (isHollowSoul() || reviveActive()) return;
+  if (isHollowSoul()) return;
   if (invitedWorldHost()) {openHost(inText,present);return;}
   const session=world.status();
   const localDemo=()=>{world.continueLocally();done();};
@@ -1791,7 +1773,7 @@ function openOutsideCatalog(id,back,atDesk=false){
     }},id);
 }
 function openMuseum() {
-  if (isHollowSoul() || reviveActive()) return;
+  if (isHollowSoul()) return;
   openGameMuseum({openDialog,tex,button,link,list,assessments:openMuseumAssessments,
     outside:openOutsideCatalog,back:openWorld,visit:visitMuseumExhibit});
 }
@@ -1948,7 +1930,7 @@ function buildLocalConnectionPage(present){
   present('local-connection','Connection & crowd',connection,destination,requested,reading,button('Back to destinations',openWorld));
 }
 function openWorld() {
-  if (isHollowSoul() || reviveActive()) return;
+  if (isHollowSoul()) return;
   renderer.prelinkDemo?.();
   scheduleCityExamples();
   renderWorldMenu();
@@ -2240,7 +2222,7 @@ function openLocalPopulation(){
 }
 function localCourtyard(state,session){
   return state.mapId===hubId && !state.map.waitRoom && !world.live() &&
-    session.mode!=='joining' && session.connection!=='retrying' && !reviveActive() && !isHollowSoul();
+    session.mode!=='joining' && session.connection!=='retrying' && !isHollowSoul();
 }
 function runWorldAction(cmd){
   // Race again can restart the timer without changing the current map.
@@ -2366,7 +2348,7 @@ function openRestaurant(stop){
 }
 let lessonOpen=false,lessonTeacher='B0001',lastLessonRoom=null;
 function openTutorial(){
-  if(program || isHollowSoul() || reviveActive())return;
+  if(program || isHollowSoul())return;
   if(game.getState().mapId!==TUTORIAL_ID)enter(TUTORIAL_ID);
   else closeDialog();
 }
@@ -2448,7 +2430,6 @@ function pickLandmark(id) {
     openDialog('shared-start','Shared starting area',list(
       button('Subgame Zero',()=>openDevice(devices.get('subgame-0'))),
       button('Rat Race',()=>openDevice(devices.get('subgame-2'))),
-      button('MAX! Level Revive',()=>openDevice(devices.get('subgame-3'))),
       button('Back to play',closeDialog)));
     return;
   }
@@ -2479,7 +2460,6 @@ function interact() {
     void finishCabinetTransfer(gate==='enter');return true;
   }
   if (isHollowSoul()) return cabinetInput('use');
-  if (reviveActive()) return revive.pulse('grab');
   if(world.waitRooms.available() && world.waitRooms.state().currentId){
     openChat(nearbyRoom?.id);return true;
   }
@@ -2692,7 +2672,7 @@ function showHollowSoul({visible,busy,status,canRetry,retryLabel,view,actions,mo
 }
 
 function openHollowSoul(prepared) {
-  if (isHollowSoul() || reviveActive()) return;
+  if (isHollowSoul()) return;
   closeDialog();
   releaseInputs();
   const opening=hollowScene.open(prepared);
@@ -2712,28 +2692,6 @@ function closeHollowSoul() {
   if (shellActive()) canvas.focus({preventScroll:true});
 }
 
-function startRevive(prepared) {
-  if (isHollowSoul() || reviveActive()) return;
-  closeDialog();
-  releaseInputs();
-  if(prepared?.scene)revive=prepared.scene;
-  else {revive=createReviveScene(prepared==='equipment'?'equipment':'solo');revive.start(world.playerName||game.getState().actor.name);}
-  syncShell();
-  canvas.focus({preventScroll:true});
-}
-function stopRevive(scene){
-  if(scene?.shared)void scene.stop().catch(error=>toast(error.message));
-  else scene?.stop();
-}
-function closeRevive() {
-  if(!textViewActive())closeDialog();
-  releaseInputs();
-  stopRevive(revive);
-  const pad=readPadKeys();
-  heldOnGuestExit=new Set(Object.keys(pad || {}).filter(action=>pad[action]));
-  syncShell();
-  canvas.focus({preventScroll:true});
-}
 let transfer=null;
 const chamberActions=tex('nav','','cabinet-transfer-actions');
 chamberActions.hidden=true;
@@ -2762,17 +2720,7 @@ async function prepareCabinetTransfer(current){
     if(current.target==='hollow-soul')ready=await hollowScene.prepareEntrance(current.destination??'campaign',()=>{
       if(transfer!==current)throw Error('Left the cabinet');
     });
-    else if(current.target==='subgame-3'){
-      if(current.destination && current.destination!=='equipment'){
-        const {mode,watch}=current.destination;
-        const send=watch?()=>world.spectate(undefined,mode):world.reviveVisit();
-        const scene=current.networkScene??=createSharedReviveScene(mode,send,watch);
-        ready={scene,plate:(await scene.open()).plate};
-      }else{
-        const scene=createReviveScene(current.destination??'solo');
-        ready={scene,plate:scene.start(current.departureName).plate};
-      }
-    }else ready={plate:{map:await game.prepareMap(current.destination)}};
+    else ready={plate:{map:await game.prepareMap(current.destination)}};
     if(transfer!==current)return;
     setExhibitDestination(current.zone,ready.plate);
     current.ready=ready;
@@ -2782,18 +2730,14 @@ async function prepareCabinetTransfer(current){
     if(error.cabinetMessage)toast(error.message);
     else if(isLocalEdition(current.destination) && [401,403].includes(error.status))
       toast('This seat could not open the local journal. Use the original browser profile and save folder.');
-    else toast(current.target==='subgame-3' && current.destination?error.message:'Destination unavailable. Retry here or return to the cabinet.');
+    else toast('Destination unavailable. Retry here or return to the cabinet.');
   }finally{current.loading=false;}
 }
 function loadCabinetScene(device,launch,destination=null) {
   if(!device || transfer || program)return;
-  if(game.getState().mapId!==hubId && (device.targetId??device.id)==='subgame-3' && destination && destination!=='equipment'){
-    toast('Return to the courtyard cabinet to enter a shared Revive room.');
-    return;
-  }
   if(game.getState().mapId!==hubId){
     const target=device.targetId??device.id;
-    launch(target==='hollow-soul'?destination??'campaign':target==='subgame-3'?destination:undefined);
+    launch(target==='hollow-soul'?destination??'campaign':undefined);
     return;
   }
   closeDialog();takeControl();releaseInputs();
@@ -2808,7 +2752,7 @@ function loadCabinetScene(device,launch,destination=null) {
   still.className='cabinet-departure-frame';still.setAttribute('aria-hidden','true');
   still.width=source.width;still.height=source.height;
   if(still.width && still.height)still.getContext('2d').drawImage(source,0,0);
-  transfer={launch,destination,target:device.targetId??device.id,zone,departureName:world.playerName||state.actor.name,
+  transfer={launch,destination,target:device.targetId??device.id,zone,
     origin:{...state.actor},angles:null,
     stills:freezeCabinetScreens(zone.cabinetExhibit.devices,screenFeeds.drawable,document)};
   if(!game.enterExhibit(zone)){transfer=null;return;}
@@ -2827,9 +2771,8 @@ function finishCabinetTransfer(proceed){
   const next=current.launch;current.still?.remove();transfer=null;chamberActions.hidden=true;
   closeDialog();releaseInputs();
   // A guest scene borrows the parked outer seat on its usual entry path.
-  if(!proceed || ['hollow-soul','subgame-3'].includes(current.target))game.enterMap(hubId);
+  if(!proceed || current.target==='hollow-soul')game.enterMap(hubId);
   if(proceed)next(current.ready);
-  else stopRevive(current.networkScene);
   canvas.focus({preventScroll:true});
 }
 // Practice is a local use of the existing Rat Race cabinet. Keep the
@@ -2952,15 +2895,6 @@ function openDevice(device,present=openDialog) {
       return openOnline();
     case 'subgame-2':
       return loadCabinetScene(device,()=>enter('rat-001'),'rat-001');
-    case 'subgame-3': {
-      const arena=(label,mode,watch=false)=>button(label,()=>loadCabinetScene(device,startRevive,{mode,watch}));
-      const play=world.live()?[arena('Join Reverse Tag lobby','round'),arena('Join combat arena','combat')]:
-        [button('Play online to join multiplayer',openOnline)];
-      present('revive',device.name,list(button('Solo practice',()=>loadCabinetScene(device,startRevive),'start'),
-        button('Equipment practice',()=>loadCabinetScene(device,startRevive,'equipment')),
-        ...play,arena('Watch Reverse Tag','round',true),arena('Watch combat','combat',true),button('Back to the cabinet',closeDialog)));
-      return;
-    }
     default:
       message(device.name, 'This cabinet is unavailable.');
   }
@@ -3051,10 +2985,10 @@ function buildHelpPage(present) {
     tex('p', 'Reach a finish portal to advance. Return to plate restores the outer actor.'), pixelArtCredit);
 }
 function freeFlight(){
-  return renderer?.viewState().view==='free' && game.getState().mode==='play' && !isHollowSoul() && !reviveActive();
+  return renderer?.viewState().view==='free' && game.getState().mode==='play' && !isHollowSoul();
 }
 function performEyeManeuver(id){
-  if(program || raceSpectator || isHollowSoul() || reviveActive() || !game.eyeManeuver(id))return false;
+  if(program || raceSpectator || isHollowSoul() || !game.eyeManeuver(id))return false;
   if(panel.open)closeDialog();
   canvas.focus({preventScroll:true});
   return true;
@@ -3300,7 +3234,7 @@ function openCameraViews(){return buildCameraViewsPage(openDialog);}
 function openSceneBookmarks(){
   closeDialog();
   openCameraBookmarks(startFeature('Camera bookmarks'),{renderer,back:openCameraViews,switchView:switchPlateView,
-    blocked:()=>program || isHollowSoul() || reviveActive() || raceSpectator || courtyardTour?.active ||
+    blocked:()=>program || isHollowSoul() || raceSpectator || courtyardTour?.active ||
       newsroom.expanded || savedSceneHolds.size || renderer.framingSelection});
 }
 function buildCameraViewsPage(present) {
@@ -3517,12 +3451,6 @@ function buildMenuPage(present) {
     look.value=getArcadeLook();
     toast('Color scheme could not be saved on this device.');
   };
-  if (reviveActive()) {
-    present('revive-session','MAX! Level Revive',list(
-      ...(revive.shared?[tex('p',revive.getState().status)]:[button('Restart round',()=>{closeDialog();revive.restart();})]),
-      button('Return to cabinet',closeRevive),button('Text world',openTextWorld),button('Camera',openCameraViews),button('Screens & OBS',openScreens),lookField));
-    return;
-  }
   const state = game.getState();
   if(state.bonus){
     present('bonus-menu',bonusRoute.title,tex('p',state.bonus.notice),tex('p',state.bonus.objective),
@@ -3559,7 +3487,7 @@ function buildMenuPage(present) {
 }
 function visitCabinet(id) {
   if(id===installerId){if(!installerStation)return;id=installerStation.id;}
-  if (isHollowSoul() || reviveActive()) return;
+  if (isHollowSoul()) return;
   closeDialog();
   if (game.getState().mapId !== hubId) enter(hubId);
   takeControl();
@@ -3567,12 +3495,12 @@ function visitCabinet(id) {
   selectDevice(id);
 }
 function openCabinets() {
-  if (isHollowSoul() || reviveActive()) return;
+  if (isHollowSoul()) return;
   if (commandBoard) {
     const items = cabinetDestinations.map(device => {
       const name = cabinetMenuName(device);
       const entry=button(name, () => visitCabinet(device.id));
-      entry.dataset.bindingLabel=deviceName(device);
+      entry.dataset.bindingLabel=retiredCabinet(device)?name:deviceName(device);
       return entry;
     });
     if(ratLens || ratPracticeAvailable(game.getState()))items.push(button(ratLens?'Rat Race map':'Practice Safe Side Jungle',openRatMapCommands));
@@ -3582,9 +3510,14 @@ function openCabinets() {
     openDialog('cabinet','Cabinets',field,button('Go to cabinet',() => visitCabinet(select.value)));
   }
 }
+// Cabinet placement and identifiers are part of the recorded World. A retired
+// game's launch policy lives here, outside the saved geometry and simulation.
+function retiredCabinet(device){
+  return (device?.targetId??device?.id)==='subgame-3';
+}
 function cabinetMenuName(device){
   const name=deviceName(device);
-  return device.availability==='unavailable'?name+' · Exhibit only':name;
+  return device.availability==='unavailable' || retiredCabinet(device)?name+' · Exhibit only':name;
 }
 function openInstruments(){return buildInstrumentsPage(openDialog);}
 function buildInstrumentsPage(present) {
@@ -3971,11 +3904,12 @@ function updateHud(state) {
   if(areaName && !nearby)$('mapobjective').textContent=hollowDoorways.has(nearPlace?.id)
     ? (nearPlace.museumCut?'Use to return to the Hollow Soul district':nearPlace.name)+' · '+areaName : areaName;
   if (offersInstallers(nearby)) $('mapobjective').textContent='Use · '+installerService.name;
-  else if (nearby?.availability==='unavailable') $('mapobjective').textContent=nearby.name+' · Exhibit only';
+  else if (nearby?.availability==='unavailable' || retiredCabinet(nearby)) $('mapobjective').textContent=nearby.name+' · Exhibit only';
   if (state.map.waitRoom) $('mapobjective').textContent=nearbyRoom?'Use to inspect '+nearbyRoom.name:'Use for room access';
   if (state.arcadeRide?.id==='propeller-ride')$('mapobjective').textContent='Propeller ride in flight';
-  else if(state.arcadeRide)$('mapobjective').textContent='Use to play · Jump to stand';
-  else if(nearby?.form)$('mapobjective').textContent='Use to board '+nearby.name;
+  else if(state.arcadeRide)$('mapobjective').textContent=retiredCabinet(devices.get(state.arcadeRide.id))?
+    'Exhibit only · Jump to stand':'Use to play · Jump to stand';
+  else if(nearby?.form && !retiredCabinet(nearby))$('mapobjective').textContent='Use to board '+nearby.name;
   if (state.map.worldActivity) $('mapobjective').textContent=worldSummary || state.map.description;
   if (currentCourse.campaign==='Rat Race' && currentCourse.depthCourse) $('mapobjective').textContent=currentCourse.description;
   if(state.map.componentRoute)$('mapobjective').textContent=state.race.components.length===1?state.map.description:
@@ -4043,10 +3977,6 @@ function hold(action, source, down, stillHeld) {
     }
     return;
   }
-  if (reviveActive()) {
-    if (downNow && action==='jump') revive.pulse('fire');
-    return;
-  }
   if(freeFlight())return;
   if(game.mapId===hubId && !game.driving.manual)return;
   if (downNow && world.watching) takeControl();
@@ -4058,10 +3988,8 @@ function clearMovementInputs() {
   lookLock.release();
   for(const action of ['clutch','crawl'])if(heldSources.get(action)?.has('pad'))heldOnGuestExit.add(action);
   flightStick.x=flightStick.y=0;
-  reviveStick.x=reviveStick.y=0;
   heldSources.clear(); pressedKeys.clear(); game.clearInput(); world?.clear();
   for (const button of document.querySelectorAll('[data-hold].held')) button.classList.remove('held');
-  if (reviveActive()) revive.pause();
 }
 function releaseInputs() {
   touchDeck?.releaseInputs?.();
@@ -4120,7 +4048,7 @@ function keyboard(event, down) {
     return;
   }
   const state = game.getState();
-  if (!commandBoard && ['Equal','Minus','KeyV','KeyX'].includes(event.code) && !isHollowSoul() && !reviveActive()){
+  if (!commandBoard && ['Equal','Minus','KeyV','KeyX'].includes(event.code) && !isHollowSoul()){
     event.preventDefault();
     if(down && !event.repeat){
       if(event.code==='KeyV'){if(state.mode==='play')cycleMapView();}
@@ -4139,11 +4067,11 @@ function keyboard(event, down) {
   }
   if (commandBoard && !alternateCodes.has(event.code)) return;
   const flying=freeFlight();
-  const action = ((flying || state.map.space || state.map.depthCourse || isHollowSoul() || reviveActive()) && fourWayBindings[event.code]) || bindings.get(event.code);
+  const action = ((flying || state.map.space || state.map.depthCourse || isHollowSoul()) && fourWayBindings[event.code]) || bindings.get(event.code);
   if (!action || (action==='dive' && !flying && !state.canDive) || (action==='clutch' && (flying || !state.hasClutch))) return;
   // An unavailable dash must not latch the runner's previous direction for a tick.
   if(action==='dash' && !game.ratLens && !state.hasDash && (state.ratRaceActive || state.map.campaign==='Rat Race'))return;
-  if(action==='crawl' && (flying || isHollowSoul() || reviveActive() || !state.hasCrawl))return;
+  if(action==='crawl' && (flying || isHollowSoul() || !state.hasCrawl))return;
   if((action==='shoot' && !state.equipment?.gun) || (action==='switchMode' && !canSwitchMode(state)))return;
   if (!flying && !integrated && !world.watching && state.mode === 'demo' && state.mapId === hubId && ['left','right'].includes(action)) {
     event.preventDefault();
@@ -4223,7 +4151,7 @@ function pollPad(time) {
     else if (edge('jump') && panelJumpButton) panelJumpButton.click();
   } else {
     const state = game.getState();
-    if (state.mode==='play' && !raceSpectator && !reviveActive() && (keys.lookX || keys.lookY)) {
+    if (state.mode==='play' && !raceSpectator && (keys.lookX || keys.lookY)) {
       const seconds=Math.min(50,time-(lastDisplayTime??time))/1000;
       renderer.orbit(keys.lookX*270*seconds,keys.lookY*200*seconds);
     }
@@ -4243,10 +4171,10 @@ function pollPad(time) {
       for (const a of ['left','right','jump','teleport']) hold(a,'pad',keys[a]);
       hold('dive','pad',state.canDive && keys.dive);
       hold('clutch','pad',Boolean(state.hasClutch && keys.clutch));
-      hold('crawl','pad',Boolean(state.hasCrawl && !reviveActive() && keys.crawl));
+      hold('crawl','pad',Boolean(state.hasCrawl && keys.crawl));
       hold('shoot','pad',Boolean(state.equipment?.gun && keys.shoot));
       hold('switchMode','pad',Boolean(canSwitchMode(state) && keys.switchMode));
-      for (const a of ['forward','backward']) hold(a,'pad',(Boolean(state.map.space || state.map.depthCourse) || reviveActive()) && keys[a]);
+      for (const a of ['forward','backward']) hold(a,'pad',Boolean(state.map.space || state.map.depthCourse) && keys[a]);
       hold('dash','pad',keys.dash);
       if (edge('use')) interact();
       if (edge('start')) openMenu();
@@ -4304,7 +4232,8 @@ const directions={
   left:movement('Move left','←','left'), right:movement('Move right','→','right')
 };
 const textNavigation=createTextNavigation({
-  game,world,maps:[...PLATE_MAPS,tutorialMap],districtCourses:[...creatorCourses.values()],devices:PLATE_DEVICES,
+  game,world,maps:[...PLATE_MAPS,tutorialMap],districtCourses:[...creatorCourses.values()],
+  devices:PLATE_DEVICES.map(d=>retiredCabinet(d)?{...d,name:cabinetMenuName(d)}:d),
   hold,use:interact,setManualDriving:manual=>selectCarCamera(manual?null:'director'),dismountCar:()=>visitCar('dismount'),isOpen:textViewActive,
   prepareMovement(){if(freeFlight())switchPlateView('follow');},
   enterMap(id){
@@ -4323,14 +4252,9 @@ const textNavigation=createTextNavigation({
         hollow.actions.map(item=>({id:item.action,label:item.label,run:()=>cabinetInput(item.action)}));
       return {state:hollow.plate,actions,notice:hollow.status,leave:closeHollowSoul};
     }
-    const arena=revive.getState();
-    if(!arena.visible)return null;
-    const movable=arena.phase==='playing' && !revive.watch;
-    const actions=movable?['fire','grab'].map(id=>({id,label:id==='fire'?'Fire':'Grab',run:()=>revive.pulse(id)})):[];
-    return {state:arena.plate,actions,movable,notice:arena.status,leave:closeRevive};
+    return null;
   }
 });
-const reviveStick={x:0,y:0};
 const featureKeyboard=createFeatureKeyboard(root,()=>touchDeck,toast);
 function parkSavedScenePlayback(){
   const hold=Symbol();
@@ -4406,12 +4330,6 @@ function moveWithStick(x,y) {
       hold(action,'hollow-stick',pressed);
     return;
   }
-  if (reviveActive()) {
-    const threshold=Math.max(Math.abs(x),Math.abs(y))*.41421356237;
-    reviveStick.x=Math.abs(x)>threshold?Math.sign(x):0;
-    reviveStick.y=Math.abs(y)>threshold?Math.sign(y):0;
-    return;
-  }
   if(game.mapId===hubId && !game.driving.manual)return;
   if ((x || y) && game.getState().mode === 'demo') takeControl();
   game.setAnalog(x,y);
@@ -4427,7 +4345,6 @@ if (commandBoard) {
     shoot:movement('Fire charge','Fire','shoot'),switchMode:{...movement('Change mode','Mode','switchMode'),get boardLabel(){return game.getState().map.componentRoute?'Switch component':'Mode';}},
     dive:{...movement('Dive','Dive','dive'),get boardLabel(){return game.getState().castMember==='spicy'?'Web zip':'Dive';}},
     recall:{...movement('Recall a recent position and stop drifting','Recall','teleport'),boardLabel:'Recall'},
-    fire:{label:'Fire',down:()=>revive.pulse('fire')}, grab:{label:'Grab',down:()=>revive.pulse('grab')},
     use:{label:'Use',down:() => {if (game.getState().mode === 'demo') takeControl(); interact();}},
     pushMuseum:{label:'Push museum plate',down:pushNearbyMuseum},
     launch:{label:'Start',down:startSelectedGame}, camera:{label:'Camera',down:nextPlateCamera},
@@ -4477,7 +4394,7 @@ if (commandBoard) {
       {id:'runner',label:'Runner profile',searchOnly:true,run:openRunnerBoard},
       {id:'receipts',label:'Network receipts',searchOnly:true,run:openReceipts},
       {id:'globs',label:'Gravy Globs',searchOnly:true,run:openGlobs},
-      ...(!isHollowSoul() && !reviveActive()?cabinetCommands:[]),
+      ...(!isHollowSoul()?cabinetCommands:[]),
       ...(localCourtyard(world.view(game.getState()),world.status())?[localApp]:[]),
       ...(tourAvailable()?[{id:'courtyard-tour',label:'Two-bot courtyard tour',keywords:'demo replay Cards World 1-1',run:openCourtyardTour}]:[]),
       {id:'car-store',label:'Car Store',keywords:'phone photo storefront inventory orders pickup QR',run:()=>openCarStoreCommands(startFeature('Car Store'))},
@@ -4500,7 +4417,6 @@ if (commandBoard) {
         keys:[...(ratLens.active?['up','down','left','right','jump','dash','dive','clutch']:[]),
           'use','zoomIn','zoomOut','mapFocus']};
       if (isHollowSoul()) return hollowControlContext();
-      if (reviveActive()) return {id:'revive',inputContext:'revive',keys:['up','down','left','right','fire','grab'],blocked:!shellActive()};
       if(freeFlight())return {id:'arcade',inputContext:'free-camera',keys:['up','down','left','right','jump','dive','camera','zoomIn','zoomOut',...(extraViewVisible?['mapFocus','mapVisibility']:[])],blocked:!shellActive()};
       const state=world.view(game.getState()), hub=state.mapId===hubId;
       const keys=['left','right'];
@@ -4591,7 +4507,7 @@ function refreshMapPresentation(){
 }
 function enterMovementView(){
   if(game.getState().mode==='demo')takeControl();
-  if(game.getState().mode==='play' && !isHollowSoul() && !reviveActive() && extraViewVisible && ObservationMap.moved()){
+  if(game.getState().mode==='play' && !isHollowSoul() && extraViewVisible && ObservationMap.moved()){
     if(freeFlight())renderer.setView('follow');
     refreshMapPresentation();
   }
@@ -4697,7 +4613,7 @@ const entrancePosition=game.playerSavePositionKey();
 let rememberLocalPlayer=false;
 if(sandbox)demoSave.start(sandbox,priorPlayer=>{
   // The title and cabinet joins must leave a previously parked save intact.
-  if(choosingEntry || game.ratLens || touchDemo?.active || !shellActive() || !world.canCapture() || game.archiveDependency || world.recorder.frozen || reviveActive() || isHollowSoul() || raceSpectator)return;
+  if(choosingEntry || game.ratLens || touchDemo?.active || !shellActive() || !world.canCapture() || game.archiveDependency || world.recorder.frozen || isHollowSoul() || raceSpectator)return;
   if(world.jungle?.pendingResume || world.jungle?.blocked)return;
   if(!rememberLocalPlayer && priorPlayer===undefined){
     if(game.playerSavePositionKey()===entrancePosition)return;
@@ -4774,7 +4690,7 @@ function frame(time) {
   }
   if(spiralPortals.active && (outer.mapId!==hubId || outer.mode!=='play' || !localCourtyard(outer,world.status())))spiralPortals.cancel();
   if(transfer){
-    if(!outer.map.cabinetExhibit){stopRevive(transfer.networkScene);transfer.still?.remove();transfer=null;chamberActions.hidden=true;}
+    if(!outer.map.cabinetExhibit){transfer.still?.remove();transfer=null;chamberActions.hidden=true;}
     else {
       if(transfer.ready?.scene?.shared){
         const active=transfer.ready.scene.advance(time);
@@ -4796,16 +4712,7 @@ function frame(time) {
       }
     }
   }
-  let practice = revive.getState();
-  if (practice.visible && (!panel.open || textViewActive()) && !commandsBlocked) {
-    const pressed = action => Number(Boolean(heldSources.get(action)?.size));
-    const x=pressed('right')-pressed('left') || reviveStick.x;
-    const y=pressed('backward')-pressed('forward') || reviveStick.y;
-    practice=revive.advance(time,{x,y,dx:x,dy:y});
-  }else if(practice.visible && revive.shared)practice=revive.advance(time);
-  if(practice.ended){closeRevive();toast(practice.status);practice=revive.getState();}
-  const local = practice.visible ? {...outer,...practice.plate,race:null,nearDeviceId:null,passage:null,
-    hasJump:false,hasDash:false,hasClutch:false,hasCrawl:false,canWarp:false,canRecall:false,canDive:false} : outer;
+  const local=outer;
   const hollow = hollowScene.getState();
   const interior=hollow.plate && hollow.mode==='rooms' ? {...hollow.plate,
     peers:hollowExplorationPeers(hollow.view,sandbox?.visiblePopulation.hollowVisits()??[])} : hollow.plate;
@@ -4814,7 +4721,7 @@ function frame(time) {
   if(!display.map.engineTutorial)lastLessonRoom=null;
   const mapAvailable=!game.ratLens && !program && !hollow.visible && local.mode==='play';
   const openingCamera=state.mode==='demo' && ObservationMap.automatic && state.mapId===hubId && !program && !hollow.visible;
-  const scoped=Boolean(mapAvailable && !practice.visible && reviveOptics.enabled);
+  const scoped=Boolean(mapAvailable && reviveOptics.enabled);
   renderer.setCinematic(!scoped && (state.actor.eyeManeuver || openingCamera),openingCamera);
   const displayGap=lastDisplayTime===null?undefined:time-lastDisplayTime;
   lastDisplayTime=time;
@@ -4983,7 +4890,7 @@ function frame(time) {
   let hold=false;
   if(pendingFrameComparison&&!pendingFrameComparison.current())pendingFrameComparison=false;
   const campaign=hollow.visible && isNativeCampaign(hollow.mode,hollow.view) && hollow.plate;
-  const renderTurns=!game.ratLens && !program && !raceSpectator && (!hollow.visible || campaign) && !practice.visible && !courtyardTour?.active &&
+  const renderTurns=!game.ratLens && !program && !raceSpectator && (!hollow.visible || campaign) && !courtyardTour?.active &&
       !obscured && !transfer && state.mode==='play' && !textViewActive() && !pendingFrameComparison;
   const widgetImage=touchDeck?.widgetImage||'';
   if(widgetImage!==lastWidgetImage){
@@ -5041,7 +4948,7 @@ function frame(time) {
         courtyardInterval.changed && !local.terrainLoading && !local.courseLoading,state.mapId??state.map.id);
       turnRendering.painted(state.map,hold,clock.preparationPending);
     }
-    reviveOptics.draw(state,renderer,time,mapAvailable && !obscured && !practice.visible && showForwardVision(),{
+    reviveOptics.draw(state,renderer,time,mapAvailable && !obscured && showForwardVision(),{
       scopePeers:world.scopePeers,
       screenFeed:screenFeeds.drawable,screenFeedRevision:screenFeeds.revision,cabinetStills:transfer?.stills,
       reducedMotion:reducedMotion.matches});
@@ -5073,9 +4980,8 @@ function frame(time) {
     const label=(hollow.view?.roomLabel || 'Hollow Soul')+', MAX Engine';
     if (canvas.getAttribute('aria-label')!==label) canvas.setAttribute('aria-label',label);
   }
-  if (practice.visible && $('mapobjective').textContent!==practice.status) $('mapobjective').textContent=practice.status;
-  const showWorldLabels=mapAvailable && showForwardVision() && !panel.open && !commandsBlocked && !practice.visible;
-  const showPortals=!game.ratLens && local.mapId===hubId && !world.waitRooms.state().currentRoom && !program && !isHollowSoul() && !reviveActive() && !raceSpectator;
+  const showWorldLabels=mapAvailable && showForwardVision() && !panel.open && !commandsBlocked;
+  const showPortals=!game.ratLens && local.mapId===hubId && !world.waitRooms.state().currentRoom && !program && !isHollowSoul() && !raceSpectator;
   localPortalWalk(showPortals && !world.recorder.privateFlight && !game.driving.mounted && !world.live() && localCourtyard(local,world.status()) && local.mode==='play'?local:null);
   renderPortalNetwork(world.live()?(world.portalState?.gates??[]):ARCHITECT_GATES,renderer.projectSpeech,showPortals&&showWorldLabels&&(!local.ratRaceActive || local.raceExteriorVisible!==false));
   const {outer:outerMetres,observer}=renderer.fields.displayState();
@@ -5094,7 +5000,7 @@ function syncShell() {
   if (!shellActive() && isHollowSoul()) hollowScene.close();
   const active=shellActive() && !document.hidden;
   touchDemo?.resumeClock();
-  game.setPaused(!active || choosingEntry || !!game.ratLens || !!touchDemo?.active || savedSceneHolds.size>0 || (isHollowSoul() && !isMapWalk()) || reviveActive() || !!raceSpectator || !!cardTable || !!courtyardTour?.active);
+  game.setPaused(!active || choosingEntry || !!game.ratLens || !!touchDemo?.active || savedSceneHolds.size>0 || (isHollowSoul() && !isMapWalk()) || !!raceSpectator || !!cardTable || !!courtyardTour?.active);
   if(!active) {
     turnRendering?.reset();
     reviveOptics?.hide();
@@ -5147,11 +5053,6 @@ function openEntry() {
     history.replaceState(history.state,'',url);
     takeControl();
     game.selectDevice('hollow-soul');
-  } else if (entry.get('open')==='revive') {
-    entry.delete('open');
-    history.replaceState(history.state,'',url);
-    takeControl();
-    game.selectDevice('subgame-3');
   } else if (entry.get('preview')==='local') {
     world.go(WORLD_PLACES.find(place=>place.id==='spiral'));
   } else if (entry.get('play')==='online') {
@@ -5169,7 +5070,7 @@ if(!program){
   shortcut=carShortcut(window,carFeed);
   shortcut.mounted(viewCar,()=>shellActive() && !panel.open && !touchDeck?.blocking && !laVisit &&
     !game.driving.camera && game.driving.enabled && game.mapId===hubId && !game.getState().map.waitRoom &&
-    !isHollowSoul() && !reviveActive());
+    !isHollowSoul());
   document.addEventListener('max-car-state',applyCarReading);
   window.addEventListener('max-android-ready',updateDrivingControls);
   document.addEventListener('shellstatechange',updateDrivingControls);
@@ -5211,7 +5112,7 @@ if(!publicEntry && stageEntry && commandBoard && renderer){
 document.addEventListener('max-plate-entry',openEntry);
 document.addEventListener('max-text-world',()=>{if(touchDemo?.active)touchDemo.exit();if(!program)openTextWorld();});
 document.addEventListener('max-plate-clutch',event=>{
-  if(!program && shellActive() && !isHollowSoul() && !reviveActive())game.setClutchForced(event.detail?.forced);
+  if(!program && shellActive() && !isHollowSoul())game.setClutchForced(event.detail?.forced);
 });
 window.addEventListener('hashchange',()=>{
   if(!program && shellActive() && invitedWorldHost()){if(touchDemo?.active)touchDemo.exit();openOnline(textViewActive());}
@@ -5221,7 +5122,7 @@ if (!integrated && !program) openEntry();
 // picker or a clean return with the original local body is a safe exit.
 function canRefreshGame(){
   if(!root.hidden||entryVisit||panel.open||commandBoard?.editing||lessonOpen||savedSceneHolds.size||
-    ratLens||reviveActive()||transfer||raceSpectator||courtyardTour?.active||cardTable||laVisit||laRequest||
+    ratLens||transfer||raceSpectator||courtyardTour?.active||cardTable||laVisit||laRequest||
     world.live()||world.watching||world.jungle?.reservedOrRacing||world.jungle?.pendingResume||
     world.jungle?.blocked||world.savedEnvironment||world.recorder.frozen||world.recorder.running||
     world.recorder.privateFlight||demoSave?.conflict||game.archiveDependency)return false;
@@ -5239,12 +5140,9 @@ syncShell();
 window.addEventListener('pagehide', event => {
   world?.strawmanRoom.leave();
   if(cardTable || courtyardTour)closeDialog();
-  if (reviveActive()) revive.pause();
   if (isHollowSoul()) hollowScene.close();
   if (event.persisted) return;
   editorBuilds.cancel();
-  stopRevive(transfer?.networkScene);
-  if(revive.shared)stopRevive(revive);
   ratLens?.close();ratLens=null;
   screenFeeds.clear(); broadcast?.close(); game.destroy(); dockViews.clear();reviveOptics?.destroy();renderer?.destroy();
 });

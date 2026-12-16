@@ -1,6 +1,5 @@
 import {ZERO_MAPS} from './zero-maps.js';
 import {RAT_MAPS} from './rat-maps.js';
-import {reviveLandingPads} from './revive/arena-layout.js';
 import {courseHalfWidth} from './course-depth.js';
 import {gameSupercuts,creatorPaths} from './creator-district.js';
 
@@ -11,7 +10,8 @@ export function creatorCourseTerrain(){
   for(const cut of gameSupercuts){
     const {x,y,z}=cut.arrival;
     if(cut.mapId==='revive:solo'){
-      const [first,,last]=reviveLandingPads;
+      // These two courtyard landings remain part of existing saved maps.
+      const first={x:0,z:0,halfWidth:26,halfDepth:17},last={...first,z:65};
       for(const [index,pad] of [first,last].entries()){
         const cx=x+pad.x-first.x,cz=z+pad.z-first.z;
         plates.push({id:cut.id+'-pad-'+index,region:cut.id,color:0x52adad,

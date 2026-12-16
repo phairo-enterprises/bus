@@ -217,3 +217,15 @@ test('direct car Wi-Fi root and the public car settings link both mount the norm
   const publicRoot=createTitle();
   publicRoot.ready();assert.equal(publicRoot.fetches,0);
 });
+
+test('a legacy Revive link stays on MAX and Start opens the ordinary picker',async t=>{
+  const page=await readFile(new URL('../revive/index.html',import.meta.url),'utf8');
+  assert.match(page,/href="\/"/);assert.doesNotMatch(page,/open=revive/i);
+  const entry=createTitle('?open=revive');
+  entry.ready();await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(entry.fetches,0);assert.equal(entry.playing,false);
+  entry.click('immersion-prompt');
+  await t.waitFor(()=>assert.ok(entry.playing));
+  assert.deepEqual(entry.intents,[]);
+  assert.deepEqual(entry.menus,[{game:entry.game,inert:false}]);
+});

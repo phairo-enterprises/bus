@@ -9,11 +9,8 @@ import {createWorldPlay} from '../plate/world-play.js';
 import {sharedJungleWorld} from '../plate/shared-jungle-world.js';
 import {openBotMenu} from '../plate/bot-play-commands.js';
 import {openRatLens} from '../plate/rat-course/cabinet.js';
-import {createSharedReviveScene} from '../plate/revive-shared.js';
 import {RAT_MAPS} from '../plate/rat-maps.js';
 import {joinWorld,syncWorld,leaveWorld} from '../spacetimedb/src/world-service.mjs';
-import {reviveCommand} from '../spacetimedb/src/revive-room.mjs';
-import {createReviveScene} from '../plate/revive-scene.js';
 import {entryName,entryNameHint,sameGuest,openGameEntry,entryDestinations} from '../plate/game-entry.js';
 import {guestDisplayName} from '../plate/online-profile.js';
 
@@ -52,23 +49,22 @@ function mounted(t,remote){
   if(!remote)game.start({mode:'play'});
   game.setPaused(true);
   const c={root,game,world,entryName,entryNameHint,sameGuest,openGameEntry,entryDestinations,
-    commandBoard:true,program:false,touchDeck:board,renderer:{},canvas,openRatLens,openBotMenu,createReviveScene,
+    commandBoard:true,program:false,touchDeck:board,renderer:{},canvas,openRatLens,openBotMenu,
     sandbox:null,laVisit:null,laRequest:null,transfer:null,courtyardTour:null,touchDemo:null,raceSpectator:false,
-    isHollowSoul:()=>false,reviveActive:()=>!!c.revive?.getState().visible,hubId:'backup-strats',
+    isHollowSoul:()=>false,hubId:'backup-strats',
     startFeature:(...args)=>Object.assign(keyboard.begin(...args),{game,world,releaseInputs:()=>game.clearInput()}),closeDialog:()=>board.close(),releaseInputs:()=>game.clearInput(),
-    syncShell(){game.setPaused(c.choosingEntry||!!c.ratLens||c.reviveActive());},takeControl:()=>world.takeOver(),
-    currentWorldHost:()=>remote,createSharedReviveScene,updateHud(){},readWorldGuestName:()=>null,writeGuestName:name=>remembered.push(name),
-    knownMaps:new Map([['rat-001',{}]]),loadoutRepaint:false,ratLens:null,revive:null,
+    syncShell(){game.setPaused(c.choosingEntry||!!c.ratLens);},takeControl:()=>world.takeOver(),
+    currentWorldHost:()=>remote,updateHud(){},readWorldGuestName:()=>null,writeGuestName:name=>remembered.push(name),
+    knownMaps:new Map([['rat-001',{}]]),loadoutRepaint:false,ratLens:null,
     choosingEntry:true,entryVisit:null,toast:m=>notices.push(m),$:id=>({click(){assert.equal(id,'close-game');c.closed=true;}})};
   const menu=runInNewContext([
     part('function enter(id, storyFile','function openTextMe('),
     part('function localCourtyard(','function runWorldAction('),
     part('function ratPracticeAvailable(','function openDevice('),
-    part('function startRevive(','function closeRevive('),
     part('function chooseDestination(','function observerOrName('),
     '({start:chooseDestination,edit:editDisplayCase,leave:leaveRatMap,map:openRatMapCommands})'
   ].join('\n'),c);
-  t.after(()=>{board.close();c.ratLens?.close();c.revive?.stop();game.destroy();});
+  t.after(()=>{board.close();c.ratLens?.close();game.destroy();});
   function pick(id){
     const target=f.command(id);assert.ok(target,id);
     panel.emit('click',{target});
@@ -98,7 +94,8 @@ test('new names preserve accents and display case while legacy device records ke
 test('only registered playable destinations are offered and Back returns to the same title',t=>{
   const {c,f,board,game,pick,back}=mounted(t);
   assert.equal(board.pageId,'entry-destinations');
-  for(const id of ['free','rat','revive'])assert(f.command(id),id);
+  for(const id of ['free','rat'])assert(f.command(id),id);
+  assert(!f.command('revive'));
   assert(!f.command('demo'));assert(!f.command('subgame-0'));assert(!f.command('arc'));
   const s=game.getState();
   const disabled={...s,devices:s.devices.map(d=>({...d,availability:'exhibit'}))};
@@ -135,16 +132,49 @@ test('Rat Race automatically opens the original cockpit and the named avatar dri
   assert.equal(lens.heat.clock,1);
   menu.leave();assert.equal(c.ratLens,null);assert.deepEqual(c.world.view(game.getState()).actor,{...before,name:'Ria'});
 });
-test('MAX Level Revive starts the existing named solo practice and leaves the World parked',async t=>{
-  const {c,game,pick,submit}=mounted(t);
-  const before=game.getState().actor;
-  pick('revive');await submit('Sola');
-  const room=c.revive.getState();
-  assert.equal(room.plate.actor.name,'Sola');assert.equal(room.phase,'playing');
-  c.revive.advance(0,{});c.revive.advance(125,{x:1});
-  assert(c.revive.getState().plate.tick>room.plate.tick);
-  game.step(120);assert.equal(game.getState().tick,0);
-  assert.deepEqual(c.world.view(game.getState()).actor,{...before,name:'Sola'});
+test('the retired third shortcut cannot take a name, open a scene or move the player',t=>{
+  const {game,world,f,board,remembered,back}=mounted(t);
+  const before=game.getState();
+  // The compact keyboard naturally moves the existing Remap tool into the freed cap.
+  assert.equal(f.cap('KeyE').dataset.command,'board.remap');
+  for(const type of ['keydown','keyup'])f.win.emit(type,{code:'KeyE',key:'e',target:f.canvas});
+  assert.equal(f.panel.dataset.view,'remap');back();
+  assert.equal(board.pageId,'entry-destinations');
+  assert(!board.editingField);
+  assert.deepEqual(remembered,[]);assert.equal(world.status().mode,'idle');
+  assert.deepEqual(game.getState().actor,before.actor);
+  // An older device descriptor is not permission to start the retired game.
+  const legacy={...before,devices:before.devices.map(d=>({...d,availability:'playable'}))};
+  for(const shared of [false,true])
+    assert.deepEqual(entryDestinations(legacy,{shared,practice:true,race:true}).map(d=>d.id),['free','rat']);
+});
+
+test('the upright cabinet and driving shell are exhibits, including inherited playable descriptors',()=>{
+  const notices=[];
+  const open=runInNewContext(part('function openDevice(','function zeroFiles(')+'\nopenDevice',
+    {program:false,openDialog:assert.fail,offersInstallers:()=>false,message:(...args)=>notices.push(args)});
+  const label=runInNewContext(part('function retiredCabinet(','function openInstruments(')+'\ncabinetMenuName',
+    {deviceName:device=>device.name});
+  const game=createPlateGame(null,{maps:RAT_MAPS});
+  const {devices}=game.start({mode:'play'});
+  for(const id of ['subgame-3','drive-revive']){
+    const device=devices.find(d=>d.id===id);
+    for(const d of [device,{...device,availability:'playable'}]){
+      assert.equal(label(d),device.name+' · Exhibit only');
+      open(d);
+      assert.deepEqual(notices.pop(),[device.name,'This cabinet is unavailable.']);
+    }
+  }
+  assert.equal(label(devices.find(d=>d.id==='subgame-2')),'Rat Race');
+  game.destroy();
+});
+
+test('no shipped MAX module loads the retired practice field, shared scene or their bots',()=>{
+  const {files,startup}=JSON.parse(read('../map-stream-manifest.json'));
+  for(const url of [...Object.keys(files),...startup])
+    assert.doesNotMatch(url,/^\/plate\/revive(?:\/|-(?:scene|shared)\.js)/);
+  assert(!ui.includes('revive:solo'));
+  assert(!ui.includes('startRevive'));
 });
 
 // Same transport, server reducers, simulated clock and per-device identities
@@ -152,31 +182,25 @@ test('MAX Level Revive starts the existing named solo practice and leaves the Wo
 function inMemoryHost(t){
   const source=read('./world-room-admission.test.mjs');
   const helper=source.slice(source.indexOf('function table('),source.indexOf('function keyboard('))
-    .replace('db={worldSeat:',"db={reviveRoom:table('mode'),reviveAdmission:table('key'),worldSeat:")
-    .replace('world_wait_room:()=>roomCommand(tx,...args)','world_revive:()=>reviveCommand(tx,...args)')
     .replace('    await connect();','');
   return runInNewContext(helper+'\nfixture(t)',{t,assert,settle,EventTarget,URL,Response,
     createPlateGame:()=>createPlateGame(null,{maps:RAT_MAPS,sharedJungleGround:sharedJungleWorld}),
-    createWorldPlay,joinWorld,syncWorld,leaveWorld,reviveCommand});
+    createWorldPlay,joinWorld,syncWorld,leaveWorld});
 }
-for(const destination of ['free','rat','revive'])test(destination+' waits for the host frame before entering as one guest',async t=>{
+for(const destination of ['free','rat'])test(destination+' waits for the host frame before entering as one guest',async t=>{
   const server=inMemoryHost(t),actor=await server.player('Cora');
   const {world,c,pick,submit,board,game,remembered,notices}=mounted(t,actor);
+  assert(!board.editingField);
   pick(destination);await submit('CoRa');
   assert.equal(board.pageId,'entry-arrival',notices.join(' '));
   assert.equal(world.status().connection,'confirming');
-  assert.deepEqual(remembered,[]);assert.equal(c.ratLens,null);assert.equal(c.revive,null);
+  assert.deepEqual(remembered,[]);assert.equal(c.ratLens,null);assert.equal(game.getState().ratRaceActive,false);
   await server.advance();
   assert.equal(world.status().connection,'connected',world.status().message);
   await c.entryVisit.refresh();await settle();
   assert.equal(c.choosingEntry,false,notices.join(' '));assert.equal(world.view(game.getState()).actor.name,'CoRa');
   assert.equal(world.status().name,'CoRa');assert.deepEqual(remembered,['CoRa']);
-  if(destination==='revive'){
-    assert(c.revive.shared);assert.equal(c.revive.getState().plate.actor.name,'CoRa');
-    assert.equal(c.revive.getState().phase,'waiting');
-    assert(server.calls.some(call=>call.method==='world_revive'));
-    await c.revive.stop();
-  }else if(destination==='rat'){
+  if(destination==='rat'){
     assert.equal(c.ratLens,null);
     await server.advance(600);
     assert.equal(world.frame.app.room,'rat');assert(game.getState().ratRaceActive);
@@ -185,10 +209,10 @@ for(const destination of ['free','rat','revive'])test(destination+' waits for th
 test('Back before the first receipt releases the seat and cannot launch a cabinet late',async t=>{
   const server=inMemoryHost(t),actor=await server.player('Tara');
   const {c,board,pick,back,submit,world,remembered}=mounted(t,actor);
-  pick('revive');await submit('Tara');assert.equal(board.pageId,'entry-arrival');back();
+  pick('rat');await submit('Tara');assert.equal(board.pageId,'entry-arrival');back();
   assert.equal(board.editingField?.value,'Tara');
   await server.advance(1000);await c.entryVisit.refresh();
-  assert.equal(world.status().mode,'idle');assert.equal(c.revive,null);assert.deepEqual(remembered,[]);
+  assert.equal(world.status().mode,'idle');assert.equal(c.ratLens,null);assert.deepEqual(remembered,[]);
   assert.equal(server.calls.filter(call=>call.method==='world_leave').length,1);
 });
 test('case variants on a different device cannot displace a human or inherit saved progress',async t=>{
@@ -216,6 +240,7 @@ function press(f,id){
 function order(f,menu,urgency,id){
   menu.map();
   press(f,'bot-game');
+  assert(!f.command('bot-choose-revive'));
   const dial=f.root.querySelectorAll('input').find(e=>e.type==='range');
   assert.ok(dial,'mounted urgency range');
   dial.value=String(urgency);dial.emit('input');
@@ -239,8 +264,9 @@ test('a named local bot receives a tap, yields to a pilot and hands back before 
   lens.hold('backward',false);assert.equal(bots.status().thought,'control');
   menu.map();press(f,'bot-pilot');lens.tick();
   assert.equal(bots.status().thought,'play');assert.equal(r.body,body);
-  order(f,menu,76,'revive');lens.tick();
-  assert.equal(c.ratLens,null);assert.equal(c.revive.getState().plate.actor.name,'Ria');
+  assert.equal(bots.request('revive',100),false);
+  order(f,menu,76,'free');lens.tick();
+  assert.equal(c.ratLens,null);assert.equal(c.world.playerName,'Ria');
   assert.equal(r.phase,'retired');assert.equal(bots.allowed(),false);
   assert.equal(bots.pilot(true),false);
 });
