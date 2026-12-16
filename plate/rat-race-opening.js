@@ -6,24 +6,31 @@ export function raceCue({phase,phaseTick}){
   if(phase==='lobby')return 'Speed Lobby';
   if(phase==='countdown')return String(Math.max(1,3-Math.floor(phaseTick/hz)));
   if(phase==='running' && phaseTick<hz*.8)return 'GO';
-  if(phase==='finished')return 'Finish';
+  if(phase==='finished' && phaseTick<2*hz)return 'Finish';
   return '';
 }
 
 // Heading is measured from +Z. The view and the subject's forward mask
 // must look down the same lane. Apply only to the disposable render pose.
-export function raceView(pose,{phase,phaseTick},heading=0,still=false,aspect=1){
+export function raceView(pose,{phase,phaseTick},heading=0,still=false,aspect=1,height=720){
   const {x,y,z}=pose;
   const dx=Math.sin(heading),dz=Math.cos(heading);
   const actor={...pose,lookX:round(dx*BASIS_SCALE),lookZ:round(dz*BASIS_SCALE)};
-  const swing=phase==='countdown'&&!still ? .31*Math.sin(Math.PI*phaseTick/(3*hz)):0;
-  const gain=phase==='running'&&!still?Math.min(1,phaseTick/hz):0;
+  // Look across the line of racers on the descent. A straight chase
+  // projects the closest ball directly over the player's shell.
+  const travel=phase==='finished'?1:phase==='running'?Math.min(1,phaseTick/(1.5*hz)):0;
+  const gain=still?0:travel*travel*(3-2*travel);
+  const swing=still?.32:phase==='countdown'?.31*Math.sin(Math.PI*phaseTick/(3*hz)):.42*gain;
   // The cinematic lens maintains its horizontal field on a tall display.
   // Bring the racer nearer so the blind area fits below the starting grid.
   const tall=Math.max(0,Math.min(1,(1-aspect)*1.9));
-  const arm=260-100*tall-(45-25*tall)*gain;
-  const eye={x:x-Math.sin(heading+swing)*arm,y:y-146+18*tall,z:z-Math.cos(heading+swing)*arm};
-  const target={x:x+dx*62,y:y-30-44*tall,z:z+dz*62};
+  const arm=238-78*tall-(26-10*tall)*gain;
+  const lift=162-34*tall+gain*(24-12*tall);
+  const eye={x:x-Math.sin(heading+swing)*arm,y:y-lift,z:z-Math.cos(heading+swing)*arm};
+  const screen=Math.max(.56,Math.min(.765,1-(tall>.5?135:76)/Math.max(1,height)-.11));
+  const radians=Math.atan2(lift-16,arm)-Math.atan((2*screen-1)*Math.tan(23*Math.PI/180)/Math.max(.28,Math.min(1,aspect)));
+  const span=Math.hypot(arm*Math.sin(swing),arm*Math.cos(swing)+62);
+  const target={x:x+dx*62,y:eye.y+span*Math.tan(radians),z:z+dz*62};
   const shot={id:'demo/rat-race',name:'Rat Race',eye,target,stand:true,adjustable:false};
   return {actor,demoCamera:{view:'director',zoom:1,shot,name:shot.name}};
 }
@@ -162,7 +169,7 @@ function opening(g,w,h,cue,state,logo,still){
     label(g,'Rat Race',x-24*s,y,s,white,null);
     label(g,'Level 1',x+28*s,y,s,yellow,null);
   }
-  const scale=Math.max(1,round(Math.min(w*.045,h*.024)*(still?1:1+Math.max(0,.22-t)*.9)));
+  const scale=Math.max(1,round(Math.min(w*.045,h*.022)*(still?1:1+Math.max(0,.22-t)*.9)));
   const y=go?h*.27:base+Math.min(v*.32,h*.29)*1029/1408+16*s+scale*4.3;
   const color=go?'#00ff00':cue==='3'?pink:cue==='2'?yellow:teal;
   label(g,cue,x,y+scale*.58,scale,ink);

@@ -4,6 +4,7 @@ import {createTraversalScene} from './traversal-scene.js';
 import {EngineLessons} from '../tutorial-catalog.js';
 import {createPinMapFrame} from './pin-map-frame.js';
 import {createTouchDemo} from './touch-demo.js';
+import {createRaceDemo} from './rat-race-demo.js';
 import {createDockViews,rearDeckHeight} from './dock-views.js';
 import {eyeHeading,eyeManeuvers} from './avatar-eye.js';
 import {hasAvatarHudProjection} from './avatar-hud.js';
@@ -5098,7 +5099,7 @@ if(!program){
 // Keep the normal entrance and installed game. A demo borrows the lens
 // and shared keyboard only while the resident World is parked.
 if(stageEntry && commandBoard && renderer){
-  touchDemo=createTouchDemo({root,canvas,renderer,local:()=>game.getState(),deck:touchDeck,
+  touchDemo=createTouchDemo({root,canvas,renderer,local:()=>game.getState(),deck:touchDeck,createRace:createRaceDemo,
     keepCheckpoint:()=>carFeed?.canView,
     orbitCar:rendererOptions.orbitCar,
     present:(frame,resident)=>game.driving.presentDemo(frame,resident),

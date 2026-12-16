@@ -128,7 +128,11 @@ export function createTouchDemo({root,canvas,renderer,local,deck,leave,canPlay,p
       hasActivePins:()=>minimapPins.forMap(state.mapId).some(pin=>pin.enabled!==false)});
     camera.restore(prior?.camera);
     commands.restore(prior?.display);
-    if(createRace && prior?.race!==false && (!prior || prior.race || (!traffic.paused && !traffic.status().control && !traffic.pin()))){
+    // Keep a paused tour, explicit lens, map or player order in place.
+    // Older unattended title visits can open the race on their next entry.
+    const idle=!traffic.paused&&!traffic.status().control&&!traffic.pin()&&!traffic.status().queued.length&&
+      !commands.split&&camera.selection()==='auto';
+    if(createRace && prior?.race!==false && (!prior || prior.race || idle)){
       heat=createRace(state.map,prior?.race);
       if(heat)opening??=createRaceOpening(root);
     }
@@ -251,12 +255,18 @@ export function createTouchDemo({root,canvas,renderer,local,deck,leave,canPlay,p
     if(!traffic.paused){
       carry+=Math.max(0,Math.min(dt,100))*PLATE_HZ/1000;
       const n=Math.floor(carry);carry-=n;
-      if(heat)heat.tick(n);else traffic.tick(n);
+      if(heat){
+        heat.tick(n);
+        if(heat.complete){
+          heat=createRace(local().map);savedTick=-1;signature=null;
+          if(!heat)opening.hide();
+        }
+      }else traffic.tick(n);
     }
     const resident=local(),demo=(heat??traffic).frame(resident),tick=(heat??traffic).clock;
     if(heat && demo.raceDisplay&&!demo.demoCamera){
       Object.assign(demo,raceView(demo.actor,demo.raceDisplay,demo.raceDisplay.heading,reducedMotion.matches,
-        (commands.split?canvas:root).clientWidth/Math.max(1,root.clientHeight)));
+        (commands.split?canvas:root).clientWidth/Math.max(1,root.clientHeight),root.clientHeight));
     }
     const pick=camera.selection();
     const cam=demo.demoCamera=camera.frame(demo.actor,tick,heat?demo.demoCamera:null);
@@ -279,7 +289,7 @@ export function createTouchDemo({root,canvas,renderer,local,deck,leave,canPlay,p
       if(heat)opening.hide();
       caption();marker();
     }
-    if(!traffic.paused&&(tick-savedTick>=2*PLATE_HZ||traffic.status().checkpoint.tick!==savedPoint))save();
+    if(!traffic.paused&&(tick-savedTick>=(heat?10:2)*PLATE_HZ||traffic.status().checkpoint.tick!==savedPoint))save();
     globalThis.maxDesktopBenchmarkFrame?.({time,cost:performance.now()-paintStart,mode:'demo',mapId:state.mapId,
       adapter:renderer.graphicsDevice?.()??'Canvas 2D',x:state.actor.x,y:state.actor.y,z:state.actor.z,
       mapWork,activity:demo.raceDisplay??traffic.status(),camera:cam,projection:renderer.opticalBasis()});
