@@ -4400,7 +4400,7 @@ if (commandBoard) {
     onKeyboardChange:visible => document.body.classList.toggle('game-keyboard-visible',visible),
     readContext:() => {
       if(touchDemo?.active)return touchDemo.context();
-      if(ratLens)return {id:'arcade',inputContext:'rat-map-'+ratLens.layer,blocked:!shellActive(),
+      if(ratLens)return {id:'arcade',inputContext:ratLens.active?'rat-map-driving':'rat-map-'+ratLens.layer,blocked:!shellActive(),
         keys:[...(ratLens.active?['up','down','left','right','jump','dash','dive','clutch']:[]),
           'use','zoomIn','zoomOut','mapFocus']};
       if (isHollowSoul()) return hollowControlContext();
