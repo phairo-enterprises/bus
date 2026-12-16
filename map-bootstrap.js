@@ -166,7 +166,14 @@ globalThis.mapStreamReady=(async()=>{
           // Only the new controller can confirm its own completed cache.
           return;
         }
-        if(title===current)return;
+        if(title===current){
+          // A fresh title can acquire an older bare worker while the marker
+          // is missing. Its replacement retains that tab's original game.
+          if(initial?.scriptURL!==bareURL||worker===initial)return;
+          const pinned=await askWorker(worker,'map-stream:document-release',1000);
+          if(worker!==service.controller||!safe()){queued=true;return;}
+          if(typeof pinned!=='string'||!/^[a-f0-9]{64}$/.test(pinned)||pinned===release)return;
+        }
         const applied='map-stream:applied';
         if(sessionStorage.getItem(applied)===release)return;
         sessionStorage.setItem(applied,release);

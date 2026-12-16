@@ -91,19 +91,25 @@ test('the public entry, mounted game, manifest and durable startup must all agre
   assert.equal(site.requested.length,before);
 });
 
-async function visit(site=publish(),previous=mounted(one,site),next=mounted(two,site)){
+async function visit(site=publish(),previous=mounted(one,site),next=mounted(two,site),firstFallback=false){
   const events=new Map(),handlers=()=>({addEventListener:(k,f)=>events.set(k,f)});
   const store=new Map(),player={hidden:true},classes=new Set(),timeouts=new Map(),registered=[];
   let reloads=0,mount=null;
-  const service={...handlers(),controller:previous,
-    getRegistration:async()=>({active:service.controller}),register:async url=>{
-      registered.push(url);assert.equal(new URL(url).searchParams.get('release'),two.release);
+  const service={...handlers(),controller:firstFallback?null:previous,
+    getRegistration:async()=>service.controller?{active:service.controller}:undefined,register:async url=>{
+      registered.push(url);
+      if(!service.controller){
+        assert.equal(url,origin+'/map-stream-worker.js');
+        service.controller=previous;
+        return {active:previous};
+      }
+      assert.equal(new URL(url).searchParams.get('release'),two.release);
       service.controller=next;
       events.get('controllerchange')();
       return {active:next};
     }};
   const document={...handlers(),hidden:false,readyState:'complete',documentElement:{dataset:{}},
-    body:{dataset:{titleBuild:one.stamp},classList:{contains:q=>classes.has(q)}},
+    body:{dataset:{titleBuild:firstFallback?two.stamp:one.stamp},classList:{contains:q=>classes.has(q)}},
     getElementById:id=>id==='game-player'?player:id==='plate'?mount:null};
   const location={origin,href:origin+'/',pathname:'/',protocol:'https:',reload(){reloads++;}};
   const page={...handlers(),document,location,navigator:{serviceWorker:service,onLine:true},
@@ -143,6 +149,47 @@ for(const wake of ['online','visibilitychange']){
     assert.equal(v.timers,0);
   });
 }
+
+// The current root can open before the version marker is available.
+// A cached fallback worker may then pin that tab to the previous game.
+async function firstInstall(answer){
+  const site=publish(),old=mounted(one,site,true),active=mounted(two,site);
+  site.files={...two.src,'/map-stream-version.js':''};
+  const post=active.postMessage;
+  active.postMessage=(data,ports)=>{
+    if(data==='map-stream:document-release')return answer(ports[0]);
+    post(data,ports);
+  };
+  const v=await visit(site,old,active,true);
+  assert.equal(v.service.controller,old);assert.equal(v.reloads,0);
+  site.files=two.src;v.emit('online');
+  return v;
+}
+
+test('a current first title pinned by the bare fallback switches the game once at a safe exit',async t=>{
+  let port;
+  const v=await firstInstall(p=>port=p);
+  await t.waitFor(()=>assert.ok(port));
+  v.player.hidden=false;port.postMessage(one.release);port=null;
+  await turn();await turn();assert.equal(v.reloads,0);
+  v.player.hidden=true;v.emit('shellstatechange');
+  await t.waitFor(()=>assert.ok(port));port.postMessage(one.release);
+  await t.waitFor(()=>assert.equal(v.reloads,1));
+  v.ding();v.emit('online');await turn();
+  assert.equal(v.reloads,1);assert.equal(v.registered.length,2);
+  assert.equal(v.store.get('map-stream:applied'),two.release);
+});
+
+test('a matching or unconfirmed game behind a current first title cannot trigger a reload',async t=>{
+  for(const pin of [two.release,null,'invalid']){
+    let replies=0;
+    const v=await firstInstall(port=>{replies++;port.postMessage(pin);});
+    await t.waitFor(()=>assert.ok(replies));
+    await turn();await turn();
+    assert.equal(v.reloads,0);assert.equal(v.timers,0);
+    assert.equal(v.store.has('map-stream:applied'),false);
+  }
+});
 
 test('a replacement before the first bare-worker wake never registers the old deployment',async t=>{
   const site=publish(),v=await visit(site,mounted(one,site,true));
