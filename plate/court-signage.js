@@ -49,7 +49,7 @@ export function cabinetArtwork(T,doc,device,own) {
     c.textAlign='center';c.textBaseline='middle';c.font='32px "Locus Text"';
     locusText.reading.fill(c,device.badge,96,48,173);
     c.font='19px "Locus Text"';
-    locusText.reading.fill(c,device.view==='hall'?'PROPOSAL':device.view==='main'?'LIVE MAP':'RAT RACE',96,86,172);
+    locusText.reading.fill(c,device.view==='hall'||device.view==='park'?'PROPOSAL':device.view==='main'?'LIVE MAP':'RAT RACE',96,86,172);
   } else if(device.id==='la-cabinet') {
     device.drawLAPreview(c,192,128);
   } else if(device.id==='hollow-soul') {

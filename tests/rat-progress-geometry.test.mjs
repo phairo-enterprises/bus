@@ -112,3 +112,44 @@ test('the placement pane reads alternative numbers and preserves unplaced park s
  assert(!data.slots.some(r=>/https?:|@|\.patch|worker|token|calendar|schedule/i.test(r.reason)));
  assert.equal(map.devices.length,0);assert(!map.worldLayout.places.length);
 });
+
+test('the optional park study shows the actual terrace and spiral only once without changing the connected walk',async()=>{
+ const raw=readFileSync(new URL('../plate/rat-course/atlas/progress-park.json',import.meta.url));
+ const {createHash}=await import('node:crypto');
+ const {courseWorld}=await import('../tools/rat-level-one-drive.mjs');
+ const park=JSON.parse(raw),p=data.park.approach;
+ assert.equal(p.sha256,createHash('sha256').update(raw).digest('hex'));
+ assert.equal(park.revision,data.revision);assert.equal(park.placed,false);
+ assert.equal(park.plates.length,p.plates);assert.deepEqual(p.route,park.route);
+ assert.deepEqual(park.route[0],data.park.fromGallery);
+ const {approachSurface}=await import('../plate/rat-course/atlas/placement-glass.js');
+ const graphics=await import('../plate/rat-course/atlas/progress-geometry.js');
+ const study=graphics.progressGround('arrival-park',null,park),live=graphics.progressGround('arrival-main');
+ for(const p of park.plates){
+  assert.equal(study.space.residentSupport.get(p.id),p);
+  assert.equal(live.space.residentSupport.has(p.id),false);
+ }
+ const words=[],dashes=[];
+ const c=new Proxy({fillText:s=>words.push(String(s)),setLineDash:s=>dashes.push(s.join()),
+  measureText:s=>({width:s.length*9})},{get:(o,k)=>k in o?o[k]:()=>{}});
+ approachSurface(data,park,study.ratWorld).paint(c,{},912,666);
+ assert(words.includes('Exterior proposal')&&words.includes('Site undecided')&&dashes.includes('9,8'));
+ const map=courseWorld(),m=map.ratWorld,base=m.pieces.filter(p=>!p.id.startsWith('rat-001-park-'));
+ const before=[m.pieces.length,map.space.plates.length,map.space.residentSupport.size,m.ctx.sites.size];
+ const v=await openRatProgress(T,{park});
+ try{
+  assert.equal(v.counts.plates,base.length+17);
+  assert.equal(v.counts.spiralBoards,501);
+  assert.equal(v.root.children.reduce((n,{geometry:g})=>n+(g.index?.count??g.attributes.position.count)/3,0),185070);
+  assert.equal(v.counts.terrainFaces,(base.length+17)*12);
+  assert.equal(v.counts.spiralBoards,v.root.children.filter(m=>m.userData.spiralBoard).length);
+  assert(v.root.children.some(m=>m.userData.plateId==='spiral-board-73'));
+  assert.equal(v.approach.status,'candidate');
+  assert.deepEqual(point(v.approach.terrace),park.trace.at(-1).slice(1));
+  assert.equal(park.trace.at(-1)[0],p.walk.there);
+  assert(v.approach.path[0].distanceTo(v.focus(1).entry)<.001);
+  assert(v.approach.terrace.distanceTo(new T.Vector3(-4700,-312,-11693))<1);
+  await assert.rejects(openRatProgress(T,{park:{...park,placed:true}}),/Mismatched/);
+ }finally{v.dispose();}
+ assert.deepEqual([m.pieces.length,map.space.plates.length,map.space.residentSupport.size,m.ctx.sites.size],before);
+});

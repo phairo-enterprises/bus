@@ -2813,11 +2813,11 @@ async function openArrivalInspection(id){
     items:[],back:resumeRatMap});
   const current=ctx.currentVisit();
   try{
-    const {inspectMap}=await loadInspection();
+    const {inspectMap,park}=await loadInspection(id);
     if(!current())return;
     const s=game.getState();
     if(ratLens||s.arrival!==start.arrival||atArrival(s)?.id!==id||!ratPracticeAvailable(s))return resumeRatMap();
-    const next=inspectMap(s,id,root);
+    const next=inspectMap(s,id,root,park);
     if(!next)throw Error('Station unavailable');
     ratLens=next;
     game.setPaused(true);resumeRatMap();

@@ -366,7 +366,7 @@ async function walkToArrival(t,view){
   pick('free');await submit('Orla');assert.equal(world.playerName,'Orla');
   let state=game.getState();
   const bank=arrivalBank(state),door=bank.find(d=>d.view===view);
-  assert.deepEqual(bank.map(d=>d.view),['atlas','hall','main']);assert(door);
+  assert.deepEqual(bank.map(d=>d.view),['atlas','hall','park','main']);assert(door);
   assert.equal(atArrival(state),null);
   assert.equal(withArrivalBank(state).devices.length,state.devices.length+bank.length);
   assert(!state.map.devices.some(d=>d.id===door.id));
@@ -380,11 +380,17 @@ async function walkToArrival(t,view){
   return {...h,door};
 }
 
-test('named free spawn reaches all three arrival doors on foot and leaves the same body parked',async t=>{
+test('named free spawn reaches all four arrival doors on foot and leaves the same body parked',async t=>{
   let matched;
-  for(const view of ['atlas','hall','main']){
+  for(const view of ['atlas','hall','park','main']){
     const {menu,c,board,back,game,door,notices,world,f}=await walkToArrival(t,view);
     const before=game.getState();
+    const mod=await loadInspection(door.id);
+    assert.equal(!!mod.park,view==='park');
+    if(view==='park'){
+      assert.equal(mod.inspectMap(before,door.id,null),null);
+      assert.equal(mod.inspectMap(before,door.id,null,{...mod.park,revision:'stale'}),null);
+    }
     if(view==='hall')menu.tap(door.id);else assert(menu.use());
     assert.equal(board.pageId,'rat-inspect-loading');
     await t.waitFor(()=>assert(c.ratLens,notices.join(' ')),{timeout:15000});
@@ -392,8 +398,13 @@ test('named free spawn reaches all three arrival doors on foot and leaves the sa
     assert.equal(lens.id,door.id);assert.equal(lens.layer,'glass');assert(lens.mounted(before));
     assert.equal(lens.walking,true);assert(!lens.practice());assert(!await lens.loadTrials());
     assert(!lens.heat);assert(!lens.playing);
-    assert.equal(lens.view().placementOverview,view==='atlas');
-    assert.equal(lens.view().inspection.candidate,view==='hall');
+    assert.equal(lens.view().placementOverview,view==='atlas'||view==='park');
+    assert.equal(lens.view().inspection.candidate,view==='hall'||view==='park');
+    const exterior=p=>p.id.startsWith('rat-001-park-');
+    assert.equal(lens.world.ratWorld.pieces.filter(exterior).length,view==='park'?17:0);
+    assert.equal(lens.world.space.plates.filter(exterior).length,view==='park'?17:0);
+    assert.equal(before.map.space.plates.some(exterior),false);
+    assert.equal(!!lens.world.ratWorld.approach,view==='park');
     assert.equal(!!lens.world.ratWorld.gallery,view==='hall');
     assert.equal(lens.world.worldLayout.places.length,0);
     assert.equal(lens.world.jungleGround.exterior.plates.length,0);
@@ -415,7 +426,30 @@ test('named free spawn reaches all three arrival doors on foot and leaves the sa
     assert.equal(scene.devices.length,0);assert.deepEqual(scene.peers,[]);
     assert.equal(scene.raceExteriorVisible,false);
     assert.equal(scene.actor.grounded,true);assert(!scene.race);
-    if(view!=='atlas'){
+    if(view==='park'){
+      assert.equal(current.walker.support,'rat-001-gallery-turn');
+      const {eyeHeading}=await import('../plate/avatar-eye.js');
+      const {PLATE_SCALE:S}=await import('../plate/plate-movement.js');
+      const {park}=await loadInspection(door.id),b=current.walker.body;
+      current.turn(eyeHeading(b)/.008,0);
+      for(const [n,support]of [[2,'park-turn'],[3,'park-terrace'],[2,'park-turn'],[1,'gallery-turn']]){
+        const [x,y,z]=park.route[n];
+        for(let j=0;j<1700;j++){
+          const dx=x-b.x/S,dz=z-b.z/S,d=Math.hypot(dx,dz);
+          const slow=Math.max(18,d),stop=d<2.2&&b.grounded;
+          current.analog(stop?0:-dx/slow,stop?0:-dz/slow);current.tick();
+          assert.equal(current.walker.phase,'running');assert.equal(current.walker.body,b);
+          assert(!b.warpSequence);assert(!current.heat);
+          if(stop&&Math.hypot(b.vx,b.vz)<.001*S)break;
+        }
+        current.analog(0,0);
+        assert.equal(current.walker.support,'rat-001-'+support);
+        assert(Math.hypot(x-b.x/S,y-b.y/S,z-b.z/S)<4);
+      }
+      assert.equal(game.getState().map.space.plates.some(exterior),false);
+      t.diagnostic('Void approach and return '+current.walker.clock+' ticks');
+    }
+    if(view==='main'||view==='hall'){
       assert.equal(current.walker.support,'rat-011-records');
       if(!matched)matched=structuredClone(current.walker.body);
       else assert.deepEqual(current.walker.body,matched);

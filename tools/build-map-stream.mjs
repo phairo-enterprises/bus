@@ -204,7 +204,8 @@ function local(spec,base){
   if(!spec || /^(?:[a-z][\w+.-]*:|\/\/|#)/i.test(spec))return null;
   const url=new URL(spec,'https://map.invalid'+base);
   const tourFixture=url.pathname.startsWith('/local-world/cards/') && url.pathname.endsWith('.json');
-  return tourFixture || url.pathname==='/plate/rat-course/atlas/progress.json' || /\.(?:m?js|html|css|png|svg|webp|jpg|woff2?|webmanifest)$/.test(url.pathname)?url.pathname:null;
+  return tourFixture || url.pathname==='/plate/rat-course/atlas/progress.json' ||
+    url.pathname==='/plate/rat-course/atlas/progress-park.json' || /\.(?:m?js|html|css|png|svg|webp|jpg|woff2?|webmanifest)$/.test(url.pathname)?url.pathname:null;
 }
 async function visit(file){
   if(visited.has(file))return;

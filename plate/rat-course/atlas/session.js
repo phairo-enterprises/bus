@@ -33,7 +33,8 @@ export function openAtlas(ground,inspectionLanding=null){
    walk=startWalk(world,selected,landing?.entry);choose(selected,reverse,tour);
    const q=route.target,b=walk.r.body;
    if(landing){
-    b.lookX=0;b.lookZ=BASIS_SCALE;b.lookPitch=landing.lookPitch;
+    const dx=landing.facing?.x??0,dz=landing.facing?.z??1,d=Math.hypot(dx,dz)||1;
+    b.lookX=Math.round(dx/d*BASIS_SCALE);b.lookZ=Math.round(dz/d*BASIS_SCALE);b.lookPitch=landing.lookPitch;
    }else if(q){
     const x=q.x-b.x/S,z=q.z-b.z/S,d=Math.hypot(x,z)||1;
     b.lookX=Math.round(x/d*BASIS_SCALE);b.lookZ=Math.round(z/d*BASIS_SCALE);

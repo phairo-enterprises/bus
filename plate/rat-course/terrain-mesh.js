@@ -80,5 +80,6 @@ export function mountRatTerrain(T,stage,own,model){
  // The reviewed proposal mounts only in its own Void inspection.
  const result={batches:bins.size,faces:model.pieces.length*faces.length/3};
  if(model.gallery)result.gallery=model.gallery(T,stage,own,model);
+ if(model.approach)result.spiralBoards=model.approach(T,stage,own);
  return result;
 }

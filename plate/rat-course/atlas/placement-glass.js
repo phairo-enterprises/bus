@@ -1,6 +1,7 @@
 // Same 912 by 666 reading plane, Locus face and MAX paints as the normal
 // cabinet. Labels may move away from a cluster. The contact never moves.
 import {swatchCss,arcadeColors} from '../../arcade-palette.js';
+import {quadrilateral} from '../terrain-mesh.js';
 import {line,label,diamond} from '../projection.js';
 const ink=swatchCss(0x041429),paper=swatchCss(0x0a233d),snow=swatchCss(arcadeColors.wire);
 const gold=swatchCss(0xffce55),water=swatchCss(0x65d9e6),mint=swatchCss(0x9be784);
@@ -96,4 +97,49 @@ export function chartSurface(data,model){
   return item;
  }
  return {paint,picked};
+}
+
+// A top-down detail of the surveyed gallery and proposed exterior. Both the
+// unbuilt boundary and the outbound trace use the same map transform.
+export function approachSurface(data,park,model){
+ const W=912,H=666,edge=data.park.polygonXZ;
+ const gallery=model.courses[0].plates.filter(p=>p.id.startsWith('rat-001-gallery-'));
+ const [x1,,z1,x2,,z2]=park.extent,[gx,,gz]=park.route[0];
+ const width=Math.max(gx,x2)-Math.min(gx,x1),depth=Math.max(gz,z2)-Math.min(gz,z1);
+ const scale=Math.min(465/width,322/depth);
+ const point=(x,z)=>[311+(x-(x1+x2)/2)*scale,323+(z-(z1+gz)/2)*scale];
+ const path=park.trace.map(([,x,,z])=>point(x,z));
+ const outline=edge.map(([x,z])=>point(x,z)),walk=data.park.approach.walk;
+ function paint(c,v,w,h){
+  c.save();c.scale(w/W,h/H);
+  const rect=(x,y,w,h,t)=>{c.fillStyle=t;c.fillRect(x,y,w,h);};
+  rect(0,0,W,H,ink);rect(0,0,W,75,paper);rect(0,75,W,3,water);
+  rect(615,78,297,500,paper);rect(0,578,W,88,paper);
+  label(c,'Rat Race Land',21,39,34,snow,367);
+  label(c,'Exterior proposal',W-21,39,30,gold,451,'right');
+  c.save();c.beginPath();c.rect(0,78,615,500);c.clip();
+  c.setLineDash([9,8]);line(c,[...outline,outline[0]],null,water,4);c.setLineDash([]);
+  for(const p of [...gallery,...park.plates]){
+   const corners=quadrilateral(p).map(([x,,z])=>point(x,z));
+   line(c,corners,swatchCss(p.color),ink,1.5);
+  }
+  line(c,path,null,ink,10);line(c,path,null,gold,5);
+  const from=point(gx,gz),end=path.at(-1);
+  diamond(c,...from,11,mint);diamond(c,...end,11,snow);
+  label(c,'Terrace',end[0]+6,end[1]+67,23,snow,137,'center');
+  rect(from[0]-183,from[1]-18,164,41,ink);
+  label(c,'Gallery',from[0]-29,from[1]+4,23,mint,144,'right');
+  c.restore();
+  const x=632,b=261;
+  label(c,'Site undecided',x,116,25,gold,b);
+  label(c,'Dashed boundary',x,162,22,water,b);
+  lines(c,'The path stops outside the proposed park.',x,208,21,b);
+  label(c,park.plates.length+' exterior pieces',x,314,23,snow,b);
+  label(c,'Site conflicts',x,375,23,water,b);
+  lines(c,data.park.conflicts.join(' '),x,418,22,b);
+  label(c,'Walk test   ·   '+walk.there+' ticks out   ·   '+walk.back+' back   ·   '+walk.hz+' Hz',18,605,23,snow,W-36);
+  label(c,'Use to inspect from the gallery   ·   Map for levels or Back',18,641,22,water,W-36);
+  c.restore();
+ }
+ return {paint,picked:()=>null};
 }
