@@ -13,7 +13,7 @@ const skills={groundJump:true,airJump:true,groundDash:true,airDash:true};
 const front={rightX:BASIS_SCALE,rightZ:0,invertedPitch:false};
 const xyz=b=>({x:b.x/S,y:b.y/S,z:b.z/S,grounded:b.grounded});
 const near=(a,b)=>Math.abs(a.x-b.x)<=22&&Math.abs(a.y-b.y)<=22&&Math.abs(a.z-b.z)<=20;
-function crossed(a,b,g,width=28,height=78){
+export function crossed(a,b,g,width=28,height=78){
  if((a.z<g.z)===(b.z<g.z))return null;
  const fraction=(g.z-a.z)/(b.z-a.z);
  const x=a.x+fraction*(b.x-a.x),y=a.y+fraction*(b.y-a.y);
@@ -34,8 +34,8 @@ export function footing(map,body){
  }
  return null;
 }
-const cell=(x,z)=>Math.floor(x/128)+','+Math.floor(z/128);
-function coinCells(coins){
+export const cell=(x,z)=>Math.floor(x/128)+','+Math.floor(z/128);
+export function coinCells(coins){
  const cells=new Map();
  for(const coin of coins){
   const keys=new Set();

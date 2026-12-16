@@ -6,7 +6,7 @@ Start MAX normally in local World play. Open **Cabinets** and choose **Practice 
 
 1. Use or zoom in to bring Jungle Cliffside forward from the transparent map.
 2. Open **Map** to choose a starting place, practice balance and field size. The default field has five racers. Solo removes rivals. The full field has one player and 99 recorded runners. Recorded motion competes for the same pickups in real time.
-   Choose **Levels** on the same page for the separate [connected walking map](RAT-RACE-ATLAS.md).
+   Choose **Levels** on the same page for the [connected walking map](RAT-RACE-ATLAS.md). Choose **Trials** for the [local missions](RAT-RACE-MISSIONS.md) and [course register](RAT-RACE-TRIALS.md).
 3. Use or zoom again to control the map avatar. One more step puts you in first person. Movement starts the clock. Gold marks the normal gates. Blue marks the high cut.
 4. Open **Map** for the finish order or a fresh start. On the map controls page, Backspace steps out one layer. From the transparent overview it returns you to the World.
 

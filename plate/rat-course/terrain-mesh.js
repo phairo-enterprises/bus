@@ -15,21 +15,23 @@ for(let i=0;i<4;i++){
 }
 export function mountRatTerrain(T,stage,own,model){
  if(!model)return;
- const bins=new Map(),inks=new Map();
+ const bins=new Map(),inks=new Map(),riding=[];
+ const motion=model.movement;
  const indexed=!!model.atlas,vertices=indexed?[0,1,2,3,4,5,6,7]:faces;
  const opaque=own(new T.MeshStandardMaterial({vertexColors:true,flatShading:true,side:T.DoubleSide}));
  const glass=own(new T.MeshStandardMaterial({vertexColors:true,flatShading:true,side:T.DoubleSide,
   transparent:true,opacity:.4,depthWrite:false}));
  for(const p of model.pieces){
   // The winner’s balcony looks down through the blue observation deck.
-  const transparent=p.id==='rat-001-winner-window';
+  const transparent=p.id==='rat-001-winner-window'||p.id.includes('-glass-')||p.id.endsWith('-glass');
+  const moving=!!motion?.ids.has(p.id);
   // The expanded map groups neighboring colors by spatial tile, even
   // when the road and the local route meet on different bearings.
-  const id=(indexed?'atlas':p.region)+'/'+Math.floor((p.minX+p.maxX)/32768)+'/'+Math.floor((p.minZ+p.maxZ)/32768)+(transparent?'/window':'');
-  if(!bins.has(id))bins.set(id,{parts:[],transparent});
+  const id=(moving?(motion.index?p.id+'/':'deck/'):'')+(indexed?'atlas':p.region)+'/'+Math.floor((p.minX+p.maxX)/32768)+'/'+Math.floor((p.minZ+p.maxZ)/32768)+(transparent?'/window':'');
+  if(!bins.has(id))bins.set(id,{parts:[],transparent,moving});
   bins.get(id).parts.push(p);
  }
- for(const [id,{parts,transparent}]of bins){
+ for(const [id,{parts,transparent,moving}]of bins){
   const length=parts.length*vertices.length*3;
   const indices=indexed?[]:null;
   const positions=new T.Float32BufferAttribute(length,3),colors=new T.Float32BufferAttribute(length,3);
@@ -52,8 +54,26 @@ export function mountRatTerrain(T,stage,own,model){
   geometry.computeVertexNormals();geometry.computeBoundingSphere();
   const mesh=new T.Mesh(geometry,transparent?glass:opaque);
   mesh.name='Rat Race / '+id;
-  mesh.userData.staticGround=true;mesh.userData.ratSurface=true;
+  mesh.userData.staticGround=!moving;mesh.userData.ratSurface=true;
+  if(moving){
+   mesh.userData.translatedActivity=true;
+   mesh.userData.surface=parts[0].id;
+   riding.push(mesh);
+  }
   stage.add(mesh);
  }
+ // The CPU renderer and WebGL share the same transforms, including
+ // unwalkable reliefs. The map overlay filters those reliefs separately.
+ stage.userData.ratFrame=riding.length?()=>{
+  let changed=false;
+  for(const mesh of riding){
+   const row=motion.index?.get(mesh.userData.surface);
+   const x=row?.x??motion.offset,y=-(row?.y??0),z=row?.z??0,show=row?.visible??true;
+   if(mesh.position.x===x&&mesh.position.y===y&&mesh.position.z===z&&mesh.visible===show)continue;
+   mesh.visible=show;mesh.position.set(x,y,z);mesh.updateWorldMatrix(true,false);changed=true;
+  }
+  return changed;
+ }:null;
+ stage.userData.ratFrame?.();
  return {batches:bins.size,faces:model.pieces.length*faces.length/3};
 }

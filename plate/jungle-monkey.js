@@ -26,8 +26,8 @@ function climbMotion(clinging=false,burst=0){
   };
 }
 
-export function createJungleMonkey(owned,onUnlock) {
-  let phase='meet',equipped=false,motion=climbMotion();
+export function createJungleMonkey(owned,onUnlock,equipAtStart=false) {
+  let phase='meet',equipped=!!owned&&equipAtStart,motion=climbMotion();
   function touched([x,y,z],body,radius){
     return body.grounded && Math.abs(body.y-y*PLATE_SCALE)<=8*PLATE_SCALE &&
       (body.x-x*PLATE_SCALE)**2+(body.z-z*PLATE_SCALE)**2<=(radius*PLATE_SCALE)**2;

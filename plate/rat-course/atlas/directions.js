@@ -104,10 +104,11 @@ export function jungleCircuit(model){
  }
  return plan;
 }
-export function directions(model,n,{spot=null,support=null,physical=null,reverse=false,tour=false}={}){
+export function directions(model,n,{spot=null,support=null,physical=null,reverse=false,tour=false,via=null}={}){
  const main=model.atlas.table[n-1].path;
  let plan=tour?jungleCircuit(model):reverse&&n===87?[...main].reverse():main;
- if(spot&&!tour){
+ if(via)plan=via;
+ else if(spot&&!tour){
   const i=closest(plan,spot,support);
   if(i.d<98||!physical||n===physical)plan=plan.slice(i.index);
   else{

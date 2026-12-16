@@ -2,7 +2,7 @@
 // Text shares the World font and the current cabinet's opaque paints.
 import {swatchCss,arcadeColors} from '../../arcade-palette.js';
 import {paints} from '../block.js';
-import {activeFaces,stage,line,label,diamond} from '../projection.js';
+import {activeFaces,movingFaces,stage,line,label,diamond} from '../projection.js';
 import {atlasFrame} from './frame.js';
 const ink=swatchCss(0x041429),paper=swatchCss(0x0a233d),snow=swatchCss(arcadeColors.wire);
 const gold=swatchCss(0xffce55),water=swatchCss(0x65d9e6),pale=swatchCss(paints.spray);
@@ -51,6 +51,12 @@ export function drawAtlas(c,model,state,w,h,{mini=false}={}){
  const glass=state.layer==='glass',global=selected.number===87;
  const near=state.tour?[25,99,3,37]:selected.adjacent,focus=selected.number,here=state.district??state.physical;
  const {groups,sides,local}=surfaces(model);
+ const movement=state.movement,changed=movingFaces(movement);
+ const surfacesAt=(rows,area)=>{
+  if(!movement)return rows;
+  const live=changed.filter(p=>area?p.n===area:Math.abs(p.p.floor-state.actor.y)<3400);
+  return rows.filter(p=>!movement.ids.has(p.p.id)).concat(live).sort((a,b)=>b.p.floor-a.p.floor);
+ };
  const ratio=Math.min(w/W,h/H),ox=(w-W*ratio)/2,oy=(h-H*ratio)/2;
  const tags=[],dividers=[],markers=[],player=trace(state.actor??state.outside??selected.entry);
  const inFrame=([x,y],r=10)=>x>=r&&x<=W-r&&y>=r&&y<=V-r;
@@ -87,18 +93,18 @@ export function drawAtlas(c,model,state,w,h,{mini=false}={}){
   line(c,q,null,tone,size);
  };
  if(follow){
-  for(const item of local(state.actor))face(item,item.n===here||item.n===focus?.98:.53);
+  for(const item of surfacesAt(local(state.actor)))face(item,item.n===here||item.n===focus?.98:.53);
  }else{
   // A district appears at the scale which also fits its next intersections.
   // At the world scale each district contributes its actual plan silhouette.
   for(const t of table){
    if(t.number===focus||t.number===87)continue;
    const neighbor=near.includes(t.number);
-   if(!global&&neighbor)for(const item of groups[t.number-1])face(item,glass?.33:.2);
+   if(!global&&neighbor)for(const item of surfacesAt(groups[t.number-1],t.number))face(item,glass?.33:.2);
    if(glass||neighbor||global)ribbon(t.path,neighbor?pale:slate,neighbor?2.25:1.4,neighbor?.57:.2,false);
   }
   if(!global)for(const item of groups[86])face(item,glass?.44:.21);
-  for(const item of groups[focus-1])face(item,glass?.65:1);
+  for(const item of surfacesAt(groups[focus-1],focus))face(item,glass?.65:1);
  }
  if(!global)ribbon(table[86].path,water,3.1,follow&&here===87?1:.76);
  if(!global&&(!glass||follow))for(const path of sides[focus-1])ribbon(path,mint,1.9,.68,false);
@@ -140,6 +146,24 @@ export function drawAtlas(c,model,state,w,h,{mini=false}={}){
    label(c,t.text,t.x,t.y+1,22,t.color,t.w-12,'center');
   }
  }
+ // Do not project a neighboring race's coin onto the player's inventory.
+ // Keep the names off the driving view. Shapes survive at the smallest scale.
+ const cues=[];
+ if(follow&&state.challenge){
+  const visit=(type,p,tone,radius)=>{
+   if(!p||Math.abs(p.y-state.actor.y)>1800)return;
+   const q=trace(p);if(!inFrame(q,9))return;
+   c.globalAlpha=1;mark(q,tone,radius);cues.push({type,id:p.id??p.name,point:q});
+  };
+  for(const p of state.coins??[])if(!state.taken?.has(p.id))visit('coin',p,gold,5);
+  for(const p of state.targets.slice(1))visit('contact',p,mint,8);
+  for(const q of state.racers)visit(q.ally?'ally':'rival',q,q.ally?mint:rose,7);
+  for(const q of state.visitors)visit('visitor',q,swatchCss(0xa990c7),7);
+  for(const door of state.doors??[]){
+   if(!door.visited)visit('door',door.door,door.open?water:slate,9);
+   if(!door.outside)visit('stamp',door.surface,gold,7);
+  }
+ }
  const pointer=(q,angle,tone)=>{
   c.save();c.translate(...q);c.rotate(angle);
   line(c,[[0,-17],[13,13],[0,8],[-13,13]],tone,ink,3);c.restore();
@@ -159,17 +183,19 @@ export function drawAtlas(c,model,state,w,h,{mini=false}={}){
  c.globalAlpha=mini?.87:.97;rect(0,0,W,top,paper);rect(0,H-base,W,base,paper);
  c.globalAlpha=1;rect(0,top-3,W,3,glass?water:gold);
  if(mini){
-  label(c,number(focus)+'   '+selected.area,18,top/2,28,snow,W-176);
+  state.portrait?.(c,29,top/2,18);
+  label(c,number(focus)+'   '+selected.area,state.portrait?59:18,top/2,28,snow,W-(state.portrait?217:176));
   label(c,here?'ON '+number(here):'AIR',W-16,top/2,24,water,134,'right');
   label(c,state.short,16,H-base/2,25,gold,W-32);
  }else{
   rect(15,13,86,55,glass?water:gold);
   label(c,number(focus),58,42,38,ink,73,'center');
-  label(c,state.tour?'Jungle circuit':selected.area,120,41,36,snow,W-305);
-  label(c,focusWords[state.layer],W-21,42,24,water,145,'right');
+  state.portrait?.(c,W-168,42,24);
+  label(c,state.tour?'Jungle circuit':selected.area,120,41,36,snow,W-(state.portrait?330:305));
+  label(c,state.challenge?'TRIAL':focusWords[state.layer],W-21,42,24,water,145,'right');
   label(c,state.short,22,H-64,25,gold,W-44);
   label(c,state.hint,22,H-27,23,snow,W-45);
  }
  c.restore();
- return {tags,markers,dividers,player,pin,scale,follow,selected:focus};
+ return {tags,markers,cues,dividers,player,pin,scale,follow,selected:focus};
 }

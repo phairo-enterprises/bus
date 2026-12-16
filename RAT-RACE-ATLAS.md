@@ -2,6 +2,8 @@
 
 ## At the cabinet
 
+For a scored practice run, choose **Map → Trials** before taking the controls. The [mission desk](RAT-RACE-MISSIONS.md) and [trial register](RAT-RACE-TRIALS.md) explain the local rules and the differences from this walk.
+
 In local World play open **Cabinets → Practice Safe Side Jungle** or choose **Rat Race map** in Nested QWERTY. Press **V** for Map, then **Levels**, the number range and a level. To try a long trip, select **1**, open Map again and choose **Circuit**. To try the through road, select **87**. Its Map page lets you reverse direction before departure.
 
 1. The glass shows the ground around the route. The pink marker locates you. Tap a neighboring number to inspect it.

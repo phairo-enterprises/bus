@@ -992,6 +992,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         priorResidency=residency;roomSignature=layout;plateLayout=space.plates;dirty=true;
       }else build(state,options.cabinetStills);
     }
+    if(state.map.ratWorld&&worldStage?.userData.ratFrame?.())dirty=true;
     const trial=!shared || (!state.map.waitRoom && state.ratRaceActive===true);
     const exteriorOn=!shared || !trial || state.raceExteriorVisible!==false;
     if(trial!==trialVisible || exteriorOn!==exteriorVisible || mapId!==state.mapId)dirty=true;
@@ -1282,6 +1283,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         const {object,id}=item;
         // Reject hidden layers before occlusion, picking, minimap and panorama collection.
         if(shared && (item.jungleLayer ? item.jungleLayer==='trial' && !trialVisible : !exteriorVisible))continue;
+        if(item.jungleLayer==='trial'&&state.ratLens?.challenge&&(state.ratLens.level!==1||state.ratLens.road))continue;
         if (!object.visible || !object.material.visible || (scopeAtEye && !borders.admits(object))) continue;
         let shown=true;
         for(let p=object.parent;p && shown;p=p.parent)shown=p.visible;
@@ -1452,8 +1454,10 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       }
       forEachDrivingBody(state,atAvatarEye(view,zoom),(car,heading)=>drawVehicle(car,{form:'car',heading}));
       for(const marker of state.markers||[]) {
-        if(marker.kind==='ratRival'){
-          ball(marker,actorCss.drop,16,marker.id);continue;
+        if(marker.kind==='ratCoin')continue; // Drawn with the other pickups below.
+        if(marker.kind==='ratRival'||marker.kind==='ratAlly'||marker.kind==='ratGuest'){
+          const tint=marker.kind==='ratGuest'?swatchCss(0xa990c7):marker.kind==='ratRival'?actorCss.drop:actorCss.localRegion;
+          ball(marker,tint,16,marker.id);continue;
         }
         if(marker.kind==='shot')ball({...marker,y:marker.y-14},actorCss.shot,3,'marker:'+marker.id);
         else if(marker.kind==='localRegion')ball(marker,actorCss.localRegion,9,marker.id,false,24);

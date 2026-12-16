@@ -132,7 +132,10 @@ export function atlasPanel(ctx,host,page='walk',offset=0){
  actions.push(item('notes','Manuscript and design notes','Notes',()=>show('notes')),
   item('walk-help','Map and controls','Guide',()=>show('help')));
  if(r)actions.push(item('end','End this walk','End walk',()=>show('end')));
- else actions.push(item('practice','Safe Side Jungle practice','Practice',()=>{practice();host.root();}));
+ else{
+  if(host.challenge)actions.push(item('trials','Practice this course','Trials',host.challenge));
+  actions.push(item('practice','Safe Side Jungle practice','Practice',()=>{practice();host.root();}));
+ }
  actions.push(item('back',layer==='glass'?'Leave the cabinet':'Back one layer',layer==='glass'?'Leave':'Back',rootBack));
  return ctx.show({id:'rat-walk',title:atlas.caption(),description:atlas.status(layer)+'   •   '+hints[layer],items:actions,back:rootBack});
 }
