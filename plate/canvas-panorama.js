@@ -180,7 +180,7 @@ export function shadowPrimitive(a,b,c,width,height,field,rejected,emit){
     (a.hy>height*a.d && b.hy>height*b.d && c.hy>height*c.d))return;
   const blockers=rejected?null:a.eyeOcclusion?.blockers(a,b,c);
   function ink(p,q,r){screenPrimitive(p,q,r,width,height,emit);}
-  const clip={planes:field.planes,floorShadows:blockers===null?[]:a.volume.floorShadows};
+  const clip={planes:field.planes,floorShadows:blockers===null?[]:field.shadows??a.volume.floorShadows};
   const point=p=>({...p,volume:clip,inside:false,core:false});
   if(blockers===null)clipWorldPrimitive(point(a),point(b),point(c),undefined,ink);
   else if(blockers?.length || clip.floorShadows.length)

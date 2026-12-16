@@ -8,11 +8,9 @@ const limit=192*1024;
 // routes. #270–#279 use current Gravy steering. Each still has to reopen
 // through the registered network, contact, task and ledger checks.
 const earlierTitles=['a2eb1240058a','e9d7fd73a0c1','f85d305e8679','12783c08b6df','3c580f1a92c9','f19b464a5202','35d3618f7f68','3f4837e9fc6b','e2acaa88f240','03d97e48560e','8a6fea737ae3','99bdea205d74'];
-// #280 through #289 share the registered World and network. Local Jungle
+// #280 through #291 share the registered World and network. Local Jungle
 // practice borrows the cabinet display and never replaces a Demo route.
-earlierTitles.push('4663738a4d5e','ff9425683ea9','d66e46e47d2e','a76d5e0275f9','8596f571f1d1','94caf149cedc','6ed9b7fe8719','ab58b8f4da2f','d37b71c49c12','2fccf453422c');
-// #290 changed the renderer. The local traffic and saved commands are compatible.
-earlierTitles.push('2513e36f5a53');
+earlierTitles.push('4663738a4d5e','ff9425683ea9','d66e46e47d2e','a76d5e0275f9','8596f571f1d1','94caf149cedc','6ed9b7fe8719','ab58b8f4da2f','d37b71c49c12','2fccf453422c','2513e36f5a53','cee3aff156e6');
 export function entryDemoSave(build,storage){
   return demoSave(build,storage,earlierTitles);
 }
