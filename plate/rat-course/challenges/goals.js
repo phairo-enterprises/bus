@@ -1,6 +1,7 @@
 // Super Jump Ball defines objectives and many destinations, not final contact
 // coordinates. Each sequence is a practice adaptation. All contact
 // names below resolve in the same terrain model as the player.
+import {isExhibition} from './missions.js';
 import {coils} from '../atlas/chaos.js';
 import {gauntletChecks} from '../atlas/gauntlet.js';
 import {cityMarks} from '../atlas/metropolis.js';
@@ -166,9 +167,9 @@ export function goalPlan(model,n){
  const notes=n===1?'Gates and separate finish from the manuscript. Geometry adapted.':
   n===87?'Crossings specified for 38, 88, 89 and 98. Remaining street order and scoring are provisional.':
   n===91?'Survival above the wall. The starting ice and low shelves crack under weight in this adaptation.':
-  n===11||n===84?'Exhibition course. No authored winning condition.':
+  isExhibition(n)?'Exhibition course. No authored winning condition.':
   courseNotes[n]?'Practice route. The destination and any required landings are local choices. Powers and ranking rules remain open.':
   'Based on the source objective. Contact choices, timing and tiebreaks are provisional.';
  return {mode,n,laps,steps,description,contacts,notes,reference:c.reference,
-  exhibition:n===11||n===84,relaySize:n===92?10:n===96?4:0};
+  exhibition:isExhibition(n),relaySize:n===92?10:n===96?4:0};
 }
