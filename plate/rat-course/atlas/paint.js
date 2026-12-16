@@ -77,7 +77,7 @@ export function drawAtlas(c,model,state,w,h,{mini=false}={}){
   if(best){busy.push(best);tags.push(best);}
  }
  c.save();c.clearRect(0,0,w,h);c.translate(ox,oy);c.scale(ratio,ratio);
- c.globalAlpha=glass?.66:mini?.66:.94;rect(0,0,W,H,ink);
+ c.globalAlpha=state.inspection&&!mini?1:glass?.66:mini?.66:.94;rect(0,0,W,H,ink);
  c.save();c.beginPath();c.rect(0,top,W,V);c.clip();c.translate(0,top);
  c.lineJoin='round';c.lineCap='round';
  function face({corners,color,kind,p},opacity){
@@ -191,8 +191,11 @@ export function drawAtlas(c,model,state,w,h,{mini=false}={}){
   rect(15,13,86,55,glass?water:gold);
   label(c,number(focus),58,42,38,ink,73,'center');
   state.portrait?.(c,W-168,42,24);
-  label(c,state.tour?'Jungle circuit':selected.area,120,41,36,snow,W-(state.portrait?330:305));
-  label(c,state.challenge?'TRIAL':focusWords[state.layer],W-21,42,24,water,145,'right');
+  if(state.inspection){
+   label(c,state.inspection.title,120,26,29,snow,W-304);
+   label(c,selected.area,120,58,23,gold,W-304);
+  }else label(c,state.tour?'Jungle circuit':selected.area,120,41,36,snow,W-(state.portrait?330:305));
+  label(c,state.inspection?.candidate?'PROPOSAL':state.challenge?'TRIAL':focusWords[state.layer],W-21,42,24,water,145,'right');
   label(c,state.short,22,H-64,25,gold,W-44);
   label(c,state.hint,22,H-27,23,snow,W-45);
  }

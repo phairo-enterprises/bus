@@ -60,10 +60,10 @@ export function walkingStep(map){
   return here;
  };
 }
-export function startWalk(map,number){
+export function startWalk(map,number,inspectionEntry){
  const level=map.ratWorld.atlas.table[number-1];
  if(!Number.isInteger(number)||!level)throw Error('Unknown itinerary');
- const {entry,path}=level,body=walkBody(map,entry);
+ const {path}=level,entry=inspectionEntry??level.entry,body=walkBody(map,entry);
  const floor=footing(map,body);
  if(floor?.support!==entry.support)throw Error('Walk needs its registered landing '+entry.id);
  const face=path.find(p=>Math.hypot(p.x-entry.x,p.z-entry.z)>10)??entry;

@@ -31,7 +31,7 @@ export function cabinetLight(T,camera,pane){
 // Raise the edges of the actual course faces above the ink. Keep captions,
 // route markers and the center of each polygon unobscured. No particles.
 export function relief(model,state){
- if(!model||!['glass','solid'].includes(state.layer))return [];
+ if(!model||state.placementOverview||!['glass','solid'].includes(state.layer))return [];
  const course=model.courses[state.selected-1],{point}=projectFrame(model,state,W,H-top-bottom);
  const {top:high,bottom:low}=course.extent;
  const pieces=[];

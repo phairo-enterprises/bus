@@ -12,7 +12,7 @@ const hints={
 };
 const at=body=>({x:body.x/S,y:body.y/S,z:body.z/S});
 const number=n=>String(n).padStart(2,'0');
-export function openAtlas(ground){
+export function openAtlas(ground,inspectionLanding=null){
  const world=connectedGround(ground),model=world.ratWorld;
  const {table}=model.atlas;
  let selected=1,walk=null,route=null,paint=null,reverse=false,tour=false;
@@ -29,9 +29,12 @@ export function openAtlas(ground){
  }
  function start(){
   if(!walk){
-   walk=startWalk(world,selected);choose(selected,reverse,tour);
+   const landing=inspectionLanding?.level===selected?inspectionLanding:null;
+   walk=startWalk(world,selected,landing?.entry);choose(selected,reverse,tour);
    const q=route.target,b=walk.r.body;
-   if(q){
+   if(landing){
+    b.lookX=0;b.lookZ=BASIS_SCALE;b.lookPitch=landing.lookPitch;
+   }else if(q){
     const x=q.x-b.x/S,z=q.z-b.z/S,d=Math.hypot(x,z)||1;
     b.lookX=Math.round(x/d*BASIS_SCALE);b.lookZ=Math.round(z/d*BASIS_SCALE);
    }
@@ -134,7 +137,7 @@ export function atlasPanel(ctx,host,page='walk',offset=0){
  if(r)actions.push(item('end','End this walk','End walk',()=>show('end')));
  else{
   if(host.challenge)actions.push(item('trials','Practice this course','Trials',host.challenge));
-  actions.push(item('practice','Safe Side Jungle practice','Practice',()=>{practice();host.root();}));
+  if(practice)actions.push(item('practice','Safe Side Jungle practice','Practice',()=>{practice();host.root();}));
  }
  actions.push(item('back',layer==='glass'?'Leave the cabinet':'Back one layer',layer==='glass'?'Leave':'Back',rootBack));
  return ctx.show({id:'rat-walk',title:atlas.caption(),description:atlas.status(layer)+'   •   '+hints[layer],items:actions,back:rootBack});

@@ -4,6 +4,7 @@ import {PLATE_SCALE as S,PLATE_HZ,BASIS_SCALE} from '../plate-movement.js';
 import {eyeHeading,turnEye} from '../avatar-eye.js';
 import {stationSeat} from '../arcade-district.js';
 import {cabinetScreenFrame} from '../cabinet-shell.js';
+import {atArrival} from '../arrival-cabinets.js';
 import {avatarCrownHeight} from '../plate-camera.js';
 import {practiceGround} from './ground.js';
 import {practiceRace} from './race.js';
@@ -67,13 +68,14 @@ function pathGuide(model){
 const pad=n=>String(n).padStart(2,'0');
 const formatTime=t=>Math.floor(t/(60*PLATE_HZ))+':'+pad(Math.floor(t/PLATE_HZ)%60)+'.'+Math.floor((t%PLATE_HZ)/12);
 const trial='Practice only. No ticket charge or changes to saved results.';
-export function openRatLens(s,id,{root,history=()=>{},seatView=false,playerName,localBot}={}){
- if(!canViewRat(s,id,seatView))return null;
- const device=s.devices.find(d=>d.id===id);if(!device)return null;
- const world=practiceGround(s.map),model=world.ratWorld,guide=pathGuide(model);
+export function openRatLens(s,id,{root,history=()=>{},seatView=false,playerName,localBot,inspection}={}){
+ const available=state=>inspection?atArrival(state)?.id===id:canViewRat(state,id,seatView);
+ if(!available(s))return null;
+ const device=inspection?atArrival(s):s.devices.find(d=>d.id===id);if(!device)return null;
+ const world=inspection?.world??practiceGround(s.map),model=world.ratWorld,guide=inspection?null:pathGuide(model);
  const outside={...s.actor},driver='You';
  const viewSeat=seatView&&id===cockpit?stationSeat(device,0):null;
- const mounted=state=>canViewRat(state,id,seatView)&&state.arrival===s.arrival;
+ const mounted=state=>available(state)&&state.arrival===s.arrival;
  const keys=new Set(),pulse=new Set(),inputs=new Map(),basis=new Map();
  let seat=1,size=5,carry=0,table=null,loading=null,preparation='',attempt=0;
  let layer='glass',heat=null,r=null,field=null,closed=false,stick=null,ready=false;
@@ -90,7 +92,7 @@ export function openRatLens(s,id,{root,history=()=>{},seatView=false,playerName,
  const active=()=>layer==='avatar'||layer==='inside';
  // The full street map is assembled only when the player chooses Levels.
  // Keep the local heat unchanged on a failed or cancelled selection.
- let atlas=null,walking=false,pages=null,waiting=null;
+ let atlas=inspection??null,walking=!!inspection,pages=inspection?.panel??null,waiting=null;
  function loadAtlas(){
   if(atlas)return Promise.resolve(true);
   if(closed||r)return Promise.resolve(false);
@@ -104,6 +106,7 @@ export function openRatLens(s,id,{root,history=()=>{},seatView=false,playerName,
  }
  let trials=null,playing=false,trialLoad=null;
  async function loadTrials(bots=null){
+  if(inspection)return false;
   if(closed||r)return false;
   if(trials)return true;
   if(!await loadAtlas())return false;
@@ -143,7 +146,7 @@ export function openRatLens(s,id,{root,history=()=>{},seatView=false,playerName,
   walking=true;return setLayer('glass');
  }
  function practice(){
-  if(r||playing||closed)return false;
+  if(inspection||r||playing||closed)return false;
   walking=false;return setLayer('glass');
  }
  function pick(u,v){
@@ -305,14 +308,16 @@ export function openRatLens(s,id,{root,history=()=>{},seatView=false,playerName,
  function display(state){
   if(closed)return state;
   const inside=layer==='inside',lensState=view();
-  const cabinet=viewSeat?{...state,actor:{...state.actor,...viewSeat,vx:0,vy:0,vz:0,grounded:true},
+  const cabinet=inspection?{...state,actor:{...state.actor,x:device.x,y:device.y,z:device.z+60},nearDeviceId:id}:
+   viewSeat?{...state,actor:{...state.actor,...viewSeat,vx:0,vy:0,vz:0,grounded:true},
    arcadeRide:{id,tick:0},nearDeviceId:id,raceExteriorVisible:true}:state;
   const actor=inside?lensState.actor:faceScreen(cabinet,device);
   const eye={view:'first',zoom:1,yaw:eyeHeading(actor)+Math.PI,pitch:-actor.lookPitch};
   if(!inside)return {...cabinet,actor,demoCamera:eye,ratLens:{...lensState,feed:image()}};
   if(playing)return trials.display(state,actor,eye,lensState);
   if(walking)return {...state,map:atlas.world,mapId:atlas.world.id,actor,nearDeviceId:null,
-   arcadeRide:null,drivingBodies:null,peers:[],raceExteriorVisible:true,ratRaceActive:true,
+   arcadeRide:null,drivingBodies:null,peers:[],raceExteriorVisible:!inspection,ratRaceActive:true,
+   ...(inspection?{devices:[],selectedDeviceId:null}:{}),
    demoCamera:eye,markers:[],race:null,ratLens:lensState,tick:r.clock,mapTick:r.clock};
   const local=p=>Math.abs(p.x-actor.x)<9000&&Math.abs(p.y-actor.y)<9000&&Math.abs(p.z-actor.z)<9000;
   const pickups=heat.coins.filter(p=>!heat.taken.has(p.id));
@@ -344,7 +349,7 @@ export function openRatLens(s,id,{root,history=()=>{},seatView=false,playerName,
   const root=()=>show();
   function connected(next='walk'){
    return pages(ctx,{atlas,layer,active:active(),walking,select:selectLevel,resume,focus,
-    back,leave,practice,challenge,root,end:()=>{release();setLayer('glass');}},next);
+    back,leave,practice:inspection?null:practice,challenge:inspection?null:challenge,root,end:()=>{release();setLayer('glass');}},next);
   }
   async function levels(){
    if(atlas)return connected('levels');

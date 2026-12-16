@@ -46,6 +46,7 @@ export function activeFaces(b,motion){
 export function stage(model){
  if(register.has(model))return register.get(model);
  const fronts=['tee','plank','basin','looking-glass-start','looking-glass-course','wood','cup','wrap','skip'];
+ if(model.gallery)fronts.push('gallery');
  const table=model.geometry.parts.filter(p=>fronts.includes(p.group)).map(part=>{
   const {box,points,ink}=part;
   const color=Array.isArray(ink)?ink[0]:ink;

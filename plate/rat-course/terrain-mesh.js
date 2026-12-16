@@ -38,7 +38,9 @@ export function mountRatTerrain(T,stage,own,model){
   let i=0;
   for(const p of parts){
    if(!inks.has(p.color))inks.set(p.color,new T.Color(p.color));
-   const color=inks.get(p.color),top=quadrilateral(p);
+   const plaque=model.gallery&&p.id.startsWith('rat-011-bay-');
+   if(plaque&&!inks.has(0x041429))inks.set(0x041429,new T.Color(0x041429));
+   const color=inks.get(plaque?0x041429:p.color),top=quadrilateral(p);
    // Reuse the eight vertices of a plate across its twelve faces.
    // This also keeps the software renderer's transformed point list small.
    if(indexed)for(const k of faces)indices.push(i+k);
@@ -75,5 +77,8 @@ export function mountRatTerrain(T,stage,own,model){
   return changed;
  }:null;
  stage.userData.ratFrame?.();
- return {batches:bins.size,faces:model.pieces.length*faces.length/3};
+ // The reviewed proposal mounts only in its own Void inspection.
+ const result={batches:bins.size,faces:model.pieces.length*faces.length/3};
+ if(model.gallery)result.gallery=model.gallery(T,stage,own,model);
+ return result;
 }
