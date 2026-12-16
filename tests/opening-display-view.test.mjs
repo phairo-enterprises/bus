@@ -5,7 +5,7 @@ import {createPlateRenderer} from '../plate/plate-render.js';
 
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
 const center=[['composite',37],['outline',0]];
-const detached=[['shell',0],...center,['double',0],['front',0],['rear',0]];
+const detached=[['shell',0],...center,['double',0],['front',0],['rear',0],['survey',0]];
 
 // Real opening assembly and camera selection, without a driver or visible draw.
 function setup(t,saved,parallel){
@@ -27,7 +27,7 @@ function setup(t,saved,parallel){
         const m=scene.children[0].material;
         const role=m.uniforms?.compositeRegion?'composite':m.uniforms?.stroke?'outline':
           m.isMeshDistanceMaterial?(m.side===T.DoubleSide?'double':'front'):
-          m.customProgramCacheKey().startsWith('max/marble/')?'shell':'rear';
+          m.uniforms?.shadow?'survey':m.customProgramCacheKey().startsWith('max/marble/')?'shell':'rear';
         calls.push([role,this.clippingPlanes.length]);
         m.addEventListener('dispose',()=>disposed.push(role));
       }

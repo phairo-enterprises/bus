@@ -1,4 +1,5 @@
 import {farBoundsInsideField} from './plate-display.js';
+import {tileSources} from './scenery-lod.js';
 
 export function snapshotPlateId(object) {
   for(let part=object;part;part=part.parent){
@@ -261,6 +262,7 @@ export function createPlateSnapshots(T,renderer,scene,lights,submit,eyeDepth) {
       let admitted=false,entire=true,changed=false;
       g.bounds.makeEmpty();
       for(const e of g.entries){
+        if(tileSources.has(e.object)){entire=false;break;}
         if(e.snapshotShown!==e.shown){e.snapshotShown=e.shown;changed=true;}
         if(!e.shown)continue;
         if(e.band!=='far')entire=false;

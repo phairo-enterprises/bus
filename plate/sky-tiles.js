@@ -1,0 +1,401 @@
+import {appendScenery,indexScenery,moveProp,propMotion,sameScenerySource,sceneryDetail,sceneryRangeSq,tileSources} from './scenery-lod.js';
+import {avatarCrownHeight} from './plate-camera.js';
+import {cubeFaces} from './avatar-depth.js';
+
+// Flat triangles on a fixed angular grid. The texture coordinate is the
+// *original* ray through the triangle, never the direction to the viewer.
+// A pulled-back camera sees the physical shell, including its parallax.
+export const SKY_DIVISIONS=16;
+export function skyTileGeometry(T){
+  const n=SKY_DIVISIONS,g=new T.BoxGeometry(2,2,2,n,n,n);
+  const a=g.attributes.position,point=new T.Vector3();
+  for(let i=0;i<a.count;i++){
+    point.fromBufferAttribute(a,i).normalize();
+    a.setXYZ(i,point.x,point.y,point.z);
+  }
+  g.clearGroups();g.deleteAttribute('normal');g.deleteAttribute('uv');
+  g.computeBoundingBox();g.computeBoundingSphere();
+  return g;
+}
+
+function tileShell(T){
+  const material=new T.ShaderMaterial({
+    uniforms:{image:{value:null}},clipping:true,toneMapped:false,
+    side:T.BackSide,depthWrite:false,depthTest:false,
+    vertexShader:`#include <clipping_planes_pars_vertex>
+      varying vec3 ray;
+      void main(){
+        ray=position;
+        vec4 mvPosition=modelViewMatrix*vec4(position,1.);
+        gl_Position=projectionMatrix*mvPosition;
+        #include <clipping_planes_vertex>
+      }`,
+    fragmentShader:`#include <clipping_planes_pars_fragment>
+      uniform samplerCube image;
+      varying vec3 ray;
+      void main(){
+        #include <clipping_planes_fragment>
+        vec4 sampleColor=textureCube(image,ray);
+        if(sampleColor.a<.5)discard;
+        gl_FragColor=vec4(sampleColor.rgb/sampleColor.a,1.);
+      }`
+  });
+  const shell=new T.Mesh(skyTileGeometry(T),material);
+  shell.name='World sky tiles';shell.renderOrder=-1998;shell.userData.cachedSky=true;
+  return shell;
+}
+
+function paint(family){
+  const m=family.material.clone();
+  m.color.setHex(0xffffff);m.vertexColors=true;
+  return m;
+}
+
+// Keep compact live buffers. The eye-depth writer takes bounds from the
+// position attribute itself. A full map buffer with a tiny draw range would
+// still make every live piece overlap all six eye faces.
+function liveBatch(T,family,layer,stage){
+  const marks=family.kind==='marks';
+  const material=marks?family.material:paint(family),mesh=new T.Mesh(new T.BufferGeometry(),material);
+  mesh.name='Local '+family.kind;mesh.layers.set(layer);
+  mesh.userData.staticGround=true;mesh.userData.surveySurface=true;
+  if(family.kind==='glass')mesh.userData.surveyWalkGlass=true;
+  mesh.parent=stage;mesh.matrixAutoUpdate=false;
+  let previous=[];
+  const ids=[];
+  function update(){
+    if(previous.length===ids.length && ids.every((v,i)=>v===previous[i]))return;
+    previous=ids.slice();
+    if(!ids.length)return;
+    const geometry=new T.BufferGeometry();
+    function write(name,source){
+      if(!source)return;
+      const values=new Float32Array(ids.length*3);
+      for(let i=0;i<ids.length;i++){
+        const src=ids[i]*3;
+        values[i*3]=source[src];values[i*3+1]=source[src+1];values[i*3+2]=source[src+2];
+      }
+      geometry.setAttribute(name,new T.BufferAttribute(values,3));
+    }
+    write('position',family.positions);write('color',family.colors);write('normal',family.normals);
+    if(marks){
+      const {g}=family.records[0];
+      for(const key of ['markLocal','markX','markY']){
+        const attr=g.attributes[key];
+        if(!attr)continue;
+        const values=new attr.array.constructor(ids.length*4);
+        for(let i=0;i<ids.length;i++){
+          const start=g.index.getX(ids[i])*4;
+          for(let j=0;j<4;j++)values[i*4+j]=attr.array[start+j];
+        }
+        geometry.setAttribute(key,new T.BufferAttribute(values,4,attr.normalized));
+      }
+    }
+    geometry.computeBoundingBox();geometry.computeBoundingSphere();
+    mesh.geometry.dispose();mesh.geometry=geometry;
+  }
+  return {ids,mesh,update,dispose(){mesh.parent=null;mesh.geometry.dispose();if(!marks)material.dispose();}};
+}
+
+function distantBatch(T,family){
+  const g=new T.BufferGeometry();
+  g.setAttribute('position',new T.BufferAttribute(family.positions,3));
+  g.setAttribute('color',new T.BufferAttribute(family.colors,3));
+  if(family.normals)g.setAttribute('normal',new T.BufferAttribute(family.normals,3));
+  const Index=family.count>65535?Uint32Array:Uint16Array;
+  const mesh=new T.Mesh(g,family.kind==='prop'?new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide}):paint(family));
+  mesh.frustumCulled=false;mesh.matrixAutoUpdate=false;
+  // Reuse the six index lists. Clearing and regrowing ordinary arrays for
+  // every capture discarded tens of thousands of slots on a moving frame.
+  const starts=new Uint32Array(6),lengths=new Uint32Array(6);
+  const capacity=Math.min(family.count,Math.max(128,Math.ceil(family.count/8)));
+  const buffers=Array.from({length:6},()=>new Index(capacity)),faces=[];
+  return {family,faces,mesh,reset(){lengths.fill(0);},store(mask,ids){
+    for(let i=0;i<6;i++)if(mask & (1<<i)){
+      const offset=lengths[i],end=offset+ids.length;
+      if(end>buffers[i].length){
+        const grown=new Index(Math.min(family.count,Math.max(end,buffers[i].length*2)));
+        grown.set(buffers[i]);buffers[i]=grown;
+      }
+      const target=buffers[i];
+      for(let k=0;k<ids.length;k++)target[offset+k]=ids[k];
+      lengths[i]=end;
+    }
+  },select(face){
+    mesh.visible=faces[face].length>0;
+    g.setDrawRange(starts[face],faces[face].length);
+  },update(){
+    if(family.moved){g.attributes.position.needsUpdate=true;family.moved=false;}
+    let count=0;
+    for(let i=0;i<6;i++){
+      starts[i]=count;count+=lengths[i];
+      faces[i]=buffers[i].subarray(0,lengths[i]);
+    }
+    if(!count)return;
+    if(!g.index || g.index.count<count){
+      if(g.index)g.dispose();
+      g.setIndex(new T.BufferAttribute(new Index(Math.max(family.count,count)),1).setUsage(T.DynamicDrawUsage));
+    }
+    for(let i=0;i<6;i++)g.index.array.set(faces[i],starts[i]);
+    g.index.updateRange.offset=0;g.index.updateRange.count=count;
+    g.index.needsUpdate=true;
+  },dispose(){g.dispose();mesh.material.dispose();}};
+}
+
+export function createSkyTiles(T,renderer,stage,roots,lights,submit,nearLayer){
+  return createTileField(T,stage,roots,nearLayer,casts=>{
+    const screen=tileShell(T),bake=new T.Scene(),clear=new T.Color();
+    for(const light of lights)bake.add(light.clone());
+    for(const batch of casts)bake.add(batch.mesh);
+    let target,rig;
+    function capture(eye,size,outer){
+      if(!target || target.width!==size){
+        target?.dispose();
+        target=new T.WebGLCubeRenderTarget(size,{format:T.RGBAFormat,depthBuffer:true,stencilBuffer:false,
+          generateMipmaps:false,minFilter:T.LinearFilter,magFilter:T.LinearFilter});
+        screen.material.uniforms.image.value=target.texture;
+        rig=new T.CubeCamera(1,1e6,target);
+      }
+      const previous=renderer.getRenderTarget(),face=renderer.getActiveCubeFace(),mip=renderer.getActiveMipmapLevel();
+      const alpha=renderer.getClearAlpha(),auto=renderer.autoClear,xr=renderer.xr.enabled;
+      renderer.getClearColor(clear);
+      rig.position.copy(eye);rig.updateMatrixWorld(true);
+      try{
+        renderer.xr.enabled=false;renderer.autoClear=false;renderer.setClearColor(0,0);
+        for(let i=0;i<6;i++){
+          const lens=rig.children[i];
+          // A distant point's major component is at least range / sqrt(3).
+          lens.near=Math.max(.01,outer*.25);lens.updateProjectionMatrix();
+          renderer.setRenderTarget(target,i);renderer.clear(true,true,false);
+          for(const b of casts)b.select(i);
+          submit(bake,lens);
+        }
+      }finally{
+        renderer.setRenderTarget(previous,face,mip);renderer.setClearColor(clear,alpha);
+        renderer.autoClear=auto;renderer.xr.enabled=xr;
+      }
+    }
+    return {screen,capture,limit:renderer.capabilities.maxCubemapSize,
+      allocations(visit){
+        if(target)visit.target('panoramas',target,4);
+        visit.geometry(screen.geometry);
+      },
+      dispose(){
+        target?.dispose();screen.geometry.dispose();screen.material.dispose();bake.clear();
+      }};
+  });
+}
+
+// Bind only to a mounted display. A survey, a second observer or the paired
+// reference image still has the original scene and existing range controls.
+export function withSkyTiles(T,renderer,stage,fields,lights,submit,nearLayer,unit,volume){
+  let tiles;
+  const eye=new T.Vector3(),origin=new T.Vector3();
+  const invalidate=()=>tiles?.invalidate();
+  renderer.domElement?.addEventListener('webglcontextrestored',invalidate);
+  return {...fields,
+    indexStage(layout,roots,mapId){
+      tiles?.dispose();tiles=null;
+      fields.indexStage(layout,roots,mapId);
+      if(roots && renderer.capabilities.isWebGL2 && renderer.capabilities.maxCubemapSize && renderer.setRenderTarget)
+        tiles=createSkyTiles(T,renderer,stage,roots,lights,submit,nearLayer);
+    },
+    update(actor,time,camera,scope,wall,view=volume,reference=fields.outerComparison(),lock=false){
+      fields.update(actor,time,camera,scope,wall,view,reference,lock);
+      if(!tiles)return;
+      origin.set(actor.x,16-actor.y,actor.z??0);
+      if(view?.opticalEye)eye.copy(view.opticalEye);
+      else eye.set(actor.x,avatarCrownHeight-actor.y,actor.z??0);
+      tiles.prepare(origin,eye,fields.centerProjection().radius,fields.farStartMetres()*unit,
+        fields.farResolution(),Boolean(camera && !reference && !scope));
+    },
+    hasVisibleNear:()=>tiles?.hasNear() || fields.hasVisibleNear(),
+    drawRoots:roots=>tiles?.drawRoots(roots)??roots,
+    onSky:object=>Boolean(tiles?.owns(object)),
+    allocations(visit){fields.allocations(visit);tiles?.allocations(visit);},
+    inspect:()=>({...fields.inspect(),tiles:tiles?.inspect()}),
+    renderCache(){
+      const cache=fields.renderCache();
+      return {...cache,clearPanorama(){invalidate();return cache.clearPanorama();}};
+    },
+    dispose(){
+      renderer.domElement?.removeEventListener('webglcontextrestored',invalidate);
+      tiles?.dispose();tiles=null;fields.dispose();
+    }
+  };
+}
+
+// Share the actual asset partition, tier choices, capture scheduling and
+// rollback path between WebGL and the software canvas.
+export function createTileField(T,stage,roots,nearLayer,makeBackend){
+  if(![...roots].some(o=>o.geometry?.surveyStride || o.userData.spiralBoard || o.userData.startingEnds))return null;
+  const inventory=indexScenery(T,roots,stage);
+  if(!inventory.parts.length)return null;
+  const {sources,groups,parts,props}=inventory;
+  const members=new Map();
+  for(const prop of props.values())prop.root.traverse(o=>members.set(o,prop));
+  const anchor=new T.Vector3(),lastRangeCheck=new T.Vector3();
+  const live=[],display=[],casts=[],maps=[],ids=[],bounds=new T.Box3();
+  let local=[],pending=null;
+  for(const group of groups){
+    if(group.kind!=='prop'){
+      group.near=liveBatch(T,group,nearLayer,stage);group.middle=liveBatch(T,group,0,stage);
+      live.push(group.near,group.middle);
+    }
+    if(group.kind==='stone'){
+      group.map=liveBatch(T,group,0,stage);maps.push(group.map);
+    }
+    if(group.kind!=='glass'){
+      group.far=distantBatch(T,group);casts.push(group.far);
+    }
+  }
+  const backend=makeBackend(casts),screen=backend.screen;
+  for(const o of sources.keys())tileSources.add(o);
+  for(const o of members.keys())tileSources.add(o);
+  let side=0,outerRadius=0,generation=0,frame=0,lastCapture=-Infinity,invalid=true;
+  let active=false,failed=false,reuses=0,farTriangles=0,nearTriangles=0,middleTriangles=0,reason,cachedMedium=0;
+  let counts=[0,0,0,0];
+  function invalidate(){invalid=true;failed=false;reason=undefined;pending=null;}
+  function advance(immediate){
+    if(pending.steps){
+      while(!pending.steps.next().done)if(!immediate)return;
+    }
+    const next=pending;
+    pending=null;
+    local=next.local;counts=next.counts;cachedMedium=counts[1];farTriangles=next.triangles;
+    for(const prop of props.values())prop.cached=prop.far;
+    generation++;lastCapture=frame;invalid=false;
+    side=next.size;outerRadius=next.outer;anchor.copy(next.eye);
+  }
+  function prepare(origin,eye,center,outer,resolution,enabled=true){
+    frame++;active=false;display.length=0;
+    if(!enabled || failed || !Number.isFinite(outer) || !(outer>center && center>0))return;
+    const size=Math.min(resolution||256,backend.limit);
+    if(!(size>=16))return;
+    let changed=false;
+    for(const s of sources.values()){
+      if(s.object.parent!==stage || !sameScenerySource(s)){invalid=true;return;}
+      if(s.shown!==s.object.visible){s.shown=s.object.visible;changed=true;}
+    }
+    let drift=false;
+    for(const prop of props.values()){
+      const o=prop.root;
+      const motion=propMotion(prop);
+      const eligible=o.visible && o.parent===stage && !o.userData.liveFeed &&
+        prop.records.length===prop.meshes.length && prop.records.every(sameScenerySource) && Number.isFinite(motion);
+      const distance=sceneryRangeSq(prop,origin);
+      // A district near the handoff may move faster than the texture.
+      // Refresh its bounds before deciding whether to return it to live.
+      if(eligible && motion && distance<(outer+Math.sqrt(motion))**2)moveProp(prop);
+      const far=eligible && sceneryRangeSq(prop,origin)>=outer*outer;
+      if(far && motion*size*size>distance*4)drift=true;
+      if(prop.far!==far){prop.far=far;changed=true;}
+    }
+    const shift=anchor.distanceToSquared(eye);
+    const must=invalid || changed || side!==size || outer!==outerRadius;
+    // Publish coherent generations. Hold the previous live set and its
+    // matching backdrop together between captures. Camera motion never
+    // enters this decision. A teleport or an edit bypasses the cooldown.
+    const moved=shift>(outer*.055)**2;
+    const due=frame-lastCapture>=6 || shift>(outer*.35)**2;
+    if(must || pending && pending.eye.distanceToSquared(eye)>(outer*.65)**2)pending=null;
+    let refresh=!pending && (must || (drift || moved) && due);
+    if(!pending && !refresh && due && !origin.equals(lastRangeCheck)){
+      lastRangeCheck.copy(origin);
+      for(const p of parts)if(!p.source.owner && p.source.shown && p.source.family.far &&
+          p.live!==(sceneryRangeSq(p,origin)<outer*outer)){refresh=true;break;}
+    }
+    if(refresh){
+      pending={eye:eye.clone(),size,outer,local:[],counts:[0,0,0,0],triangles:0};
+      for(const prop of props.values())if(prop.far && propMotion(prop))moveProp(prop);
+      lastRangeCheck.copy(origin);
+      for(const b of casts)b.reset();
+      for(const part of parts){
+        const {source}=part;
+        if(source.owner?!source.owner.far:!source.shown)continue;
+        if(source.owner?.root.userData.walkGlass)continue;
+        const distance=Math.sqrt(sceneryRangeSq(part,origin));
+        part.live=!source.owner && distance<outer;
+        if(part.live){pending.local.push(part);continue;}
+        const batch=source.family.far;
+        if(!batch)continue; // Walk glass is applied only to live surfaces.
+        const detail=sceneryDetail(distance,part.span,center,outer,size);
+        pending.counts[detail]++;
+        ids.length=0;
+        appendScenery(ids,part,eye,detail,size,distance);
+        pending.triangles+=ids.length/3;
+        // Most pieces touch just one of the six capture frusta. Keep
+        // intersections on both sides of a seam, using the eye writer's
+        // conservative box test. One index upload serves all six views.
+        bounds.min.set(part.x0,part.y0,part.z0);bounds.max.set(part.x1,part.y1,part.z1);
+        batch.store(cubeFaces(bounds,eye),ids);
+      }
+      for(const b of casts)b.update();
+    }
+    if(pending){
+      try{
+        if(refresh)pending.steps=backend.capture(pending.eye,size,outer);
+        advance(must || shift>(outer*.65)**2);
+        if(pending)reuses++;
+      }
+      catch(error){
+        // The originals are still attached and available for this frame.
+        pending=null;failed=true;reason=String(error);return;
+      }
+    }else reuses++;
+    screen.position.copy(eye);screen.scale.setScalar(outer*1.25);
+    screen.updateMatrixWorld(true);
+    for(const batch of live)batch.ids.length=0;
+    for(const batch of maps)batch.ids.length=0;
+    nearTriangles=middleTriangles=0;
+    let nearPieces=0;
+    for(const part of local){
+      const family=part.source.family,near=sceneryRangeSq(part,origin)<center*center;
+      if(near)nearPieces++;
+      appendScenery((near?family.near:family.middle).ids,part,origin,near?0:1);
+      if(!near && family.map)appendScenery(family.map.ids,part,origin,0);
+    }
+    counts[1]=cachedMedium+local.length-nearPieces;
+    counts[0]=nearPieces;
+    for(const group of groups)if(group.map){
+      group.map.update();
+      group.middle.mesh.userData.mapGeometry=group.map.mesh.geometry;
+    }
+    for(const batch of live){
+      batch.update();
+      if(!batch.ids.length)continue;
+      display.push(batch.mesh);
+      if(batch.mesh.layers.mask===1)middleTriangles+=batch.ids.length/3;
+      else nearTriangles+=batch.ids.length/3;
+    }
+    if(farTriangles)display.push(screen);
+    active=true;
+  }
+  function drawRoots(roots){
+    if(!active)return roots;
+    const result=[];
+    for(const o of roots)if(!sources.has(o) && !props.get(o)?.cached)result.push(o);
+    for(const mesh of display)result.push(mesh);
+    return result;
+  }
+  function dispose(){
+    for(const o of sources.keys())tileSources.delete(o);
+    for(const o of members.keys())tileSources.delete(o);
+    backend.dispose();
+    for(const b of [...casts,...live,...maps])b.dispose();
+    display.length=0;local.length=0;pending=null;
+  }
+  return {prepare,drawRoots,dispose,invalidate,
+    forEachLocal(visit){if(active)for(const mesh of display)if(mesh!==screen)visit(mesh);},
+    drawSky(...args){if(active && farTriangles)backend.draw(...args);},
+    contains:object=>sources.has(object) || members.has(object),
+    owns:object=>active && (sources.has(object) || members.get(object)?.cached),hasNear:()=>active && nearTriangles>0,
+    allocations(visit){
+      backend.allocations(visit);
+      for(const b of [...casts,...live,...maps])visit.geometry(b.mesh.geometry);
+    },
+    inspect:()=>({active,reason,generation,reuses,pending:Boolean(pending),side,divisions:SKY_DIVISIONS,
+      anchor:anchor.toArray(),position:screen.position.toArray(),radius:screen.scale.x,
+      sources:sources.size,props:[...props.values()].filter(p=>p.cached).length,pieces:parts.length,local:local.length,
+      tiers:counts.slice(),nearTriangles,middleTriangles,farTriangles})};
+}

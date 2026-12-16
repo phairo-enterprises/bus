@@ -61,6 +61,8 @@ import {createCameraAim} from './camera-aim.js';
 import {createObservationCamera,createProofCourseCamera,pullBackToOverview} from './observation-camera.js';
 import {createVisionVolume,visionWallRadius} from './vision-volume.js';
 import {createAvatarDepth,updateDisplayProgram} from './avatar-depth.js';
+import {createLocalMap} from './local-map.js';
+import {withSkyTiles} from './sky-tiles.js';
 import {createVoidSky,dataVoid} from './world-stars.js';
 import {addHollowSoulFloor} from './hollow-soul-floor.js';
 import {createHollowSoulTraveler} from './hollow-soul-traveler.js';
@@ -382,7 +384,7 @@ export function createEyeSurfacePass(T,stage,depth,eye,bindRimMaterial,shareGrou
     }
     barrier.value=test && radius>0?(projection?-1:1)*radius*radius:0;
     stage.traverseVisible(o=>{
-      if(!o.material)return;
+      if(!o.material || o.userData.cachedSky)return;
       const face=o.isMesh===true;
       const ground=Boolean(o.userData.staticGround && (o.userData.terrainPreview || o.userData.surveySurface));
       if(Array.isArray(o.material))o.material.forEach(m=>bind(m,face,ground && !m.transparent));
@@ -502,6 +504,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   scene.background = new T.Color(sceneColors.void);
   const camera = new T.PerspectiveCamera(46,1,1,18000);
   const screenView=createCabinetScreenView(T);
+  const portraitView=new T.Frustum(),portraitMatrix=new T.Matrix4();
   const cinema=createCinematicCamera(),carShot=createCarDirector();
   const aimCamera = createCameraAim(T,camera);
   const aimNewsroom = createCameraAim(T,camera);
@@ -523,6 +526,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const batches=renderer.capabilities.isWebGL2?createCourtBatches(T,stage):null;
   const exteriorPrograms=createExteriorPrograms(T,renderer);
   const eyeDepth=createAvatarDepth(T,renderer,stage,undefined,submissions.eye,batches,exteriorPrograms.retire);
+  const localMap=renderer.capabilities.isWebGL2 && createLocalMap(T,renderer,stage,volume,eyeDepth,submissions.world);
   const submitCourt=(scene,camera)=>batches.draw(scene,camera,submissions.world);
   let submitWorld=submissions.world,submitBase=submitWorld;
   const terrainPasses=new Map();
@@ -588,8 +592,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   }
   function prelinkOpening(){
     if(!disposed && tesseractLook)programs.start(camera,add=>{
-      // A restored first-person lens starts at the eye. A later view change
-      // still acquires the shell, detached depth and rear materials normally.
+      // First-person startup does not wait for any detached program.
       const first=lensState.view==='first';
       if(!first)add(eyeBody.sampleMaterial(marbleMotion(null,{})));
       add(nearPass.compositeMaterial(),volume.environment.planes);
@@ -598,6 +601,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       add(eyeDepth.plainWriter(T.DoubleSide));
       add(eyeDepth.plainWriter());
       add(deck.material.clone());
+      if(localMap)add(localMap.sampleMaterial());
     });
   }
   function prelinkDemo(){
@@ -609,7 +613,10 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const sun = new T.DirectionalLight(sceneColors.keyLight,1.15);
   sun.position.set(-.35,1,.65);
   scene.add(sun);
-  const fields = createPlateFields(T, renderer, scene, stage, [skyLight,sun],submissions.panorama,eyeDepth,volume);
+  const lights=[skyLight,sun];
+  const fields=withSkyTiles(T,renderer,stage,
+    createPlateFields(T,renderer,scene,stage,lights,submissions.panorama,eyeDepth,volume),
+    lights,submissions.panorama,NEAR_FIELD_LAYER,PLATE_UNITS_PER_METRE,volume);
   const selectComparison=fields.setOuterComparison;
   fields.setOuterComparison=enabled=>{
     const active=selectComparison(enabled);
@@ -1590,6 +1597,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       monitor.feed=options.screenFeed;
       const revision=options.screenFeedRevision?.(monitor.id);
       monitor.group.userData.screenRevision=revision ?? (monitor.feed ? state.tick : '');
+      monitor.group.userData.liveFeed=Boolean(monitor.feed && revision!=='');
       if(revision==='')monitor.image=null;
     }
     ratProjector.refresh(camera,state.ratLens,state.ratLens?.pane?options.screenFeed?.(state.ratLens.device):null);
@@ -1654,24 +1662,34 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     }
     fields.update(actor,state.tick/PLATE_HZ,camera,scope,volume.radiusMetres());
     occupants.update(peers,fields.activePlateSnapshots(),camera,canvas.height*.5*Math.abs(camera.projectionMatrix.elements[5]),fields.outerComparison());
-    if(hub && !fields.outerComparison())for(const body of peers.values()){
-      const {finish,tint,ghost}=body.userData.plateOccupant;
-      const sprite=body.children[0];
-      // One angled portrait for a live body on either side of the Center rim.
-      // Keep field selection and distant dots in the occupant pass.
-      if(sprite.visible && !ghost && (sprite.layers.mask & (1 | (1<<NEAR_FIELD_LAYER))))
-        sprite.material=avatarMaterial(T,own,tint,ghost,finish,camera.matrixWorld.elements);
+    function anglePortraits(all){
+      if(!hub || fields.outerComparison() || !peers.size)return;
+      if(!all)portraitView.setFromProjectionMatrix(portraitMatrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+      for(const body of peers.values()){
+        const {finish,tint,ghost}=body.userData.plateOccupant;
+        const sprite=body.children[0];
+        // Rotating the camera repaints every requested finish and tint.
+        // Use the same enclosing sphere as Three's sprite draw. A second
+        // lens can still request all portraits, including offscreen ones.
+        if(sprite.visible && !ghost && (sprite.layers.mask & (1 | (1<<NEAR_FIELD_LAYER))) &&
+            (all || portraitView.intersectsSprite(sprite)))
+          sprite.material=avatarMaterial(T,own,tint,ghost,finish,camera.matrixWorld.elements);
+      }
     }
+    anglePortraits(Boolean(options.compareFrame || scope || options.program));
     screenView.update(camera);
     for(const monitor of screens){
-      if(showExterior && (monitor.group.layers.mask & (1 | (1<<NEAR_FIELD_LAYER))) && screenView.intersects(monitor.pane))updateScreen(monitor);
+      if(showExterior && !fields.onSky(monitor.group) && (monitor.group.layers.mask & (1 | (1<<NEAR_FIELD_LAYER))) && screenView.intersects(monitor.pane))updateScreen(monitor);
       if(monitor.image)activeScreens.add(monitor.image);
     }
     releaseScreenMaterials(activeScreens);
     badges.frame(camera);
-    const mapPlacement=options.drawMap?.();
-    if(mapPlacement?.firstFeed)drawDockEye(mapPlacement.firstFeed,actor,map,support,opticalEye,
-      bodyLook && !inspecting && !options.program);
+    const inWorld=Boolean(localMap && options.projection && options.blindOpacity>0 && !options.compareFrame && !fields.outerComparison());
+    const mapPlacement=options.drawMap?.(inWorld);
+    if(mapPlacement?.firstFeed){
+      anglePortraits(true);
+      drawDockEye(mapPlacement.firstFeed,actor,map,support,opticalEye,bodyLook && !inspecting && !options.program);
+    }
     const visionOpacity=mapPlacement?.visionOpacity??1;
     avatarHud?.update(state,camera,zoomAnchor,insetAnchor,view,zoom,w,h,options.avatarHud && visionOpacity>0);
     const cssOpacity=visionOpacity===1?'':String(visionOpacity);
@@ -1685,7 +1703,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     // after depth capture. Keep the shared pose local to the synchronous draw.
     const roots=stage.children;
     const liveRoots=!options.compareFrame && occupants.drawRoots(stage);
-    if(liveRoots)stage.children=liveRoots;
+    stage.children=fields.drawRoots(liveRoots||roots);
     try{
     const prepared=detached && eyeDepth.capture(volume.origin,visionWallRadius(map),volume.planes[0].normal,lens,
       volume.environment.near,options.compareFrame || fields.outerComparison()?undefined:scene);
@@ -1743,7 +1761,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     // depthless sky shell must not cover the registered projection there.
     // Keep the stars, solid sight, occlusion and eye depth on the same lens.
     const background=scene.background,alpha=renderer.getClearAlpha(),skyVisible=sky.visible;
-    const projection=Boolean(options.projection && !options.compareFrame);
+    const projection=Boolean(options.projection && !inWorld && !options.compareFrame);
     if(projection){
       if(detached && state.demoCamera?.shot?.stand && map.sharedJungle)sky.visible=false;
       scene.background=null;renderer.setClearAlpha(0);
@@ -1757,7 +1775,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       if(!drawOuterSphere())paintInward(lens);
     }else{
       const centerProjection=fields.centerProjection();
-      const paintWorld=()=>drawEyeSurfaces(detached,()=>fields.drawVisible(()=>drawAvatarField(lens,()=>nearPass.draw(scene,lens,fields.hasVisibleNear() || Boolean(scope) || travelerVisible,selectWorldPlanes,centerProjection,camera,projection,prepared))),lens,options.compareFrame?0:centerProjection.radius,projection);
+      const paintWorld=()=>drawEyeSurfaces(detached,()=>fields.drawVisible(()=>drawAvatarField(lens,()=>nearPass.draw(scene,lens,fields.hasVisibleNear() || Boolean(scope) || travelerVisible,selectWorldPlanes,centerProjection,camera,projection,prepared))),lens,options.compareFrame || inWorld?0:centerProjection.radius,projection);
       programs.poll();
       if(options.compareFrame)paintWorld();
       else outline.draw(camera,centerProjection,paintWorld);
@@ -1765,12 +1783,21 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       programs.afterPaint(lens,registered && (options.openingCamera || options.demoMenu),state.peaksReservation,registered);
       if(!programsPrepared && hub && priorResidency)
         programsPrepared=preloadCourtyardPrograms(T,renderer,scene,stage,lens,volume,eyeDepth,nearPass.bindRimMaterial,own);
+      if(inWorld && detached)localMap.draw(lens,fields.farStartMetres()*PLATE_UNITS_PER_METRE,options.blindOpacity);
       drawRear(lens);
+      // Link the next view on the parallel compiler. Keep the references
+      // until a detached paint has acquired its own material handles.
+      programs.prepareDetached(lens,inWorld && !detached?add=>{
+        add(eyeDepth.plainWriter(T.DoubleSide));add(eyeDepth.plainWriter());
+        add(eyeBody.sampleMaterial(shell));add(deck.material.clone());
+        add(localMap.sampleMaterial());
+      }:null);
       programs.finishDisplay();
       if(options.compareFrame){
         // Read both images before returning to the game loop. The frozen eye,
         // projection, feeds, star positions, actor poses and tick stay identical.
         options.compareFrame('fields',canvas);
+        stage.children=roots;
         try{
           fields.update(actor,state.tick/PLATE_HZ,camera,scope,volume.radiusMetres(),volume,true,true);
         occupants.update(peers,fields.activePlateSnapshots(),camera,h*ratio*.5*Math.abs(camera.projectionMatrix.elements[5]),true);
@@ -1793,7 +1820,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
         cut.renderOrder=deck.renderOrder=0;
       }
     }
-    }finally{if(liveRoots)stage.children=roots;}
+    }finally{stage.children=roots;}
     signage.draw(camera,state,screens,w,h,hub && showExterior && !options.program && !options.mapPrimary,visiblePoint,
       androidView?.opaqueBounds(w,h));
     }finally{
@@ -1840,7 +1867,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     commaRoad?.dispose();
     ratProjector.drop();
     trailPass.dispose();
-    nearPass.dispose();outline.dispose();
+    nearPass.dispose();outline.dispose();if(localMap)localMap.dispose();
     canvas.removeEventListener('webglcontextrestored',releaseComparison);
     releaseComparison();
     avatarHud?.destroy();

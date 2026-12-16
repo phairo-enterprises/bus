@@ -206,6 +206,9 @@ function submitIndependent(renderer,samples,lens){
 // using empty geometry and no image allocation. Retain through one frame.
 function firstDisplay(T,assemble){
   const samples=new T.Scene(),empty=new T.BufferGeometry();
+  // r128 distinguishes an absent color attribute from an RGB attribute
+  // when vertex colors are enabled, including on a zero-vertex sample.
+  empty.setAttribute('color',new T.Float32BufferAttribute([],3));
   function dispose(){
     for(const mesh of samples.children)mesh.material.dispose();
     empty.dispose();samples.clear();
@@ -223,6 +226,7 @@ function firstDisplay(T,assemble){
 export function createScenePrograms(T,renderer,scene,volume,{sky,stars,depth,outline},submit){
   const opening=createBatch(renderer,submit),peaks=createBatch(renderer,submit);
   const demo=createBatch(renderer,submit),display=createBatch(renderer,submit);
+  const detached=createBatch(renderer,submit);
   const capture=createBatch(renderer,submit),card=createBatch(renderer,submit);
   const board=()=>compatible(T,renderer,volume) && describe(T,scene,'capture');
   const snapshot=()=>compatible(T,renderer,volume) &&
@@ -238,8 +242,11 @@ export function createScenePrograms(T,renderer,scene,volume,{sky,stars,depth,out
       if(assemble)display.hold(true,lens,()=>compatible(T,renderer,volume) && firstDisplay(T,assemble));
     },
     present(lens){demo.hold(true,lens,presentation);},
+    prepareDetached(lens,assemble){
+      detached.hold(assemble?true:null,lens,()=>compatible(T,renderer,volume) && firstDisplay(T,assemble));
+    },
     finishDisplay(){display.hold(null);},
-    poll(){opening.poll();display.poll();demo.poll();peaks.poll();capture.poll();card.poll();},
+    poll(){opening.poll();display.poll();detached.poll();demo.poll();peaks.poll();capture.poll();card.poll();},
     afterPaint(lens,film,ticket,world){
       // The first new ground can be assembled before a mark enters the
       // display lens. Retain its program through those empty submissions.
@@ -249,6 +256,6 @@ export function createScenePrograms(T,renderer,scene,volume,{sky,stars,depth,out
       demo.hold(film?true:null,lens,presentation);
       peaks.hold(ticket?.id,lens,race,ticket);
     },
-    dispose(){opening.release();display.release();demo.release();peaks.release();capture.release();card.release();}
+    dispose(){opening.release();display.release();detached.release();demo.release();peaks.release();capture.release();card.release();}
   };
 }

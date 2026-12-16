@@ -65,12 +65,16 @@ function createSurfaceBatch(T,stage,own,submit,allowUint32,maxTextureSize,source
   batch.raycast=()=>{};
   stage.add(batch);
   const frustum=new T.Frustum(),projection=new T.Matrix4(),sourceView=new T.Matrix4();
-  const selected=[],last=[];
+  const selected=[],last=[],originalRoots=stage.children;
   return function draw(scene,camera){
     if(scene!==stage.parent || !(camera.layers.mask&1) || !stage.visible || scene.overrideMaterial)return submit(scene,camera);
     frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+    // A cached field temporarily replaces some stage roots. The original
+    // objects stay visible for picking and the separate survey camera.
+    const admitted=stage.children===originalRoots?null:new Set(stage.children);
     for(const part of parts){
       const {object,position,geometry}=part;
+      if(admitted && !admitted.has(object))continue;
       if(object.visible && object.layers.mask===1 && object.material===material &&
           object.geometry===geometry && geometry.attributes.position===position && position.version===part.version &&
           geometry.index===part.index && geometry.index?.version===part.indexVersion && geometry.drawRange.start===0 && geometry.drawRange.count>=part.length &&

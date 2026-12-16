@@ -25,6 +25,9 @@ export function indexSurveyCaps(stage,first,course,{survey,terrain}){
   for(const parts of terrain.groups.values()){
     const mesh=stage.children[first++],g=mesh?.geometry,p=g?.attributes.position;
     if(!mesh?.userData?.surveySurface || g?.index || p?.count!==parts.length*stride)continue;
+    // The renderer can split the original paint batch at verified solid
+    // boundaries without touching the measured terrain or collision data.
+    g.surveyStride=stride;
     const pairs=[],lineup=[];
     for(let i=0;i<parts.length;i++){
       const part=parts[i],base=i*stride;
