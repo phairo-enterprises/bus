@@ -17,7 +17,9 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose, onSubmit, k
     panel.hidden = true;
     const {grid,caps}=standalone;
     let compact=true;
-    try{compact=JSON.parse(win.localStorage.getItem('max.command-board.v1'))?.extended!==true;}catch{}
+    if(!layout.phone(win)){
+      try{compact=JSON.parse(win.localStorage.getItem('max.command-board.v1'))?.extended!==true;}catch{}
+    }
     let expanded=false;
     const display=layout.controls(grid,null,()=>{releaseAll();expanded=!expanded;paint(!!field);});
     function paint(editing){

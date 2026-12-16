@@ -76,7 +76,10 @@
       releaseAll();fieldEditor?.releaseInputs?.();
       entryExtended=!entryExtended;refresh(true);fieldEditor?.refreshKeys?.();
     });
-    const compact=()=>prefs.extended!==true;
+    // An older saved hardware layout must not shrink a fresh phone visit.
+    // Opt in for this visit without rewriting the user's stored layout.
+    let phoneExtended=false;
+    const compact=()=>layout.phone(win)?!phoneExtended:prefs.extended!==true;
     let child=null,projection=new Map(),painted=new Map();
     const sourceOf=cap=>cap.dataset.source||cap.dataset.code;
     const rendered=code=>painted.get(code)||caps.get(code)?.cap;
@@ -553,8 +556,10 @@
         })):[]),
         tool('sort-name','Sort menu by name',()=>sortMenu(false)),
         tool('sort-type','Sort menu by type',()=>sortMenu(true)),
-        {...tool('extended',compact()?'Show large keyboard':'Use compact keyboard',()=>{
-          prefs.extended=compact();save();refresh(true);
+        {...tool('extended',compact()?(layout.phone(win)?'Show auxiliary keys':'Show large keyboard'):'Use compact keyboard',()=>{
+          if(layout.phone(win))phoneExtended=!phoneExtended;
+          else{prefs.extended=compact();save();}
+          refresh(true);
         }),pressed:!compact()}
       ];
     }
