@@ -69,7 +69,7 @@ export function textMeApp(ctx) {
     const current=ctx.currentVisit(),{contacts,name}=await call({op:'contacts'});
     if(!current())return;
     show('textme-addresses','Choose recipient',contacts.map(contact=>item(contact.id,contact.name,()=>choose(contact,name))),
-      back,contacts.length ? '' : 'The intended recipient must connect to the shared World.');
+      back,contacts.length ? '' : 'The intended recipient must connect online.');
   }
   function compose(contact,issuer) {
     return drafts().start({contact,issuer,shared:true,back:()=>people(compose,home)});

@@ -98,7 +98,7 @@ test('the subscribed chat foundation supports the simulated avatar and is withdr
 test('an offline chat remains available without a spendable host wallet',()=>{
   const local=createDeviceWaitRooms({},()=>anchor);
   const room=local.command({op:'create',name:'Local'}).rooms[0];
-  assert.throws(()=>local.command({op:'subscribePlate',roomId:room.id}),/shared World/);
+  assert.throws(()=>local.command({op:'subscribePlate',roomId:room.id}),/Connect online for a paid chat plate/);
   assert.equal(local.state().rooms[0].id,room.id);
   assert.equal(local.state().rooms[0].plateSubscription,null);
 });

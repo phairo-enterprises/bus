@@ -17,7 +17,7 @@ function entryActions() {
     const entry = immersionEntry && document.getElementById('immersion-prompt');
     if (entry) actions.push({id:'cave.play',code:'Enter',label:'Enter World’s Fastest',run:()=>entry.click()});
     const textWorld = immersionEntry && document.getElementById('enter-text-world');
-    if (textWorld) actions.push({id:'cave.text-world',label:'Text world',run:()=>textWorld.click()});
+    if (textWorld) actions.push({id:'cave.text-world',label:'Text view',run:()=>textWorld.click()});
     if (immersionEntry) {
         actions.push(
             {id:'cave.mouse',code:'KeyM',label:'Mouse',run:()=>window.dispatchEvent(new Event('max:toggle-pointer'))},

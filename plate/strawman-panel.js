@@ -103,7 +103,7 @@ export function strawmanPanel(room,browser=globalThis){
   setup.append(field('Player name',name),evidenceDetail);
   const outgoingField=field('Outgoing code',outgoing);
   signaling.append(field('Incoming invitation or guest reply',incoming),create,join,accept,outgoingField,copy,pending);
-  actions.append(roster,field('Room message',message),post,messages,field('World pin label',label),pin,pinList);
+  actions.append(roster,field('Room message',message),post,messages,field('Pin label',label),pin,pinList);
   root.append(element('p','Four seats. Share one invitation privately per guest and return the guest reply to the host. The host stays in the room to connect the group. Direct routes work on compatible networks.'),setup,signaling,note,actions,leave,feedback);
   function render(){
     if(displayVersion===room.version)return;

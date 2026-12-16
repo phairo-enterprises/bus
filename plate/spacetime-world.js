@@ -243,7 +243,7 @@ export function createSpacetimeWorld(browser,onSeatExpired) {
   }
   function connection(id) {
     const seat=connections.get(id);
-    if (!seat) throw Object.assign(new Error('World seat expired.'),{status:401});
+    if (!seat) throw Object.assign(new Error('Session expired.'),{status:401});
     return seat;
   }
   function sync(id,command,peerCursor,packCursor,catalogVersion,scopeYaw,observe=false,waitVersion,vision) {
@@ -274,7 +274,7 @@ export function createSpacetimeWorld(browser,onSeatExpired) {
   async function runCall(seat,method,args) {
     for(let attempt=0;;attempt++){
       // Check before every send, including queued starts and later proof chunks.
-      if(connections.get(seat.id)!==seat)throw Error('The shared World session ended.');
+      if(connections.get(seat.id)!==seat)throw Error('The online session ended.');
       try{return await call(seat,method,args);}
       catch(error){
         const clock=error.code==='proof_clock'&&Number.isSafeInteger(error.retryAfterMs)&&error.retryAfterMs<=15000;

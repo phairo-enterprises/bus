@@ -16,7 +16,7 @@ export async function readMuseumComparison({term, category, call, getScope}) {
   // catalog has not classified under this criterion yet.
   const games = term.medium ? outsideWorks.filter(work=>work.medium===term.medium) : gamesForFunction(term.id);
   if (!games.length) return {scope:null, reports:[]};
-  if (!call) throw Error('The Gauge is unavailable in this World session.');
+  if (!call) throw Error('The Gauge is unavailable in this session.');
   const origin = getScope?.();
   let scope;
   const reports = [];
@@ -77,7 +77,7 @@ export function museumComparisonsPanel({term, category, call, getScope, back, te
     if (origin !== getScope?.()) { status.textContent = changed; return; }
     const {scope, reports} = data;
     if (!reports.length) { status.textContent = 'No cataloged works for this criterion yet.'; return; }
-    status.textContent = scope === 'shared' ? 'Shared World Gauge' : 'Device practice Gauge · evidence on this device only.';
+    status.textContent = scope === 'shared' ? 'Online Gauge' : 'Device practice Gauge · evidence on this device only.';
     const label = lenses[lens], other = lens === 'timely' ? 'timeless' : 'timely';
     const table = tex('table','','museum-scores'), head = tex('thead',''), body = tex('tbody','');
     const header = tex('tr','');

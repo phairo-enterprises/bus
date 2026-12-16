@@ -109,7 +109,7 @@ test('request survives interrupted typing, quota failure, host outage and reconn
   assert.match(ui.page.description,/East station/);
   assert.equal(sender.packets.filter(p=>p.op==='create').length,0);
   await ui.press('submit');
-  assert.match(ui.page.description,/World confirmed · open · r1/);
+  assert.match(ui.page.description,/Server confirmed · open · r1/);
   assert.equal(sender.packets.at(-1).location,'East station');
   assert.ok(!ui.page.items.some(item=>item.id==='submit'));
 });
@@ -141,7 +141,7 @@ test('offline report edits preserve origin, assignment and revision. Only the as
   await ui.press('submit');
   assert.equal(observer.packets.at(-2).op,'open');
   assert.equal(observer.packets.at(-1).op,'complete');
-  assert.match(ui.page.description,/World confirmed · complete · r3/);
+  assert.match(ui.page.description,/Server confirmed · complete · r3/);
 });
 
 test('newer report revision and closing during assignment lookup prevent a stale write',async()=>{
@@ -418,7 +418,7 @@ test('reopening a pending submission cannot dispatch the same report twice',asyn
   const offline=keyboard(observer,ui.browser);
   observer.online=false;
   await offline.start();offline.press('drafts');offline.press('draft-');
-  assert.match(offline.page.description,/World confirmed · complete · r3/);
+  assert.match(offline.page.description,/Server confirmed · complete · r3/);
 });
 
 test('a prior seat cannot accept custody on behalf of its replacement or retry that obligation',async t=>{
@@ -535,7 +535,7 @@ test('a late confirmation never replaces newer unsaved report text',async()=>{
   observer.online=false;
   ui.close();await ui.start();ui.press('drafts');ui.press('draft-');
   assert.match(ui.page.description,/Gate now shut/);
-  assert.doesNotMatch(ui.page.description,/World confirmed/);
+  assert.doesNotMatch(ui.page.description,/Server confirmed/);
   ui.press('save');
   const reopened=keyboard(observer,ui.browser);
   await reopened.start();reopened.press('drafts');reopened.press('draft-');
@@ -555,13 +555,13 @@ test('a lost reply cannot manufacture a confirmation or submit another completio
   };
   await ui.press('submit');
   assert.match(ui.page.description,/Reply lost/);
-  assert.doesNotMatch(ui.page.description,/World confirmed/);
+  assert.doesNotMatch(ui.page.description,/Server confirmed/);
   observer.workRecord=send;
   ui=keyboard(observer,ui.browser);
   await ui.start();ui.press('drafts');ui.press('draft-');await ui.press('submit');
   assert.match(ui.page.description,/Assignment or revision changed/);
   assert.match(ui.page.description,/Checked/);
-  assert.doesNotMatch(ui.page.description,/World confirmed/);
+  assert.doesNotMatch(ui.page.description,/Server confirmed/);
   assert.equal(observer.packets.filter(p=>p.op==='complete').length,1);
   assert.equal((await send({op:'open',category:'patrol',id})).record.status,'complete');
 });
@@ -677,7 +677,7 @@ test('a host change or a seat switch during lookup leaves the report editable wi
   const count=observer.packets.length;
   choose('second');
   await ui.press('submit');
-  assert.match(ui.page.description,/Restore the original World host/);
+  assert.match(ui.page.description,/Restore the original host/);
   assert.equal(observer.packets.length,count);
   choose('first');
   const lookup=ui.press('submit');
@@ -686,7 +686,7 @@ test('a host change or a seat switch during lookup leaves the report editable wi
   assert.deepEqual(observer.packets.slice(count).map(p=>p.op),['open']);
   ui.type('note','Site closed at dusk');
   assert.match(ui.page.description,/Site closed at dusk/);
-  assert.doesNotMatch(ui.page.description,/World confirmed/);
+  assert.doesNotMatch(ui.page.description,/Server confirmed/);
 });
 
 test('same-session pickup retry reuses the request and only the recipient confirms delivery',async t=>{

@@ -28,7 +28,7 @@ export function openWaitRoomCommands(ctx,roomId=null){
   const connection=()=>ctx.openConnection(root);
   const signature=()=>JSON.stringify([world.live(),rooms.available(),rooms.state().version,rooms.state().retention,world.chatVersion(),
     world.peerSession?.state().localSpeech,roomId && rooms.nearEntrance(rooms.state().rooms.find(room=>room.id===roomId))]);
-  const status=[world.live()?'Shared World':'Device only',world.status().name].filter(Boolean).join(' · ');
+  const status=[world.live()?'Online':'Device only',world.status().name].filter(Boolean).join(' · ');
   const base=[action('connection','Shared connection',connection),action('text','Text view',text),
     action('3d','Return to 3D',ctx.returnTo3D)];
   if(!rooms.available()){
@@ -145,7 +145,7 @@ export function openWaitRoomCommands(ctx,roomId=null){
 export function openWaitTextCommands(ctx){
   const nav=ctx.navigation,refresh=()=>openWaitTextCommands(ctx);
   const scene=nav.read(),pos=scene.position,status=ctx.world.status();
-  const describe=[scene.location,status.name||scene.actorName,ctx.world.live()?'Shared World':'Device only'];
+  const describe=[scene.location,status.name||scene.actorName,ctx.world.live()?'Online':'Device only'];
   if(pos)describe.push('X '+Math.round(pos.x)+' · Y '+Math.round(pos.y)+' · Z '+Math.round(pos.z));
   if(scene.notice)describe.push(scene.notice);
   const items=scene.controls.map(item=>action(item.id,item.label,()=>nav.act(item.id)));
@@ -167,6 +167,6 @@ export function openWaitTextCommands(ctx){
     return JSON.stringify([next.location,next.position && Object.values(next.position).map(Math.round),
       next.controls,ctx.world.status().name,ctx.world.live(),next.notice]);
   };
-  observePage(ctx,{id:'wait-text',title:'Text world',description:describe.filter(Boolean).join('\n'),items,back:ctx.returnTo3D},
+  observePage(ctx,{id:'wait-text',title:'Text view',description:describe.filter(Boolean).join('\n'),items,back:ctx.returnTo3D},
     signature,refresh,()=>nav.release());
 }

@@ -5,7 +5,7 @@ import {replayDigest} from './replay-digest.js';
 import {studioByteLimit} from './max-studio.js';
 
 const digest=value=>replayDigest(JSON.stringify(value));
-const unavailable='Flight needs local World play, a free sphere and loaded terrain. Leave races, rides and shared sessions first.';
+const unavailable='Flight needs local play, a free sphere and loaded terrain. Leave races, rides and shared sessions first.';
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 
 function local(game,world,state){
@@ -121,7 +121,7 @@ export function createStudioFlight({game,world,releaseInputs,inspectGeometry}){
       }
       function step(row){
         try{
-          if(!here()||!available())return end('Flight paused because the view or World changed.');
+          if(!here()||!available())return end('Flight paused because the view or session changed.');
           const item=sequence[index];
           if(!accepted(row,item.action,held===0))return end('Input changed. Discarded the interrupted recording.');
           rows.push(row.slice(1));

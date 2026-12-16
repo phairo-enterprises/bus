@@ -29,7 +29,7 @@ try {
     } finally { $zip.Dispose() }
     $compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
     $refs = @('Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll') | ForEach-Object { '/reference:'+(Join-Path $target $_) }
-    $exe = Join-Path $target 'World Desktop.exe'
+    $exe = Join-Path $target 'MAX Desktop.exe'
     $flags = @()
     if ($Benchmark) { $flags += '/define:MAX_BENCHMARK' }
     & $compiler /nologo /target:winexe /platform:x64 /optimize+ "/out:$exe" @refs @flags /reference:System.Windows.Forms.dll /reference:System.Drawing.dll (Join-Path $PSScriptRoot 'Desktop.cs')

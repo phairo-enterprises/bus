@@ -170,7 +170,7 @@ export function createWorkshopPanel(workshop,{actor,changed,network,refresh}){
     if(p){[p.x,p.y,p.z].forEach((v,i)=>axes[i].value=v);turn.value=String(p.turn);}
   }
   placed.onchange=showPlaced;
-  const shared=section('Shared World library'),hostStatus=el('p');shared.append(hostStatus);
+  const shared=section('Online library'),hostStatus=el('p');shared.append(hostStatus);
   const packages=field(shared,'Published plate',el('select')),items=field(shared,'Published item',el('select'));
   const netActions=belt(shared);
   let displayedRevision=0;
@@ -209,7 +209,7 @@ export function createWorkshopPanel(workshop,{actor,changed,network,refresh}){
     endorse.disabled=!network.connected||!selection||!item;
     endorse.textContent=selection?.choices.includes(item)?'Withdraw excerpt support':'Include selected excerpt';
     excerptStatus.textContent=selection?selection.title+' · @'+selection.handle+' · '+(new Map(selection.counts).get(item)??0)+' supporting this excerpt.':
-      'Choose a registered plate and a published item above to include that excerpt in the shared world.';
+      'Choose a registered plate and a published item above to include that excerpt in the shared session.';
   }
   handle.oninput=()=>drawCommunity(workshop.published.find(p=>p.id===workshop.document.id),workshop.published.find(p=>p.id===packages.value));
   function subscription(whole){
@@ -229,7 +229,7 @@ export function createWorkshopPanel(workshop,{actor,changed,network,refresh}){
     options(items,(current?.items??[]).map(i=>[i.id,i.name]));
     subs[0].textContent=(subscribed(packages.value,'')?'Unsubscribe from':'Subscribe to')+' plate';
     subs[1].textContent=(subscribed(packages.value,items.value)?'Unsubscribe from':'Subscribe to')+' item';
-    hostStatus.textContent=network.connected?'Connected to shared World.':'Local editing is active. Join a shared World to publish or subscribe.';
+    hostStatus.textContent=network.connected?'Connected online.':'Local editing is active. Join a shared session to publish or subscribe.';
     for(const item of netActions.children)item.disabled=!network.connected;
     drawCommunity(published,current);
   }

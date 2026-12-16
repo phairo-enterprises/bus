@@ -37,7 +37,7 @@ export const flightLimits=Object.freeze({steps:16,ticks:numeric.hz});
 const hash=value=>typeof value==='string' && /^[a-f0-9]{64}$/.test(value);
 function flightComponent(source){
   const {id,definition,sourceDigest}=nativeVariant(source).component;
-  if(id!=='world-flight')throw Error('Open a native World flight first.');
+  if(id!=='world-flight')throw Error('Open a flight first.');
   return {id,definition,sourceDigest};
 }
 function flightEnvironment(layout){
@@ -108,7 +108,7 @@ export function validateFlightMacro(data,source,layout){
   const row=readMovementMacro(data);
   if(row.version!==2)throw Error('Use Gravy Guy macros for practice files.');
   if(!layout || !same(row.environment,flightEnvironment(layout)) || !same(row.component,flightComponent(source)))
-    throw Error('Flight component or World layout changed.');
+    throw Error('Flight component or map layout changed.');
   return row;
 }
 export function playMovementMacro(data,source,flight){

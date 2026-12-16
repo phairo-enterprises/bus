@@ -204,6 +204,6 @@ export function openQStarGroups(ctx,sharedRecords){
     key('saved','Reopen group',()=>duringVisit(savedPickupGroups,groups=>show({
       id:'qstar-saved',title:'Saved pickup groups',description:groups.length?'':'No saved groups on this device.',
       items:groups.map(g=>key(g.id,g.label,()=>enter(g.id,g.label,g.name))),back:home
-    }))),key('records','Shared world pickup records',sharedRecords)];
+    }))),key('records','Shared pickup records',sharedRecords)];
   show({id:'qstar',title:'Q-Star',items,back:ctx.back});
 }

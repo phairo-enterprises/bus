@@ -64,7 +64,7 @@ test('museum browsing preserves rank, unknown and zero, and opens a contextual d
     call:packet=>{calls.push(packet);return packet.type==='summary'?page([category],[listing(review)]):evidence(packet,[review]);}});
   await settle();
   const rows=root.children.at(-2).children;
-  assert.equal(root.children.at(-3).textContent,'Shared World Gauge');
+  assert.equal(root.children.at(-3).textContent,'Online Gauge');
   assert.ok(rows.some(row=>row.textContent==='Community rank 2 · Timely 0 / 4 · Timeless Unknown'));
   assert.deepEqual(calls,[{type:'summary',offset:0},{type:'evidence',categoryId:category.id,subject:review.subject,offset:0}]);
   assert.deepEqual([drafts,opens],[[],[]]);

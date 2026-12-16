@@ -56,7 +56,7 @@ test('a push carries the entrance, rider and collision geometry on successive ti
   game.step(24);
   assert.equal(place(world,altar.id).x,altar.x+29);
   assert.equal(piece.minX,oldEdge+20);
-  assert.throws(()=>world.moveMuseumPlate(altar.id,'teleport',100,200),/shared World/);
+  assert.throws(()=>world.moveMuseumPlate(altar.id,'teleport',100,200),/shared session/);
 });
 
 test('a shared push is free, a teleport spends once and a late client sees the committed target',()=>{

@@ -74,7 +74,7 @@ export function patrolCommands(ctx, {send, open, list}, browser = window) {
   function drafts() {
     const {rows,warning} = read();
     ctx.show({id:'patrol-drafts',title:'Patrol on this device',back:list,
-      description:[warning,'Private drafts and submitted notes. Only an explicit submission sends text to the shared World.'].filter(Boolean).join('\n'),
+      description:[warning,'Private drafts and submitted notes. Only an explicit submission sends text to the shared session.'].filter(Boolean).join('\n'),
       items:[item('new','Draft a request',() => begin('create')),
         ...rows.map(d => item('draft-'+d.key,(d.receipt ? 'Submitted' : labels[d.op])+' · '+(d.title || 'Untitled')+
           (d.revision ? ' · r'+d.revision : '')+(pending.has(d.key) ? ' · unsaved' : ''),() => edit(d)))]});
@@ -116,13 +116,13 @@ export function patrolCommands(ctx, {send, open, list}, browser = window) {
     if (!d.receipt) {
       if (ctx.world.live()) actions.push(item('submit',creating ? 'Submit request' :
         d.op === 'progress' ? 'Submit progress' : 'Submit evidence and complete',() => submit(d)));
-      else if (ctx.openConnection) actions.push(item('connect','Connect to shared World',() => ctx.openConnection(() => edit(d))));
+      else if (ctx.openConnection) actions.push(item('connect','Play online',() => ctx.openConnection(() => edit(d))));
     }
     if ((!creating || d.receipt) && ctx.world.live() && d.host === workHost(browser))
       actions.push(item('current','Open current shared record',() => open(d.id)));
     const origin = d.origin;
     const lines = [warning, saved ? 'Saved on this device.' : 'Unsaved changes · session only.',
-      d.receipt ? 'World confirmed · '+d.receipt.status+' · r'+d.receipt.revision : 'Unsubmitted draft',
+      d.receipt ? 'Server confirmed · '+d.receipt.status+' · r'+d.receipt.revision : 'Unsubmitted draft',
       d.host ?? workHost(browser) ?? 'No configured host', d.id+(d.revision ? ' · r'+d.revision : ''),
       d.title, d.location, origin && origin.place+' · '+[origin.x,origin.y,origin.z].join(', ')+' mm',
       d.owner && 'Assigned to '+d.owner, d.note, !ctx.world.live() && 'Offline · editing remains available.'];
@@ -139,7 +139,7 @@ export function patrolCommands(ctx, {send, open, list}, browser = window) {
     sending.add(d.key);
     try {
       const host = workHost(browser);
-      if (d.host !== null && host !== d.host) throw Error('Restore the original World host to submit.');
+      if (d.host !== null && host !== d.host) throw Error('Restore the original host to submit.');
       if (!active()) return;
       let packet;
       if (op === 'create') {
@@ -155,7 +155,7 @@ export function patrolCommands(ctx, {send, open, list}, browser = window) {
           throw Error('Assignment or revision changed. Open the current shared record before preparing a new report.');
         packet = {op,id,revision,requestId:d.key,note};
       }
-      if (host !== workHost(browser)) throw Error('The World host changed. Reopen the draft.');
+      if (host !== workHost(browser)) throw Error('The host changed. Reopen the draft.');
       if (!unchanged(d)) throw Error('Draft changed or storage unavailable. Reopen before submitting.');
       if (d.host !== host) { d.host = host; save(d); }
       const accepted = {...d};
@@ -165,7 +165,7 @@ export function patrolCommands(ctx, {send, open, list}, browser = window) {
         record.history[revision-1].note !== note.trim())) throw Error('Submission unconfirmed. Inspect the current shared record.');
       accepted.receipt = {revision:record.revision,status:record.status};
       if (!unchanged(accepted)) {
-        if (current()) edit(d,'World confirmed the earlier submission. The device draft changed during submission.');
+        if (current()) edit(d,'Server confirmed the earlier submission. The device draft changed during submission.');
         return;
       }
       save(accepted);

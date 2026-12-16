@@ -19,7 +19,7 @@ function workApp(ctx, category) {
   }
   function currentSession(scope) {
     if (category === 'pickup' || (ctx.world.live() && scope === ctx.world.plateScope)) return true;
-    ctx.toast('The shared World session changed. Reopen the record.');
+    ctx.toast('The online session changed. Reopen the record.');
     return false;
   }
   async function transition(packet, back, scope) {
@@ -50,7 +50,7 @@ function workApp(ctx, category) {
         const active = ctx.currentVisit();
         const {contacts}=await send({op:'contacts'});
         if (!active() || !currentSession(scope)) return;
-        ctx.show({id:'custody-recipients',title:'Receiving participant', description:contacts.length ? '' : 'The intended recipient must connect to the shared World.',
+        ctx.show({id:'custody-recipients',title:'Receiving participant', description:contacts.length ? '' : 'The intended recipient must connect online.',
           items:contacts.map(person=>item(person.id,person.name,()=>transition({...packet,recipientSeat:person.id},list,scope))),
           back:()=>place(title)});
       }, () => name(title));
@@ -120,7 +120,7 @@ function workApp(ctx, category) {
     if (category === 'custody') local.push(item('archive','Saved handoffs',() => archive().browse()));
     function available(message) {
       const items = [...local,item('refresh','Refresh records',() => list(after))];
-      if (ctx.openConnection) items.push(item('connect','Connect to shared World',() => ctx.openConnection(() => list())));
+      if (ctx.openConnection) items.push(item('connect','Play online',() => ctx.openConnection(() => list())));
       ctx.show({id:category,title,description:message,items,back:ctx.back});
     }
     if (!ctx.world.live()) {

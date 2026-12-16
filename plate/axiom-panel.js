@@ -69,7 +69,7 @@ export function createAxiomPanel({call,getScope,setBoard,open,returnToWorld,revi
     return item.supporters+' subscriber'+(item.supporters===1?'':'s')+(item.selected?' · leading':'');
   }
   function scopeLine(){
-    if(summary.scope==='shared')return 'Shared world · '+measured(summary.viewer.available,summary)+' available.';
+    if(summary.scope==='shared')return 'Online · '+measured(summary.viewer.available,summary)+' available.';
     return 'Device practice · '+measured(summary.viewer.available,summary)+' of 65,536 available. One payload byte measures one byte of the submitted record.'+
       (summary.persistent===false?' This session uses temporary storage.':'');
   }

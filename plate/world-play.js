@@ -737,10 +737,10 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     return moveMuseumPlate(place.id,'push',across?Math.sign(lookX):0,across?0:Math.sign(lookZ));
   }
   function moveMuseumPlate(id,mode,x,z){
-    if(!canEditPlaces()||waitRooms.state().currentId||(!live()&&!localPlateMode()))throw Error('Return to the World courtyard to move a museum plate.');
+    if(!canEditPlaces()||waitRooms.state().currentId||(!live()&&!localPlateMode()))throw Error('Return to the courtyard to move a museum plate.');
     if(mode!=='push'&&mode!=='teleport')throw Error('Choose a museum plate move.');
     if(live())return seat.editPlate({op:mode==='push'?'museumPush':'museumTeleport',id,x,z});
-    if(mode==='teleport')throw Error('Join a shared World to spend mined Gravy Globs.');
+    if(mode==='teleport')throw Error('Join a shared session to spend mined Gravy Globs.');
     const target=editLocalLayout(()=>localPlates.pushMuseum(id,x,z,state().actor,sceneTick(),
       game.courtyardMap?.worldLayout?.museumOrigins?.[id]));
     if(!snapshotSource)saveDeviceMuseumTarget(browser,id,target);
@@ -937,7 +937,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
   function travelUnavailable(place){
     const status=seat.state();
     if(status.holdScene || status.mode==='interrupted' || status.mode==='joining')return 'Wait for the shared connection or continue on this device.';
-    if(seat.portalState?.realm && seat.portalState.realm!=='world')return 'Cross a hub portal to return to the open World.';
+    if(seat.portalState?.realm && seat.portalState.realm!=='world')return 'Cross a hub portal to return to the courtyard.';
     if(!live())return null;
     if(frame?.app.room!=='world')return 'Return to the shared courtyard first.';
     if(seat.portalState?.control)return 'Return control to the courtyard sphere first.';
@@ -1008,7 +1008,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     return result?.then?result.then(accepted):accepted(result);
   }
   function action(command) {
-    if(seat.portalState?.realm && seat.portalState.realm!=='world'){notify('Cross a hub portal to return to the open World.');return false;}
+    if(seat.portalState?.realm && seat.portalState.realm!=='world'){notify('Cross a hub portal to return to the courtyard.');return false;}
     if(seat.state().mode==='interrupted')return false;
     if (seat.state().mode==='joining' || (seat.state().mode==='local' && seat.state().connection!=='manual')) seat.leave();
     clear();takeOver();
@@ -1263,7 +1263,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     }
     if (live()) return seat.action('interact');
     if (place.id==='rat') {
-      if (destinationLoad==='closed') {notify('Rat Race is at capacity. Open the race from World destinations.');return true;}
+      if (destinationLoad==='closed') {notify('Rat Race is at capacity. Open the race from Destinations.');return true;}
       return action(destinationLoad==='turn' && !snapshotSource?.app.cloudFocus?'enterCloud':'enterRace');
     }
     if (place.id==='house') return action('enterHouse');

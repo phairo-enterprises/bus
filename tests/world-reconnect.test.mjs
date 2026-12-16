@@ -176,7 +176,7 @@ test('a full World keeps local play active and admits the current pose when a se
   const waiting=await client.join('Indigo',start);
   assert.equal(waiting.mode,'local');
   assert.equal(waiting.connection,'retrying');
-  assert.match(waiting.message,/World full/);
+  assert.match(waiting.message,/Session full/);
   assert.equal(frames.length,0);
   move(moving);
   await advance(2000);
@@ -625,7 +625,7 @@ for(const [method,path,op] of [
 ]){
   test('a terminal '+method+' receipt interrupts only the current live seat',async t=>{
     let joins=0,requests=0;
-    const old=Promise.withResolvers(),expired=()=>json({status:401,error:'World seat expired.'});
+    const old=Promise.withResolvers(),expired=()=>json({status:401,error:'Session expired.'});
     const {client,advance,calls,move}=setup(t,call=>{
       if(call.path==='world_join')return plateSeat(joins++?moving:start,'seat-'+joins);
       if(call.path===path)return requests++?expired():old.promise;

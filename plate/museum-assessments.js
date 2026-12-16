@@ -16,7 +16,7 @@ function nextPage(page,offset) {
 // The Gauge groups competing definitions by subject. Each review identifies its
 // particular definition by UUID, even when two definitions have the same name.
 export async function readMuseumAssessments({term, game, call, getScope}) {
-  if (!call) throw Error('The community Gauge is unavailable in this World session.');
+  if (!call) throw Error('The community Gauge is unavailable in this session.');
   const origin = getScope?.();
   const categories = new Map(), reviews = new Map();
   let offset = 0, scope;
@@ -85,7 +85,7 @@ export function museumAssessmentPanel({term, game, call, getScope, openEditor, o
       const data = await readMuseumAssessments({term,game,call,getScope});
       if (origin !== getScope?.()) throw Error(scopeChanged);
       const shared = data.scope === 'shared';
-      status.textContent = shared ? 'Shared World Gauge' : 'Device practice Gauge · Shared World assessments are unavailable here.';
+      status.textContent = shared ? 'Online Gauge' : 'Device practice Gauge · Online assessments are unavailable here.';
       if (!data.categories.length) results.append(tex('p','No community definition for this action in this catalog.'));
       for (const category of data.categories) {
         results.append(tex('h3',category.title),tex('p',category.rank == null ? 'Definition unranked' : 'Definition rank '+category.rank));

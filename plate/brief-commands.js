@@ -14,7 +14,7 @@ export function openBrief(io,back,browser){
   // simulation, its recorder and the local checkpoint writer stay parked.
   if(typeof io.park!=='function')throw Error('A local scene hold is required.');
   const release=io.park();
-  if(typeof release!=='function')throw Error('This World cannot be parked.');
+  if(typeof release!=='function')throw Error('Pause unavailable.');
   const valid=()=>!closed && !doc.hidden;
   const hide=event=>event.persisted?pause():close();
   function close(){
@@ -145,7 +145,7 @@ export function openBrief(io,back,browser){
     ];
   }
   function files(note=''){
-    show('files','Game brief',[note,'Describe a van loading game or open a local brief. Choose 30, 45, 60 or 90 seconds. Your World stays paused. Nothing is sent.'].filter(Boolean).join('\n'),[
+    show('files','Game brief',[note,'Describe a van loading game or open a local brief. Choose 30, 45, 60 or 90 seconds. Play stays paused. Nothing is sent.'].filter(Boolean).join('\n'),[
       key('new-brief','New brief',write),...fileKeys('brief',loadBrief,files),key('discard','Discard',discard)]);
   }
   function loadBrief({request,file},note=''){

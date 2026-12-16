@@ -199,7 +199,7 @@ export function createObjectives({world,level,adventure=null,activity}){
   if(mode==='path'||mode==='duel'){
    keys=plan.steps[g.step]??[];
    if(plan.laps>1)label='Lap '+Math.min(g.lap+1,plan.laps)+' / '+plan.laps;
-   else if(level===87)label='World crossings '+g.step+' / '+plan.steps.length;
+   else if(level===87)label='Crossings '+g.step+' / '+plan.steps.length;
    else if(level===21)label='Neverbrake '+(g.active?'active':'off')+' • '+(r.rival?'Rival '+r.rival:'Solo practice');
    else if(keys.length)label='Next   '+keys.map(short).join(' or ');
    if(level===87||level===89)label+=(r.fast?'   GO   '+(r.gear/8).toFixed(2)+'×':'   Precision');

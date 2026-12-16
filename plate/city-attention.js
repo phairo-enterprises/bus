@@ -89,7 +89,7 @@ export function createCityAttention({callShared,getScope=()=>null,browser=global
     }
     return database;
   }
-  const requireScope=origin=>{if(closed || origin!==getScope())throw Error('The World changed during the compilation action.');};
+  const requireScope=origin=>{if(closed || origin!==getScope())throw Error('The session changed during the compilation action.');};
   async function send(packet,origin){
     requireScope(origin);
     let response;

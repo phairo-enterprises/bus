@@ -96,7 +96,7 @@ function planDirectory(ctx,back){
   }
   async function list(after=null){
     if(!ctx.world.live()){
-      ctx.show({id:'passapp-plans',title:'Drive plans',description:'Connect to a shared World to coordinate a drive.',
+      ctx.show({id:'passapp-plans',title:'Drive plans',description:'Play online to coordinate a drive.',
         items:[key('connect','Shared connection',()=>ctx.openConnection(()=>list()))],back});return;
     }
     const page=await send({op:'list',after});

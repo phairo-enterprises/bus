@@ -13,7 +13,7 @@ function pages(offset,next,open){
   return items;
 }
 function balance(info){
-  return (info.scope==='shared'?'Shared World':info.persistent?'Device practice':'Device practice · session only')+
+  return (info.scope==='shared'?'Online':info.persistent?'Device practice':'Device practice · session only')+
     ' · '+measured(info.viewer.available,info)+' available';
 }
 
@@ -50,7 +50,7 @@ export function createAxiomCommands({begin,call,getHost,getScope,setBoard,return
     const changed=()=>origin!==getScope();
     const book=gaugeNotebook(browser,call,getHost,()=>!changed());
     function invalid(){
-      ctx.show({id:'gauge-changed',title:'Axiom Gauge',description:'World changed. Reopen the catalog to continue.',
+      ctx.show({id:'gauge-changed',title:'Axiom Gauge',description:'Session changed. Reopen the catalog to continue.',
         items:[key('reopen','Reopen catalog',()=>start().home())]});
     }
     function show(id,title,lines,items,goBack=home){
@@ -82,7 +82,7 @@ export function createAxiomCommands({begin,call,getHost,getScope,setBoard,return
           const current=ctx.currentVisit();
           if(check)await check();
           if(!current())return;
-          if(changed())throw Error('World changed before submission.');
+          if(changed())throw Error('Session changed before submission.');
           const reply=await call(action);
           if(!changed())void refresh();
           return reply;
@@ -252,7 +252,7 @@ export function createAxiomCommands({begin,call,getHost,getScope,setBoard,return
           let offset=0;
           do{
             const page=await call({type:'summary',offset});
-            if(changed())throw Error('World changed.');
+            if(changed())throw Error('Session changed.');
             const match=page.categories.find(row=>row.id===parent.id);
             if(match&&match.title===parent.title&&match.subject===parent.subject)return;
             if(page.nextOffset!=null&&(!Number.isSafeInteger(page.nextOffset)||page.nextOffset<=offset))throw Error('Invalid catalog offset.');

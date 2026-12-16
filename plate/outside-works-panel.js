@@ -122,7 +122,7 @@ export function openOutsideWorks({openDialog,tex,button,link,list,back,assessmen
       notice.textContent=message;notice.hidden=!message;
     }
     const toggle=button('Subscribe to this work',async()=>{
-      if(!scope || getScope()!==scope){showActivity(null);status('The World changed. Refresh activity.');return;}
+      if(!scope || getScope()!==scope){showActivity(null);status('The session changed. Refresh activity.');return;}
       if(pending || participant===null)return;
       const desired=!participant;
       pending=true;toggle.disabled=true;refresh.hidden=true;status('');
@@ -151,7 +151,7 @@ export function openOutsideWorks({openDialog,tex,button,link,list,back,assessmen
         (count(residentPoints)?residentPoints:'unknown')+' · Plate points · '+(count(total)?total:'unknown');
       toggle.textContent=participant?'Unsubscribe from this work':'Subscribe to this work';
       toggle.disabled=participant===null;refresh.hidden=participant!==null;
-      if(scope!==getScope())status('The World changed. Refresh activity.');
+      if(scope!==getScope())status('The session changed. Refresh activity.');
     }
     async function readActivity(){
       if(!scope || scope!==getScope()){showActivity(null);return;}
@@ -166,7 +166,7 @@ export function openOutsideWorks({openDialog,tex,button,link,list,back,assessmen
     const travel=button('',()=>{
       const current=refreshPlacement();
       if(!current?.exampleActive){
-        status(scope!==getScope()?'The World changed. Refresh activity.':'This work has left the displayed selection.');
+        status(scope!==getScope()?'The session changed. Refresh activity.':'This work has left the displayed selection.');
         return;
       }
       locate(current);

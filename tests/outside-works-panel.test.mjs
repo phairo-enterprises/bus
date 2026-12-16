@@ -132,7 +132,7 @@ test('a pending host read, scope switch or retired map placement never travels t
   finish(new Map([['jojo',{id:'jojo',scope:'shared',subscribers:99,subscribed:true}]]));
   await Promise.resolve();
   assert.ok(ui.contains('Plate points · unknown'));assert.ok(!ui.contains('99'));
-  assert.ok(ui.contains('The World changed. Refresh activity.'));
+  assert.ok(ui.contains('The session changed. Refresh activity.'));
 });
 
 test('a subscription followed by roster promotion reveals travel in the open detail without recording a visit',async()=>{

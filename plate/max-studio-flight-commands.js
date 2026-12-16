@@ -82,7 +82,7 @@ export function openStudioFlight(ctx,io,back,browser=window){
       frame=browser.requestAnimationFrame(update);
     }
     try{
-      if(doc.hidden)throw Error('Return to the visible World to fly.');
+      if(doc.hidden)throw Error('Return to the game to fly.');
       const pending=execute(here);
       update();
       const result=await pending;
@@ -117,7 +117,7 @@ export function openStudioFlight(ctx,io,back,browser=window){
       const items=rows.slice(at,at+8).map((row,i)=>key('saved-'+i,label(row),()=>accept(flight.validate(sameSaved(row)))));
       if(at)items.push(key('previous','Previous',()=>show(at-8)));
       if(at+8<rows.length)items.push(key('next','More',()=>show(at+8)));
-      page('-choose',title,rows.length+' local flights. Only compatible World revisions can run.',items,cancel);
+      page('-choose',title,rows.length+' local flights. Only compatible versions can run.',items,cancel);
     }
     show(0);
   }
@@ -192,7 +192,7 @@ export function openStudioFlight(ctx,io,back,browser=window){
   }
   function home(note=''){
     if(!flight.available()){
-      close();back();ctx.toast('Flight closed because the World changed.');return;
+      close();back();ctx.toast('Flight closed because the session changed.');return;
     }
     const recording=flight.recording,count=recording?.sequence.length??0;
     const items=[];

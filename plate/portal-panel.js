@@ -71,7 +71,7 @@ export function portalPanel(world){
   status.setAttribute('role','status');
   root.append(el('p','Cross the Point trial in the cabinet court to earn the first placement. A point marks a race checkpoint. Complete a link by crossing its two points in order. A digital link also opens a walk-through portal to its owner’s hub.'),fields,status);
   root.append(el('p','The architect’s violet ring is in the western half of the cabinet court at X −12.6 m, Z −7.4 m. Walk through to the central berth at X −8.2 m, Z −5.35 m. Turn and cross the arrival ring to return.'));
-  if(!world.live()){status.textContent='The architect’s two-way portal works on this device. Join the shared World to earn point, link, and digital portal uses.';return root;}
+  if(!world.live()){status.textContent='The architect’s two-way portal works on this device. Join a shared session to earn point, link, and digital portal uses.';return root;}
   let current,busy=false;
   async function send(command){
     if(busy)return;

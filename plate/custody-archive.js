@@ -23,7 +23,7 @@ export function custodyDescription(r) {
   const {origin,history} = r;
   const observed = op => history.some(event => event.op === op);
   return [
-    'World record · '+r.id+' · r'+r.revision+' · '+r.status,
+    'Record · '+r.id+' · r'+r.revision+' · '+r.status,
     'Observed '+when(r.observedAt)+' · '+r.source+' · '+(r.host ?? 'host unknown'),
     'Observer role · '+(r.roles.join(', ') || 'nearby observer'),
     'Payload · '+r.title, 'Destination · '+r.location,

@@ -55,7 +55,7 @@ test('shared visits retry the same receipt and never replay across a seat change
   const switching=createCityAttention({browser:device,getScope:()=>active,callShared:async()=>{
     active=null;throw Error('Lost seat');
   }});
-  await assert.rejects(switching.visit('halo','museum-halo',ids()),/World changed/);
+  await assert.rejects(switching.visit('halo','museum-halo',ids()),/session changed/);
   assert.equal((await switching.read(['halo'])).get('halo').usage,0);
   switching.close();a.close();
 });

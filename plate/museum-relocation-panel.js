@@ -46,7 +46,7 @@ export function museumRelocationPanel(world){
     void move('teleport',axes[0].valueAsNumber,axes[1].valueAsNumber);
   });
   teleport.disabled=!world.live();
-  if(!world.live())dev.append(element('p','Join a shared World to pay from a mined Gravy Glob balance.'));
+  if(!world.live())dev.append(element('p','Join a shared session to pay from a mined Gravy Glob balance.'));
   section.append(status);
   return section;
 }

@@ -121,7 +121,7 @@ export function createWaitRoomPanel(world,selectedRoomId=null,{tableView=false}=
       if(sub.active)return;
     }
     if(!shared){
-      details.append(element('p','This chat is saved on this device. A paid 3D plate requires a chat in the shared World.'));
+      details.append(element('p','This chat is saved on this device. A paid 3D plate requires a chat in the shared session.'));
       return;
     }
     if(quote?.roomId===room.id && quote.scope===scope){

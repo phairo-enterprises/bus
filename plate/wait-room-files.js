@@ -1,7 +1,7 @@
 const action=(id,label,run,disabled=false)=>({id,label,run,disabled});
 export function roomStorageKey(world,kind){
   const place=world.waitRooms.place?.()??null;
-  if(world.live()&&!place)throw Error('Shared world identity unavailable.');
+  if(world.live()&&!place)throw Error('Online identity unavailable.');
   return 'max.wait.'+kind+'.v1/'+JSON.stringify([world.live()?'shared':'device',place,world.status().name||'']);
 }
 function marks(storage,key){
@@ -16,7 +16,7 @@ export function roomFileActions(ctx,room,root,inspect,check){
   const key=roomStorageKey(world,'bookmarks');
   function current(){
     check();
-    if(key!==roomStorageKey(world,'bookmarks'))throw Error('World or participant changed. Reopen the directory.');
+    if(key!==roomStorageKey(world,'bookmarks'))throw Error('Session or participant changed. Reopen the directory.');
   }
   function saved(){current();return marks(browser.localStorage,key);}
   function toggle(id){

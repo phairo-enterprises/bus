@@ -8,7 +8,7 @@ try {
   & (Join-Path $PSScriptRoot 'desktop/build.ps1') -Destination $bundle -SdkPackage $WebViewSdkPackage
   # Production contains only the native host, its WebView2 runtime libraries and notices.
   $allowed = @(
-    'World Desktop.exe', 'WebView2Loader.dll', 'Microsoft.Web.WebView2.Core.dll',
+    'MAX Desktop.exe', 'WebView2Loader.dll', 'Microsoft.Web.WebView2.Core.dll',
     'Microsoft.Web.WebView2.WinForms.dll', 'licenses/WebView2-LICENSE.txt', 'licenses/WebView2-NOTICE.txt'
   )
   $staged = @(Get-ChildItem -LiteralPath $bundle -Recurse -File -Force | ForEach-Object {

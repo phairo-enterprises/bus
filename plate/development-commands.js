@@ -19,7 +19,7 @@ export function openDevelopmentCommands(ctx,note='',includePins=false){
   }
   const capture=()=>{
     const value=ctx.world.capture({includePins});
-    if(!value)throw Error('The current scene cannot be saved. Enter a local World activity.');
+    if(!value)throw Error('The current scene cannot be saved. Enter a local activity.');
     const text=JSON.stringify(value);
     if(new Blob([text]).size>36e6)throw Error('The snapshot exceeds 36 MB.');
     return {text,name:'worlds-fastest-'+value.app.room+'-'+value.session.tick+'.json'};

@@ -30,13 +30,13 @@ export function createTextWorldView({world,navigation,onReturn,openWallet,openCo
   const place=element('section',undefined,'text-world-position'),coordinates=element('div');
   coordinates.append(avatar,position);
   const back=action('Return to 3D',onReturn);back.className='text-world-return';
-  const connection=action('Connect to shared World',openConnection);
+  const connection=action('Play online',openConnection);
   coordinates.append(session);
   place.append(location,back,coordinates,connection,controls);
   const notice=element('p'),feedback=element('p');
   feedback.setAttribute('role','status');
   const navigationBar=element('nav',undefined,'text-world-sections');
-  navigationBar.setAttribute('aria-label','Text world sections');
+  navigationBar.setAttribute('aria-label','Text view sections');
   const content=element('section');
   root.append(place,feedback,navigationBar,content);
 
@@ -125,7 +125,7 @@ export function createTextWorldView({world,navigation,onReturn,openWallet,openCo
     try{
       const ok=await command();
       if(ok===false)showFeedback('Action unavailable at this location.');
-    }catch(error){showFeedback(error.message || 'World action unavailable.');}
+    }catch(error){showFeedback(error.message || 'Action unavailable.');}
     finally{pending=false;root.removeAttribute('aria-busy');if(root.isConnected)refresh();}
   }
   function refresh(){
@@ -134,8 +134,8 @@ export function createTextWorldView({world,navigation,onReturn,openWallet,openCo
     avatar.textContent=snapshot.actorName || world.status?.().name || 'Local player';
     const status=world.status?.();
     connection.hidden=Boolean(snapshot.guest);
-    connection.textContent=world.live()?'Shared World session':status?.mode==='joining'?'Connection details':'Connect to shared World';
-    session.textContent=snapshot.guest?'':status?.message || (world.live()?'Shared World':'On this device');
+    connection.textContent=world.live()?'Online session':status?.mode==='joining'?'Connection details':'Play online';
+    session.textContent=snapshot.guest?'':status?.message || (world.live()?'Online':'On this device');
     const p=snapshot.position;
     position.textContent=p?'X '+Math.round(p.x)+' · Y '+Math.round(p.y)+' · Z '+Math.round(p.z??0):'';
     notice.textContent=snapshot.notice??'';notice.hidden=!notice.textContent;

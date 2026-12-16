@@ -28,7 +28,7 @@ const server=createServer(async(req,res)=>{
 });
 server.on('error',error=>{console.error(error.message);process.exitCode=1;});
 server.listen(port,host,()=>{
-  console.log('World Desktop browser build at '+origin+'/');
+  console.log('MAX Desktop browser build at '+origin+'/');
   if(process.platform==='win32' && !process.argv.includes('--no-open')){
     const browser=spawn('rundll32.exe',['url.dll,FileProtocolHandler',origin+'/'],{windowsHide:true,detached:true,stdio:'ignore'});
     browser.on('error',()=>{});browser.unref();

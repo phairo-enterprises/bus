@@ -58,7 +58,7 @@ export function practiceGround(hub){
  if(worlds.has(hub))return worlds.get(hub);
  const original=hub.sharedJungle;
  if(!hub.worldFoundation||!hub.jungleGround||!original||hub.ratWorld)
-  throw Error('Safe Side Jungle requires the local World');
+  throw Error('Safe Side Jungle requires local play');
  const model=terrain??=assemble(original);
  check(original,model);
  const {chamber,race,geometry,lineup,pieces,extent}=model;

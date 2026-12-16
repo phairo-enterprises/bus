@@ -153,7 +153,7 @@ export function openMaxStudio(ctx,library,back,browser=window){
     page('-scripts','Movement scripts',[error||note,status,display].filter(Boolean).join('\n'),items,()=>discard(launch));
   }
   function launch(){
-    page('','MAX Studio','Record and replay timed flight in local World play, edit a movement script or review a loading game before you play it.',[
+    page('','MAX Studio','Record and replay timed flight in local play, edit a movement script or review a loading game before you play it.',[
       key('flight','Flight',()=>ctx.flight({page,edit,download,pick},launch)),
       key('scripts','Movement scripts',()=>select(studioExample)),
       key('brief','Game brief',async()=>{

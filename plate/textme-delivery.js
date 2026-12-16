@@ -16,7 +16,7 @@ export function textMeDelivery(ctx,{home,call,shared,preview}) {
     return ()=>{
       if(!current())return false;
       if(!ctx.world?.live() || scope!==ctx.world.plateScope || row.target!==target())
-        throw Error('Reconnect to the original shared World before checking delivery.');
+        throw Error('Reconnect to the original shared session before checking delivery.');
       return true;
     };
   }
@@ -79,7 +79,7 @@ export function textMeDelivery(ctx,{home,call,shared,preview}) {
     else {
       actions.push(item('check','Check original delivery',()=>inspect(row)));
       if(retry)actions.push(item('retry','Transmit exact document',()=>inspect(row,{transmit:true})));
-      if(!ctx.world?.live() && ctx.openConnection)actions.push(item('connect','Connect to shared World',()=>ctx.openConnection(()=>detail(row))));
+      if(!ctx.world?.live() && ctx.openConnection)actions.push(item('connect','Play online',()=>ctx.openConnection(()=>detail(row))));
     }
     const lines=[status[row.state],message,row.target,record.issuer+' → '+record.recipient,address(record,row.recipientSeat),
       'Request · '+row.requestId+' · '+new Date(row.requestedAt).toLocaleString(),
@@ -107,7 +107,7 @@ export function textMeDelivery(ctx,{home,call,shared,preview}) {
       const ready=()=>{
         if(!current())return false;
         if(!host || target()!==host || scope!==ctx.world?.plateScope || !ctx.world?.live())
-          throw Error('Connect to the original shared World and reopen the document.');
+          throw Error('Connect to the original shared session and reopen the document.');
         return true;
       };
       if(!ready())return;

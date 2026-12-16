@@ -40,7 +40,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
   let lastPeerPose=null;
   let globSession=null;
   const nearby=createNearbyPeers(browser,async message=>{
-    if(!seat)throw Error('Join a shared world first.');
+    if(!seat)throw Error('Join a shared session first.');
     const owner=seat;
     const receipt=await transport.peerSignal(owner.token,message);
     if(seat===owner)schedule();
@@ -112,7 +112,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
   }
   function interrupt(owner) {
     dropSeat();
-    publish('interrupted',owner.name,'Shared connection closed. Continue in the local demo or rejoin the shared world.',
+    publish('interrupted',owner.name,'Shared connection closed. Continue in the local demo or rejoin the shared session.',
       {connection:'interrupted',restoreSaved:true});
   }
   function leave() {
@@ -431,7 +431,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
       try {
         joined = await transport.join(name,position);
         if (attempt !== generation) { await release(joined.token); return current; }
-        if (!validFrame(joined.frame)) throw new Error('The server returned an incomplete World frame.');
+        if (!validFrame(joined.frame)) throw new Error('The server returned an incomplete frame.');
         if (position && (joined.courtyardPose!==1 || !validPose(joined.admissionPose) || joined.frame.app.room!=='world')) {
           throw new Error('This server cannot connect the current sphere. Local play continues.');
         }
@@ -478,7 +478,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
             stopReconnect();
             publish('local',name,'Name already in use · Local play only');
           } else {
-            const message=error.code==='room_full'?'World full · Playing locally until a seat opens':'Local play · Retrying game server';
+            const message=error.code==='room_full'?'Session full · Playing locally until a seat opens':'Local play · Retrying game server';
             if (current.mode!=='local' || current.message!==message) {
               publish('local',name,message,{connection:'retrying'});
             }
@@ -575,22 +575,22 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     return seat && current.mode==='live' ? transport.globEconomy(seat.token) : null;
   }
   function axiomGauge(packet){
-    if(!seat||current.mode!=='live')throw Error('Connect to the shared World to use the community gauge.');
+    if(!seat||current.mode!=='live')throw Error('Connect online to use the community gauge.');
     return transport.axiomGauge(seat.token,packet);
   }
   function creatorCurrency(packet){
-    if(!seat||current.mode!=='live')throw Error('Connect to the shared World to open the currency exchange.');
+    if(!seat||current.mode!=='live')throw Error('Connect online to open the currency exchange.');
     return transport.creatorCurrency(seat.token,packet);
   }
   async function workRecord(packet){
     const owner=seat;
-    if(!owner||current.mode!=='live')throw Error('Connect to a shared World to open work records.');
+    if(!owner||current.mode!=='live')throw Error('Connect online to open work records.');
     const result=await transport.workRecord(owner.token,packet);
-    if(seat!==owner)throw Error('The shared World session ended.');
+    if(seat!==owner)throw Error('The online session ended.');
     return result;
   }
   function collectGlobSet(completionId){
-    if(!seat||current.mode!=='live')throw new Error('Connect to the shared World to mine Gravy Globs.');
+    if(!seat||current.mode!=='live')throw new Error('Connect online to mine Gravy Globs.');
     return transport.collectGlobSet(seat.token,completionId);
   }
   async function waitRoom(command){
@@ -609,9 +609,9 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
   }
   async function portalCommand(packet){
     const owner=seat;
-    if(!owner||current.mode!=='live')throw Error('Connect to the shared World for portal progression.');
+    if(!owner||current.mode!=='live')throw Error('Connect online for portal progression.');
     const result=await transport.portalCommand(owner.token,packet);
-    if(owner!==seat)throw Error('The shared World session ended.');
+    if(owner!==seat)throw Error('The online session ended.');
     schedule();
     return result;
   }

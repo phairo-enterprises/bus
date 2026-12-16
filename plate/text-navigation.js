@@ -81,11 +81,11 @@ export function createTextNavigation({game,world,maps,districtCourses,devices,gu
     if (ready && !inRoom && !digital && !state.map.cabinetExhibit) {
       const plate = world.activePlateId || world.sharedPlateId;
       if (plate) {
-        destination('return:plate','Leave current plate','World',()=>world.live()?world.leaveSharedPlate():world.leavePlate());
+        destination('return:plate','Leave current plate','Destinations',()=>world.live()?world.leaveSharedPlate():world.leavePlate());
       } else {
         if (state.map.worldActivity || state.mapId===hub) {
           for (const [label,id] of world.actions)
-            destination('activity:'+id,label,'World activities',()=>world.action(id));
+            destination('activity:'+id,label,'Activities',()=>world.action(id));
         }
         if (!state.map.worldActivity) {
           const travelInfo=place=>{
@@ -95,7 +95,7 @@ export function createTextNavigation({game,world,maps,districtCourses,devices,gu
           for (const place of world.places) {
             const address=place.exampleRouteId??place.id,info=travelInfo(place);
             if(address!==place.id)info.alias='place:'+place.id;
-            destination('place:'+address,place.name,place.exampleId?'Featured compilations':place.type==='city'?'Community plates':'World places',
+            destination('place:'+address,place.name,place.exampleId?'Featured compilations':place.type==='city'?'Community plates':'Places',
               ()=>world.go({id:address}),info);
             if(place.exampleDestination)
               destination('play:'+address,'Enter '+place.name,'Playable excerpts',()=>world.playCityExample(place.exampleId,place.exampleDestination));
@@ -108,7 +108,7 @@ export function createTextNavigation({game,world,maps,districtCourses,devices,gu
             for (const device of devices)
               destination('cabinet:'+device.id,device.name,'Cabinets',()=>selectDevice(device.id));
             if (state.mapId!==hub)
-              destination('map:'+hub,'Return to courtyard','World',()=>enterMap(hub));
+              destination('map:'+hub,'Return to courtyard','Destinations',()=>enterMap(hub));
             for (const map of maps) {
               if (map.id===state.mapId) continue;
               const locked = map.campaign==='Dev Spiral' && !state.unlocked;

@@ -13,9 +13,9 @@ export function updateEditorConnection(connection,nextVersion){
   changed();
 }
 async function send(connection,packet){
-  if(!connection)throw new Error('Join a shared World to use its plate library.');
+  if(!connection)throw new Error('Join a shared session to use its plate library.');
   const result=await connection(packet);
-  if(connection!==active)throw new Error('The shared World changed.');
+  if(connection!==active)throw new Error('The shared session changed.');
   return result;
 }
 async function readPages(connection){

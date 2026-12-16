@@ -9,7 +9,7 @@ export function offersInstallers(device){
 // Studio ships this module too. Its own size and digest live in the release receipt.
 export const maxDownloads = Object.freeze([
   Object.freeze({label:'◇ MAX Studio · Windows portable preview',file:'MAX-Studio-20261216-Windows-Portable.zip'}),
-  Object.freeze({label:'▣ MAX Desktop · Windows x64 portable',file:'MAX-Desktop-Windows-x64-Portable.zip',sha256:'0b4d4e14dc002cae12a60a6e602a04e68aabfc9c5922d9d07c76070891a22c75',bytes:251530}),
+  Object.freeze({label:'▣ MAX Desktop · Windows x64 portable',file:'MAX-Desktop-Windows-x64-Portable.zip',sha256:'4549ec05c3f16f97d62cb5d087d5c5d6b53118b4e36f7a5df349b0a64e3fb288',bytes:251581}),
   Object.freeze({label:'↓ MAX APK · Android 0.5',file:'MAX-Android-0.5.apk',sha256:'78dfbd89bb96447927f10934f422af1fb6a500e5eabe477bb55da13bbf607445',bytes:201463})
 ]);
 export function requestMaxDownload(doc,entry) {

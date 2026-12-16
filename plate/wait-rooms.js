@@ -235,7 +235,7 @@ export function createDeviceWaitRooms(browser,readActor,readPlace=()=>null){
     }
   });
   function command(request,valid=()=>true){
-    if(request?.op==='plateQuote'||request?.op==='subscribePlate')throw Error('Connect to the shared World for a paid chat plate.');
+    if(request?.op==='plateQuote'||request?.op==='subscribePlate')throw Error('Connect online for a paid chat plate.');
     const key=currentKey(), prior=at(key), priorRoom=prior.view.currentId;
     function apply(){
       if(!valid()||currentKey()!==key)throw Error('The current map changed. Open the room again.');

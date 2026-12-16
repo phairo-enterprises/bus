@@ -2,7 +2,7 @@
 export function localPlayChoices({courseName,stages,lessons,resume,bonus,demoSave}){
   return [
     {id:'runCourse',label:courseName,description:'Rat Race · Seven precision jumps'},
-    {id:'resume',label:'Resume local position',description:'Continue your saved World activity on this device.',available:Boolean(resume)},
+    {id:'resume',label:'Resume local position',description:'Continue your saved activity on this device.',available:Boolean(resume)},
     {id:'campaign',label:'Subgame Zero',description:'Story files · '+stages+' mapped stages'},
     {id:'bonus',label:'Subgame Zero Bonus',description:'AiAi · The Finish Line Is Early',available:Boolean(bonus)},
     {id:'proof',label:'Four-Gate Proof Course',description:'Timed run · Race the best local replay'},

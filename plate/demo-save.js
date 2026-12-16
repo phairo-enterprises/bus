@@ -11,6 +11,8 @@ const earlierTitles=['a2eb1240058a','e9d7fd73a0c1','f85d305e8679','12783c08b6df'
 // #280 through #288 share the registered World and network. Local Jungle
 // practice borrows the cabinet display and never replaces a Demo route.
 earlierTitles.push('4663738a4d5e','ff9425683ea9','d66e46e47d2e','a76d5e0275f9','8596f571f1d1','94caf149cedc','6ed9b7fe8719','ab58b8f4da2f','d37b71c49c12');
+// #289 uses the same saved traffic. Keep the parked bot and controls.
+earlierTitles.push('2fccf453422c');
 export function entryDemoSave(build,storage){
   return demoSave(build,storage,earlierTitles);
 }

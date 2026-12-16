@@ -8,7 +8,7 @@ function describe(report,frame,view){
   const {fields,events,admitted}=frame;
   if(view==='inputs')return [
     admitted?'Buttons '+(admitted.buttons.join(', ')||'none')+' · Mask '+admitted.mask+' · Stick X/Z/strength '+admitted.stick.join(', '):'No retained input',
-    read('Frame',events.frame),read('World tick',events.worldTick),read('Basis',events.basis),
+    read('Frame',events.frame),read('Tick',events.worldTick),read('Basis',events.basis),
     read('Nook engagement',events.nookEngage),events.view?read('View change',events.view):'No retained view change'
   ].join(' · ');
   if(view==='environment')return [

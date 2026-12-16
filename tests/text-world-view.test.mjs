@@ -37,7 +37,7 @@ function harness(t){
     anchor:{x:0,y:0,z:0},occupancy:1,queueLength:0,queuePosition:0};
   const calls=[];
   const state={location:'Courtyard',position:{x:12,y:30,z:4},controls:[{id:'left',label:'Step left'}],
-    destinations:[{id:'cave',label:'Cave',group:'World places'},{id:'rat',label:'Rat Race',group:'World activities'}]};
+    destinations:[{id:'cave',label:'Cave',group:'Places'},{id:'rat',label:'Rat Race',group:'Activities'}]};
   const terms={units:7,periodMs:3600000,previousPaidThrough:0};
   const world={live:()=>true,plateScope:{},waitRooms:{available:()=>true,state:()=>({currentId:null,currentRoom:null,rooms:[room]}),
     nearEntrance:()=>true,command:async cmd=>{
@@ -54,7 +54,7 @@ function harness(t){
 
 test('the text directory filters real destinations and updates the displayed avatar after travel',async t=>{
   const {view,button,calls}=harness(t);
-  await button('Shared World session').emit('click');
+  await button('Online session').emit('click');
   await button('Step left').emit('click');
   await button('Cave').emit('click');
   assert.deepEqual(calls,['connection','left','cave']);

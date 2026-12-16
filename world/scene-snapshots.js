@@ -75,7 +75,7 @@ export function createSnapshotPanel(onResume, capture, canCapture, recorderContr
   save.textContent = 'Save current scene on this device';
   device.textContent = 'Open device save';
   current.disabled = save.disabled = !canCapture;
-  if (!canCapture) current.title = save.title = 'Available during local World, Rat Race, Jungle Skybox or Turn Cloud play.';
+  if (!canCapture) current.title = save.title = 'Available during local, Rat Race, Jungle Skybox or Turn Cloud play.';
   section.append(status, importLabel, resume, download, current, save, device);
 
   if(recorderControls?.available())section.append(nativeRecorderPanel(recorderControls));

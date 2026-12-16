@@ -468,7 +468,7 @@ export function buildNewsroomTable(T,stage,own,doc,map){
     }
     const ctx=base.ctx;
     ctx.drawImage(ground,0,0);
-    write(ctx,'World map',12,24,38,ink.type,234);
+    write(ctx,'Map',12,24,38,ink.type,234);
     write(ctx,data.horizonTicks?'+'+forecastDuration(data.horizonTicks):'Now',248,24,28,ink.route,143);
     write(ctx,'N',421,24,27,ink.label);
     if(focus)write(ctx,point?'Map detail':focus.name,local.left,24,34,ink.city,local.width);
