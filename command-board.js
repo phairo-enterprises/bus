@@ -955,9 +955,14 @@
       const typing=typingMode()||view==='field';
       const codes=typing?[...layout.essentials,'Enter']:
         [...table.keys()].filter(code=>!paged||displayed.includes(table.get(code)));
-      const utilities=[...toolTable.keys()].filter(code=>view!=='play'||layout.visible.has(code));
-      const shown=[...new Set([...codes,...utilities,...(face.field?['Space']:[])])];
-      const blocked=new Set([...removedCodes,...[...table.keys()].filter(code=>!shown.includes(code))]);
+      // The Menu key and page turns must stay reachable even when every
+      // remaining hardware shortcut belongs to a different page. Only the
+      // displayed actions claim touch slots. The hardware table stays intact.
+      const tools=[...toolTable].filter(([,item])=>view!=='play'||
+        !['board.remap','board.tasks'].includes(item.id)).map(([code])=>code);
+      if(table.get('Backquote')?.id==='board.apps')tools.push('Backquote');
+      const shown=[...new Set([...tools,...codes,...(face.field?['Space']:[])])];
+      const blocked=new Set(removedCodes);
       const available=face.scope==='apps'?rootSlots:face.scope==='reformat'?systemSlots:slots;
       for(const code of slots)if(!available.includes(code)&&!shown.includes(code))blocked.add(code);
       if(typing)for(const code of slots)if(!shown.includes(code))blocked.add(code);
@@ -1174,14 +1179,12 @@
           }
         }
         for(const face of group.children){
-          const original=rendered(sourceOf(face));
-          face.dataset.kind=original.dataset.kind;
-          face.setAttribute('aria-label',original.getAttribute('aria-label'));face.title=original.title;
-          face.querySelector('.cb-key-name').textContent=original.querySelector('.cb-key-name').textContent;
-          for(const attr of ['data-held','data-physical','aria-pressed']){
-            if(original.hasAttribute(attr))face.setAttribute(attr,original.getAttribute(attr));
-            else face.removeAttribute(attr);
-          }
+          // A pager may occupy this letter on the current touch page. A
+          // saved widget still belongs to its own play command and holder.
+          const code=sourceOf(face);
+          paintKey(face.dataset.code,activeTable.get(code),'key',true,
+            {cap:face,name:face.querySelector('.cb-key-name')},code);
+          face.toggleAttribute('data-physical',physicalLights.has(code));
         }
         next.push(group);
       }
@@ -1268,7 +1271,7 @@
         const rows=pageBounds.h<420?2:3;
         capacity=Math.min(capacity,childColumns(box.w*pageBounds.w)*rows);
       }
-      const paged=!remapKeys && items.length>capacity && (view!=='play'||small);
+      const paged=!remapKeys && items.length>capacity;
       const bindings=paged&&small&&view!=='play'?keyLayout(items,face.scope,skip):null;
       if(bindings&&!typingMode())capacity=compactCapacity(items,face.scope,skip,capacity,bindings);
       // Leave room for two touch pagers. An explicit PageUp or PageDown
@@ -1278,7 +1281,8 @@
       pageIndex=Math.min(pageIndex,pageCount-1);
       const displayed=paged?items.slice(pageIndex*pageCapacity,(pageIndex+1)*pageCapacity):items;
       // Paging a touch loadout must never remove a live physical play binding.
-      const table=remapKeys?remap.table:small?pageTable(items,displayed,face.scope,skip,bindings):keyLayout(displayed,face.scope,skip);
+      const table=remapKeys?remap.table:view==='play'?keyLayout(items,face.scope,skip):
+        small?pageTable(items,displayed,face.scope,skip,bindings):keyLayout(displayed,face.scope,skip);
       const entries=hud.entries(profile);
       const removedCodes=new Set();
       if(view==='play')for(const [code,item] of table)if(entries[item.id]?.removed){removedCodes.add(code);table.delete(code);}
@@ -1379,7 +1383,7 @@
             cap.setAttribute('aria-label',cap.getAttribute('aria-label')+' · '+preview.label);
           }
         }
-        else paintKey(code,small&&!faceCodes.has(code)?null:table.get(source),'key',showAll,key,source);
+        else paintKey(code,faceCodes.has(code)?table.get(source):null,'key',showAll,key,source);
         if(code==='Space' && field)cap.removeAttribute('data-concealed');
         const geometryId=view==='play'?cap.dataset.command:savedSlots.get(source);
         cap.toggleAttribute('data-loadout-key',!!geometryId);
