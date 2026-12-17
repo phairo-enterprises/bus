@@ -126,6 +126,8 @@ const playLessons = [
   room('play','play-input','QWERTY, touch & gamepad',[
     'The command board presents the actions available in the current context. A physical key, a gamepad or a touch control can invoke the same game action.',
     'The input bumper has keyboard and pointer functions. A camera change, a text field and an active lesson change where input should go.',
+    'In play, Tilde opens or closes the menu. The bumper can pin it open. Inside a menu, Back goes up one level. While typing, Backspace edits the current field and Enter submits it.',
+    'To reopen the input grid from the menu, choose System, then Grid. Entering a game by name uses that same keyboard: choose the destination, type the name, then press Enter.',
     'In local play, open Saved work, MAX Studio and Flight. Choose Record, name the flight, then press Rise and Finish recording. Replay from the same view and compare the trace. Back restores your player.'
   ],'Move in the world, open a lesson and focus its text field. Type a movement key there. Close the lesson and try the movement binding again.',['move-properties','play-title']),
   room('play','play-title','Title inside the world',[
