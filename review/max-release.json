@@ -1,0 +1,273 @@
+{
+  "schema": 1,
+  "assets": [
+    {
+      "id": "road.car",
+      "sources": [
+        "plate/comma-vehicles.js",
+        "plate/vehicle-finish.js",
+        "plate/plate-materials.js",
+        "plate/arcade-palette.js"
+      ]
+    },
+    {
+      "id": "road.compact",
+      "sources": [
+        "plate/comma-vehicles.js",
+        "plate/vehicle-finish.js",
+        "plate/plate-materials.js",
+        "plate/arcade-palette.js"
+      ]
+    },
+    {
+      "id": "road.tourer",
+      "sources": [
+        "plate/comma-vehicles.js",
+        "plate/vehicle-finish.js",
+        "plate/plate-materials.js",
+        "plate/arcade-palette.js"
+      ]
+    },
+    {
+      "id": "starting-post.frame",
+      "sources": [
+        "plate/starting-posts.js",
+        "plate/enamel-geometry.js",
+        "plate/arcade-palette.js"
+      ]
+    },
+    {
+      "id": "starting-post.pane",
+      "sources": [
+        "plate/starting-posts.js",
+        "plate/plate-materials.js"
+      ]
+    },
+    {
+      "id": "starting-post.distance",
+      "sources": [
+        "plate/scenery-lod.js",
+        "plate/sky-tiles.js",
+        "plate/starting-posts.js"
+      ]
+    },
+    {
+      "id": "locus.font",
+      "sources": [
+        "plate/locus/locus.woff",
+        "plate/locus/display-fonts.css"
+      ]
+    },
+    {
+      "id": "locus.text-font",
+      "sources": [
+        "plate/locus/locus-text.woff",
+        "plate/locus/text-font.css"
+      ]
+    },
+    {
+      "id": "delivery.stream",
+      "sources": [
+        "map-stream-manifest.json"
+      ]
+    }
+  ],
+  "ui": [
+    {
+      "id": "entry.name",
+      "sources": [
+        "plate/game-entry.js",
+        "command-board.js",
+        "plate/plate-ui.js"
+      ]
+    },
+    {
+      "id": "bumper.back",
+      "sources": [
+        "plate/desktop-bumper.js",
+        "command-board.js",
+        "command-board.css"
+      ]
+    },
+    {
+      "id": "bumper.keyboard",
+      "sources": [
+        "plate/desktop-bumper.js",
+        "command-board.js",
+        "command-board.css"
+      ]
+    },
+    {
+      "id": "keyboard.full",
+      "sources": [
+        "command-board.js",
+        "command-layout.js",
+        "qwerty-presentation.js",
+        "command-board.css"
+      ]
+    },
+    {
+      "id": "keyboard.scene",
+      "sources": [
+        "command-board.js",
+        "command-layout.js",
+        "qwerty-presentation.js",
+        "command-board.css"
+      ]
+    },
+    {
+      "id": "keyboard.enter",
+      "sources": [
+        "command-board.js",
+        "command-layout.js",
+        "plate/game-entry.js"
+      ]
+    },
+    {
+      "id": "keyboard.space",
+      "sources": [
+        "command-board.js",
+        "command-layout.js"
+      ]
+    },
+    {
+      "id": "keyboard.backspace",
+      "sources": [
+        "command-board.js",
+        "command-layout.js"
+      ]
+    }
+  ],
+  "entryPoints": [
+    {
+      "id": "title.root",
+      "sources": [
+        "index.html",
+        "main.js",
+        "map-bootstrap.js"
+      ]
+    },
+    {
+      "id": "title.install",
+      "sources": [
+        "arcade.webmanifest",
+        "index.html"
+      ]
+    },
+    {
+      "id": "title.plate",
+      "sources": [
+        "plate/index.html",
+        "plate/plate-ui.js",
+        "main.js"
+      ]
+    },
+    {
+      "id": "title.program",
+      "sources": [
+        "plate/index.html",
+        "plate/plate-ui.js"
+      ]
+    },
+    {
+      "id": "title.arcade-redirect",
+      "sources": [
+        "arcade.html"
+      ]
+    },
+    {
+      "id": "title.world-redirect",
+      "sources": [
+        "world/index.html",
+        "world/redirect-to-shell.js"
+      ]
+    },
+    {
+      "id": "title.classic-redirect",
+      "sources": [
+        "world/classic.html",
+        "world/redirect-to-shell.js"
+      ]
+    },
+    {
+      "id": "title.revive-redirect",
+      "sources": [
+        "revive/index.html"
+      ]
+    },
+    {
+      "id": "title.recovery",
+      "sources": [
+        "update/index.html"
+      ]
+    },
+    {
+      "id": "delivery.check",
+      "sources": [
+        "map-stream-version.js",
+        "map-bootstrap.js"
+      ]
+    },
+    {
+      "id": "delivery.worker",
+      "sources": [
+        "map-stream-worker.js",
+        "plate/worker/map-storage.js",
+        "plate/worker/network-receipts.js",
+        "plate/map-storage.js",
+        "plate/network-receipts.js"
+      ]
+    },
+    {
+      "id": "comma.replay-worker",
+      "sources": [
+        "plate/comma-replay-client.js",
+        "plate/comma-replay-worker.js"
+      ]
+    },
+    {
+      "id": "axiom.document",
+      "sources": [
+        "axiom-gauge/index.html",
+        "axiom-gauge/ui.mjs",
+        "axiom-gauge/replica.mjs"
+      ]
+    },
+    {
+      "id": "axiom.worker",
+      "sources": [
+        "axiom-gauge/sw.js",
+        "axiom-gauge/ui.mjs"
+      ]
+    },
+    {
+      "id": "rat.cabinet",
+      "sources": [
+        "plate/arrival-cabinets.js",
+        "plate/rat-course/cabinet.js",
+        "plate/rat-course/atlas/session.js"
+      ]
+    },
+    {
+      "id": "rat.named-local",
+      "sources": [
+        "plate/game-entry.js",
+        "plate/plate-ui.js",
+        "plate/rat-course/cabinet.js",
+        "plate/rat-course/level-one.js",
+        "plate/rat-course/challenges/session.js"
+      ]
+    },
+    {
+      "id": "rat.live-field",
+      "sources": [
+        "plate/rat-course/challenges/trial-bots.js",
+        "plate/rat-course/live-field.js",
+        "plate/rat-race-steering.js",
+        "plate/rat-course/survey-window.js",
+        "plate/rat-course/challenges/race.js",
+        "plate/plate-movement.js"
+      ]
+    }
+  ]
+}
