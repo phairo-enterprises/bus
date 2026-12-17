@@ -45,21 +45,19 @@ button[data-wire-key] { position: relative; }
 /* A vehicle carrying the widget already paints the physical caps. */
 .cb-widget[data-avatar-plane] .cb-widget-face > .wire-cap { visibility: hidden; }
 /* The switches stay on the original rectangular hit grid. Only the
-   keytops and legends tilt. Give each bank a shallow thumb-side slope,
+   keytops tilt. Keep bitmap legends on the pixel grid. Give each bank a shallow thumb-side slope,
    with the home row at the low point and raised outer columns. */
 @media (forced-colors: none) {
   .command-board .cb-grid .cb-row:nth-child(1),
-  .cb-widget-face[data-cap-row="1"] { --row-tip: 12deg; }
+  .cb-widget-face[data-cap-row="1"] { --row-tip: 10deg; }
   .command-board .cb-grid .cb-row:nth-child(2),
-  .cb-widget-face[data-cap-row="2"] { --row-tip: 10deg; }
+  .cb-widget-face[data-cap-row="2"] { --row-tip: 7deg; }
   .command-board .cb-grid .cb-row:nth-child(3),
-  .cb-widget-face[data-cap-row="3"] { --row-tip: 7deg; }
+  .cb-widget-face[data-cap-row="3"] { --row-tip: 2deg; }
   .command-board .cb-grid .cb-row:nth-child(4),
-  .cb-widget-face[data-cap-row="4"] { --row-tip: 2deg; }
+  .cb-widget-face[data-cap-row="4"] { --row-tip: -3deg; }
   .command-board .cb-grid .cb-row:nth-child(5),
-  .cb-widget-face[data-cap-row="5"] { --row-tip: -3deg; }
-  .command-board .cb-grid .cb-row:nth-child(6),
-  .cb-widget-face[data-cap-row="6"] { --row-tip: -6deg; }
+  .cb-widget-face[data-cap-row="5"] { --row-tip: -6deg; }
   .command-board .cb-row > .cb-key:has(> .wire-cap),
   .cb-widget:not([data-avatar-plane]) > .cb-widget-face:has(> .wire-cap) {
     --column: clamp(-5, calc(6.5 - var(--cb-x) - var(--cb-width)/2), 5);
@@ -70,8 +68,8 @@ button[data-wire-key] { position: relative; }
     --key-top: translateY(var(--cap-travel)) translateZ(var(--key-depth)) rotateX(var(--key-tilt)) rotateY(var(--key-roll));
     perspective: 250px;
   }
-  .command-board .cb-key:has(> .wire-cap) > :is(.wire-cap,kbd,.cb-key-name),
-  .cb-widget:not([data-avatar-plane]) > .cb-widget-face:has(> .wire-cap) > :is(.wire-cap,kbd,.cb-key-name) {
+  .command-board .cb-key:has(> .wire-cap) > .wire-cap,
+  .cb-widget:not([data-avatar-plane]) > .cb-widget-face:has(> .wire-cap) > .wire-cap {
     transform: var(--key-top);
   }
   @media (max-width: 539px), (max-width: 899px) and (min-height: 486px) {
@@ -97,6 +95,34 @@ button[data-wire-key] { position: relative; }
   .wire-cap { visibility: hidden; }
 }
 
+.command-board .cb-key > :is(kbd,.cb-key-name), .cb-widget-face > :is(kbd,.cb-key-name) {
+  translate: 0 var(--cap-travel, 0px);
+}
+:is(.command-board .cb-key,.cb-widget-face) > kbd {
+  padding: 0; border: 0; opacity: 1; font-synthesis: none;
+}
+/* The issued fonts omit the Shift and spacebar symbols. Draw their outlines
+   with the existing legend color, including on deliberately cropped widgets. */
+:is(.cb-key,.cb-widget-face) > kbd[data-symbol] {
+  font-size: 0 !important;
+  &::before {
+    content: "";
+    display: block;
+    box-sizing: border-box;
+    width: 16px;
+  }
+  &[data-symbol=shift]::before {
+    height: 16px;
+    background: currentColor;
+    clip-path: polygon(50% 0,100% 56%,75% 56%,75% 100%,25% 100%,25% 56%,0 56%,
+      50% 0,50% 18%,24% 44%,37.5% 44%,37.5% 87.5%,62.5% 87.5%,62.5% 44%,76% 44%,50% 18%);
+  }
+  &[data-symbol=space]::before {
+    height: 7px;
+    border: 2px solid currentColor;
+    border-top: 0;
+  }
+}
 .command-board { --key-legend: "Locus Bitmap", "Locus Text", ui-monospace, monospace; }
 .command-board .cb-key kbd, .command-board .cb-key kbd::after { font-family: var(--key-legend); }
 .command-board .cb-key .cb-key-name { font-family: var(--immersion-reading, "Locus Text", monospace); }
@@ -109,6 +135,7 @@ button[data-wire-key] { position: relative; }
   }
   & .command-board .cb-key kbd[data-word] { font: 600 12px/1 var(--key-legend); }
   @media (max-width: 680px) {
+    & .command-board .cb-row .cb-key { padding-inline: 1px; }
     & .command-board .cb-row .cb-key kbd[data-short] { font-size: 0; }
   }
   @media (max-height: 480px) {
@@ -133,10 +160,9 @@ button[data-wire-key] { position: relative; }
     pointer-events: none;
   }
   @container cap (max-width: 36px) {
-    & .command-board .cb-key kbd { font-size: 12px; }
+    & .command-board .cb-row .cb-key kbd:not([data-word]) { font-size: 16px; }
     & .command-board .cb-row .cb-key kbd[data-word] { font: 500 clamp(8px, 42cqi, 11px)/1 var(--key-legend); }
-    & .command-board .cb-row .cb-key kbd[data-short],
-    & .command-board .cb-row .cb-key:is([data-code=PrintScreen], [data-code=ScrollLock], [data-code=Pause]) kbd[data-word] { font-size: 0; }
+    & .command-board .cb-row .cb-key kbd[data-short] { font-size: 0; }
     & .command-board .cb-row .cb-key kbd[data-short]::after { content: attr(data-short); font: 600 10px/1 var(--key-legend); }
   }
 }

@@ -140,7 +140,7 @@ function mount(t,indexedDB=new IDBFactory()){
   function stable(){
     assert.equal(f.memory.get('max.command-board.v1'),layout);
     assert.equal(root.querySelectorAll('.cb-grid').length,1);assert.equal(root.querySelector('.cb-grid'),grid);
-    const keys=grid.querySelectorAll('.cb-key');assert.equal(keys.length,87);keys.forEach((k,i)=>assert.equal(k,origins[i]));
+    const keys=grid.querySelectorAll('.cb-key');assert.equal(keys.length,56);keys.forEach((k,i)=>assert.equal(k,origins[i]));
     assert.deepEqual(f.keys,[]);assert.deepEqual(calls,[]);
   }
   function leave(){

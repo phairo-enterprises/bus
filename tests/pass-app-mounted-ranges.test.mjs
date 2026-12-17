@@ -91,6 +91,10 @@ function mount(t,openLATrail){
     const event={code:cap.dataset.code,target:doc.activeElement??f.canvas};
     win.emit('keydown',event);win.emit('keyup',event);
   }
+  function releaseCap(cap,pointerId){
+    doc.hit=cap;win.emit('pointerup',{pointerId});panel.releasePointerCapture(pointerId);
+    win.emit('lostpointercapture',{pointerId});
+  }
   function findKey(id){
     // Walk the real compact pages. A hidden control or direct callback does
     // not establish that a player can reach the saved-drive action.
@@ -98,8 +102,10 @@ function mount(t,openLATrail){
       for(let turn=0;turn<64&&!f.command(id);turn++){
         const step=f.command(direction);
         if(!step)break;
-        assert.ok(!step.hidden&&!step.disabled);
-        hit(step);
+        assert.ok(!step.hidden&&!step.disabled&&!step.hasAttribute('data-concealed'));
+        // The visible pager borrows a cap without rebinding its hardware key.
+        panel.emit('pointerdown',{target:step,pointerId:31});
+        releaseCap(step,31);
       }
     }
     const cap=f.command(id);
@@ -119,8 +125,7 @@ function mount(t,openLATrail){
   board.openMenu();key('app.comma');assert.equal(board.pageId,'passapp');
   assert.equal(f.command('drives').closest('.command-board').dataset.instance,'comma.passapp');
   return {...f,grid,key,findKey,reading,frames,notices,release(id,pointerId){
-    doc.hit=f.command(id);win.emit('pointerup',{pointerId});panel.releasePointerCapture(pointerId);
-    win.emit('lostpointercapture',{pointerId});return pending.pop();
+    releaseCap(f.command(id),pointerId);return pending.pop();
   }};
 }
 
