@@ -4577,6 +4577,8 @@ if(sandbox)demoSave.start(sandbox,priorPlayer=>{
   rememberLocalPlayer=true;
   const snapshot=world.capture({portable:world.savedEnvironment,asText:true});
   if(snapshot){
+    // Regaining the housing writer does not refresh this window's race.
+    if(world.jungle && !world.jungle.canSavePlayer)return;
     const refresh=demoSave.retainPlayer(snapshot,priorPlayer);
     if(priorPlayer===undefined)world.jungle?.afterPlayerSave(refresh);
   }

@@ -10,6 +10,7 @@ const landmarks={start,finish:{x:finishGate[0]*1000,z:finishGate[1]*1000}};
 const vanilla=getArcadeLook()==='vanilla',cyan=arcadeFinish(arcadeColors.cyan),blue=arcadeFinish(arcadeColors.blue);
 const tints=vanilla?{front:'#f7bb88',middle:'#cfb3ee',back:'#9bdaca'}:
   {front:swatchCss(actorInks.shot),middle:swatchCss(actorInks.ghost),back:swatchCss(actorInks.drop)};
+const localRacerInk=swatchCss(actorInks.player);
 const ink={sky:vanilla?'#263f4a':swatchCss(sceneColors.skyUpper),ground:vanilla?'#20393a':swatchCss(blue.dark),
   grid:vanilla?'#36504f':swatchCss(blue.enamel),lane:vanilla?'#61867a':swatchCss(cyan.accent),
   rear:vanilla?'#66859a':swatchCss(cyan.edge),front:vanilla?'#a2c6d6':swatchCss(cyan.shine),
@@ -88,11 +89,12 @@ function drawTrack(canvas,view,local) {
   for(const racer of view.frame?.racers??[]){
     const [rx,ry,rz]=registered?relative(racer):[racer.x/1000,racer.y/1000,racer.z/1000];
     at([rx,ry+.46,rz],([px,py],depth)=>{
-      const radius=Math.max(2,.46*f/depth),color=tints[racer.band];
+      const radius=Math.max(2,.46*f/depth),color=registered?localRacerInk:tints[racer.band];
       ctx.beginPath();ctx.arc(px,py,radius,0,2*Math.PI);ctx.fillStyle=color;ctx.fill();ctx.strokeStyle=ink.outline;ctx.stroke();
       ctx.fillStyle=ink.eye;ctx.fillRect(px-radius*.3,py-radius*.22,radius*.17,radius*.22);
       ctx.fillRect(px+radius*.13,py-radius*.22,radius*.17,radius*.22);
-      const label='#'+racer.rank+' '+racer.name;
+      const label=registered?racer.name:'#'+racer.rank+' '+racer.name;
+      if(!label)return;
       ctx.font='bold 12px monospace';ctx.textAlign='center';ctx.lineWidth=3;locusText.stroke(ctx,label,px,py-radius-4);
       ctx.fillStyle=color;locusText.fill(ctx,label,px,py-radius-4);
     });
@@ -107,8 +109,9 @@ export function raceSpectatorPanel({read,local,leave,browser=globalThis}) {
   const root=element('section'),canvas=element('canvas'),status=element('p'),nav=element('div');
   root.className='race-spectator';
   canvas.setAttribute('role','img');status.setAttribute('role','status');
-  const standings=element('details'),rows=element('ol');standings.open=true;
-  standings.append(element('summary',local?'Local standings':'Live standings'),rows);
+  const standings=element('details'),summary=element('summary',local?'Local standings':'Live standings');
+  let rows=element('ol');
+  standings.open=true;standings.append(summary,rows);
   const viewer=createRaceViewer(present,read,browser);
   const startButton=control('Start line',()=>viewer.selectCamera('start'));
   const finishButton=control('Finish line',()=>viewer.selectCamera('finish'));
@@ -124,9 +127,17 @@ export function raceSpectatorPanel({read,local,leave,browser=globalThis}) {
       local?(racers.length?'Local race on this device.':'No racers on this device. Choose a shared host to watch its race.'):
       racers.length?(racers.length===1?'1 racer on the track.':racers.length+' racers on the track.'):'No racers are on the track.';
     standings.hidden=!racers.length;
+    // The registered local feed fills rank and band from array slots. Only show observed progress.
+    const registered=local && view.frame?.registered===true;
+    if(local && view.frame && (rows.tagName==='UL')!==registered){
+      summary.textContent=registered?'Local racers':'Local standings';
+      rows=element(registered?'ul':'ol');
+      standings.replaceChildren(summary,rows);
+    }
     for(const [i,r] of racers.entries()){
       const row=rows.children[i]??rows.appendChild(element('li'));
-      const text=r.name+' · '+r.band+' pack · Gate '+r.gate+'/'+RAT_RACE_GATES.length;
+      const prefix=registered?(r.name?r.name+' · ':''):r.name+' · '+r.band+' pack · ';
+      const text=prefix+'Gate '+r.gate+'/'+RAT_RACE_GATES.length;
       if(row.textContent!==text)row.textContent=text;
     }
     while(rows.children.length>racers.length)rows.lastElementChild.remove();

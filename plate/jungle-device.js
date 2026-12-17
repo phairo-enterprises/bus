@@ -157,6 +157,8 @@ export function jungleDevice(storage){
     retryTime=()=>recoverTime(records,ticket,false,after,marker);
   }
   return {saved,write,current,settlePeaks,recoverTime:records=>recoverTime(records,saved?.schedule.ticket),
+    // A World checkpoint must not consume a pending device confirmation.
+    get currentPair(){return unconfirmed?matches(unconfirmed.main,unconfirmed.raw):matches(prior,pending);},
     get pendingResult(){return Boolean(receipt);},
     get unconfirmedScene(){return unconfirmed?.scene;}};
 }
