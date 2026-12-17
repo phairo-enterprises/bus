@@ -5,7 +5,7 @@ import {eyeHeading,turnEye} from '../avatar-eye.js';
 import {stationSeat} from '../arcade-district.js';
 import {cabinetScreenFrame} from '../cabinet-shell.js';
 import {atArrival} from '../arrival-cabinets.js';
-import {avatarCrownHeight} from '../plate-camera.js';
+import {avatarCrownHeight,atAvatarEye,createCameraViewState} from '../plate-camera.js';
 import {practiceGround} from './ground.js';
 import {julyGround} from './july-ground.js';
 import {practiceRace} from './race.js';
@@ -84,6 +84,10 @@ export function openRatLens(s,id,{root,history=()=>{},seatView=false,playerName,
   screen.width=912;screen.height=666;
  }
  const active=()=>layer==='avatar'||layer==='inside';
+ // Keep cabinet selection and the separate arrival exhibits on their own display.
+ // Both driving layers use the same live course, never the painted cabinet feed.
+ const playerView=inspection?null:createCameraViewState('follow');
+ const showsCabinet=()=>inspection?layer!=='inside':!active();
  // The full street map is assembled only when the player chooses Levels.
  // Keep the local heat unchanged on a failed or cancelled selection.
  let atlas=inspection??null,walking=!!inspection,pages=inspection?.panel??null,waiting=null;
@@ -166,7 +170,9 @@ export function openRatLens(s,id,{root,history=()=>{},seatView=false,playerName,
   if(closed||!layers.includes(next))return false;
   // Avatar and first-person views control the same running body.
   if(!(active()&&(next==='avatar'||next==='inside')))clear();
-  layer=next;changed();return true;
+  layer=next;
+  if(playerView&&active())playerView.select(layer==='inside'?'first':'follow');
+  changed();return true;
  }
  function selectSeat(n){
   if(closed||r||walking||playing||!Number.isSafeInteger(n)||n<1||n>100)return false;
@@ -215,8 +221,17 @@ export function openRatLens(s,id,{root,history=()=>{},seatView=false,playerName,
   closed=true;clear();
   if(screen){screen.width=0;screen.height=0;}
  }
- function scroll(delta){
+ function scroll(delta,value){
   if(!delta||closed)return false;
+  if(playerView&&active()){
+   // Wheel, pinch and held keys supply the actual zoom. Only an explicit
+   // Back action can leave the running body for the cabinet selector.
+   if(Number.isFinite(value)){
+    playerView.setZoom(value);
+    return setLayer(atAvatarEye(playerView.view,playerView.zoom)?'inside':'avatar');
+   }
+   if(delta<0&&layer==='avatar')return false;
+  }
   if(delta<0)return back();
   return focus();
  }
@@ -277,11 +292,12 @@ export function openRatLens(s,id,{root,history=()=>{},seatView=false,playerName,
   solid:'Use to drive   •   Map for levels and seats',
   avatar:'Use for first person   •   Map to pause or step back',inside:'Map to pause or step back'};
  function view(){
-  if(playing||walking)return (playing?trials:atlas).view({layer,id,outside,bodyView,pane:layer==='inside'?null:cabinetScreenFrame(device),
+  const pane=showsCabinet()?cabinetScreenFrame(device):null;
+  if(playing||walking)return (playing?trials:atlas).view({layer,id,outside,bodyView,pane,
    actor:r?bodyView(r,outside,playerName):null});
   const message=status();
   return {layer,device:id,model,selected:1,seat,size:1,carry,outside,
-   pane:layer==='inside'?null:cabinetScreenFrame(device),physical:r?.physical??1,level:1,
+   pane,physical:r?.physical??1,level:1,
    actor:r?bodyView(r,outside,playerName):null,phase:r?.phase,place:r?.place,gate:r?.gate??0,bank:r?.bank??carry,
    taken:heat?.taken,racers:[],target:guide(r,heat),ticks:heat?.clock??0,short:message,message,hint:cues[layer]};
  }
@@ -292,16 +308,17 @@ export function openRatLens(s,id,{root,history=()=>{},seatView=false,playerName,
   if(r?.phase==='finished')details.push('Place '+r.place,formatTime(r.elapsed));
   return details.join(' • ');
  }
- const image=()=>!closed&&screen&&layer!=='inside'?{image:screen,frame:revision,destination:true}:null;
+ const image=()=>!closed&&screen&&showsCabinet()?{image:screen,frame:revision,destination:true}:null;
  function display(state){
   if(closed)return state;
-  const inside=layer==='inside',lensState=view();
-  const cabinet=inspection?{...state,actor:{...state.actor,x:device.x,y:device.y,z:device.z+60},nearDeviceId:id}:
+  const lensState=view();
+  const cabinet=!showsCabinet()?null:inspection?{...state,actor:{...state.actor,x:device.x,y:device.y,z:device.z+60},nearDeviceId:id}:
    viewSeat?{...state,actor:{...state.actor,...viewSeat,vx:0,vy:0,vz:0,grounded:true},
    arcadeRide:{id,tick:0},nearDeviceId:id,raceExteriorVisible:true}:state;
-  const actor=inside?lensState.actor:faceScreen(cabinet,device);
+  const actor=cabinet?faceScreen(cabinet,device):lensState.actor;
   const eye={view:'first',zoom:1,yaw:eyeHeading(actor)+Math.PI,pitch:-actor.lookPitch};
-  if(!inside)return {...cabinet,actor,demoCamera:eye,ratLens:{...lensState,feed:image()}};
+  if(cabinet)return {...cabinet,actor,demoCamera:eye,ratLens:{...lensState,feed:image()}};
+  if(playerView&&layer==='avatar'){eye.view=playerView.view;eye.zoom=playerView.zoom;}
   if(playing)return trials.display(state,actor,eye,lensState);
   if(walking)return {...state,map:atlas.world,mapId:atlas.world.id,actor,nearDeviceId:null,
    arcadeRide:null,drivingBodies:null,raceExteriorVisible:!inspection,ratRaceActive:true,
@@ -321,7 +338,7 @@ export function openRatLens(s,id,{root,history=()=>{},seatView=false,playerName,
    previous=time;
    while(lag>=1000){tick();lag-=1000;}
   }
-  if(!screen||layer==='inside')return;
+  if(!screen||!showsCabinet())return;
   if(!dirty||time-lastPaint<1000/24)return;
   const state=view(),ctx=screen.getContext('2d');
   if(playing||walking)(playing?trialAtlas:atlas).draw(ctx,state,screen.width,screen.height);
@@ -424,5 +441,5 @@ export function openRatLens(s,id,{root,history=()=>{},seatView=false,playerName,
   turn(dx,dy,bank){if(active()&&!closed){turnEye(r.body,dx,dy,bank);changed();}return true;},
   image,
   get closed(){return closed;},get active(){return active()&&!closed;},get layer(){return layer;},
-  get zoom(){return 1+layers.indexOf(layer);},get frame(){return revision;},get heat(){return heat;}};
+  get zoom(){return playerView&&active()?playerView.zoom:1+layers.indexOf(layer);},get frame(){return revision;},get heat(){return heat;}};
 }
