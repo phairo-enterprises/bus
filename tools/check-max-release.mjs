@@ -39,7 +39,7 @@ function read(ref, path) {
 }
 function record(object, fields, label) {
   requireThat(object && typeof object === 'object' && !Array.isArray(object) &&
-    Object.keys(object).sort().join('\n') === [...fields].sort().join('\n'),
+    Object.keys(object).length === fields.length && fields.every(key => Object.hasOwn(object, key)),
     'Unexpected fields in ' + label);
 }
 function canonical(ref, path) {
@@ -78,121 +78,195 @@ function resolveCandidate() {
   console.log('Base', base, 'candidate', head, 'proposed tree', treeId);
   return {base, head, treeId, approval: refs.get(register)};
 }
-function sources(subjects, files) {
-  const names = new Map(), coverage = new Map();
-  record(subjects, ['schema', ...kinds], declaration);
-  requireThat(subjects.schema === 1, 'Unknown MAX release declaration format');
-  for (const kind of kinds) {
-    const rows = subjects[kind];
-    requireThat(Array.isArray(rows) && rows.length, 'Empty declaration: ' + kind);
-    for (const row of rows) {
-      record(row, ['id', 'sources'], kind);
-      requireThat(typeof row.id === 'string' && /^[a-z0-9][a-z0-9._/-]{1,139}$/.test(row.id),
-        'Each subject needs its specific stable ID');
-      const name = kind + '/' + row.id;
-      requireThat(Array.isArray(row.sources) && row.sources.length &&
-        new Set(row.sources).size === row.sources.length, 'Empty or repeated source in ' + name);
-      const seals = row.sources.map(path => {
-        requireThat(typeof path === 'string' && files.has(path) &&
-          path !== declaration && path !== authority, 'Missing or invalid source in ' + name + ': ' + path);
-        if (!coverage.has(path)) coverage.set(path, new Set());
-        coverage.get(path).add(kind);
-        return [path, files.get(path)];
-      });
-      unique(names, name, createHash('sha256').update(JSON.stringify([name, seals])).digest('hex'));
-    }
+const verifier = 'tools/check-max-release.mjs';
+const workflow = '.github/workflows/local-world.yml';
+const bookkeeping = new Set([verifier, workflow, declaration]);
+const digest = value => createHash('sha256').update(value).digest('hex');
+const owner = 149274898; // Shared repository account. Never infer an architect decision from it.
+
+// Compare just the release fields the existing Windows integrity job
+// reconstructs. A new URL, script, inline handler, rule or startup member
+// remains visible. Worker logic, including manifestChange, stays in scope.
+function withoutStamps(path, text) {
+  if (path === 'index.html' || path === 'plate/index.html') {
+    return text.replace(/(data-(?:title-build|screen-id)=")[a-f0-9]{12}"/g, '$1_"')
+      .replace(/(\?(?:asset|boot)=)[a-f0-9]{64}(?=")/g, '$1_')
+      .replace(/( integrity="sha256-)[a-zA-Z0-9+/]{43}="/g, '$1_"');
   }
-  return {names, coverage};
+  if (path === 'map-stream-worker.js') {
+    return text.replace(/^const version="[a-f0-9]{64}";$/m, 'const version="_";');
+  }
+  if (path === 'map-stream-version.js') {
+    return text.replace(/^export const version="[a-f0-9]{64}";$/m, 'version')
+      .replace(/^export const integrity="sha256-[a-zA-Z0-9+/]{43}=";$/m, 'integrity')
+      .replace(/^export const titleBuild="[a-f0-9]{12}";$/m, 'title');
+  }
+  return null;
+}
+function stream(ref) {
+  const raw = read(ref, 'map-stream-manifest.json');
+  const value = JSON.parse(raw);
+  requireThat(raw === JSON.stringify(value) + '\n', 'Noncanonical stream data');
+  return value;
+}
+function normalizedStream(value) {
+  // Preserve file identity, membership, chunk flags, worker and startup set.
+  const files = Object.entries(value.files).map(([url, info]) => {
+    const {integrity, bytes, ...flags} = info;
+    return [url, flags];
+  });
+  return JSON.stringify({...value, files});
+}
+function changes(base, head, before, after) {
+  const oldStream = stream(base), newStream = stream(head);
+  const files = new Set([...before.keys(), ...after.keys()]);
+  const changed = new Set(), generated = [], tests = [];
+  for (const url of Object.keys(newStream.files)) {
+    requireThat(url.startsWith('/') && after.has(url.slice(1)), 'Missing delivery path: ' + url);
+  }
+  for (const path of files) {
+    if (before.get(path) === after.get(path)) continue;
+    if (bookkeeping.has(path)) {
+      requireThat(!Object.hasOwn(newStream.files, '/' + path), 'Release records cannot be runtime inputs');
+      continue;
+    }
+    if (before.has(path) && after.has(path) && before.get(path).slice(0, 6) === after.get(path).slice(0, 6)) {
+      if (path === 'map-stream-manifest.json' && normalizedStream(oldStream) === normalizedStream(newStream)) {
+        generated.push(path);
+        continue;
+      }
+      if (withoutStamps(path, '') !== null &&
+          withoutStamps(path, read(base, path)) === withoutStamps(path, read(head, path))) {
+        generated.push(path);
+        continue;
+      }
+      if (/^tests\/[^/]+\.test\.mjs$/.test(path) &&
+          !Object.hasOwn(oldStream.files, '/' + path) && !Object.hasOwn(newStream.files, '/' + path)) {
+        tests.push(path);
+        continue;
+      }
+    }
+    changed.add(path);
+  }
+  console.log('Unchanged sources confer no approval. Delivery metadata', generated.length, 'test edits', tests.length);
+  console.log('Review paths', JSON.stringify([...changed].sort()));
+  return changed;
 }
 
-// Discover direct Pages files even when the generated stream leaves them out.
-// Bind the whole supplying source, including computed imports, procedural art,
-// selectors and dynamically constructed UI. No parser heuristic can waive a seal.
-const runtimeRoot = /^(?:plate|world|revive|update|axiom-gauge|vendor|games)\//;
-const webFile = /\.(?:html?|xhtml|webmanifest|wasm|svg|css|woff2?|ttf|otf|ico|png|gif|jpe?g|webp|avif|bmp|mp[34]|ogg|wav|webm|glb|gltf|obj|ktx2?)$/i;
-const script = /\.[cm]?js$/i;
-const verifier = 'tools/check-max-release.mjs';
-const gateFiles = new Set([declaration, verifier, '.github/workflows/local-world.yml']);
-function inventory(base, head, files, coverage) {
-  const previous = tree(base);
-  const stream = JSON.parse(read(head, 'map-stream-manifest.json'));
-  const live = new Set(Object.keys(stream.files).map(url => {
-    requireThat(url.startsWith('/') && files.has(url.slice(1)), 'Missing delivery source: ' + url);
-    return url.slice(1);
-  }));
-  for (const url of stream.startup) requireThat(live.has(url.slice(1)) && url.startsWith('/'), 'Unknown startup path: ' + url);
-  const missing = [], counts = new Map();
-  const need = (path, kind) => {
-    counts.set(kind, (counts.get(kind) ?? 0) + 1);
-    if (kind === 'source' ? !coverage.has(path) : !coverage.get(path)?.has(kind)) missing.push([kind, path]);
-  };
-  for (const [path, blob] of files) {
-    if (gateFiles.has(path) && !live.has(path)) continue;
-    const delivered = live.has(path) || webFile.test(path) ||
-      (runtimeRoot.test(path) && !/\.(?:txt|md)$/i.test(path)) ||
-      (!path.includes('/') && (script.test(path) || path === 'map-stream-manifest.json'));
-    // New or changed sources cannot hide under another suffix, a dormant
-    // module, a test-only directory or a path outside the startup graph.
-    if (!delivered && previous.get(path) === blob) continue;
-    if (/\.(?:html?|xhtml|webmanifest|wasm)$/i.test(path) ||
-        /(?:^|\/)(?:sw|[^/]*worker|main|map-bootstrap|plate-ui|redirect-to-shell|map-stream-version)\.[cm]?js$/i.test(path)) {
-      need(path, 'entryPoints');
-    } else if (/\.css$/i.test(path)) {
-      need(path, 'ui');
-    } else if (script.test(path)) {
-      need(path, 'source');
-    } else {
-      need(path, 'assets');
+// A witness proves who wrote the public handoff and exactly which text was
+// reviewed. The external register, never the PR or a URL, selects that text.
+const checked = new Map();
+async function witness(proof, phrase) {
+  record(proof, ['comment', 'sha256'], 'evidence');
+  requireThat(Number.isSafeInteger(proof.comment) && proof.comment > 0, 'Invalid evidence ID');
+  const api = 'https://api.github.com/repos/phairo-enterprises/bus/issues';
+  if (!checked.has(proof.comment)) {
+    const response = await fetch(api + '/comments/' + proof.comment, {
+      headers: {'User-Agent': 'MAX-release-review', Accept: 'application/vnd.github+json'},
+      redirect: 'error', signal: AbortSignal.timeout(15000)
+    });
+    requireThat(response.ok, 'Evidence unavailable: ' + proof.comment + ' HTTP ' + response.status);
+    checked.set(proof.comment, await response.json());
+  }
+  const comment = checked.get(proof.comment);
+  const body = comment.body.replace(/\r/g, '');
+  requireThat(comment.user.id === owner && comment.id === proof.comment &&
+    comment.issue_url === api + '/93' && digest(body) === proof.sha256 && body.includes(phrase),
+    'Evidence changed or does not substantiate this record: ' + proof.comment);
+  console.log('Verified issue 93 comment', proof.comment, 'author ID', comment.user.id, 'digest', proof.sha256);
+}
+
+function declarations(manifest) {
+  record(manifest, ['schema', ...kinds], declaration);
+  requireThat(manifest.schema === 2, 'Unsupported declaration version');
+  const result = new Map();
+  for (const kind of kinds) {
+    requireThat(Array.isArray(manifest[kind]), 'Missing declarations for ' + kind);
+    for (const item of manifest[kind]) {
+      record(item, ['id', 'operation', 'sources'], kind);
+      const {id, operation, sources} = item;
+      requireThat(typeof id === 'string' && /^[a-z0-9][a-z0-9._/-]{1,139}$/.test(id) &&
+        ['add', 'change', 'restore', 'remove'].includes(operation), 'Invalid subject in ' + kind);
+      requireThat(Array.isArray(sources) && sources.length && new Set(sources).size === sources.length &&
+        sources.every(path => typeof path === 'string' && !bookkeeping.has(path) && path !== authority),
+        'Invalid source list for ' + id);
+      unique(result, kind + '/' + id, item);
     }
   }
-  console.log('Generated delivery', live.size, 'startup', stream.startup.length, 'tracked', files.size);
-  console.log('Required source coverage', Object.fromEntries(counts));
-  for (const kind of [...kinds, 'source']) {
-    const items = missing.filter(([k]) => k === kind).map(([,path]) => path);
-    if (items.length) console.log('Undeclared', kind, items.length, JSON.stringify(items.slice(0, 12)));
-  }
-  return missing.length;
+  return result;
 }
-function decisions(ref, head, base, names) {
-  requireThat(ref && ref !== head && ref !== base, 'Missing independent MAX approval register');
-  fetchCommit(ref);
-  const approved = canonical(ref, authority);
-  record(approved, ['schema', 'base', 'head', 'decisions'], authority);
-  requireThat(approved.schema === 1 && approved.head === head && approved.base === base,
-    'No independent approval for this exact base and candidate');
-  requireThat(Array.isArray(approved.decisions), 'Missing named decisions');
-  const seen = new Map();
-  for (const row of approved.decisions) {
-    record(row, ['subject', 'sha256', 'evidence'], 'approval');
-    requireThat(names.has(row.subject) && names.get(row.subject) === row.sha256,
-      'Unknown or changed subject: ' + row.subject);
-    requireThat(typeof row.evidence === 'string' &&
-      /^https:\/\/github\.com\/phairo-enterprises\/bus\/(?:issues\/93#issuecomment-[1-9]\d+|pull\/[1-9]\d+#(?:issuecomment|pullrequestreview)-[1-9]\d+)$/.test(row.evidence),
-      'Missing specific public decision reference for ' + row.subject);
-    unique(seen, row.subject, row.evidence);
+
+// A reviewer independently names the supplying subject, its operation, and
+// the exact public source revision. Several subjects may share one file.
+// A change anywhere in that file invalidates the review, including inline UI.
+async function matchSubjects(registry, proposed, changed, before, after, excluded) {
+  const owners = new Map(), reviewed = new Set(), accepted = new Set();
+  requireThat(Array.isArray(registry.subjects) && Array.isArray(registry.additions), 'Missing release evidence');
+  for (const permit of registry.additions) {
+    record(permit, ['subject', 'source', 'decision'], 'specific approval');
+    const name = permit.subject;
+    requireThat(proposed.get(name)?.operation === 'add' && !accepted.has(name), 'Unmatched or duplicate addition: ' + name);
+    const source = commit(permit.source);
+    await witness(permit.decision, 'Architect approved MAX addition ' + name + ' at ' + source);
+    accepted.add(name);
   }
-  const pending = [...names.keys()].filter(name => !seen.has(name));
-  requireThat(!pending.length, 'No matching decision for ' + pending.slice(0, 16).join(', '));
-  console.log('Independent register', ref, 'matched decisions', seen.size);
+  for (const entry of registry.subjects) {
+    record(entry, ['subject', 'operation', 'sources', 'source', 'handoff'], 'reviewed subject');
+    const {subject, operation, sources, source} = entry;
+    const item = proposed.get(subject);
+    requireThat(item && item.operation === operation && !reviewed.has(subject) &&
+      JSON.stringify(item.sources) === JSON.stringify(sources), 'Unmatched or repeated subject: ' + subject);
+    requireThat(operation !== 'add' || accepted.has(subject) &&
+      registry.additions.some(p => p.subject === subject && p.source === source &&
+        p.decision.comment !== entry.handoff.comment), 'New subject lacks separate architect approval: ' + subject);
+    commit(source);
+    requireThat(!excluded.has(source), 'Review requires an independent owner revision');
+    await witness(entry.handoff, source);
+    if (!owners.has(source)) {
+      fetchCommit(source);
+      owners.set(source, tree(source));
+    }
+    const supplied = owners.get(source);
+    const seal = [];
+    for (const path of sources) {
+      requireThat((before.has(path) || after.has(path)) && before.get(path) !== after.get(path) &&
+        supplied.get(path) === after.get(path), 'Unreviewed supplier or change inside ' + subject + ': ' + path);
+      requireThat(after.has(path) || operation === 'remove', 'Undeclared removal: ' + path);
+      changed.delete(path);
+      seal.push([path, before.get(path) ?? null, after.get(path) ?? null]);
+    }
+    console.log('Inspected', operation, subject, source, digest(JSON.stringify(seal)));
+    reviewed.add(subject);
+  }
+  requireThat(reviewed.size === proposed.size, 'Candidate contains unreviewed subjects: ' +
+    [...proposed.keys()].filter(k => !reviewed.has(k)).join(', '));
+  requireThat(!changed.size, 'Undeclared changes: ' + JSON.stringify([...changed].sort()));
 }
-function main() {
+
+async function main() {
   const {base, head, treeId, approval} = resolveCandidate();
-  const files = tree(head);
   const pinned = commit(git('rev-parse', 'HEAD').trim());
-  requireThat(files.get(verifier) === tree(pinned).get(verifier), 'Candidate verifier differs from the independently pinned code');
-  console.log('Verifier', pinned);
-  requireThat(!files.has(authority), 'Approval records must come from outside the candidate');
-  const {names, coverage} = sources(canonical(head, declaration), files);
-  for (const [name, digest] of names) console.log('Subject', name, digest);
-  const missing = inventory(base, head, files, coverage);
-  if (!approval) console.log('No independent evidence at', register);
-  requireThat(missing === 0, 'Undeclared release sources: ' + missing);
-  decisions(approval, head, base, names);
-  const end = currentRefs();
-  requireThat(end.get(queue) === base && end.get(register) === approval, 'Release or approval reference changed');
+  const before = tree(base), after = tree(head);
+  requireThat(!after.has(authority), 'A release cannot supply its own approval register');
+  requireThat(approval && ![head, base, pinned].includes(approval), 'Missing independent approval register');
+  fetchCommit(approval);
+  const independent = tree(approval);
+  const registry = canonical(approval, authority);
+  record(registry, ['schema', 'base', 'verifier', 'workflowBlob', 'publisher', 'subjects', 'additions'], authority);
+  requireThat(registry.schema === 2 && registry.base === base && registry.verifier === pinned,
+    'Unreviewed base or verifier. Check the register against the proposed release.');
+  requireThat(after.get(verifier) === tree(pinned).get(verifier) && after.get(verifier) === independent.get(verifier) &&
+    after.get(workflow) === '100644:' + commit(registry.workflowBlob), 'Workflow or verifier differs from independent review');
+  console.log('Pinned verifier', pinned, 'independent register', approval);
+  await witness(registry.publisher, 'Clarify · 01a28508-9699-76d2-b1e2-c47bc66c8e56');
+  const changed = changes(base, head, before, after);
+  const proposed = declarations(canonical(head, declaration));
+  await matchSubjects(registry, proposed, changed, before, after, new Set([base, head, approval, pinned, process.env.GITHUB_SHA]));
+  const final = currentRefs();
+  requireThat(final.get(queue) === base && final.get(register) === approval, 'Release or approval reference moved');
   console.log('MAX release review passed for', head, 'tree', treeId, 'base', base, 'register', approval);
 }
-try { main(); } catch (error) {
+try { await main(); } catch (error) {
   console.error('MAX release held:', JSON.stringify(error.message));
   process.exitCode = 1;
 }
