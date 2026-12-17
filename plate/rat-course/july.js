@@ -1,0 +1,232 @@
+// One set of plate-local corners for both contact and drawing. Keep the
+// registered competition and the old course archive on their own sources.
+import {survey} from '../recovered-blocks.js';
+import {surveyPoint} from '../recovered-terrain.js';
+import {arcadeColors as palette} from '../arcade-palette.js';
+import {expandWorkshopParts} from '../workshop-parts.js';
+import {physicalWorkshopPart} from '../community-workshop-geometry.js';
+import {court,sharedGameStart} from '../arcade-court.js';
+import {BASIS_SCALE} from '../plate-movement.js';
+import {apartmentParts,skyboxParts,supportedHouse} from './july-housing.js';
+import {geometryKey,landings,surveyed} from './july-solids.js';
+
+export const julyId='rat-001/july7-survey-1';
+const {cave,ambient,neutral,wire,cyan,blue,red,green,purple,yellow,orange}=palette;
+const colors={
+ tee:blue,plank:cyan,basin:green,crown:green,skip:green,
+ wrap:green,wood:orange,cup:neutral,roof:blue,shelves:neutral,arc:neutral,
+ truss:ambient,arch:neutral,corner:yellow,flank:blue,recess:cyan,high:ambient,
+ fall:neutral,return:blue,bend:neutral,repeat:blue,notch:cyan,fin:purple,
+ skyline:ambient,slat:green,turnback:green,undertail:cyan,handrail:yellow,
+ eave:green,coast:green,beach:yellow,summit:neutral,highbend:green,
+ wedge:neutral,lowturn:neutral,stagger:green
+};
+const face=(top,front,back=cave)=>[top,top,back,back,front,front,front,front,front,front,front,front];
+const rail=[green,green,cave,cave,ambient,ambient,ambient,ambient,green,green,green,green];
+const screen=[neutral,neutral,cave,cave,wire,wire,wire,wire,neutral,neutral,neutral,neutral];
+const families=new Map(Object.entries(colors).map(([k,v])=>[k,face(v,v===ambient?blue:ambient)]));
+// The crossbar and overlapping steps have different diagonals. Keep them
+// on the existing triangles, including the return faces below the deck.
+function assign(group,assembly,id){
+ if(assembly==='s9-tee-01'){
+  const inks=face(cave,cave,ambient);
+  for(const f of [[4,9],[1,4],[1,11],[1,8],[1,9],[4,10]][Number(id.slice(-3))-1])inks[f]=red;
+  return inks;
+ }
+ if(id==='s9-tee-02-001')return face(wire,neutral);
+ if(assembly==='s9-lowturn-02'){
+  // The elbow, overhanging white block and the two steps are cut from the
+  // same palette as the stage. Keep the exposed ends distinct below.
+  if(id.endsWith('-001')){
+   const side=face(cave,cave);
+   side[4]=red;
+   return side;
+  }
+  if(id.endsWith('-002'))return face(wire,neutral);
+  if(id.endsWith('-003'))return face(neutral,ambient);
+  return face(orange,ambient);
+ }
+ if(id==='s9-stagger-01-004')return face(wire,neutral);
+ if(assembly==='s9-stagger-01')return rail;
+ if(assembly==='s9-lowturn-03')return face(orange,ambient);
+ if(assembly==='s9-lowturn-04'){
+  if(id.endsWith('-001'))return rail;
+  return face(cyan,id.endsWith('-002')||id.endsWith('-003')?yellow:cyan,blue);
+ }
+ if(assembly==='s9-lowturn-05')return id.endsWith('-001')?face(green,green,ambient):rail;
+ if(assembly==='s9-lowturn-06'||assembly==='s9-lowturn-07')return rail;
+ if(assembly==='s9-coast-17')return face(yellow,orange);
+ if(id==='s9-eave-01-002')return face(cave,ambient);
+ if(id==='s9-tee-02-009')return screen;
+ if(group==='wedge'&&['s9-wedge-02-001','s9-wedge-02-002','s9-wedge-03-001'].includes(id))
+  return face(wire,neutral);
+ if(id==='s9-highbend-06-002')return face(cave,green);
+ if(assembly==='s9-tee-02'||group==='highbend')return rail;
+ if(id==='s9-basin-04-001')return face(neutral,ambient);
+ return families.get(group)??families.get('arch');
+}
+function limits(points){
+ const [x,y,z]=[0,1,2].map(i=>points.map(p=>p[i]));
+ return {minX:Math.min(...x),maxX:Math.max(...x),minZ:Math.min(...z),maxZ:Math.max(...z),
+  top:Math.min(...y),bottom:Math.max(...y)};
+}
+const split=values=>Array.from({length:8},(_,i)=>values.slice(3*i,3*i+3));
+function slab({id,group,points,ink,box}){
+ const {top,bottom,...bounds}=box,corners=[3,7,6,2].map(i=>[points[i][0],points[i][2]]);
+ return {...bounds,id,region:group,corners,color:ink[0],floor:top,thickness:bottom-top};
+}
+// Each local mesh is attached to a physical landing. The Workshop supplies
+// the transform, the triangles and their only contact. An inclined solid
+// never receives a second plane across its upper rim or a false ceiling.
+function attach(host,rows,placement){
+ const {id,minX,floor,minZ}=host;
+ const parts=rows.map(([name,values,tone])=>({
+  name,tone,asset:'shape/box',x:0,y:0,z:0,turn:0,mesh:{vertices:split(values),faces:survey.faces}
+ }));
+ const document={id,items:[{id,parts}],placements:[{id:placement,item:id,x:minX,y:0,z:minZ,turn:0}]};
+ return expandWorkshopParts(document).map(source=>{
+  const {roundSolids}=physicalWorkshopPart(source,floor);
+  const points=new Array(8);
+  for(const [j,f]of roundSolids.entries()){
+   f.owner=source.name;f.plateId=source.plateId;
+   survey.faces[j].forEach((i,k)=>{points[i]=f.vertices[k];});
+  }
+  return {source,points,roundSolids};
+ });
+}
+
+// Both renderers make a fresh World stage before the survey is mounted.
+// Fit the existing house in place, retaining its material, text and pin.
+function fitDoor(T,group,place,panels){
+ const {x,y,z}=place,scale=group.scale.x;
+ if(group.position.x!==x||group.position.y!==-y||group.position.z!==z||!(scale>0))return;
+ const panes=group.children.filter(o=>o.isMesh),lines=group.children.filter(o=>o.isLineSegments);
+ if(panes.length!==1||lines.length!==1)return;
+ const solids=[],edges=[];
+ for(const {points}of panels){
+  const v=points.map(([u,h,w])=>[(u-x)/scale,(y-h)/scale,(w-z)/scale]);
+  for(const tri of survey.faces)for(const i of tri)solids.push(...v[i]);
+  for(const [a,b]of [[3,7],[7,6],[6,2],[2,3],[0,4],[4,5],[5,1],[1,0],[0,3],[1,2],[4,7],[5,6]])
+   edges.push(...v[a],...v[b]);
+ }
+ for(const [shape,points]of [[panes[0].geometry,solids],[lines[0].geometry,edges]]){
+  shape.setAttribute('position',new T.Float32BufferAttribute(points,3));
+  if(shape.attributes.normal){
+   shape.deleteAttribute('normal');
+   shape.computeVertexNormals();
+  }
+  shape.computeBoundingSphere();
+ }
+ group.userData.plateId=panels[0].plateId;
+}
+
+// Keep the survey cap order and the native vertex colors. Draw one batch
+// per registered plate and family. No other survey is mounted or rewritten.
+function drawJuly(T,stage,own,scene,standalone){
+ const {groups,house,panels}=scene;
+ const homes=house?stage.children.filter(g=>g.userData.landmarkId===house.place.id):[];
+ if(homes.length===1)fitDoor(T,homes[0],house.place,panels);
+ const material=own(new T.MeshStandardMaterial({vertexColors:true,flatShading:true}));
+ const paints=new Map();
+ function draw(id,parts){
+  const size=parts.length*survey.faces.length*9;
+  const position=new T.Float32BufferAttribute(size,3),color=new T.Float32BufferAttribute(size,3);
+  let i=0;
+  for(const {ink,points}of parts)for(const [f,tri]of survey.faces.entries()){
+   const hex=Array.isArray(ink)?ink[f]:ink;
+   if(!paints.has(hex))paints.set(hex,new T.Color(hex));
+   const shade=paints.get(hex);
+   for(const k of tri){
+    const [x,y,z]=points[k];
+    position.setXYZ(i,x,-y,z);color.setXYZ(i++,shade.r,shade.g,shade.b);
+   }
+  }
+  const geometry=own(new T.BufferGeometry());
+  geometry.setAttribute('position',position);geometry.setAttribute('color',color);
+  geometry.computeVertexNormals();geometry.computeBoundingSphere();
+  const mesh=new T.Mesh(geometry,material);
+  mesh.name='Super S9 / '+id;
+  mesh.userData.staticGround=true;mesh.userData.surveySurface=true;
+  mesh.userData.plateId=parts[0].plateId;
+  stage.add(mesh);
+ }
+ for(const [id,parts]of groups)draw(id,parts);
+ if(standalone&&panels.length&&!homes.length)draw('skybox',panels);
+}
+
+// Use the existing chamber format only beneath the surveyed lower solids.
+// A rotated box projects to a convex polygon, often with six corners. An
+// enclosing rectangle would fill parts of the Void between neighboring arms.
+// The crest, shaft and return keep their separately measured World bounds.
+function lowerFootprints(parts){
+ const side=path=>{
+  const rim=[];
+  for(const p of path){
+   while(rim.length>=2){
+    const a=rim.at(-2),b=rim.at(-1);
+    if((b[0]-a[0])*(p[1]-a[1])>(b[1]-a[1])*(p[0]-a[0]))break;
+    rim.pop();
+   }
+   rim.push(p);
+  }
+  rim.pop();
+  return rim;
+ };
+ const regions=[];
+ for(const {group,assembly,points,box}of parts){
+  if(box.bottom<=court.floor)continue;
+  if(group!=='coast'&&!/^s9-cup-(01|02|05)$/.test(assembly))continue;
+  const plan=points.map(([x,,z])=>[x,z]).sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
+  const corners=side(plan).concat(side(plan.reverse()));
+  const {minX,minZ,maxX,maxZ,bottom}=box;
+  if(corners.length>=3)regions.push({minX,minZ,maxX,maxZ,bottom,corners});
+ }
+ return regions;
+}
+
+const retained=new WeakMap(),unoccupied={};
+export function julySurvey(house){
+ const key=house?.shell??unoccupied;
+ if(retained.has(key))return retained.get(key);
+ const parts=[],plates=[],roundSolids=[],groups=new Map(),footprints=new Map(),panels=[];
+ let minX=Infinity,width=-Infinity,minZ=Infinity,maxZ=-Infinity,bottom=-Infinity;
+ function record(id,points,plateId,placement){
+  const group=id.split('-')[1],assembly=id.slice(0,-4);
+  const box=limits(points),part={id,group,assembly,points,box,plateId,ink:assign(group,assembly,id)};
+  minX=Math.min(minX,box.minX);width=Math.max(width,box.maxX);
+  minZ=Math.min(minZ,box.minZ);maxZ=Math.max(maxZ,box.maxZ);bottom=Math.max(bottom,box.bottom);
+  const key=plateId+'/'+group;
+  if(placement==='skybox')panels.push(part);
+  else{
+   if(!groups.has(key))groups.set(key,[]);
+   groups.get(key).push(part);
+  }
+  parts.push(part);footprints.set(id,part);
+  return part;
+ }
+ for(const [id,values]of landings)plates.push(slab(record(id,split(values).map(surveyPoint),id)));
+ function mount(plateId,rows,placement='course'){
+  const host=plates.find(p=>p.id===plateId);
+  if(!host)throw Error('Missing native Jungle plate '+plateId);
+  for(const body of attach(host,rows,placement)){
+   const part=record(body.source.name,body.points,plateId,placement);
+   if(body.source.tone!=null){part.ink=face(body.source.tone,body.source.tone);part.design='housing';}
+   part.placement=body.source.placement;part.serial=body.source.serial;
+   roundSolids.push(...body.roundSolids);
+  }
+ }
+ for(const [plateId,rows]of surveyed)mount(plateId,rows);
+ const anchor=plates.find(p=>p.id==='s9-basin-03-001');
+ // Footprint queries cache each array by identity. Keep all construction
+ // probes off the contact array until the last wall has been attached.
+ const floor=()=>({plates,roundSolids:roundSolids.slice(),radius:court.radius});
+ mount(anchor.id,apartmentParts(floor(),anchor),'homes');
+ if(house&&!supportedHouse(floor(),anchor,house))house=undefined;
+ if(house)mount(anchor.id,skyboxParts(anchor,house),'skybox');
+ const space={minX,width,minZ,maxZ,floor:court.floor,radius:court.radius,
+  plates,roundSolids,solids:[],spawnZ:sharedGameStart.z,gravityFluid:{bottom,traction:BASIS_SCALE}};
+ const scene={parts,groups,footprints,space,house,panels,depth:lowerFootprints(parts),revision:survey.revision,digest:geometryKey,registration:julyId};
+ scene.draw=(T,stage,own,standalone)=>drawJuly(T,stage,own,scene,standalone);
+ retained.set(key,scene);
+ return scene;
+}

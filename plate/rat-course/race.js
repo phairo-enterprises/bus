@@ -7,6 +7,7 @@ import {workshopVerticalSpan} from '../workshop-contacts.js';
 import {occupiesStartingBlock} from '../jungle-lineup.js';
 import {surveyWindow} from './survey-window.js';
 import {openingId} from './stage.js';
+import {julyId} from './july.js';
 
 const plan=compileMovement(MOVEMENT_COMPONENTS.gravy);
 const skills={groundJump:true,airJump:true,groundDash:true,airDash:true};
@@ -48,7 +49,8 @@ export function coinCells(coins){
  return cells;
 }
 export function practiceRace(map,id,history=()=>{}){
- if(!id||map?.sharedJungle?.raceRecordId!==openingId||!map.ratWorld)throw Error('Missing practice registration');
+ const registration=map?.sharedJungle?.raceRecordId;
+ if(!id||![openingId,julyId].includes(registration)||!map.ratWorld)throw Error('Missing practice registration');
  const {coins,checkpoints,exit:[x,y,z],lineup}=map.sharedJungle;
  const host='Safe Side Jungle',level=1,exit={x,y,z},seats=lineup.seats;
  const cells=coinCells(coins),players=new Map(),taken=new Map(),order=[],journal=[];
@@ -87,7 +89,7 @@ export function practiceRace(map,id,history=()=>{}){
   order.push(r.owner);r.phase='finished';r.place=order.length;r.elapsed=clock;
   log(r,'finish',{place:r.place,bank:r.bank,full});
   history({owner:r.owner,heat:id,level,host,number:r.number,place:r.place,ticks:clock,hz:PLATE_HZ,
-    registration:openingId,eligible:false,practice:true,bank:r.bank});
+    registration,eligible:false,practice:true,bank:r.bank});
  }
  function advance(inputs,basis=front){
   if(!started)return;

@@ -29,7 +29,9 @@ function network(model){
  }
  for(const q of table){
   if(q.number===87)continue;
-  const [enter,exit]=walks[q.number].map(v=>resolve(q.number,v));
+  const [enter,exit]=q.number===1&&model.surveyLine?
+   [[q.points.find(p=>p.id==='rat-001/canopy-return'),...q.path.slice(0,-1).reverse()],
+    resolve(1,'finish gate-3 canopy-return')]:walks[q.number].map(v=>resolve(q.number,v));
   if(q.number===1&&model.raceLine){
    // The old audience walk ends at the gallery. On this registration the
    // entry is the starting line. Reverse the actual board path at the common

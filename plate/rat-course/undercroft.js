@@ -1,22 +1,25 @@
 // A lower running line, not a reset point. Geometry proposed for Endure
 // Madness. The upper game and its archive do not share this extension.
 import {pt} from './block.js';
-export function undercroft(ctx){
+export function undercroft(ctx,surveyReturn=false){
  const b=ctx.blocks.get(99),L=ctx.blocks.get(1);
  const p=(id,x,y,z,w=1024,d=w,tint='slate')=>pt(id,x,-y,z,w,d,tint,104,'deep-contact');
- // The original wrap still catches an easterly fall. A miss between
- // the two new western lips can pass through the gap beside that wrap.
- // Extend the physical landing far enough to meet the existing chamber.
- b.box('well-west',-1570,-1230,-5360,110,2480,11364,'basalt','shaft');
- b.box('well-south',-814,-1090,-3990,1450,135,11210,'slate','shaft');
- L.ground('lower-exit',11400,-430,23200,'rat-001-valley-bend',630,400,'low-stair',{placement:'proposed'});
- // The diagonal truss crosses the northern exit. Leave it visible.
- // Skirt its far end, then run back on the bare floor to the ramp.
- const contact=(name,x,z,support)=>L.ground(name,x,-430,z,'rat-001-'+support,203,152,'recovery-floor');
- contact('truss-foot',4050,23200,'valley-bend');contact('truss-heel',4050,20100,'valley-bend');
- contact('vine-floor',6900,4920,'low-vine');
- L.path('river-return',['lower-exit','truss-foot','truss-heel','east-foot','vine-floor','sun-foot'],{
-  role:'recovery',step:'shared',note:'The slant of the diagonal Workshop face leaves room to run around the western end.'});
+ // The July route already supplies the actual landing on the clearing.
+ if(!surveyReturn){
+  // The original wrap still catches an easterly fall. A miss between
+  // the two new western lips can pass through the gap beside that wrap.
+  // Extend the physical landing far enough to meet the existing chamber.
+  b.box('well-west',-1570,-1230,-5360,110,2480,11364,'basalt','shaft');
+  b.box('well-south',-814,-1090,-3990,1450,135,11210,'slate','shaft');
+  L.ground('lower-exit',11400,-430,23200,'rat-001-valley-bend',630,400,'low-stair',{placement:'proposed'});
+  // The diagonal truss crosses the northern exit. Leave it visible.
+  // Skirt its far end, then run back on the bare floor to the ramp.
+  const contact=(name,x,z,support)=>L.ground(name,x,-430,z,'rat-001-'+support,203,152,'recovery-floor');
+  contact('truss-foot',4050,23200,'valley-bend');contact('truss-heel',4050,20100,'valley-bend');
+  contact('vine-floor',6900,4920,'low-vine');
+  L.path('river-return',['lower-exit','truss-foot','truss-heel','east-foot','vine-floor','sun-foot'],{
+   role:'recovery',step:'shared',note:'The slant of the diagonal Workshop face leaves room to run around the western end.'});
+ }
  b.borrow('jungle',1,'lower-exit','rejoin');
  const chain=[
   p('drain',10220,18200,1665,1720,2000,'moss'),

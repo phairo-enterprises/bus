@@ -11,6 +11,9 @@ import {build} from './build.js';
 import {bounds,boxOf} from '../block.js';
 import {connectJungle} from '../safe-side.js';
 import {undercroft} from '../undercroft.js';
+import {residentExterior} from '../july-housing.js';
+import {mountCourseHall} from './miniatures.js';
+import {hallPassages,extendBasement} from './hall-passages.js';
 import {chart} from './atlas.js';
 import {levelOneFormation,bindLevelOne} from '../level-one.js';
 import {levelOneLines} from '../level-one-lines.js';
@@ -41,26 +44,30 @@ const maps=new WeakMap(),terrains=new WeakMap();
 function extend(core){
  if(terrains.has(core))return terrains.get(core);
  const ctx=build(),level=ctx.blocks.get(1),low=ctx.blocks.get(99);
- // Only the bearings use the repaired bank. Keep the historical route
- // distinct from the three gates in live practice.
- for(const [name,x,y,z]of [['board-3',229,249.77294921875,-4494],['board-2',160,98,-4200]])
-  Object.assign(level.axis(name),{x,y,z,placement:'repaired-r11'});
- for(const r of level.routes)if(r.role==='primary')r.role='survey';
- level.source='R11 survey with an adapted bank and historical film landmarks';
- level.open='Route joins, coin placement and cliff homes are adaptations. Film does not number the gates.';
- const layout=connectJungle(ctx),race=core.race;
- let raceLine;
- if(core.lineup.formation===levelOneFormation){
-  bindLevelOne(level,layout,race);
-  raceLine=startLine(level,core);
-  level.source='R11, green audience line and Super Jump Ball, paragraphs 274–306';
-  level.open='The gallery, gate elevations, transfer to the lower road and race line are design placements.';
+ const {race,passage,geometry,lineup}=core;
+ let layout,raceLine,surveyLine;
+ if(passage){
+  layout=passage(level,geometry,lineup,{...race,id:level.id});
+  surveyLine=level.routes.find(r=>r.id===level.id+'/july-opening').sites;
+ }else{
+  // Only the bearings use the repaired bank. Keep the historical route
+  // distinct from the three gates in live practice.
+  for(const [name,x,y,z]of [['board-3',229,249.77294921875,-4494],['board-2',160,98,-4200]])
+   Object.assign(level.axis(name),{x,y,z,placement:'repaired-r11'});
+  for(const r of level.routes)if(r.role==='primary')r.role='survey';
+  level.source='R11 survey with an adapted bank and historical film landmarks';
+  level.open='Route joins, coin placement and cliff homes are adaptations. Film does not number the gates.';
+  layout=connectJungle(ctx);
+  if(core.lineup.formation===levelOneFormation){
+   bindLevelOne(level,layout,race);
+   raceLine=startLine(level,core);
+   level.source='R11, green audience line and Super Jump Ball, paragraphs 274–306';
+   level.open='The gallery, gate elevations, transfer to the lower road and race line are design placements.';
+  }
+  cliffHomes(ctx);
  }
- // Both views resolve to the same registration. The wider walk may add
- // approaches, but a drift in gates, coins or exit must fail at assembly.
  if(JSON.stringify(layout)!==JSON.stringify(race))throw Error('Different Jungle course registration');
- cliffHomes(ctx);
- const chamber=undercroft(ctx);
+ const chamber=undercroft(ctx,!!passage);
  low.entry=low.axis('drain').id;low.terminal=low.axis('jungle').id;
  low.link('lower-exchange',1,'jungle','lower-exit','proposed');
  low.open='The lower walk leads up to the Jungle. A match finish remains open.';
@@ -70,10 +77,12 @@ function extend(core){
  enduranceRoad(ctx);
  chaosSpiral(ctx);
  entryShelves(ctx);
+ const passages=surveyLine?hallPassages(ctx,geometry):null;
  const pieces=Array.from(ctx.pieces.values()),extent=bounds(pieces.map(boxOf));
  const courses=Array.from(ctx.blocks.values(),b=>b.serialize()).sort((a,b)=>a.number-b.number);
- const model={ctx,courses,pieces,extent,race,chamber,stops,geometry:core.geometry,lineup:core.lineup,raceLine};
+ const model={ctx,courses,pieces,extent,race,chamber,stops,geometry:core.geometry,lineup:core.lineup,raceLine,surveyLine,passages};
  model.atlas=chart(model);
+ if(surveyLine)model.gallery=mountCourseHall;
  terrains.set(core,model);return model;
 }
 
@@ -88,12 +97,13 @@ export function connectedGround(ground){
  // bearings continue as part of the long road through all 99 districts.
  const plates=[...outer.plates.filter(p=>!core.ctx.pieces.has(p.id)),...pieces];
  const residentSupport=new Map(plates.map(p=>[p.id,p]));
- const terrainRevision=outer.terrainRevision+'/atlas-1';
+ const terrainRevision=outer.terrainRevision+(model.passages?'/atlas-hall-1':'/atlas-1');
  const space={...outer,plates,residentSupport,terrainRevision,
   minX:Math.min(outer.minX,extent.minX),width:Math.max(outer.width,extent.maxX),
   minZ:Math.min(outer.minZ,extent.minZ),maxZ:Math.max(outer.maxZ,extent.maxZ)};
  // The renderers cache the course object. Entering the expanded walk
  // must mount the additional ground even after a practice view.
+ if(model.passages){extendBasement(space,model.passages);residentExterior(space,outer);}
  const map={...ground,sharedJungle:{...ground.sharedJungle},ratWorld:model,space,
   worldLayout:{...ground.worldLayout,signature:ground.worldLayout.signature+';'+terrainRevision}};
  maps.set(ground,map);return map;
