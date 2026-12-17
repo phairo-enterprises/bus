@@ -7,7 +7,7 @@ import {createDockViews,rearDeckHeight} from './dock-views.js';
 import {eyeHeading,eyeManeuvers} from './avatar-eye.js';
 import {hasAvatarHudProjection} from './avatar-hud.js';
 import {createPlayTurnClock} from './play-turn-clock.js';
-import {openRatLens} from './rat-course/cabinet.js';
+import {openRatLens,ratDevice} from './rat-course/cabinet.js';
 import {atAvatarEye,avatarRadius,cameraZoomPercents,followHeightOptions,hasFollowHeight} from './plate-camera.js';
 import {minimapPins} from './minimap-pins.js';
 import {minimapRotationCommands,openMinimapPinControls} from './minimap-pin-controls.js';
@@ -3028,13 +3028,15 @@ function zoomAction(label,ratio){
     timers.set(source,setTimeout(repeat,320));
   },up};
 }
+// The arrival exhibits share the lens layers but keep their own cabinet menu.
+function activeRatMinimap(){return ratLens?.active && ratDevice(ratLens.id);}
 function openMapSettings(){
-  if(ratLens&&!ratLens.active)return openRatMapCommands();
+  if(ratLens&&!activeRatMinimap())return openRatMapCommands();
   return buildMapSettingsPage(openDialog);
 }
 function minimapState(){
   const outer=world.view(game.getState());
-  return ratLens?.active?ratLens.display(outer):outer;
+  return activeRatMinimap()?ratLens.display(outer):outer;
 }
 function openPinControls(back=openMapSettings,present){
   if(!extraViewVisible)return;
@@ -4336,7 +4338,7 @@ if (commandBoard) {
     {id:'housing',label:'Housing & furniture',run:openHousing},
     {id:'engine-tutorial',label:'Engine tutorial',keywords:'lessons training movement guide',run:openTutorial}
   ];
-  const hasMinimap=()=>extraViewVisible && (!ratLens||ratLens.active) && !isHollowSoul();
+  const hasMinimap=()=>extraViewVisible && (!ratLens||activeRatMinimap()) && !isHollowSoul();
   const mapTurns=minimapRotationCommands(minimapPins,()=>minimapState().mapId)
     .map(({id,label,run})=>({id:'page.minimap-pins.'+id,label,keywords:'lower minimap rotation macro',
       searchOnly:true,inPlace:true,run:()=>{
