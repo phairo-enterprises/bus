@@ -1199,7 +1199,9 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       applyNearEndpoint(camera,zoom,followHeight.nearEndpoint,state.equipment?.barrel);
     if(smooth && !carLens && !courseCamera.framing)applyCameraFraction(camera,source,a,view,tracking);
     followDrivingTarget(carLens,camera,center,a);
-    const closeRail=!optic && options.drawMap && zoom>secondViewZoom && (view==='first' || hasFollowHeight(view))?
+    // Use the same close stop for Inside and the ordinary first-person lens.
+    const closeRail=!optic && options.drawMap && !inspecting && !options.program &&
+      (view==='first' || hasFollowHeight(view) && zoom>secondViewZoom)?
       {arm:dist,advance:0,lift:sightline==='elevated'?31:16,
         neutralPitch:sightline==='elevated'?followHeight.orbitPitch('follow',secondViewZoom,0,dist,31):0,
         sightline}:null;

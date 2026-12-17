@@ -16,14 +16,19 @@ const displayState=ui.slice(ui.indexOf('let displayFrame ='),ui.indexOf('let com
 const loadoutSync=ui.slice(ui.indexOf('function syncDisplayLoadout(){'),ui.indexOf("document.addEventListener('maxloadoutchange',syncDisplayLoadout)"));
 const frameSource=ui.slice(ui.indexOf('function frame(time)'),ui.indexOf('function syncShell()'));
 
+function dockStyle(){
+  const properties=new Map();
+  return {getPropertyValue:key=>properties.get(key)??'',setProperty:(key,value)=>properties.set(key,value)};
+}
+
 test('initial and restored minimaps measure the visible pane rectangles before painting',()=>{
   const source=ui.slice(ui.indexOf('function paintObservationPanes('),ui.indexOf('function refreshMapPresentation()'));
-  const canvases=[],paints=[],copies=[],scales=[1];
+  const canvases=[],paints=[],copies=[],paneSizes=['small'];
   let height=40;
   function createCanvas(){
     const attributes=new Map();
     return {
-      hidden:false,style:{},
+      hidden:false,style:{},dataset:{},
       get clientWidth(){return this.hidden?0:120/canvases.filter(pane=>!pane.hidden).length;},
       get clientHeight(){return this.hidden?0:height;},
       setAttribute:(key,value)=>attributes.set(key,value),getAttribute:key=>attributes.get(key),
@@ -32,24 +37,25 @@ test('initial and restored minimaps measure the visible pane rectangles before p
   }
   const primary=createCanvas();
   primary.hidden=true;
-  primary.parentElement={children:canvases,append:pane=>canvases.push(pane)};
+  primary.parentElement={style:dockStyle(),children:canvases,append:pane=>canvases.push(pane)};
   canvases.push(primary);
   const paint=runInNewContext(source+'\npaintObservationPanes',{
     observationMap:primary,document:{createElement:createCanvas},arcadeColors:{},
-    ObservationMap:{...globalThis.ObservationMap,panes:scales}
+    ObservationMap:globalThis.ObservationMap
   });
   const snapshot={primary:{x:0,y:0,z:0},cameraBasis:{
     eye:{x:0,y:0,z:0},right:{x:1,y:0,z:0},up:{x:0,y:1,z:0},forward:{x:0,y:0,z:1},
     projection:{x:1,y:1,offsetX:0,offsetY:0}
   }};
   const selection={geometry:[],revision:1};
-  paint(snapshot,{time:0,normal:1,selection},true,1);
+  paint(snapshot,{time:0,normal:1,selection,paneSizes},true,1);
+  assert.equal(primary.parentElement.style.getPropertyValue('--map-aspect'),'1');
   assert.deepEqual(paints,[[120,40]]);
   globalThis.ObservationMap.hide(primary);
-  scales.push(1);
+  paneSizes.push('small');
   height=36;
   paints.length=0;
-  paint(snapshot,{time:200,normal:1,selection},true,1);
+  paint(snapshot,{time:200,normal:1,selection,paneSizes},true,1);
   assert.deepEqual(paints,[[60,36],[60,36]]);
   assert.equal(copies.length,1);
   assert.ok(canvases.every(pane=>!pane.hidden));
@@ -64,8 +70,8 @@ function displayFixture(){
   const scene={mapId:'backup-strats',map:{},mode:'play',actor:{}};
   const lens={view:'follow',zoom:1,pitch:0};
   const panes=[];
-  const dock={children:panes,get lastElementChild(){return {remove:()=>panes.pop()};}};
-  const mapCanvas={hidden:true,parentElement:dock},panel={open:false};
+  const dock={style:dockStyle(),children:panes,get lastElementChild(){return {remove:()=>panes.pop()};}};
+  const mapCanvas={hidden:true,parentElement:dock,dataset:{}},panel={open:false};
   panes.push(mapCanvas);
   const allowed={extraView:true,status:true},toast={textContent:'ready',classList:{remove(){}}};
   let releases=0,closed=0,cleared=0;
@@ -278,17 +284,18 @@ test('holographic view coasts at courtyard cadence, survives first person and pa
   assert.equal(f.releases,1);
 });
 
-test('admission preserves the selected director projection and the mixed dock remains registered in follow',()=>{
+test('admission preserves the selected director projection and registers every lower size in follow',()=>{
   const {frame,runtime,renderer,lens,mapCanvas,panes}=displayFixture();
   const calls=[],scene=runtime.game.getState(),handoff=[];
-  const createPane=()=>({style:{},clientWidth:390,clientHeight:844,setAttribute(){},getAttribute(){}});
+  const createPane=()=>({style:{},dataset:{},clientWidth:390,clientHeight:844,setAttribute(){},getAttribute(){}});
   Object.assign(mapCanvas,createPane());
   Object.assign(mapCanvas.parentElement,{append:pane=>panes.push(pane)});
   runtime.document.createElement=createPane;
   const snapshot={primary:{x:0,y:0,z:0},cameraBasis:{eye:{x:0,y:0,z:-100},
-    right:{x:1,y:0,z:0},up:{x:0,y:1,z:0},forward:{x:0,y:0,z:1}}};
-  const settings=[1,'first','regular'];
-  runtime.ObservationMap={...globalThis.ObservationMap,automatic:true,mode:'second',size:'small',panes:settings,
+    right:{x:1,y:0,z:0},up:{x:0,y:1,z:0},forward:{x:0,y:0,z:1},
+    projection:{x:844/390,y:1,offsetX:0,offsetY:0}}};
+  const settings=['small','medium','large'];
+  runtime.ObservationMap={...globalThis.ObservationMap,automatic:true,mode:'second',size:'large',paneSizes:settings,
     draw(canvas,source,options){calls.push(options);options.readSolids?.();canvas.hidden=false;return {drawn:7};},
     hide(canvas){handoff.push('clear');canvas.hidden=true;}};
   runtime.arcadeColors={};runtime.extraViewVisible=true;
@@ -327,7 +334,9 @@ test('admission preserves the selected director projection and the mixed dock re
   live=false;lens.view='follow';
   frame(1);
   assert.equal(runtime.root.dataset.viewLayout,'second');
-  assert.deepEqual(settings,[1,'first','regular']);assert.equal(panes.length,3);
+  assert.equal(panes.length,3);
+  assert.deepEqual(panes.map(p=>p.dataset.size),settings);
+  assert.equal(mapCanvas.parentElement.style.getPropertyValue('--map-aspect'),String(1/(844/390)));
   const behind=runtime.canvas.underlay;
   assert.equal(behind.style.opacity,'0.74');
   assert.equal(calls[1].projection,true);assert.equal(calls[1].cinematic,true);
@@ -339,7 +348,8 @@ test('admission preserves the selected director projection and the mixed dock re
   assert.equal(calls[1].viewport.height,540);
   assert.equal(surveys,2);
   assert.equal(calls.at(-1).compact,true);assert.equal(calls.at(-1).angle,.75);
-  assert.equal(feeds[0].source,'first');assert.equal(feeds[1].source,'regular');
+  assert.deepEqual(feeds,[],'the lower row never requests a first-person or regular camera feed');
+  assert.deepEqual(calls.at(-1).paneSizes,settings);
   runtime.ObservationMap.automatic=false;
   renderer.setCinematic=()=>{};
   lens.view='director';live=true;frame(2);
@@ -399,7 +409,7 @@ test('held minimap uses the newly selected HUD dimensions before capturing a tur
 
 test('held minimap invalidates the pane width after a quick size change inside a fixed dock',()=>{
   const {runtime,frame,canvases,requests}=heldDock();
-  runtime.ObservationMap.size='large';frame(12);frame(240);
+  runtime.ObservationMap.paneSizes=['large'];runtime.ObservationMap.size='large';frame(12);frame(240);
   assert.deepEqual(canvases,[[128,32],[128,16]]);
   assert.deepEqual(requests,[true,true]);
 });
@@ -418,10 +428,11 @@ test('held minimap measures an automatic dock after showing all canvases',()=>{
   assert.deepEqual(requests,[true],'the visible row already fits');
 });
 
-test('held minimap wakes a source change inside an unchanged row',()=>{
+test('held minimap wakes a lower bearing change inside an unchanged row',()=>{
   const {frame,runtime,requests}=heldDock();
   Object.assign(runtime,{dockViews:{clear(){}},touchDeck:{refresh(){}}});
-  runtime.ObservationMap.panes=[.55];
+  runtime.minimapPins.angle=()=>Math.PI/12;
+  runtime.minimapPins.revision++;
   runtime.refreshMapPresentation();
   frame(16);frame(32);
   assert.deepEqual(requests,[true,true]);

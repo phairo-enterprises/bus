@@ -7,10 +7,10 @@ import {createDockViews,rearDeckHeight} from './dock-views.js';
 import {eyeHeading,eyeManeuvers} from './avatar-eye.js';
 import {hasAvatarHudProjection} from './avatar-hud.js';
 import {createPlayTurnClock} from './play-turn-clock.js';
-import {openRatLens} from './rat-course/cabinet.js';
+import {openRatLens,ratDevice} from './rat-course/cabinet.js';
 import {atAvatarEye,avatarRadius,cameraZoomPercents,followHeightOptions,hasFollowHeight} from './plate-camera.js';
 import {minimapPins} from './minimap-pins.js';
-import {openMinimapPinControls} from './minimap-pin-controls.js';
+import {minimapRotationCommands,openMinimapPinControls} from './minimap-pin-controls.js';
 import {createFeatureKeyboard} from './feature-keyboard.js';
 import {openCopyEvidenceCommands} from './copy-evidence-commands.js';
 import {openGeometryInspection} from './geometry-inspection.js';
@@ -3028,12 +3028,21 @@ function zoomAction(label,ratio){
     timers.set(source,setTimeout(repeat,320));
   },up};
 }
-function openMapSettings(){return ratLens?openRatMapCommands():buildMapSettingsPage(openDialog);}
+// The arrival exhibits share the lens layers but keep their own cabinet menu.
+function activeRatMinimap(){return ratLens?.active && ratDevice(ratLens.id);}
+function openMapSettings(){
+  if(ratLens&&!activeRatMinimap())return openRatMapCommands();
+  return buildMapSettingsPage(openDialog);
+}
+function minimapState(){
+  const outer=world.view(game.getState());
+  return activeRatMinimap()?ratLens.display(outer):outer;
+}
 function openPinControls(back=openMapSettings,present){
   if(!extraViewVisible)return;
   if(panel.open)closeDialog();
   const pose=()=>{
-    const {actor,map,mapId}=world.view(game.getState());
+    const {actor,map,mapId}=minimapState();
     return {map,mapId,position:{x:actor.x,y:avatarRadius-actor.y,z:actor.z??0},
       yaw:eyeHeading(actor),pitch:actor.lookPitch??0,roll:actor.lookRoll??0};
   };
@@ -3055,25 +3064,21 @@ function buildMapSettingsPage(present){
   mode.onchange=()=>{ObservationMap.select(mode.value);refreshMapPresentation();};
   const [layersField,layers]=makeSelect('Visible layers',ObservationMap.layers.map((layer,i)=>[String(i),layer.label]),String(ObservationMap.visibility));
   layers.onchange=()=>{ObservationMap.setVisibility(Number(layers.value));refreshMapPresentation();};
-  const panes=ObservationMap.panes;
-  const [sizeField,size]=makeSelect('Hologram size',ObservationMap.sizes.map(value=>[value,value]),ObservationMap.size);
-  size.onchange=()=>{ObservationMap.setSize(size.value);refreshMapPresentation();};
-  const controls=panes.flatMap((scale,index)=>{
+  const panes=ObservationMap.paneSizes;
+  const controls=panes.flatMap((value,index)=>{
     const name='View slot '+(index+1);
-    const [field,select]=makeSelect(name,[['1','Minimap'],['0.55','Wide minimap'],['1.75','Close minimap'],
-      ['first','First person'],['regular','Regular view']],String(scale));
-    select.onchange=()=>{
-      const source=select.value;
-      ObservationMap.setPaneScale(index,['first','regular'].includes(source)?source:Number(source));
-      refreshMapPresentation();
-    };
+    const label=panes.length===1?'Hologram size':'Minimap '+(index+1)+' size';
+    const [field,size]=makeSelect(label,ObservationMap.sizes.map(choice=>[choice,choice]),value);
+    // Keep Hologram size on the original pane. A saved View slot chose a feed.
+    if(!index)size.dataset.bindingLabel='Hologram size';
+    size.onchange=()=>{if(ObservationMap.setPaneSize(index,size.value))refreshMapPresentation();};
     return panes.length===1?[field]:[field,button('Remove '+name.toLowerCase(),()=>{
       ObservationMap.removePane(index);refreshMapPresentation();openMapSettings();
     })];
   });
   const add=button('Add minimap',()=>{ObservationMap.addPane();refreshMapPresentation();openMapSettings();});
   add.disabled=panes.length>=ObservationMap.maxPanes;
-  present('minimap','Holographic view',button('Minimap pins',()=>openPinControls()),modeField,layersField,sizeField,...controls,add);
+  present('minimap','Holographic view',button('Minimap pins',()=>openPinControls()),modeField,layersField,...controls,add);
 }
 function openLightingSurvey(){
   const exchange=getLightExchange(),reading=tex('p',''),state=()=>world.view(game.getState()).actor;
@@ -4333,11 +4338,20 @@ if (commandBoard) {
     {id:'housing',label:'Housing & furniture',run:openHousing},
     {id:'engine-tutorial',label:'Engine tutorial',keywords:'lessons training movement guide',run:openTutorial}
   ];
+  const hasMinimap=()=>extraViewVisible && (!ratLens||activeRatMinimap()) && !isHollowSoul();
+  const mapTurns=minimapRotationCommands(minimapPins,()=>minimapState().mapId)
+    .map(({id,label,run})=>({id:'page.minimap-pins.'+id,label,keywords:'lower minimap rotation macro',
+      searchOnly:true,inPlace:true,run:()=>{
+        if(!hasMinimap())return;
+        try{run();}catch(error){toast(error.message);}
+      }}));
   const cabinetCommands=cabinetDestinations.map(device=>({id:'cabinet-'+device.id,label:cabinetMenuName(device),
     keywords:'cabinet game '+device.id,searchOnly:true,run:()=>visitCabinet(device.id)}));
   const localApp={id:'local-play',label:'Local play',keywords:'jump courses challenges games stats rooms bots credits',run:openLocalPlay};
   const recordApps=workRecordApps({world,game}).map(({id,label,keywords})=>({id,label,keywords,run:()=>launchRecordApp(id,label)}));
-  touchDeck=commandBoard.create({root,canvas,actions,discover:discoverPlatformPages,apps:()=>[...apps.filter(app=>extraViewVisible || app.id!=='minimap'),
+  touchDeck=commandBoard.create({root,canvas,actions,discover:discoverPlatformPages,
+    onMapSizeChange:refreshMapPresentation,apps:()=>[...apps.filter(app=>extraViewVisible || app.id!=='minimap'),
+      ...(hasMinimap()?mapTurns:[]),
       {id:'resume',label:'Resume',code:'Enter',keywords:'play world',
         run:()=>canvas.focus({preventScroll:true})},
       {id:'status',label:'Current location',keywords:'status campaign objective race session',run:()=>{
@@ -4416,41 +4430,46 @@ function hollowControlContext() {
 const observationMap = $('observationMap');
 let preparePinMap,lastPinSample;
 function paintObservationPanes(snapshot,options,compact,opacity){
-  const dock=observationMap.parentElement,scales=compact?ObservationMap.panes:[1];
-  while(dock.children.length>scales.length)dock.lastElementChild.remove();
-  while(dock.children.length<scales.length){
+  const dock=observationMap.parentElement;
+  const sizes=compact?options.paneSizes:['full'];
+  while(dock.children.length>sizes.length)dock.lastElementChild.remove();
+  while(dock.children.length<sizes.length){
     const canvas=document.createElement('canvas');
     canvas.className='observation-map';canvas.setAttribute('role','img');
     dock.append(canvas);
   }
-  // Hidden canvases have no layout box. Restore the entire flex row before measuring a pane.
-  for(const pane of dock.children)if(pane.hidden)pane.hidden=false;
+  // Reveal the entire row before measuring. Keep the lens proportions even
+  // when the remaining panes shrink to share the available width.
+  if(compact){
+    const p=snapshot.cameraBasis.projection,aspect=String(p.y/p.x);
+    if(dock.style.getPropertyValue('--map-aspect')!==aspect)dock.style.setProperty('--map-aspect',aspect);
+  }
+  for(const [index,size] of sizes.entries()){
+    const pane=dock.children[index],off=size==='off';
+    if(pane.hidden!==off)pane.hidden=off;
+    if(pane.dataset.size!==size)pane.dataset.size=size;
+    if(off)continue;
+    const label='Minimap '+(index+1);
+    if(pane.getAttribute('aria-label')!==label)pane.setAttribute('aria-label',label);
+    if(pane.style.opacity!==String(opacity))pane.style.opacity=String(opacity);
+  }
   const rendered=new Map();
   let drawn=0,coverageSkipped=0;
-  for(const [index,scale] of scales.entries()){
-    const pane=dock.children[index];
-    pane.style.opacity=String(opacity);
-    const feed=typeof scale==='string';
-    const label=feed?'View '+(index+1)+' · '+(scale==='first'?'First person':'Regular view'):
-      'Minimap '+(index+1)+' · '+(scale===1?'Camera':scale<1?'Wide':'Close');
-    if(pane.getAttribute('aria-label')!==label)pane.setAttribute('aria-label',label);
-    const width=pane.clientWidth,height=pane.clientHeight;
-    if(feed){
-      options.feeds.push({pane,source:scale,width,height});
-      continue;
-    }
-    const key=scale+'/'+width+'/'+height;
-    if(rendered.has(key))ObservationMap.copyFrame(pane,rendered.get(key));
-    else{
-      const paint=ObservationMap.draw(pane,snapshot,{...options,compact,scale,palette:arcadeColors,viewport:{width,height}});
+  for(const [index,size] of sizes.entries()){
+    if(size==='off')continue;
+    const pane=dock.children[index],width=pane.clientWidth,height=pane.clientHeight;
+    const key=width+'/'+height,source=rendered.get(key);
+    if(source){
+      ObservationMap.copyFrame(pane,source);
+      if(pane.dataset.localGlass!==source.dataset.localGlass)pane.dataset.localGlass=source.dataset.localGlass;
+    }else{
+      const paint=ObservationMap.draw(pane,snapshot,{...options,compact,palette:arcadeColors,viewport:{width,height}});
       drawn+=paint?.drawn??0;
       coverageSkipped+=paint?.skippedFaces??0;
       if(!pane.hidden)rendered.set(key,pane);
     }
   }
-  return {visionOpacity:options.normal,drawn,coverageSkipped,
-    firstFeed:options.feeds?.find(request=>request.source==='first'),
-    regularFeed:options.feeds?.some(request=>request.source==='regular')};
+  return {visionOpacity:options.normal,drawn,coverageSkipped};
 }
 function refreshMapPresentation(){
   lastPinSample=null;loadoutRepaint=true;
@@ -4533,7 +4552,7 @@ function syncDisplayLoadout(){
       ObservationMap.hide(observationMap,true);
       ObservationMap.clearBackdrop(canvas);
       root.dataset.viewLayout='cinematic';
-      const ownsMapPage=id=>/^(?:(?:plate-)?minimap(?:-|$)|observation-map-size$)/.test(id??'');
+      const ownsMapPage=id=>/^(?:(?:plate-)?minimap(?:-|$)|observation-map-size(?:-|$))/.test(id??'');
       if(shellActive()){
         releaseInputs();
         if(ownsMapPage(touchDeck?.pageId) || panel.open && ownsMapPage(currentDialog))closeDialog();
@@ -4700,7 +4719,7 @@ function frame(time) {
   // before measuring the panes and capturing the image for a held turn.
   if(!hollow.visible)updateHud(local);
   // A cinematic uses the vision layer's exact lens for the gaps. The
-  // movable dock, its saved pins and per-pane zoom belong to ordinary play.
+  // The movable dock and its saved pins belong to ordinary play.
   // The transparent keyboard owns input. Only a separate screen or lesson hides the director layer.
   const film=!program && !hollow.visible && !panel.open && !lessonOpen && !scoped && !newsroom.expanded &&
     (mapAvailable && extraViewVisible && ObservationMap.mode!=='cinematic' &&
@@ -4711,7 +4730,12 @@ function frame(time) {
     lastPinSample=null;loadoutRepaint=true;
   }
   const activeMode=film?'projection':scoped?'second':ObservationMap.mode;
-  const viewMode=film || extraViewVisible && mapAvailable && !obscured?activeMode:'cinematic';
+  // Only the active cabinet player owns the Rat Race pane. Selector glass,
+  // inspection, comparison, program and exterior views keep their own layout.
+  const ratDock=worldView && game.ratLens?.active && ratDevice(game.ratLens.id) && activeMode==='second' &&
+    ObservationMap.size!=='off' &&
+    !pendingFrameComparison && !newsroom.expanded && !raceSpectator && !courtyardTour?.active;
+  const viewMode=film || extraViewVisible && (mapAvailable || ratDock) && !obscured?activeMode:'cinematic';
   const {normal,hologram}=scoped?ObservationMap.layers[0]:ObservationMap.layer;
   const dockOff=mapAvailable && !obscured && activeMode==='second' &&
     (!extraViewVisible || ObservationMap.size==='off' || !hologram);
@@ -4724,7 +4748,8 @@ function frame(time) {
   // Keep the pin strip and actor vision independent. World only, regular
   // only, hologram only, scope and disabled docks retain the chosen layer.
   const forwardLayer=normal>0 && !scoped && !lessonOpen && !newsroom.expanded;
-  const behindDock=layout==='second' && forwardLayer;
+  // Rat Race already supplies its forward fragments through the avatar pass.
+  const behindDock=layout==='second' && forwardLayer && !ratDock;
   if(root.dataset.viewLayout!==layout){
     // Preserve the full title viewport for the first ordinary follow sample.
     // Both renderers read the scene aspect before drawMap measures the rear deck.
@@ -4761,11 +4786,11 @@ function frame(time) {
   }
   const showForwardVision=()=>!showMap || normal>0;
   let mapWork=null;
-  const feeds=[];
-  function drawMap(inWorld=false){
+  function drawMap(inWorld=false,source=state){
     const started=performance.now(),compact=layout==='second';
     const snapshot=renderer.fields.mapFrame();
     if(!snapshot?.primary || !snapshot.cameraBasis){
+      lastPinSample=null;
       ObservationMap.clearBackdrop(canvas);
       ObservationMap.hide(observationMap);
       return {visionOpacity:normal};
@@ -4782,7 +4807,7 @@ function frame(time) {
         const solids=renderer.fields.mapSolids(local.selectedDeviceId,bounds,filter);
         candidates=solids.length;
         return solids;
-      },time,{normal,feeds});
+      },time,{normal});
       if(behindDock){
         const surface=root.querySelector('.plate-world-fallback:not([hidden])')??canvas;
         ObservationMap.drawBackdrop(canvas,surface,snapshot,projection,hologram,arcadeColors);
@@ -4793,6 +4818,11 @@ function frame(time) {
         return result;
       }
     }
+    const projection=viewMode==='projection',actorColor=source.actor.color;
+    const plainTint=Number.isInteger(actorColor) && !source.castMember;
+    const angle=compact?minimapPins.angle(source.mapId):0;
+    const basis=ObservationMap.cameraFor(snapshot,projection,angle);
+    const paneSizes=compact?(ObservationMap.paneSizes??ObservationMap.panes.map(()=>ObservationMap.size)):null;
     if(compact){
       const version=minimapPins.revision,dock=observationMap.parentElement;
       if(dock.getBoundingClientRect){
@@ -4804,26 +4834,26 @@ function frame(time) {
         if(root.dataset.dockInside!==String(fits))root.dataset.dockInside=String(fits);
         if(root.style.getPropertyValue('--rear-band')!==band)root.style.setProperty('--rear-band',band);
       }
-      const panes=ObservationMap.panes.join(','),width=dock.clientWidth,height=dock.clientHeight;
+      // Keep the existing survey cadence for a still camera. Reproject turns,
+      // zoom and player motion immediately, including the close third-person eye.
+      const {eye,right,up,forward,projection:p}=basis,a=snapshot.primary;
+      const pose=[source.map,source.mapId,source.map.space?.terrainRevision,source.selectedDeviceId,version,angle,
+        actorColor,plainTint,dock.clientWidth,dock.clientHeight,hologram,...paneSizes,
+        eye.x,eye.y,eye.z,right.x,right.y,right.z,up.x,up.y,up.z,forward.x,forward.y,forward.z,
+        p.x,p.y,p.offsetX,p.offsetY,a.x,a.y,a.z,a.yaw,a.pitch,a.roll];
       const last=lastPinSample;
-      if(last && time-last.time<100 && last.map===state.map && last.version===version &&
-          last.panes===panes && last.width===width && last.height===height && last.opacity===hologram && !observationMap.hidden){
+      if(last && time>=last.time && time-last.time<100 && pose.length===last.pose.length &&
+          pose.every((v,i)=>v===last.pose[i]) && paneSizes.every((size,i)=>size==='off' || dock.children[i]?.hidden===false)){
         mapWork={candidates:0,prepared:0,selected:0,drawn:0,cpuMs:performance.now()-started,reused:true};
         return {visionOpacity:normal};
       }
-      lastPinSample={time,map:state.map,version,panes,width,height,opacity:hologram};
+      lastPinSample={time,pose};
     }else lastPinSample=null;
-    if(compact && !ObservationMap.panes.some(Number.isFinite)){
-      return paintObservationPanes(snapshot,{feeds,normal,time},true,hologram);
-    }
     preparePinMap??=createPinMapFrame(globalThis.THREE);
-    const angle=minimapPins.angle(state.mapId),projection=viewMode==='projection',actorColor=state.actor.color;
-    const basis=ObservationMap.cameraFor(snapshot,projection,angle);
-    const selection=preparePinMap(state.map,snapshot.primary,minimapPins.forMap(state.mapId),
-      (bounds,metrics)=>renderer.fields.mapSolids(local.selectedDeviceId,bounds,undefined,metrics),{basis,compact,actorColor});
+    const selection=preparePinMap(source.map,snapshot.primary,minimapPins.forMap(source.mapId),
+      (bounds,metrics)=>renderer.fields.mapSolids(source.selectedDeviceId,bounds,undefined,metrics),{basis,compact,actorColor});
     const result=paintObservationPanes(snapshot,{
-      selection,angle,projection,actorColor,plainTint:Number.isInteger(actorColor) && !state.castMember,
-      feeds,normal,time},compact,hologram);
+      selection,angle,projection,actorColor,plainTint,paneSizes,normal,time},compact,hologram);
     mapWork={boundsTested:selection.boundsTested,admitted:selection.admitted,candidates:selection.candidates,prepared:selection.prepared,selected:selection.selected,
       drawn:result.drawn,coverageSkipped:result.coverageSkipped,cpuMs:performance.now()-started};
     return result;
@@ -4864,8 +4894,8 @@ function frame(time) {
     const forecast=program?null:newsroom.view(state,time);
     const cameraState=newsroom.expanded?newsroomInspection(state,canvas.clientWidth,canvas.clientHeight):
       pendingFrameComparison && game.ratLens?state:game.ratLens?.display(state)??laVisit?.display(state,laMap?.recorded)??state;
-    // A running Rat Race avatar can see the same obscured forward surfaces
-    // without mounting a map pane or changing the player's projection.
+    // The lower pane reads the same live map and avatar as the main lens.
+    const mapDraw=ratDock?inWorld=>drawMap(inWorld,cameraState):drawMap;
     const ratInk=cameraState.ratLens?.layer==='avatar' && worldView && forwardLayer && !obscured &&
       extraViewVisible && activeMode==='second' && ObservationMap.size!=='off';
     const compare=pendingFrameComparison;
@@ -4890,11 +4920,9 @@ function frame(time) {
         demoMenu:(currentDialog==='world' && panel.open) || touchDeck?.pageId==='plate-world',
         openingCamera,scoped,wakeMap:loadoutRepaint || showMap && paintedPinRevision!==minimapPins.revision,
         blindOpacity:!compare && (film || behindDock || ratInk)?hologram:0,
-        drawMap:showMap?drawMap:null,projection:behindDock || showMap && viewMode==='projection'};
+        drawMap:showMap?mapDraw:null,projection:behindDock || showMap && viewMode==='projection'};
     if(compare)drawFrameComparison(compare,cameraState,drawOptions);
     else renderer.draw(program||newsroom.expanded?cameraState:withArrivalBank(cameraState),drawOptions);
-    if(feeds.length)dockViews.draw(feeds,state,renderer,{screenFeed:screenFeeds.drawable,
-      screenFeedRevision:screenFeeds.revision,reducedMotion:reducedMotion.matches},ObservationMap.paintFeed);
     if(renderTurns){
       const paintCost=performance.now()-paintStart;
       const clock=campaign?cabinetClock:game;
