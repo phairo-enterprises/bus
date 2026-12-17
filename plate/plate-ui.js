@@ -4667,7 +4667,8 @@ function frame(time) {
   const display=program && monitorState && time-receivedAt<2200?monitorState:interior??courtyardTour?.view(local)??local;
   const state=display.map.engineTutorial && !program ? {...display,tutorialFrame:tutorialView(display)} : display;
   if(!display.map.engineTutorial)lastLessonRoom=null;
-  const mapAvailable=!game.ratLens && !program && !hollow.visible && local.mode==='play';
+  const worldView=!program && !hollow.visible && local.mode==='play';
+  const mapAvailable=!game.ratLens && worldView;
   const openingCamera=false;
   const scoped=Boolean(mapAvailable && reviveOptics.enabled);
   renderer.setCinematic(!scoped && (state.actor.eyeManeuver || openingCamera),openingCamera);
@@ -4722,7 +4723,8 @@ function frame(time) {
   const layout=showMap?viewMode:'cinematic';
   // Keep the pin strip and actor vision independent. World only, regular
   // only, hologram only, scope and disabled docks retain the chosen layer.
-  const behindDock=layout==='second' && normal>0 && !scoped && !lessonOpen && !newsroom.expanded;
+  const forwardLayer=normal>0 && !scoped && !lessonOpen && !newsroom.expanded;
+  const behindDock=layout==='second' && forwardLayer;
   if(root.dataset.viewLayout!==layout){
     // Preserve the full title viewport for the first ordinary follow sample.
     // Both renderers read the scene aspect before drawMap measures the rear deck.
@@ -4862,6 +4864,10 @@ function frame(time) {
     const forecast=program?null:newsroom.view(state,time);
     const cameraState=newsroom.expanded?newsroomInspection(state,canvas.clientWidth,canvas.clientHeight):
       pendingFrameComparison && game.ratLens?state:game.ratLens?.display(state)??laVisit?.display(state,laMap?.recorded)??state;
+    // A running Rat Race avatar can see the same obscured forward surfaces
+    // without mounting a map pane or changing the player's projection.
+    const ratInk=cameraState.ratLens?.layer==='avatar' && worldView && forwardLayer && !obscured &&
+      extraViewVisible && activeMode==='second' && ObservationMap.size!=='off';
     const compare=pendingFrameComparison;
     pendingFrameComparison=false;
     const paintStart=performance.now();
@@ -4883,7 +4889,7 @@ function frame(time) {
         reducedMotion:reducedMotion.matches,program,displayGap:interval?displayGap:undefined,cabinetStills:transfer?.stills,
         demoMenu:(currentDialog==='world' && panel.open) || touchDeck?.pageId==='plate-world',
         openingCamera,scoped,wakeMap:loadoutRepaint || showMap && paintedPinRevision!==minimapPins.revision,
-        blindOpacity:!compare && (film || behindDock)?hologram:0,
+        blindOpacity:!compare && (film || behindDock || ratInk)?hologram:0,
         drawMap:showMap?drawMap:null,projection:behindDock || showMap && viewMode==='projection'};
     if(compare)drawFrameComparison(compare,cameraState,drawOptions);
     else renderer.draw(program||newsroom.expanded?cameraState:withArrivalBank(cameraState),drawOptions);
