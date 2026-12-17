@@ -110,7 +110,7 @@ test('the four-ring review identifies closures and rejects equal plans, includin
 });
 test('registered controls still land on the cave turn, outer valley, lower return and Jungle transfer',()=>{
  for(const id of ['rat-025/chambers','rat-020/around','rat-099/way-up','rat-001/road-enter']){
-  const r=replay(map,id);assert.equal(r.reason,undefined,id);assert.equal(r.legs,r.landed);assert(r.maximum<=51);
+  const r=replay(map,id);assert.equal(r.reason,undefined,JSON.stringify(r));assert.equal(r.legs,r.landed);assert(r.maximum<=51);
  }
 });
 test('100 glass plans and 100 solid plans share their projection and have no conflicting labels',()=>{

@@ -22,11 +22,12 @@ const bends=[93,91,87,83,81,79,77,75,51,47,45,43,41,33,31,29,27,25,23,17,15,11,9
 function departure(lineup,number){
  const turns=[];
  if(lineup.firstSingle&&number>=lineup.firstSingle){
-  if(number>93)turns.push([-64,-4973]);
+  const single=n=>{const {x,z}=lineup.seats[n-1];turns.push([x,z]);};
+  if(number>93)single(93);
   if(number>=93)turns.push([12,-4967],[83,-4931]);
-  if(number>=92)turns.push([171,-4904]);
-  if(number>=91)turns.push([278,-4922]);
-  if(number>=90)turns.push([363,-4918]);
+  if(number>=92)single(91);
+  if(number>=91)single(90);
+  if(number>=90)single(89);
  }
  return turns;
 }

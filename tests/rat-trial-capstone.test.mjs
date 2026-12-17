@@ -79,9 +79,9 @@ async function run(t,higher){
   go([[1250,1231,-925,-440,1024,[],null,0,[881,-925,-440,1024]],
    [368,320,-66,-1022,1024,[],0,0]]);
   const road=book.road;
-  assert.equal(road.number,1);assert.equal(road.blocked,false);
+  assert.equal(road.number,1,JSON.stringify({number:road.number,at:road.last,distance:road.distance}));assert.equal(road.blocked,false);
   assert.equal(lens.view().target,road.target.seats[0]);
-  assert.ok(road.distance>7400&&road.distance<7500);
+  assert.ok(road.distance>7400&&road.distance<7500,String(road.distance));
   open();key('control');key('arrive');
   assert.equal(current().body,same);assert.equal(current().level,23);
   assert.equal(book.state.awards.length,0);
