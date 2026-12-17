@@ -1833,7 +1833,11 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       if(!drawOuterSphere())paintInward(lens);
     }else{
       const centerProjection=fields.centerProjection();
-      if(!scope && !options.scoped && !options.compareFrame && !options.program && !inspecting && !carLens && !state.ratLens && hasMarbleShell(map)){
+      // The running avatar now uses ordinary follow zoom, outside the cabinet pane.
+      const ratFollow=state.ratRaceActive && state.ratLens?.layer==='avatar' &&
+        !state.ratLens.pane && state.demoCamera?.view==='follow';
+      if(!scope && !options.scoped && !options.compareFrame && !options.program && !inspecting && !carLens &&
+         (!state.ratLens || ratFollow) && hasMarbleShell(map)){
         centerProjection.sampling=playerSampling(canvas.width,canvas.height,camera,centerProjection.primary,
           centerProjection.radius,avatarRadius);
         centerProjection.racerGeometry=ratBallShape;

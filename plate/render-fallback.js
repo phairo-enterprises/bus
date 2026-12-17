@@ -1383,8 +1383,10 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     // width instead of projecting a second curved surface over the first.
     const playerOutline=eyeOpacity>0 && !carLens ? physicalFootprint??avatarScreenFootprint(camera,zoomAnchor,w,h):null;
     let profile,detail;
+    const ratFollow=state.ratRaceActive && state.ratLens?.layer==='avatar' &&
+      !state.ratLens.pane && state.demoCamera?.view==='follow';
     if(!optic && !mapScope && !options.scoped && !sphereOnly && !capturePair && !options.program && !inspecting &&
-       !carLens && !state.ratLens && hasMarbleShell(state.map)){
+       !carLens && (!state.ratLens || ratFollow) && hasMarbleShell(state.map)){
       const x=playerOutline?.map(p=>p[0]);
       profile=playerSampling(w*referenceRatio,h*referenceRatio,camera,origins[0],centerDistance*unit,avatarRadius,
         x?.length?(Math.max(...x)-Math.min(...x))*referenceRatio:0);
