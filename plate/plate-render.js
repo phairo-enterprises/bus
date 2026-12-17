@@ -1590,7 +1590,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     if(smooth && !carLens && !courseCamera.framing)applyCameraFraction(camera,source,actor,view,shot);
     followDrivingTarget(carLens,camera,center,actor);
     let closeRail=null;
-    if(options.drawMap && zoom>secondViewZoom && (view==='first' || hasFollowHeight(view))){
+    // Inside is first person even when the cabinet supplies zoom 1.
+    if(options.drawMap && !inspecting && !options.program && (view==='first' || hasFollowHeight(view) && zoom>secondViewZoom)){
       const follow=spatialStage,arm=view==='first' && follow?Math.max(376,255/Math.max(.34,w/h)):distance;
       const ahead=follow?(portrait?84:64):0,level=sightline!=='elevated';
       closeRail={arm:level?arm-ahead:arm,advance:level?0:ahead,

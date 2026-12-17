@@ -483,64 +483,31 @@ globalThis.ObservationMap=(()=>{
     return this.draw(layer,snapshot,{...projection,palette,viewport:{width,height}});
   }
   function draw(canvas,snapshot,{viewport,projection=false,cinematic=false,stand=false,scene,readSolids,terrain=empty,terrainPreview=empty,terrainColor,unitsPerMetre:unit=29,
-      actorColor,plainTint=false,hidePortrait=false,normal=1,time,compact=false,scale=1,palette,selection,angle=0}={}){
+      actorColor,plainTint=false,hidePortrait=false,normal=1,time,compact=false,palette,selection,angle=0}={}){
     if(!snapshot?.primary || !snapshot.cameraBasis || !viewport?.width || !viewport.height){hide(canvas);return;}
     copiedFrames.delete(canvas);
     const {width,height}=viewport;
-    let basis=cameraFor(snapshot,projection,angle,unit);
-    // Preserve the eye and vertical field on the shallow pane. Recompute the
-    // horizontal field for its aspect so a circular marker stays circular.
-    if(compact && !selection?.localReach){
-      const p=basis.projection,fx=p.y*height/width,fy=p.y;
-      const a=snapshot.primary;
-      const delta=difference({x:a.x*unit,y:a.y*unit,z:a.z*unit},basis.eye);
-      const depth=dot(delta,basis.forward);
-      // Magnify the entire pin layer about the player's unscaled position.
-      // At the close stop, translate the layer only enough to fit the disk.
-      function anchor(f,axis,offset){
-        if(hidePortrait || depth<=.035*unit)return offset;
-        const center=f*dot(delta,axis)/depth-offset;
-        const edge=Math.max(0,1-16*f*scale/depth);
-        const shift=center-Math.max(-edge,Math.min(edge,center));
-        return offset+(center+offset)*(scale-1)+shift;
-      }
-      basis={...basis,projection:{...p,x:fx*scale,y:fy*scale,
-        offsetX:anchor(fx,basis.right,p.offsetX*(p.y/p.x)*height/width),
-        offsetY:anchor(fy,basis.up,p.offsetY)}};
-    }
-    if(compact && selection?.localReach){
-      // One and a half times the old horizontal span, with an independent
-      // light radius. Preserve the elevated eye, live axes and uniform scale.
-      // Keep the local avatar centred even at the first-person stop.
-      const reach=selection.localReach,at=snapshot.primary,forward=basis.forward;
-      const pivot={x:at.x*unit,y:at.y*unit,z:at.z*unit};
-      const offset=difference(pivot,basis.eye),distance=dot(offset,forward);
-      const span=.75*reach,depth=Math.max(span,distance),back=depth-distance;
-      const eye=back?{x:basis.eye.x-forward.x*back,y:basis.eye.y-forward.y*back,z:basis.eye.z-forward.z*back}:basis.eye;
-      const x=2*scale*depth/span,y=x*width/height;
-      basis={...basis,eye,projection:{x,y,offsetX:dot(offset,basis.right)*x/depth,offsetY:dot(offset,basis.up)*y/depth}};
-    }
+    // The smaller pane uses the same projection and optical axes. Only the
+    // close third-person stop and an explicit lower rotation can move its eye.
+    // A light's reach limits geometry independently of the lens.
+    const basis=cameraFor(snapshot,projection,angle,unit);
     let cap=compact?Math.min(320,Math.max(128,height*1.75)):stand?1120:640,record;
     if(Number.isFinite(time)){
       const a=snapshot.primary,p=basis.projection;
-      const layout=[width,height,projection,cinematic,stand,scene,scene?.space?.terrainRevision,actorColor,plainTint,hidePortrait,terrain,terrainPreview,terrain?.length,terrainColor,compact,scale,palette,selection?.revision,angle,
-        p.x,p.y,p.offsetX,p.offsetY,basis.right.x,basis.right.y,basis.right.z,basis.up.x,basis.up.y,basis.up.z];
+      const layout=[width,height,projection,cinematic,stand,scene,scene?.space?.terrainRevision,actorColor,plainTint,hidePortrait,terrain,terrainPreview,terrain?.length,terrainColor,compact,palette,selection?.revision,angle,
+        p.x,p.y,p.offsetX,p.offsetY,basis.right.x,basis.right.y,basis.right.z,basis.up.x,basis.up.y,basis.up.z,
+        basis.forward.x,basis.forward.y,basis.forward.z];
       const pose=[basis.eye.x,basis.eye.y,basis.eye.z];
       // During a fixed shot the live sphere is already in the foreground.
       // Its pose changes the sight cut, never the underlay's projection.
       if(!cinematic || !hidePortrait || selection)pose.push(a.x,a.y,a.z,a.yaw,a.pitch,a.roll);
       const prev=previousFrames.get(canvas);
-      // Sample movement at 10 Hz. A resized pane, source change or explicit
-      // control change invalidates the previous raster immediately.
-      if(compact && prev?.compact && !canvas.hidden && time>=prev.time && time-prev.time<100 &&
-          prev.width===width && prev.height===height && prev.scale===scale && prev.terrain===terrain && prev.scene===scene &&
-          prev.selection===selection?.revision && prev.angle===angle && prev.projection===projection)return {visionOpacity:normal,drawn:0};
       const sameLayout=prev && !canvas.hidden && layout.every((value,i)=>value===prev.layout[i]);
       const same=sameLayout && pose.every((value,i)=>value===prev.pose[i]);
       if(same && (selection || time-prev.time<100))return {visionOpacity:normal,drawn:0};
       // Reuse a costly panel during a small translation only while its optical
       // axes match. Turning either pane must update the landmark bearing.
-      if(sameLayout && !projection && prev.cost>12 && time-prev.time<50 &&
+      if(!compact && sameLayout && !projection && prev.cost>12 && time-prev.time<50 &&
         Math.hypot(basis.eye.x-prev.eye.x,basis.eye.y-prev.eye.y,basis.eye.z-prev.eye.z)<unit*.4 &&
         Math.hypot(a.x-prev.actor.x,a.y-prev.actor.y,a.z-prev.actor.z)<.4){
         return {visionOpacity:normal};
@@ -554,7 +521,7 @@ globalThis.ObservationMap=(()=>{
         const cost=prev.cost;
         cap=cost>12?Math.max(320,prev.cap-160):cost<4?Math.min(640,prev.cap+80):prev.cap;
       }
-      record={layout,pose,time,cap,cost:0,eye:{...basis.eye},actor:{x:a.x,y:a.y,z:a.z},width,height,scale,terrain,scene,projection,compact,cinematic,selection:selection?.revision,angle};
+      record={layout,pose,time,cap,cost:0,eye:{...basis.eye},actor:{x:a.x,y:a.y,z:a.z},terrain,compact,cinematic};
       // A new or moving lens cannot reuse projected faces. Build the
       // cache only after the lens settles, at the retained raster size.
       if(cinematic && !selection && same){
@@ -838,9 +805,10 @@ globalThis.ObservationMap=(()=>{
           ctx.fillStyle=ink(item.color);ctx.fill();
         }
       }else{
-        // Adjacent same-ink faces share a native path. Equal winding keeps
-        // overlapping panels visible and preserves order across different inks.
-        if(!samePaint(batch,item)){
+        // Keep triangles of a surface together. Distinct transparent sources
+        // and individual strokes must still composite over the earlier ink.
+        if(!samePaint(batch,item) || compact && selection &&
+            (item.line || (localGlass || item.opacity<1) && batch.sourceOrder!==item.sourceOrder)){
           flush();batch=item;clip=cuts?.get(index);
           if(clip){
             ctx.save();ctx.beginPath();ctx.rect(0,0,w,h);
