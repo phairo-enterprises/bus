@@ -1,0 +1,40 @@
+{
+  "schema": 2,
+  "assets": [],
+  "ui": [
+    {
+      "id": "rat-race.active.cabinet-projection-and-chrome",
+      "operation": "remove",
+      "sources": [
+        "plate/rat-course/cabinet.js"
+      ]
+    },
+    {
+      "id": "rat-race.active.zoom.player-view",
+      "operation": "restore",
+      "sources": [
+        "plate/plate-ui.js",
+        "plate/rat-course/cabinet.js"
+      ]
+    }
+  ],
+  "entryPoints": [
+    {
+      "id": "rat-race.named-local.live-field",
+      "operation": "change",
+      "sources": [
+        "plate/rat-course/live-field.js",
+        "plate/rat-race-steering.js"
+      ]
+    },
+    {
+      "id": "rat-race.named-local.pilot-handback",
+      "operation": "restore",
+      "sources": [
+        "plate/rat-course/challenges/trial-bots.js",
+        "plate/rat-course/live-field.js",
+        "plate/rat-race-steering.js"
+      ]
+    }
+  ]
+}

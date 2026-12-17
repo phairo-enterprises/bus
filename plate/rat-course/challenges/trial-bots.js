@@ -61,8 +61,8 @@ export function trialBots(rawName,admitted,local=null){
   const allowed=()=>!closed&&admitted();
   const title=n=>external.get(n)??heat.map.ratWorld.atlas.table[n-1].area;
   const connected=n=>heat.level===1&&n===23||road.includes(heat.level)&&road.includes(n);
-  let control=null;
-  const fieldInput={read:()=>control,recover:gate=>{why='Take control to reach Gate '+(gate+1);}};
+  let control=null,missingGate=null;
+  const fieldInput={read:()=>control,recover:gate=>{missingGate=gate+1;}};
   function lineUp(h,r){
     if(!allows(h.level)||!allowed()||r.owner!==name)return null;
     if(h.level===1)return liveField(h,r,5,fieldInput);
@@ -87,7 +87,7 @@ export function trialBots(rawName,admitted,local=null){
     if(!allows(h.level)||h.players.get(name)!==r||r.phase!=='running')return false;
     heat=h;driver=r;walk=null;why='';
     const path=h.map.ratWorld.atlas.table[h.level-1].path;
-    control=null;
+    control=null;missingGate=null;
     if(h.level===23){
       const climb=canopy(r,path);
       guideMe={aim:()=>({input:climb(),basis:null})};
@@ -116,6 +116,7 @@ export function trialBots(rawName,admitted,local=null){
     if(driver.phase==='running'&&heat.level===1){
       // The field fills every live seat in one pass. A direct action replaces
       // exactly this seat's AI instead of advancing a second copy of the body.
+      missingGate=null;
       control=task.kind==='play'?null:{manual:true,input:task.input};
       return {input:task.input??{},basis};
     }
@@ -160,7 +161,9 @@ export function trialBots(rawName,admitted,local=null){
   function status(detail=true){
     const state=brain.status(detail);
     const options=detail?[...supported,...(local?[...external.keys()].filter(allows):[])]:null;
-    const action=why||(state.manual?'Pilot':walk?'Place '+driver.place+' · Walking to '+title(walk.target):
+    const recovery=!state.manual&&driver.phase==='running'&&missingGate===driver.gate+1?
+      'Take control to reach Gate '+missingGate:'';
+    const action=why||recovery||(state.manual?'Pilot':walk?'Place '+driver.place+' · Walking to '+title(walk.target):
       driver.phase==='finished'?'Place '+driver.place:driver.phase!=='running'?driver.phase:'Watching');
     return {...state,stop,walking:!!walk,action,phase:driver.phase,title:title(heat.level),
       junction:road.includes(heat.level),options:options?.map(n=>({level:n,name:title(n),
@@ -170,7 +173,9 @@ export function trialBots(rawName,admitted,local=null){
     if(!allowed()||!allows(n)||n===heat.level||!Number.isFinite(urgency))return false;
     const canWalk=connected(n)&&!walk?.lost&&['running','finished'].includes(driver.phase);
     if((!canWalk&&urgency<=brain.status(false).commitment)||!brain.request(n,urgency))return false;
-    brain.release();
+    // Queued travel keeps Pilot. For immediate travel, decide() still
+    // honors a held movement input until the player lets go.
+    if(heat.level!==1||urgency>brain.status(false).commitment)brain.release();
     return true;
   }
   return {name,level:supported[0],seatFor:n=>n===1?7:n===23?1:2,rival:'Bot #1',lineUp,bind,advance,status,request,allowed,

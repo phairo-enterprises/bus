@@ -11,6 +11,26 @@ permissions:
   contents: read
 
 jobs:
+  max-approvals:
+    name: MAX release approvals
+    if: github.event_name == 'pull_request'
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - name: Read the pinned verifier without checking out the candidate
+        uses: actions/checkout@v6
+        with:
+          ref: 0d06cd348fc16859801e2a83e00c3fe893f8185e
+          persist-credentials: false
+          sparse-checkout: tools/check-max-release.mjs
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24.x'
+          package-manager-cache: false
+      - name: Check the exact head, proposed tree and independent MAX approvals
+        run: node tools/check-max-release.mjs
+
   windows-x64:
     runs-on: windows-2025
     timeout-minutes: 30
