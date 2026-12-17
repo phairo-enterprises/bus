@@ -41,31 +41,14 @@ export function vehicleSurface(T,own){
   return {face,finish};
 }
 
-// Coverage instead of source-over blending. Both mouths of a window consult
-// the same 4x4 raster. Open cells keep the original world sample unchanged.
-// The other cells write one named ink with full alpha, even over another ride.
-function rank(x,y){return 2*x+3*y-4*x*y;}
-export function glassCell(x,y,opacity){
-  return 4*rank(x&1,y&1)+rank((x>>1)&1,(y>>1)&1)+.5<16*opacity;
-}
-function glassProgram(shader){
-  shader.fragmentShader=shader.fragmentShader.replace('#include <alphatest_fragment>',`
-    #include <alphatest_fragment>
-    vec2 pixel=floor(gl_FragCoord.xy);
-    vec2 lo=mod(pixel,2.);
-    vec2 hi=mod(floor(pixel*.5),2.);
-    float rank=4.*(2.*lo.x+3.*lo.y-4.*lo.x*lo.y)+2.*hi.x+3.*hi.y-4.*hi.x*hi.y;
-    if(rank+.5>=opacity*16.)discard;
-    diffuseColor.a=1.;
-  `);
-}
+// Match the Ultimate Pylon. Blend the named ink over the visible scene,
+// preserving the depth of the enamel and everything behind the opening.
 export function vehicleFinish(T,own){
   const base=own(new T.MeshBasicMaterial({vertexColors:true,toneMapped:false,
     fog:false,blending:T.NoBlending}));
   const glass=distanceGlass(base,.52,own);
   for(const pane of glass.slice(0,-1)){
-    pane.onBeforeCompile=glassProgram;
-    pane.customProgramCacheKey=()=>'comma-window-coverage';
+    pane.blending=T.NormalBlending;
     pane.userData.vehicleGlass=true;
   }
   return {base,glass};
@@ -89,12 +72,60 @@ export function resolveDepthFace(f,buffer,owner){
     const dx=x+.5-p.x*sx,dy=y+.5-p.y*sy,u=(dx*by-dy*bx)/det,v=(dy*ax-dx*ay)/det;
     if(u<0 || v<0 || u+v>1)continue;
     const index=x-left+(y-top)*w,depth=d+u*da+v*db;
-    if(depth<depths[index] || f.vehicleGlass && !glassCell(x,buffer.height-y-1,f.opacity))continue;
+    if(depth<depths[index])continue;
     depths[index]=depth;
     if(owners)owners[index]=owner;
     if(data){
       const i=index*4;
       data[i]=color>>16;data[i+1]=(color>>8)&255;data[i+2]=color&255;data[i+3]=255;
+    }
+  }
+}
+
+// Clip each transparent triangle against the nearest opaque surface at
+// every sample. Use opposite coefficients for opposite traversals of an
+// edge so a diagonal through pixel centres belongs to exactly one triangle.
+export function resolveVehiclePane(f,buffer,queue,first){
+  const {left,top,w,h,sx,sy,depths,owners}=buffer;
+  const {p,q,r}=f;
+  const ax=(q.x-p.x)*sx,ay=(q.y-p.y)*sy,bx=(r.x-p.x)*sx,by=(r.y-p.y)*sy;
+  const det=ax*by-ay*bx;
+  if(!det)return;
+  const x0=Math.max(left,Math.ceil(Math.min(p.x,q.x,r.x)*sx-.5));
+  const end=Math.min(left+w,Math.floor(Math.max(p.x,q.x,r.x)*sx-.5)+1);
+  if(end<=x0)return;
+  const y0=Math.max(top,Math.ceil(Math.min(p.y,q.y,r.y)*sy-.5));
+  const y1=Math.min(top+h-1,Math.max(p.y,q.y,r.y)*sy-.5);
+  const sign=Math.sign(det);
+  function edge(a,b){
+    const x0=a.x*sx-left,y0=a.y*sy-top,x1=b.x*sx-left,y1=b.y*sy-top;
+    const dx=(x1-x0)*sign,dy=(y1-y0)*sign;
+    return {x:-dy,y:dx,c:(x0*y1-y0*x1)*sign,owns:dy<0||dy===0&&dx>0};
+  }
+  const a=edge(q,r),b=edge(r,p),c=edge(p,q);
+  const scale=1/Math.abs(det),pa=scale/p.d,pb=scale/q.d,pc=scale/r.d;
+  for(let y=y0;y<=y1;y++){
+    let start=-1;
+    const dy=y-top+.5;
+    const ya=a.y*dy+a.c,yb=b.y*dy+b.c,yc=c.y*dy+c.c;
+    for(let x=x0;x<=end;x++){
+      if(x<end){
+        const dx=x-left+.5,u=a.x*dx+ya,v=b.x*dx+yb,t=c.x*dx+yc;
+        const index=x-left+(y-top)*w;
+        if((u>0||u===0&&a.owns)&&(v>0||v===0&&b.owns)&&(t>0||t===0&&c.owns)&&
+           pa*u+pb*v+pc*t>=depths[index]){
+          // The spine can be closer at its centroid but behind the pane
+          // here. Keep the transparent face after its visible backing.
+          if(owners?.[index])f.d=Math.min(f.d,queue[first+owners[index]-1].d);
+          if(start<0)start=x;
+          continue;
+        }
+      }
+      if(start>=0){
+        const path=f.vehicleRuns??=new Path2D();
+        path.rect(start/sx,y/sy,(x-start)/sx,1/sy);
+        start=-1;
+      }
     }
   }
 }
@@ -122,7 +153,8 @@ export function createVehicleRaster(){
       const w=Math.min(size,x1-left),h=Math.min(size,y1-top);
       Object.assign(buffer,{left,top,w,h,sx,sy,height:endY});
       owners.fill(0,0,w*h);depths.fill(0,0,w*h);
-      for(let i=first;i<queue.length;i++)resolveDepthFace(queue[i],buffer,i-first+1);
+      for(let i=first;i<queue.length;i++)if(!queue[i].vehicleGlass)resolveDepthFace(queue[i],buffer,i-first+1);
+      for(let i=first;i<queue.length;i++)if(queue[i].vehicleGlass)resolveVehiclePane(queue[i],buffer,queue,first);
       for(let y=0;y<h;y++)for(let x=0;x<w;){
         const index=x+y*w,owner=owners[index];
         if(!owner){x++;continue;}

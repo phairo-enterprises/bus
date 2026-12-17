@@ -275,10 +275,15 @@ for(const [name,create] of [['WebGL',createPlateRenderer],['Canvas',createFallba
       }else return frames.at(-1);
     }
     const baseline=view(undefined);
-    const faces={cockpit:[438,22],lift:[438,22],compact:[842,22],tourer:[910,22],runabout:[244,4],launch:[222,22]};
+    // Each opening adds three four-sided bands and a spine behind a two-triangle
+    // pane. A boat replaces a plank face. A door keeps its original pull stile.
+    const doors=(base,count)=>[base+26*count,22+2*count];
+    const planks=(base,screen)=>[base+24*6,screen+2*6];
+    const faces={cockpit:doors(438,4),lift:doors(438,4),compact:doors(842,2),tourer:doors(910,4),
+      runabout:planks(244,4),launch:planks(222,22)};
     for(const [form,[solid,glass]] of Object.entries(faces)){
       const result=view(form);
-      if(name==='Canvas')assert.deepEqual(result.map((n,i)=>n-baseline[i]),[3*(solid+glass),solid,glass,0]);
+      if(name==='Canvas')assert.deepEqual(result.map((n,i)=>n-baseline[i]),[3*(solid+glass),solid,glass,0],form);
     }
     assert.deepEqual(view(undefined),baseline);
   });

@@ -4,15 +4,16 @@ import {createHash} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {arcadeColors as ink} from '../plate/arcade-palette.js';
 import {createVehicleFleet,commaMarker,focusedCar,passengerScale} from '../plate/comma-vehicles.js';
-import {glassCell,vehicleSurface,resolveDepthFace,positionSeat} from '../plate/vehicle-finish.js';
+import {createVehicleRaster,vehicleSurface,positionSeat} from '../plate/vehicle-finish.js';
 import {selectGlass} from '../plate/plate-materials.js';
 
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
 // Total visible triangles, including the two independently moving rotors.
-const budgets={car:[932,250],compact:[864,250],tourer:[932,250],cockpit:[460,206],lift:[460,206],
-  runabout:[248,148],launch:[244,156]};
+// Each door adds 28 near triangles. A marine opening replaces two existing
+// triangles. Preserve the original solid distant hulls.
+const budgets={car:[1044,250],compact:[920,250],tourer:[1044,250],coupe:[920,250],van:[1060,250],
+  cockpit:[572,206],lift:[572,206],runabout:[404,148],launch:[400,156]};
 const forms=Object.keys(budgets);
-const color=(data,i)=>data[i]*65536+data[i+1]*256+data[i+2];
 const legal=new Set(Object.values(ink));
 function setup(t){
   const resources=new Set();
@@ -67,9 +68,10 @@ test('both airborne forms reuse the car cutouts and keep independent rider and r
     const [,pane,,main,tail]=a.children;
     const pt=pane.geometry.attributes.position;
     const lift=form==='lift';
-    // Only actual glazing remains in this layer.
+    // Both forms share the original canopy. The last four quads are now
+    // fitted to each airframe's own doors, below the canopy.
     assert.equal(pt.count,glass.count);
-    for(let i=0;i<pt.count;i++){
+    for(let i=0;i<pt.count-16;i++){
       const x=glass.getX(i)/1.16,y=glass.getY(i)/1.16,z=glass.getZ(i)/1.16;
       assert.ok(Math.abs(pt.getX(i)+x*(lift?1.1:1.18))<.00001);
       assert.ok(Math.abs(pt.getY(i)-((lift?41:44)+(y-28)*2.48))<.00001);
@@ -105,7 +107,7 @@ test('each vehicle face has one named ink with no maps or UVs at any distance',t
     assert.equal(pane.material.opacity,.52);assert.equal(pane.glassLod.length,9);
     for(const m of model.children){
       const {geometry:g,material:paint}=m;
-      assert.equal(paint.blending,T.NoBlending);
+      assert.equal(paint.blending,m===pane?T.NormalBlending:T.NoBlending);
       assert.equal(paint.toneMapped,false);assert.equal(paint.fog,false);
       assert.equal(paint.color.getHex(),ink.wire);
       assert.deepEqual(Object.keys(g.attributes).sort(),['color','position']);
@@ -137,10 +139,11 @@ test('each vehicle face has one named ink with no maps or UVs at any distance',t
       if(step===8)continue;
       assert.equal(pane.material,pane.glassLod[step]);
       assert.equal(pane.material.transparent,true);
-      const shader={fragmentShader:T.ShaderLib.basic.fragmentShader};
-      pane.material.onBeforeCompile(shader);
-      assert.match(shader.fragmentShader,/gl_FragCoord/);
-      assert.match(shader.fragmentShader,/discard/);
+      assert.equal(pane.material.blending,T.NormalBlending);
+      assert.equal(pane.material.depthTest,true);
+      assert.equal(pane.material.depthWrite,false);
+      assert.equal(pane.material.opacity,.52+.48*step/8);
+      assert.equal(pane.material.onBeforeCompile,T.Material.prototype.onBeforeCompile);
     }
     selectGlass(pane,0,12,20);
     assert.ok(!distant.visible && pane.visible && hull.visible);
@@ -180,7 +183,8 @@ test('real cuts in the door leaves, pulls, wheels and lamp sockets survive on bo
     assert.ok(Math.abs(aft.z-36.75)<.001,'recessed stop lamp');
     const air=fleet.create('cockpit').children[0];
     const airSide=z=>probe(air,[35*s,9,z],[-s,0,0]);
-    assert.ok(s*(airSide(9).x-airSide(5).x)>.85);
+    // The leading half is glass. The solid stile still holds the pull.
+    assert.ok(s*(airSide(3).x-airSide(5).x)>.85);
     const nose=y=>probe(air,[8*s,y,65],[0,0,-1]);
     assert.equal(nose(9).color,ink.wire);
     assert.ok(nose(9).z>nose(7.5).z+.4 && nose(9).z<nose(11).z-.4);
@@ -195,7 +199,7 @@ test('the new wheelbases and two hulls share templates and retain individual pos
     assert.equal(resources.size,count);
     assert.equal(first.children[0].geometry,second.children[0].geometry);
     assert.equal(first.userData.residentVehicle,form);
-    const small=['compact','tourer','launch','runabout'].includes(form);
+    const small=['compact','tourer','launch','runabout','coupe','van'].includes(form);
     assert.equal(passengerScale(form),small?.5:1);
     sizes[form]=first.children[0].geometry.boundingBox.getSize(new T.Vector3());
     fleet.pose(first,{heading:.73,elapsed:8});
@@ -212,7 +216,10 @@ test('the new wheelbases and two hulls share templates and retain individual pos
   // Trace every open screen triangle from both sides, just off the pane.
   // The far material itself stays single-sided, with no extra mesh.
   const {index,attributes}=screen.geometry;
+  let screens=0;
   for(let i=0;i<index.count;i+=3){
+    if(new T.Color().fromBufferAttribute(attributes.color,index.getX(i)).getHex()===ink.purple)continue;
+    screens++;
     const vertices=[0,1,2].map(j=>new T.Vector3().fromBufferAttribute(attributes.position,index.getX(i+j)));
     const tri=new T.Triangle(...vertices),center=tri.getMidpoint(new T.Vector3());
     for(const sign of [1,-1]){
@@ -224,25 +231,62 @@ test('the new wheelbases and two hulls share templates and retain individual pos
       assert.equal(painted.getHex(),new T.Color().fromBufferAttribute(attributes.color,index.getX(i)).getHex());
     }
   }
+  assert.equal(screens,4);
   assert.equal(fleet.create('launch').children[1].material.side,T.FrontSide);
 });
 
-test('Canvas coverage keeps uncovered pixels and the nearest face through overlapping windows',t=>{
-  const {fleet}=setup(t),pane=fleet.create('car').children[1];
-  const point=(x,y,d)=>({x,y,d}),face=(color,d,opacity=1)=>({
-    p:point(0,0,d),q:point(10,0,d),r:point(0,10,d),color:'#'+color.toString(16).padStart(6,'0'),
-    vehicleGlass:opacity!==1,opacity});
-  for(const [i,level] of pane.glassLod.entries()){
-    const mask=Array.from({length:16},(_,k)=>glassCell(k%4,3-Math.floor(k/4),level.opacity));
-    assert.equal(mask.filter(Boolean).length,8+i);
-    for(const base of [ink.wire,ink.cave,ink.green])for(const reverse of [false,true]){
-      const buffer={w:4,h:4,left:0,top:0,sx:1,sy:1,height:4,depths:new Float32Array(16),data:new Uint8ClampedArray(64)};
-      const layers=[face(base,9),face(ink.red,7,level.opacity),face(ink.cyan,3,level.opacity)];
-      for(const f of reverse?layers.reverse():layers)resolveDepthFace(f,buffer);
-      for(let k=0;k<16;k++){
-        assert.equal(color(buffer.data,k*4),mask[k]?ink.cyan:base);
-        assert.equal(buffer.data[k*4+3],255);
-      }
+test('the nine bodies have mirrored colored openings with no opaque plate over the pane',t=>{
+  const {fleet}=setup(t);
+  for(const form of forms){
+    const model=fleet.create(form),[hull,pane]=model.children;
+    const {index,attributes}=pane.geometry;
+    const counts=[0,0];
+    for(let i=0;i<index.count;i+=3){
+      if(new T.Color().fromBufferAttribute(attributes.color,index.getX(i)).getHex()!==model.userData.enamelAccent)continue;
+      const pts=[0,1,2].map(j=>new T.Vector3().fromBufferAttribute(attributes.position,index.getX(i+j)));
+      const tri=new T.Triangle(...pts),normal=tri.getNormal(new T.Vector3());
+      if(Math.abs(normal.x)<.5)continue; // Exclude the original rear reflection.
+      const center=tri.getMidpoint(new T.Vector3());
+      assert.ok(normal.x*center.x>0,form);
+      counts[Number(center.x>0)]++;
+      const ray=new T.Raycaster(center.clone().addScaledVector(normal,2),normal.clone().negate(),0,2);
+      assert.equal(ray.intersectObject(hull).length,0,form+' blocked panel '+i/3);
+    }
+    const perSide=['runabout','launch'].includes(form)?6:['compact','coupe'].includes(form)?2:4;
+    assert.deepEqual(counts,[perSide,perSide],form);
+  }
+});
+
+test('Canvas retains both glass layers, clips at solid depth and blends each shared edge once',t=>{
+  const old=globalThis.Path2D;
+  t.after(()=>{if(old)globalThis.Path2D=old;else delete globalThis.Path2D;});
+  globalThis.Path2D=class {
+    cells=[];
+    rect(x,y,w,h){assert.equal(h,1);for(let j=0;j<w;j++)this.cells.push(x+j+200*y);}
+  };
+  const raster=createVehicleRaster();
+  const quad=(left,right,d,opacity=1)=>{
+    const a={x:left,y:0,d},b={x:right,y:0,d},c={x:right,y:4,d},e={x:left,y:4,d};
+    return [[a,b,c],[a,e,c]].map(([p,q,r])=>({p,q,r,d,vehicleGlass:opacity<1,opacity}));
+  };
+  for(const reverse of [false,true]){
+    // A square puts sample centres exactly on the shared diagonal.
+    const sheet=quad(0,4,3,.52);
+    if(reverse)sheet.reverse();
+    raster.resolve(sheet,0,4,4,1,1);
+    const cells=sheet.flatMap(face=>face.vehicleRuns.cells);
+    assert.equal(cells.length,16);
+    assert.equal(new Set(cells).size,16);
+    // Both panes span the 192 pixel tile boundary. The middle rib hides
+    // only the rear pane. The front post occludes both.
+    const queue=[...quad(0,200,9),...quad(0,200,7,.52),...quad(190,194,5),...quad(0,200,3,.52),...quad(199,200,2)];
+    if(reverse)queue.reverse();
+    raster.resolve(queue,0,200,4,1,1);
+    const hits=Array.from({length:800},()=>[]);
+    for(const face of queue.sort((a,b)=>b.d-a.d))for(const k of face.vehicleRuns.cells)hits[k].push([face.d,face.opacity]);
+    for(const [k,cell] of hits.entries()){
+      const x=k%200;
+      assert.deepEqual(cell,x===199?[[2,1]]:x>=190&&x<194?[[5,1],[3,.52]]:[[9,1],[7,.52],[3,.52]]);
     }
   }
 });

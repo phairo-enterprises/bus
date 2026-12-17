@@ -137,10 +137,29 @@ test('software captures commit all six faces and their matching live selection t
     next();assert.equal(complete,1);
     assert.equal(cache.inspect().pending,true);
     assert.equal(cache.inspect().local,0);
+    // The committed image still has the incoming board. Draw the actual
+    // geometry for these frames instead of displaying that stale image.
+    assert.equal(cache.owns(incoming),false);
+    assert.equal(cache.drawRoots(stage.children),stage.children);
     assert.deepEqual(cache.inspect().anchor,[0,0,0]);
   }
   next();assert.equal(complete,2);assert.equal(cache.inspect().local,1);
   assert.equal(cache.inspect().pending,false);assert.deepEqual(cache.inspect().anchor,[0,0,-2]);
+  assert.equal(cache.owns(incoming),true);
+  cache.dispose();
+});
+
+test('a clear walk surface enters live range even with a stationary optical eye',()=>{
+  const sheet=board(-22.25),eye=point(),origin=point();
+  sheet.material.transparent=true;sheet.material.depthWrite=false;
+  sheet.userData.surveyWalkGlass=true;
+  const cache=field(tree(sheet,board(-50)),()=>{});
+  cache.prepare(origin,eye,12,22,512);
+  assert.equal(cache.inspect().local,0);
+  origin.z=-.5;
+  cache.prepare(origin,eye,12,22,512);
+  assert.equal(cache.inspect().local,1);
+  assert.equal(cache.inspect().middleTriangles,2);
   cache.dispose();
 });
 
