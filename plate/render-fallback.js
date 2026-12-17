@@ -1117,6 +1117,9 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     const sightline=state.demoCamera?.sightline??followHeight.sightline;
     const optic=options.opticalEye;
     const dock=optic?.dock===true;
+    // The benchmark Donut path is only for the main third-person view.
+    const benchmarkDonut=view==='follow' && !optic && !options.scoped && !options.program &&
+      !options.projection && !options.compareFrame && !inspecting && !carLens && !comparison.active();
     const source=optic && !optic.fromLens?optic:state.actor;
     const a=optic || inspecting || comparison.active()?source:pixelPose(source);
     const shell=hasMarbleShell(state.map) && !optic && !comparison.active() && !inspecting?
@@ -1420,7 +1423,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       tileOrigin.set(a.x,16-a.y,a.z??0);
       if(opticalEye)tileEye.copy(opticalEye);else tileEye.set(a.x,avatarCrownHeight-a.y,a.z??0);
       tiles?.prepare(tileOrigin,tileEye,centerDistance*unit,middle*unit,panorama.farResolution(),
-        !optic && !usingSource && !capturePair && !mapScope && (!shared || exteriorVisible));
+        !benchmarkDonut && !optic && !usingSource && !capturePair && !mapScope && (!shared || exteriorVisible));
       tiles?.forEachLocal((mesh,ids,group)=>live.push(localMesh(mesh,ids,group)));
       for(const item of live.length?[...all,...live]:all) {
         const {object,id}=item;
