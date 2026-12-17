@@ -1733,9 +1733,13 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       }
     }
     anglePortraits(Boolean(options.compareFrame || scope || options.program));
+    // #280 used world meshes for the main third-person Donut. Do not
+    // substitute the eye-captured sky tiles added in #290 on that path.
+    const benchmarkDonut=view==='follow' && !scope && !options.scoped && !options.program &&
+      !options.projection && !options.compareFrame && !inspecting && !carLens && !fields.outerComparison();
     screenView.update(camera);
     for(const monitor of screens){
-      if(showExterior && !fields.onSky(monitor.group) && (monitor.group.layers.mask & (1 | (1<<NEAR_FIELD_LAYER))) && screenView.intersects(monitor.pane))updateScreen(monitor);
+      if(showExterior && (benchmarkDonut || !fields.onSky(monitor.group)) && (monitor.group.layers.mask & (1 | (1<<NEAR_FIELD_LAYER))) && screenView.intersects(monitor.pane))updateScreen(monitor);
       if(monitor.image)activeScreens.add(monitor.image);
     }
     releaseScreenMaterials(activeScreens);
@@ -1763,7 +1767,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     // after depth capture. Keep the shared pose local to the synchronous draw.
     const roots=stage.children;
     const liveRoots=!options.compareFrame && occupants.drawRoots(stage);
-    stage.children=fields.drawRoots(liveRoots||roots);
+    stage.children=benchmarkDonut?(liveRoots||roots):fields.drawRoots(liveRoots||roots);
     try{
     const prepared=detached && eyeDepth.capture(volume.origin,visionWallRadius(map),volume.planes[0].normal,lens,
       volume.environment.near,options.compareFrame || fields.outerComparison()?undefined:scene);
@@ -1839,12 +1843,12 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     if(fields.outerComparison()){
       if(!drawOuterSphere())paintInward(lens);
     }else{
-      const centerProjection=fields.centerProjection();
+      const centerProjection=fields.centerProjection(benchmarkDonut);
       if(!scope && !options.scoped && !options.compareFrame && !options.program && !inspecting && !carLens &&
          (!state.ratLens || ratFollow) && hasMarbleShell(map)){
         if(!travelerVisible && shellWorld(state,options))showShells(state,shell,eyeOpacity,centerProjection.radius);
       }
-      const paintWorld=()=>drawEyeSurfaces(detached,()=>fields.drawVisible(()=>drawAvatarField(lens,()=>nearPass.draw(scene,lens,fields.hasVisibleNear() || Boolean(scope) || travelerVisible,selectWorldPlanes,centerProjection,camera,projection,prepared))),lens,options.compareFrame || inWorld?0:centerProjection.radius,projection);
+      const paintWorld=()=>drawEyeSurfaces(detached,()=>fields.drawVisible(()=>drawAvatarField(lens,()=>nearPass.draw(scene,lens,fields.hasVisibleNear(benchmarkDonut) || Boolean(scope) || travelerVisible,selectWorldPlanes,centerProjection,camera,projection,prepared))),lens,options.compareFrame || inWorld?0:centerProjection.radius,projection);
       programs.poll();
       if(options.compareFrame)paintWorld();
       else outline.draw(camera,centerProjection,paintWorld);
