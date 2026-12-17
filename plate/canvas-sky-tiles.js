@@ -2,6 +2,23 @@ import {canvasCubeAxes,textureTriangle,visiblePrimitive} from './canvas-panorama
 import {createTileField,SKY_DIVISIONS} from './sky-tiles.js';
 import {NEAR_FIELD_LAYER} from './near-field-pass.js';
 
+// Leave room for the same subpixel overlap at a cube edge as between the
+// triangles inside a face. Only the display image has a border. Preserve
+// the captured rays, depth grid and alpha, including empty sky.
+const border=2;
+function extendEdges(image){
+  const width=image.width,end=width-border;
+  const rgba=new Uint32Array(image.data.buffer,image.data.byteOffset,width*width);
+  for(let row=border*width;row<end*width;row+=width){
+    rgba.fill(rgba[row+border],row,row+border);
+    rgba.fill(rgba[row+end-1],row+end,row+width);
+  }
+  for(let i=0;i<border;i++){
+    rgba.copyWithin(i*width,border*width,(border+1)*width);
+    rgba.copyWithin((end+i)*width,(end-1)*width,end*width);
+  }
+}
+
 // A single reusable depth buffer is enough. Store the six completed color
 // faces only. Use perspective-correct reciprocal depth so a long ramp cannot
 // paint over a closer edge just because its centroid is farther away.
@@ -33,9 +50,9 @@ function raster(a,b,c,side,z,rgba,ink,opacity){
     else if(u+v>1.000001)continue;
     const first=Math.ceil(lo);
     let depth=base+u*du+v*dv+dx*first;
-    for(let i=y*side+x0+first,end=y*side+x0+Math.floor(hi);i<=end;i++,depth+=dx){
+    let j=((y+border)*(side+2*border)+x0+first+border)*4;
+    for(let i=y*side+x0+first,end=y*side+x0+Math.floor(hi);i<=end;i++,j+=4,depth+=dx){
       if(depth<=z[i])continue;
-      const j=i*4;
       if(opacity===1 || !rgba[j+3]){
         rgba[j]=ink[0];rgba[j+1]=ink[1];rgba[j+2]=ink[2];rgba[j+3]=255*opacity;
       }else for(let k=0;k<3;k++)rgba[j+k]+=opacity*(ink[k]-rgba[j+k]);
@@ -58,13 +75,14 @@ export function createCanvasSkyTiles(T,doc,stage,roots){
     let depth,pixels;
     function* capture(eye,size,outer){
       const ink=[0,0,0],triangle=[{},{},{}];
+      const width=size+2*border;
       let until=performance.now()+4;
       for(const [faceIndex,face] of faces.entries()){
         const {back:image,forward,right,vertical,coverage:occupied}=face;
-        if(image.width!==size || image.height!==size)image.width=image.height=size;
+        if(image.width!==width || image.height!==width)image.width=image.height=width;
         const ctx=image.getContext('2d');
-        if(!pixels || pixels.width!==size){
-          pixels=ctx.createImageData(size,size);depth=new Float32Array(size*size);
+        if(!pixels || pixels.width!==width){
+          pixels=ctx.createImageData(width,width);depth=new Float32Array(size*size);
         }
         pixels.data.fill(0);depth.fill(0);occupied.fill(0);
         const near=outer*.25;
@@ -89,6 +107,7 @@ export function createCanvasSkyTiles(T,doc,stage,roots){
             visiblePrimitive(triangle[0],triangle[1],triangle[2],size,size,paint);
           }
         }
+        extendEdges(pixels);
         ctx.putImageData(pixels,0,0);
         // Keep whole occupied patches. A single thin railing counts.
         const step=size/n;
@@ -106,12 +125,12 @@ export function createCanvasSkyTiles(T,doc,stage,roots){
     }
     function draw(ctx,project,w,h){
       for(const {image,directions,occupied} of faces){
-        const projected=[],step=image.width/n;
+        const projected=[],step=(image.width-2*border)/n;
         const paint=(a,b,c)=>textureTriangle(ctx,image,a,b,c,true);
         function vertex(i){
           if(projected[i])return projected[i];
           const v=project(point.copy(screen.position).addScaledVector(directions[i],screen.scale.x));
-          v.u=i%(n+1)*step;v.v=Math.floor(i/(n+1))*step;
+          v.u=border+i%(n+1)*step;v.v=border+Math.floor(i/(n+1))*step;
           return projected[i]=v;
         }
         for(let y=0;y<n;y++)for(let x=0;x<n;x++){
