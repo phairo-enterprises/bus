@@ -16,6 +16,7 @@ export function junglePilotMenu(driver,ticket,notes,choices,ui){
   function key(code,label,run){
     const control=button(label,run);
     control.dataset.ticketKey=code;
+    if(!task)control.dataset.bindingLabel='Watch · Level One';
     choices.push(control);
   }
   function done(ok){
@@ -26,12 +27,11 @@ export function junglePilotMenu(driver,ticket,notes,choices,ui){
     key('KeyJ','Watch · Block '+ticket.number,()=>done(driver.watch(id)));
     return;
   }
-  notes.push(ticket.owner+' · Block '+ticket.number+' · '+(manual?'Pilot':'Watching')+' · '+
-    task+(next.length?' → '+next.join(' → '):''),
-    routeLine(route));
+  const current=(manual?'Pilot':'Watching')+' · '+task;
+  const line=routeLine(route);
+  notes.push(ticket.owner+' · Block '+ticket.number+' · '+current+(next.length?' → '+next.join(' → '):''),line);
   key('KeyJ',manual?'Hand back to bot':'Pilot',()=>done(driver.pilot(id,!manual)));
-  if(!status.tag)return;
-  key('KeyK','Tag',()=>{
+  if(status.tag)key('KeyK','Tag',()=>{
     const markers=driver.targets(id);
     if(!markers.length)return back();
     const [label,select]=makeSelect('Destination',markers.map((m,i)=>[String(i),m.name]),'0');
@@ -54,4 +54,7 @@ export function junglePilotMenu(driver,ticket,notes,choices,ui){
     openDialog('jungle-tag','Tag',tex('p',task+' · '+routeLine(route)),label,dial,list(action,
       button('Command · Task 2',()=>send('command')),button('Race tickets',back)));
   });
+  // The nested keyboard paints the page title in its existing path.
+  // Paragraphs alone supply its accessibility description.
+  return current+(next.length?' → '+next[0]:'')+' · '+line;
 }

@@ -92,7 +92,7 @@ export function jungleDriver(game,jungle,movementBasis,available){
     if(!same(t))return {id:t.id};
     const task=live.tasks[0];
     if(!task)return null;
-    const route=live.planner.route(state.actor,t,state.race,task===race?null:task);
+    const route=live.route??live.planner.route(state.actor,t,state.race,task===race?null:task);
     return {id:t.id,manual:live.manual,task:task.name,next:live.tasks.slice(1).map(t=>t.name),
       route,tag:t.phase==='racing',commitment};
   }
@@ -151,5 +151,13 @@ export function jungleDriver(game,jungle,movementBasis,available){
       game.press('jump',false);
     }
   }
-  return {watch,pilot,tag,targets,status,step};
+  // Refresh the open menu at a change of task or turn, not at every step.
+  function routeKey(){
+    if(!live)return '';
+    const path=live.route?.points;
+    return [live.id,live.manual,...live.tasks.map(t=>t.name),live.route?.name,
+      path?.[0]?.x,path?.[0]?.z,path?.[1]?.x,path?.[1]?.z,
+      live.route?.target.x,live.route?.target.z].join('/');
+  }
+  return {watch,pilot,tag,targets,status,step,routeKey};
 }

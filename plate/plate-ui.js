@@ -2001,31 +2001,36 @@ function buildJungleTickets(present){
     if(claims)reserve('advance','Level Two · Use pass');
     reserve('spectator','Level Two · Spectator');
   }
-  if(ticket?.kind==='race'&&!jungle.blocked&&!jungle.pendingResume)
+  const summary=ticket?.kind==='race'&&!jungle.blocked&&!jungle.pendingResume&&
     junglePilotMenu(levelOneDriver,ticket,notes,choices,{button,tex,list,openDialog,closeDialog,makeSelect,
       back:()=>buildJungleTickets(openDialog)});
   const back=button('Back to destinations',openWorld),play=button('Back to play',closeDialog);
   back.dataset.ticketKey='KeyP';play.dataset.ticketKey='KeyL';
   choices.push(back,play);
-  present('jungle-tickets','Race tickets',...notes.map((note,i)=>tex('p',note,i===clock?'ticket-clock':'')),list(...choices));
+  const lines=notes.map((note,i)=>tex('p',note,i===clock?'ticket-clock':''));
+  if(summary)lines.at(-1).dataset.pilotRoute=levelOneDriver.routeKey();
+  const title=commandBoard&&summary?'Race tickets · '+summary:'Race tickets';
+  present('jungle-tickets',title,...lines,list(...choices));
 }
 function refreshTicketPage(state,line){
   const keys=touchDeck?.pageId==='plate-jungle-tickets';
   if(!keys && !panel.open)return;
   const note=panelBody.querySelector('.ticket-clock');
-  if(!note)return;
-  // A missed start enables a new entry. Rebuild the available commands
-  // at the signal, without opening a new dialog or clearing held inputs.
-  if(world.jungle.countdown==null && canBookJungle(state)){
+  const route=panelBody.querySelector('[data-pilot-route]');
+  const changed=route&&route.dataset.pilotRoute!==levelOneDriver.routeKey();
+  // Refresh at the start signal or at a new turn in the displayed route.
+  // Keep the open page and its held inputs.
+  if((changed||(note&&world.jungle.countdown==null))&&canBookJungle(state)){
     const focus=panel.open && panelBody.contains(document.activeElement) && document.activeElement.dataset.ticketKey;
     buildJungleTickets((id,title,...children)=>{
+      $('panel-title').textContent=title;
       panelBody.replaceChildren(...children);
       if(keys)showDialogKeys(id,title);
       if(focus)panelBody.querySelector('[data-ticket-key="'+focus+'"]')?.focus();
     });
     return;
   }
-  if(note.textContent===line)return;
+  if(!note||note.textContent===line)return;
   note.textContent=line;
   if(keys)showDialogKeys('jungle-tickets',$('panel-title').textContent);
 }
