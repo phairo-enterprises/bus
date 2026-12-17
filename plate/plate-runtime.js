@@ -1,3 +1,4 @@
+import {beyondExhibitSide,crossedExhibitSide} from './cabinet-exhibit.js';
 import {createMovementQueue} from './movement-queue.js';
 import {readBotBody,writeBotBody} from './attract-bot-state.js';
 import {acceptsJungleCheckpoint} from './jungle-lineup.js';
@@ -184,6 +185,7 @@ export function createPlateGame(canvas, options={}) {
   let turnOutcome={contact:false,landing:false};
   let predictionRevision=0, playbackScript=null, appliedScript=null;
   let lastTravel={x:0,z:0,stick:null};
+  let cabinetRecovery=null;
   let warpSequence=0, warpDistance=0, lastWarpWasRecall=false;
   let held=cleanInput(), edges=cleanInput(), stick=null, turnStick=null, notice='', finishReported=false;
   let dashDirection=null,admittedChord=null;
@@ -946,6 +948,7 @@ export function createPlateGame(canvas, options={}) {
     catalog.set(zone.id,zone);
     moveToMap(zone.id);
     placeActor(pose);
+    if(map===zone && actor.grounded)cabinetRecovery={zone,origin:pose,crossed:false,idle:0};
     emit();return true;
   }
   function enterMap(id, storyFile, onEntered, waitForRetry=false, canEnter) {
@@ -1013,6 +1016,9 @@ export function createPlateGame(canvas, options={}) {
   }
   function turnAvatar(dx,dy,bank){
     const turned=controller==='play' && driving.manual && Boolean(map.space || map.room || map.depthCourse) && turnEye(actor,dx,dy,bank);
+    if(turned && !parkedMovement && (dx || dy || bank)){
+      if(cabinetRecovery?.zone===map)cabinetRecovery.idle=0;
+    }
     return turned;
   }
   function eyeManeuver(id){
@@ -1024,6 +1030,7 @@ export function createPlateGame(canvas, options={}) {
     if (!pose || ![pose.x,pose.y,pose.z].every(Number.isFinite)) return false;
     let x=Math.round(pose.x*scale), y=Math.round(pose.y*scale), z=Math.round(pose.z*scale);
     if (![x,y,z].every(Number.isSafeInteger)) return false;
+    if(cabinetRecovery){cabinetRecovery.crossed=false;cabinetRecovery.idle=0;}
     // An accepted local landmark replaces a pending launch even when the
     // player is already in the courtyard. Ordinary pose updates do not.
     if(destination && map.id===hubId){loadingMap=null;failedMap=null;}
@@ -1507,6 +1514,27 @@ export function createPlateGame(canvas, options={}) {
       }
     }
     if (parkedMovement)return;
+    if(cabinetRecovery){
+      const r=cabinetRecovery;
+      if(map!==r.zone || controller!=='play')cabinetRecovery=null;
+      else if(input.teleport || playbackScript || !driving.manual){
+        r.crossed=false;r.idle=0;
+      }else{
+        const before={x:x/scale,y:y/scale,z:z/scale};
+        const after={x:actor.x/scale,y:actor.y/scale,z:actor.z/scale};
+        if(!beyondExhibitSide(map,after)){r.crossed=false;r.idle=0;}
+        else if(crossedExhibitSide(map,before,after))r.crossed=true;
+        if(r.crossed && bodyInVoid(map,actor)){
+          const busy=actor.eyeManeuver || Boolean(input.stick?.x || input.stick?.z) ||
+            Object.entries(input).some(([key,value])=>key!=='stick' && value===true);
+          if(busy)r.idle=0;
+          else if(++r.idle>=Math.ceil(PLATE_HZ*1.5)){
+            const {lookX,lookZ,lookPitch,lookRoll,facing}=actor;
+            placeActor({...r.origin,lookX,lookZ,lookPitch,lookRoll,facing});
+          }
+        }else r.idle=0;
+      }
+    }
     if (place && !withinCity(place,placeFoundation(place),actor)) {
       // Free travel continues across the boundary. Leave the plate body
       // on its last admitted tick, before the first step beyond its edge.
