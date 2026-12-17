@@ -17,7 +17,8 @@ async function panel(t,frame,local=true){
     moveTo(x,y){from=[x,y];},lineTo(x,y){to=[x,y];},stroke(){if(to)lines.push([from,to]);},
     fillText(text){labels.push(text);},strokeText(){}};
   const browser={document:{hidden:false,addEventListener(){},removeEventListener(){},
-    createElement:()=>({children:[],clientWidth:480,getContext:()=>context,setAttribute(){},focus(){},
+    createElement:tag=>({tagName:tag.toUpperCase(),children:[],clientWidth:480,getContext:()=>context,setAttribute(){},focus(){},
+      replaceChildren(...items){this.children=items;},
       append(...items){this.children.push(...items);},appendChild(item){this.children.push(item);return item;}})},
     setTimeout:()=>1,clearTimeout(){}};
   const viewer=raceSpectatorPanel({browser,local,read:()=>{reads++;return frame;}});
@@ -38,7 +39,10 @@ test('a registered local race retains measured landmarks with zero or 100 publis
     const result=await panel(t,frame);
     assert.equal(result.atStart.circles.length,count);
     assert.equal(result.standings.hidden,count===0);
+    assert.equal(result.standings.children[1].tagName,'UL');
     assert.equal(result.standings.children[1].children.length,count);
+    assert.deepEqual(result.standings.children[1].children.map(row=>row.textContent),
+      data.racers.map(r=>r.name+' · Gate '+r.gate+'/'+gates.length));
     assert.deepEqual(result.back,result.atStart);
     assert.deepEqual(data,copy);
   }
@@ -53,8 +57,10 @@ test('all three signed coordinates translate together at both ends, including ga
     start:move(start),finish:move(finish),gates:data.landmarks.gates.map(move)}}));
   assert.deepEqual(base.atStart,next.atStart);
   assert.deepEqual(base.atFinish,next.atFinish);
-  assert.ok(base.atStart.labels.includes('#1 Runner 0'));
-  assert.ok(base.atFinish.labels.includes('#2 Runner 1'));
+  // Local snapshot order is a slot assignment, not an observed place.
+  assert.ok(base.atStart.labels.includes('Runner 0'));
+  assert.ok(base.atFinish.labels.includes('Runner 1'));
+  assert.ok([...base.atStart.labels,...base.atFinish.labels].every(text=>!/^#\d+ /.test(text)));
   assert.notDeepEqual(base.atStart.lines,base.atFinish.lines);
   const high=structuredClone(data);
   high.landmarks.gates[0].y+=800;
@@ -74,6 +80,8 @@ test('single-racer and online diagrams keep the original room, with no registere
     landmarks:{start:{x:0,z:0},finish:{x:0,z:12000}}});
   assert.equal(localRaceSnapshot(null).population,0);
   const a=await panel(t,old),b=await panel(t,{...old,registered:true},false);
+  assert.equal(b.standings.children[1].tagName,'OL');
+  assert.ok(b.atStart.labels.includes('#1 Runner 0'));
   assert.deepEqual(a.atStart,b.atStart);assert.deepEqual(a.atFinish,b.atFinish);
   assert.equal(a.atStart.circles.length,1);
   assert.ok(a.atStart.lines.length>50);
