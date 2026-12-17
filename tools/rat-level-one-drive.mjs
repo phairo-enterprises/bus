@@ -41,7 +41,10 @@ function trialLine(map,variant){
   case 'trial-reverse':
    return variants.reverse;
   case 'trial-bypass':
-   return variants.bypass;
+   // Collect the west group on the stone before cutting across to the
+   // sprint. Approach the next group from below its two side pickups.
+   return [...lines.bank,...lines.cut,...lines.bypass.slice(0,3),side('stone-under',-65),
+    side('high-sprint',62,-56),...lines.bypass.slice(3),exit];
   case 'trial-poor':
    // Four early groups. Denial at one, collect the high fin and recross.
    return [...lines.inside,'high-fin','flare','first-gold','doorstep'];
@@ -50,7 +53,7 @@ function trialLine(map,variant){
    // return to the wicket before the climb to three can count.
    return [...lines.bank,...lines.cut.slice(0,5),side('outer-rail',54),side('overlook',54),
     side('cut-return',54),side('opposite',0,-54),'south','second-gold','wicket',
-    side('wicket',65),side('wicket',-65),'deep-hook','wicket','second-gold',...lines.final,exit];
+    side('wicket',65),side('wicket',-65),side('deep-hook',-65),'wicket','second-gold',...lines.final,exit];
  }
 }
 function* plank(name){
@@ -76,7 +79,17 @@ export function aims(map,seat,variant='ordinary',choice){
 export function* trialInputs(map,r,key='reverse'){
  const variant=key==='no-return-51'?'bypass':key;
  const moves=steerLine(map,r,variant.startsWith('plank-')?variant:'trial-'+variant,[]);
+ const runout=variant==='reverse'&&map.ratWorld.courses[0].sites['last-run'];
  while(r.phase==='running'){
+  // The road to the tree starts with the momentum left at the line.
+  // Release on the runout, then use the recorded final dash from rest.
+  if(runout&&r.gate===3&&feet(r.body).z>=runout.z-18.5){
+   for(let j=0;j<20;j++)yield {};
+   const finish=routes.reverse.at(-1);
+   for(let j=0;j<finish[0]&&r.phase==='running';j++)yield controlsAt(finish,j);
+   for(let j=0;j<40&&r.phase==='running';j++)yield steer(0,1);
+   return;
+  }
   const item=moves.next();
   if(item.done)return;
   yield item.value;

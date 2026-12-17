@@ -126,7 +126,7 @@ test('insufficient coins require a real recross and missing two gates prevents p
  assert.deepEqual(thin.gates.slice(1,3).map(g=>g.slice(1)),[[2,-1,35,'balance'],[2,1,55,null]]);
  assert.equal(thin.r.phase,'finished');assert.equal(thin.r.place,1);
  assert.deepEqual(poor.gates.map(g=>g.slice(1)),[[1,1,20,'balance'],[1,-1,25,null]]);
- assert.equal(miss.r.bank,75);assert.equal(miss.r.gate,1);assert.equal(miss.r.place,null);
+ assert.equal(miss.r.bank,75,JSON.stringify(miss.events.filter(e=>e.kind==='coin').map(e=>e.id)));assert.equal(miss.r.gate,1);assert.equal(miss.r.place,null);
  assert.equal(miss.events.find(e=>e.kind==='exit-denied').gate,1);
  assert(!miss.history.length);
 });
@@ -134,7 +134,8 @@ test('the rear plank has a short save and a long physical return eight inputs ap
  const caught=run('plank-catch'),late=run('plank-late');
  assert.equal(caught.catchAt,178);assert.equal(caught.downAt,undefined);
  assert.equal(late.downAt,1096);assert.equal(late.backAt,27879);assert(late.backAt-late.downAt>120*220);
- assert.equal(caught.r.elapsed,25467);assert.equal(late.r.elapsed,52412);
+ const receipt=({r,gates})=>JSON.stringify({elapsed:r.elapsed,bank:r.bank,gates,on:r.support,phase:r.phase});
+ assert.equal(caught.r.elapsed,25467,receipt(caught));assert.equal(late.r.elapsed,52412,receipt(late));
  for(const {r,history}of [caught,late]){
   assert.equal(r.bank,135);assert.equal(r.place,2);
   assert.deepEqual(history.map(q=>q.owner),['Front','Player']);assert.ok(history[0].ticks<history[1].ticks);

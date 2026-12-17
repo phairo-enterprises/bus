@@ -31,8 +31,33 @@ function supports(map,b){
  if(b.grounded&&!hit.length)for(const r of crossSection(map.space,b.x/S,b.z/S))if(r.top*S===b.y)hit.push(r.id);
  return hit;
 }
+// The old road record ends on the other bank. Continue from the hook
+// through the green turn in reverse. Keep every recorded destination and
+// stop at the three intermediate faces as well, using the same live body.
+function walkLine(id){
+ const [keys,rows]=controls[id];
+ if(id!=='rat-001/road-enter')return [keys,rows];
+ const line=keys.slice(),hook=line.indexOf('rat-001/hook');
+ line.splice(hook+1,0,'rat-001/bank-foot','rat-001/green-out');
+ line.splice(line.indexOf('rat-001/board-3'),0,'rat-001/turn-4');
+ return [line,rows.slice(0,hook).concat(line.slice(hook+1).map(k=>k.slice(8)))];
+}
+function bankCommand(body,q,name){
+ const dx=q.x-body.x/S,dz=q.z-body.z/S,d=Math.hypot(dx,dz);
+ const x=Math.round(1024*dx/d),z=Math.round(1024*dz/d);
+ const leg=(ticks,hold,jumps=[],dash=null,delay=0)=>command([ticks,hold,x,z,1024,jumps,dash,delay]);
+ // Rise clear of the bottom of the green face before the air dash.
+ if(name==='green-out')return leg(148,86,[0,1],44,44);
+ if(name==='seat-17')return leg(142,48,[0,2],0);
+ if(name==='stage')return leg(146,11,[0,2],0);
+ // A full walk from rest includes the acceleration and the final coast.
+ const hold=Math.round(d/2.25+44);
+ const jump=['pair-3','board-2','turn-4'].includes(name)?[Math.max(0,hold-57)]:
+  name==='seat-9'?[0]:[];
+ return leg(hold+36,hold,jump);
+}
 export function replay(map,id,step=walkingStep(map),observer=null){
- const [keys,rows]=controls[id],start=contact(map,keys[0]);
+ const [keys,rows]=walkLine(id),start=contact(map,keys[0]);
  assert.equal(keys.length,rows.length+1,id);
  const body=walkBody(map,start);
  let ticks=0,air=0,landed=0,maximum=0;
@@ -40,7 +65,8 @@ export function replay(map,id,step=walkingStep(map),observer=null){
  const miss=(i,why)=>({id,legs,landed,ticks,reason:why,from:keys[i],to:keys[i+1],point:position(body),
   on:supports(map,body),expected:contact(map,keys[i+1])?.support});
  for(let j=0;j<legs;j++){
-  const q=contact(map,keys[j+1]),cmd=command(rows[j]);
+  const q=contact(map,keys[j+1]),row=rows[j];
+  const cmd=typeof row==='string'?bankCommand(body,q,row):command(row);
   for(let i=0;i<cmd.ticks;i++){
    const input=cmd.input(i);
    if(!step(body,input,north,ticks++))return miss(j,'void or warp');

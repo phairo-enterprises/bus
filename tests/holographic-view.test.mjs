@@ -375,7 +375,7 @@ test('the compact view opens on entering play and respects an explicit world-onl
   ObservationMap.reset();
 });
 
-test('the compact camera uses flat discs, a 128-pixel raster and at most ten scene samples per second',()=>{
+test('the compact camera uses flat discs, a capped raster and an immediate sample when the lens turns',()=>{
   const c=camera(),r=recorder(),sphere=new T.Mesh(new T.SphereGeometry(12,24,16),new T.MeshBasicMaterial());
   const solid={...primary,w:1,h:1,d:1,model:sphere,color:arcadeColors.orange};
   let samples=0;
@@ -386,25 +386,34 @@ test('the compact camera uses flat discs, a 128-pixel raster and at most ten sce
   assert.deepEqual([r.canvas.width,r.canvas.height],[128,46]);
   assert.equal(r.discs.length,2);assert.equal(r.images.length,0);
   assert.deepEqual(new Set(r.fills.map(f=>f.color)),new Set(['#ff8000','#00ffff']));
+  const firstX=r.discs[0][0];
   c.rotateY(.02);c.updateMatrixWorld();snap.cameraBasis=cameraBasis(c);
   for(let t=10;t<100;t+=10)ObservationMap.draw(r.canvas,snap,{...options,time:t});
-  assert.equal(samples,1);
+  assert.equal(samples,2,'one new bearing and eight held frames');
+  assert.notEqual(r.discs[0][0],firstX);
   ObservationMap.draw(r.canvas,snap,{...options,time:100});
   assert.equal(samples,2);
   const original=r.discs[0].slice();
   ObservationMap.draw(r.canvas,snap,{...options,time:101,scale:.55});
-  assert.ok(Math.abs(r.discs[0][2]/original[2]-.55)<1e-8,'independent pane magnification');
+  assert.deepEqual(r.discs[0],original,'a legacy pane scale cannot change the projected disk');
+  ObservationMap.draw(r.canvas,snap,{...options,time:110});
+  assert.equal(samples,3,'the unchanged scene keeps its 100 ms interval');
   sphere.geometry.dispose();sphere.material.dispose();
 });
 
 test('minimaps can be added, independently configured and removed',()=>{
   assert.deepEqual(ObservationMap.panes,[1]);
   assert.equal(ObservationMap.addPane(),true);
-  assert.deepEqual(ObservationMap.panes,[1,.55]);
-  assert.equal(ObservationMap.setPaneScale(1,1.75),true);
-  assert.deepEqual(ObservationMap.panes,[1,1.75]);
+  assert.deepEqual(ObservationMap.panes,[1,1]);
+  assert.deepEqual(ObservationMap.paneSizes,['small','small']);
+  assert.equal(ObservationMap.setPaneSize(1,'large'),true);
+  assert.deepEqual(ObservationMap.paneSizes,['small','large']);
+  assert.deepEqual(ObservationMap.panes,[1,1]);
+  assert.equal(ObservationMap.size,'large');
   assert.equal(ObservationMap.removePane(1),true);
   assert.deepEqual(ObservationMap.panes,[1]);
+  assert.deepEqual(ObservationMap.paneSizes,['small']);
+  assert.equal(ObservationMap.size,'small');
   assert.equal(ObservationMap.removePane(0),false);
 });
 
@@ -428,7 +437,7 @@ test('compact maps use the track deck across batched rail bounds and keep stream
   assert.equal(copy.images[0][0],r.canvas);
 });
 
-test('compact pin magnification pivots around the player and preserves the position of nearby terrain relative to the player',()=>{
+test('compact pin panes keep the optical frame and nearby terrain independent of legacy magnification',()=>{
   const c=new T.PerspectiveCamera(46,16/9,1,1000);
   c.position.copy(body).add(new T.Vector3(14,58,312));
   c.updateMatrixWorld();
@@ -445,7 +454,10 @@ test('compact pin magnification pivots around the player and preserves the posit
     assert.equal(rx,ry);
     if(!initial)initial=[x,y,rx];
     assert.ok(Math.abs(x-initial[0])<1e-7 && Math.abs(y-initial[1])<1e-7,'stationary zoom anchor');
-    assert.ok(Math.abs(rx-initial[2]*scale)<1e-7);
+    assert.ok(Math.abs(rx-initial[2])<1e-7);
+    const projected=body.clone().project(c);
+    assert.ok(Math.abs(x-(1+projected.x)*r.canvas.width/2)<1e-7);
+    assert.ok(Math.abs(y-(1-projected.y)*r.canvas.height/2)<1e-7);
     const geometry=[{points,color:0xff0000,mesh:{},opacityScale:1,material:{opacity:1}}];
     ObservationMap.draw(q.canvas,snapshot,{...options,scale,selection:{revision:1,geometry}});
     const edge=q.fills[0].faces[0][0];
@@ -467,16 +479,12 @@ test('the close pin map preserves the complete 16-unit disk and the near camera 
     const r=recorder();
     ObservationMap.draw(r.canvas,snapshot,{viewport,compact:true,scale:1.75});
     const [x,y,rx,ry]=r.discs[0];
-    const expected=r.canvas.height*.5*view.projection.y*1.75*16/117;
+    const expected=r.canvas.height*.5*view.projection.y*16/117;
     assert.ok(Math.abs(rx-expected)<1e-8&&Math.abs(ry-expected)<1e-8);
-    if(viewport.width===120){
-      // The 121.2 px diameter cannot fit. Preserve the scale and centre the overflow.
-      assert.ok(2*expected>r.canvas.width);
-      assert.ok(Math.abs(x-r.canvas.width/2)<1e-8 && Math.abs(y+ry-r.canvas.height)<1e-8);
-    }else{
-      assert.ok(x-rx>=-1e-8&&y-ry>=-1e-8&&x+rx<=r.canvas.width+1e-8&&y+ry<=r.canvas.height+1e-8,
-        'disk stays inside the pin map at '+viewport.width+'x'+viewport.height);
-    }
+    assert.ok(Math.abs(x-r.canvas.width/2)<1e-8);
+    assert.ok(Math.abs(y-r.canvas.height*.5*(1+view.projection.y*26.5/117))<1e-8);
+    assert.ok(x-rx>=-1e-8&&y-ry>=-1e-8&&x+rx<=r.canvas.width+1e-8&&y+ry<=r.canvas.height+1e-8,
+      'disk stays inside the pin map at '+viewport.width+'x'+viewport.height);
   }
   assert.deepEqual(snapshot,before);
 });
@@ -495,6 +503,9 @@ test('the compact hologram preserves the live elevated frame and refits within a
   assert.ok(Math.abs(b[0]-a[0])<31);
   assert.ok(Math.max(...[a,b,d].map(p=>p[1]))-Math.min(...[a,b,d].map(p=>p[1]))>5);
   assert.deepEqual([r.canvas.width,r.canvas.height],[180,215]);
+  const expected=points.map(p=>new T.Vector3(p.x,p.y,p.z).project(c))
+    .map(v=>[(1+v.x)*r.canvas.width/2,(1-v.y)*r.canvas.height/2]);
+  for(const [x,y] of [a,b,d])assert.ok(expected.some(([u,v])=>Math.abs(x-u)<1e-7 && Math.abs(y-v)<1e-7));
   ObservationMap.draw(r.canvas,snapshot,{...map,time:11,viewport:{width:144,height:153}});
   assert.deepEqual([r.canvas.width,r.canvas.height],[144,153]);
   ObservationMap.draw(r.canvas,snapshot,{...map,time:12});

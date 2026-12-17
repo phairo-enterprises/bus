@@ -179,8 +179,8 @@ test('eight ticks separate the wood catch from a running race below, preserving 
    {number:100,variant:name,carry:101}],name,{nearby:name==='plank-recover'});
  }
  const early=play('plank-catch'),late=play('plank-recover'),c=early.riders[2],d=late.riders[2];
- assert.deepEqual(early.order,['seat-50','seat-100','seat-1']);
- assert.deepEqual(late.order,['seat-50','seat-1','seat-100']);
+ assert.deepEqual(early.order,['seat-50','seat-100','seat-1'],JSON.stringify({order:early.order,gate:c.gate,bank:c.bank,last:c.physical.at(-1)}));
+ assert.deepEqual(late.order,['seat-50','seat-1','seat-100'],JSON.stringify({order:late.order,gate:d.gate,bank:d.bank,last:d.physical.at(-1)}));
  assert.equal(c.physical.find(q=>q.on==='rat-001-stage-toe').tick,178);
  assert.ok(!c.physical.some(q=>q.area===99));
  const fall=d.physical.find(q=>q.on==='rat-099-plank-bottom');

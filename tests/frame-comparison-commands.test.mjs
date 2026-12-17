@@ -66,10 +66,10 @@ function fixture(behindDock=false){
     '({open:requestFrameComparison,paint(){'+
     section('if(pendingFrameComparison&&!pendingFrameComparison.current()', 'const campaign=hollow.visible')+
     'if(!pendingFrameComparison)return;'+
-    section('const compare=pendingFrameComparison;', 'if(renderTurns){')+
+    section('const mapDraw=', 'if(renderTurns){')+
     '}})',{
       openFrameComparison:(context,options)=>openFrameComparison(context,{...options,browser}),
-      panel:{open:false},currentDialog:'',touchDeck:null,feeds:[],textViewActive:()=>false,
+      panel:{open:false},currentDialog:'',touchDeck:null,ratDock:false,textViewActive:()=>false,
       startFeature:()=>ctx,openCameraViews:()=>ctx.show({id:'plate-camera'}),commandBoard:{},releaseInputs:()=>releases++,
       captureComparison,sceneEnvironment:()=>({revision:'fixture-assets'}),canvas,cameraState:state,renderer,document:doc,
       root:{dataset:{titleBuild:'plate-fixture'}},devicePixelRatio:1,graphicsEdition:()=> '5.0',centerRasterMode:()=> 'standard',

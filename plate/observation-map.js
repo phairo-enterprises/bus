@@ -10,32 +10,48 @@ globalThis.ObservationMap=(()=>{
   ];
   let mode='second',automatic=true,visibility=0;
   const sizes=['off','small','medium','large'];
-  let size='small';
-  try{const saved=globalThis.localStorage?.getItem('max.minimap-display-size');if(sizes.includes(saved))size=saved;}catch{}
-  function setSize(value){
-    if(!sizes.includes(value))return;
-    size=value;
-    try{globalThis.localStorage?.setItem('max.minimap-display-size',value);}catch{}
+  const maxPanes=8,paneKey='max.plate.minimaps.v2';
+  const validList=(values,allowed)=>Array.isArray(values) && values.length>0 &&
+    values.length<=maxPanes && values.every(value=>allowed.includes(value));
+  function readPaneSizes(){
+    try{
+      const saved=JSON.parse(globalThis.localStorage?.getItem(paneKey)??'null');
+      if(validList(saved,sizes))return saved;
+    }catch{}
+    // The previous list described sources. Only its count carries over.
+    // Leave both original preferences intact, including a deliberate Off.
+    let initial='small',count=1;
+    try{
+      const saved=globalThis.localStorage?.getItem('max.minimap-display-size');
+      if(sizes.includes(saved))initial=saved;
+    }catch{}
+    try{
+      const saved=JSON.parse(globalThis.localStorage?.getItem('max.plate.minimaps.v1')??'null');
+      if(validList(saved,[1,.55,1.75,'first','regular']))count=saved.length;
+    }catch{}
+    return Array(count).fill(initial);
   }
-  const scales=[1,.55,1.75],maxPanes=8;
-  const sources=[...scales,'first','regular'];
-  let panes=[1];
-  try{
-    const saved=JSON.parse(globalThis.localStorage?.getItem('max.plate.minimaps.v1')??'null');
-    if(Array.isArray(saved) && saved.length && saved.length<=maxPanes && saved.every(source=>sources.includes(source)))panes=saved;
-  }catch{}
-  function storePanes(){try{globalThis.localStorage?.setItem('max.plate.minimaps.v1',JSON.stringify(panes));}catch{}}
+  const paneSizes=readPaneSizes();
+  // The dock reserves space once. Individual panes keep their own sizes.
+  const largestSize=()=>sizes[Math.max(...paneSizes.map(value=>sizes.indexOf(value)))];
+  let size=largestSize();
+  function storePanes(){
+    size=largestSize();
+    try{globalThis.localStorage?.setItem(paneKey,JSON.stringify(paneSizes));}catch{}
+  }
+  const validPane=index=>Number.isInteger(index) && index>=0 && index<paneSizes.length;
+  function setPaneSize(index,value){
+    if(!validPane(index) || !sizes.includes(value))return false;
+    paneSizes[index]=value;storePanes();return true;
+  }
+  function setSize(value){return setPaneSize(0,value);}
   function addPane(){
-    if(panes.length>=maxPanes)return false;
-    panes.push(scales[panes.length%scales.length]);select('second');storePanes();return true;
+    if(paneSizes.length>=maxPanes)return false;
+    paneSizes.push(size==='off'?'small':size);select('second');storePanes();return true;
   }
   function removePane(index){
-    if(!Number.isInteger(index) || index<0 || index>=panes.length || panes.length===1)return false;
-    panes.splice(index,1);storePanes();return true;
-  }
-  function setPaneScale(index,scale){
-    if(!Number.isInteger(index) || index<0 || index>=panes.length || !sources.includes(scale))return false;
-    panes[index]=scale;storePanes();return true;
+    if(!validPane(index) || paneSizes.length===1)return false;
+    paneSizes.splice(index,1);storePanes();return true;
   }
   function select(value){
     if(!modes.includes(value))return;
@@ -248,6 +264,22 @@ globalThis.ObservationMap=(()=>{
   function samePaint(a,b){
     return a && !a.where && !b.where && a.mark===b.mark && a.color===b.color &&
       a.line===b.line && a.edge===b.edge && a.opacity===b.opacity;
+  }
+  // One mesh can hold several translucent decks. A single fill would erase
+  // their overlaps. Keep the triangles of each flat surface in one path,
+  // using the same world-space plane check as canvasOccludingFaces.
+  function sameSheet(a,b){
+    if(a.sourceOrder!==b.sourceOrder)return false;
+    const first=a.fragment,next=b.fragment;
+    if(first.primitive!=null && first.primitive===next.primitive)return true;
+    const [p,q,r]=first.points;
+    const x=q.x-p.x,y=q.y-p.y,z=q.z-p.z,dx=r.x-p.x,dy=r.y-p.y,dz=r.z-p.z;
+    const nx=y*dz-z*dy,ny=z*dx-x*dz,nz=x*dy-y*dx;
+    const limit=1e-7*Math.hypot(nx,ny,nz);
+    for(const v of next.points){
+      if(Math.abs(nx*(v.x-p.x)+ny*(v.y-p.y)+nz*(v.z-p.z))>limit)return false;
+    }
+    return true;
   }
   // A registered mesh can contain dozens of disconnected panels. The broad
   // box test cannot discard half a polygon or count different sheets inside
@@ -483,64 +515,31 @@ globalThis.ObservationMap=(()=>{
     return this.draw(layer,snapshot,{...projection,palette,viewport:{width,height}});
   }
   function draw(canvas,snapshot,{viewport,projection=false,cinematic=false,stand=false,scene,readSolids,terrain=empty,terrainPreview=empty,terrainColor,unitsPerMetre:unit=29,
-      actorColor,plainTint=false,hidePortrait=false,normal=1,time,compact=false,scale=1,palette,selection,angle=0}={}){
+      actorColor,plainTint=false,hidePortrait=false,normal=1,time,compact=false,palette,selection,angle=0}={}){
     if(!snapshot?.primary || !snapshot.cameraBasis || !viewport?.width || !viewport.height){hide(canvas);return;}
     copiedFrames.delete(canvas);
     const {width,height}=viewport;
-    let basis=cameraFor(snapshot,projection,angle,unit);
-    // Preserve the eye and vertical field on the shallow pane. Recompute the
-    // horizontal field for its aspect so a circular marker stays circular.
-    if(compact && !selection?.localReach){
-      const p=basis.projection,fx=p.y*height/width,fy=p.y;
-      const a=snapshot.primary;
-      const delta=difference({x:a.x*unit,y:a.y*unit,z:a.z*unit},basis.eye);
-      const depth=dot(delta,basis.forward);
-      // Magnify the entire pin layer about the player's unscaled position.
-      // At the close stop, translate the layer only enough to fit the disk.
-      function anchor(f,axis,offset){
-        if(hidePortrait || depth<=.035*unit)return offset;
-        const center=f*dot(delta,axis)/depth-offset;
-        const edge=Math.max(0,1-16*f*scale/depth);
-        const shift=center-Math.max(-edge,Math.min(edge,center));
-        return offset+(center+offset)*(scale-1)+shift;
-      }
-      basis={...basis,projection:{...p,x:fx*scale,y:fy*scale,
-        offsetX:anchor(fx,basis.right,p.offsetX*(p.y/p.x)*height/width),
-        offsetY:anchor(fy,basis.up,p.offsetY)}};
-    }
-    if(compact && selection?.localReach){
-      // One and a half times the old horizontal span, with an independent
-      // light radius. Preserve the elevated eye, live axes and uniform scale.
-      // Keep the local avatar centred even at the first-person stop.
-      const reach=selection.localReach,at=snapshot.primary,forward=basis.forward;
-      const pivot={x:at.x*unit,y:at.y*unit,z:at.z*unit};
-      const offset=difference(pivot,basis.eye),distance=dot(offset,forward);
-      const span=.75*reach,depth=Math.max(span,distance),back=depth-distance;
-      const eye=back?{x:basis.eye.x-forward.x*back,y:basis.eye.y-forward.y*back,z:basis.eye.z-forward.z*back}:basis.eye;
-      const x=2*scale*depth/span,y=x*width/height;
-      basis={...basis,eye,projection:{x,y,offsetX:dot(offset,basis.right)*x/depth,offsetY:dot(offset,basis.up)*y/depth}};
-    }
+    // The smaller pane uses the same projection and optical axes. Only the
+    // close third-person stop and an explicit lower rotation can move its eye.
+    // A light's reach limits geometry independently of the lens.
+    const basis=cameraFor(snapshot,projection,angle,unit);
     let cap=compact?Math.min(320,Math.max(128,height*1.75)):stand?1120:640,record;
     if(Number.isFinite(time)){
       const a=snapshot.primary,p=basis.projection;
-      const layout=[width,height,projection,cinematic,stand,scene,scene?.space?.terrainRevision,actorColor,plainTint,hidePortrait,terrain,terrainPreview,terrain?.length,terrainColor,compact,scale,palette,selection?.revision,angle,
-        p.x,p.y,p.offsetX,p.offsetY,basis.right.x,basis.right.y,basis.right.z,basis.up.x,basis.up.y,basis.up.z];
+      const layout=[width,height,projection,cinematic,stand,scene,scene?.space?.terrainRevision,actorColor,plainTint,hidePortrait,terrain,terrainPreview,terrain?.length,terrainColor,compact,palette,selection?.revision,angle,
+        p.x,p.y,p.offsetX,p.offsetY,basis.right.x,basis.right.y,basis.right.z,basis.up.x,basis.up.y,basis.up.z,
+        basis.forward.x,basis.forward.y,basis.forward.z];
       const pose=[basis.eye.x,basis.eye.y,basis.eye.z];
       // During a fixed shot the live sphere is already in the foreground.
       // Its pose changes the sight cut, never the underlay's projection.
       if(!cinematic || !hidePortrait || selection)pose.push(a.x,a.y,a.z,a.yaw,a.pitch,a.roll);
       const prev=previousFrames.get(canvas);
-      // Sample movement at 10 Hz. A resized pane, source change or explicit
-      // control change invalidates the previous raster immediately.
-      if(compact && prev?.compact && !canvas.hidden && time>=prev.time && time-prev.time<100 &&
-          prev.width===width && prev.height===height && prev.scale===scale && prev.terrain===terrain && prev.scene===scene &&
-          prev.selection===selection?.revision && prev.angle===angle && prev.projection===projection)return {visionOpacity:normal,drawn:0};
       const sameLayout=prev && !canvas.hidden && layout.every((value,i)=>value===prev.layout[i]);
       const same=sameLayout && pose.every((value,i)=>value===prev.pose[i]);
       if(same && (selection || time-prev.time<100))return {visionOpacity:normal,drawn:0};
       // Reuse a costly panel during a small translation only while its optical
       // axes match. Turning either pane must update the landmark bearing.
-      if(sameLayout && !projection && prev.cost>12 && time-prev.time<50 &&
+      if(!compact && sameLayout && !projection && prev.cost>12 && time-prev.time<50 &&
         Math.hypot(basis.eye.x-prev.eye.x,basis.eye.y-prev.eye.y,basis.eye.z-prev.eye.z)<unit*.4 &&
         Math.hypot(a.x-prev.actor.x,a.y-prev.actor.y,a.z-prev.actor.z)<.4){
         return {visionOpacity:normal};
@@ -554,7 +553,7 @@ globalThis.ObservationMap=(()=>{
         const cost=prev.cost;
         cap=cost>12?Math.max(320,prev.cap-160):cost<4?Math.min(640,prev.cap+80):prev.cap;
       }
-      record={layout,pose,time,cap,cost:0,eye:{...basis.eye},actor:{x:a.x,y:a.y,z:a.z},width,height,scale,terrain,scene,projection,compact,cinematic,selection:selection?.revision,angle};
+      record={layout,pose,time,cap,cost:0,eye:{...basis.eye},actor:{x:a.x,y:a.y,z:a.z},terrain,compact,cinematic};
       // A new or moving lens cannot reuse projected faces. Build the
       // cache only after the lens settles, at the retained raster size.
       if(cinematic && !selection && same){
@@ -604,7 +603,7 @@ globalThis.ObservationMap=(()=>{
         queue.push(item);
       }
     }
-    function primitive(points,color,line=false,edge=false,side=0,opacity=1,portrait,occludes=true,mark=false){
+    function primitive(points,color,line=false,edge=false,side=0,opacity=1,portrait,occludes=true,mark=false,fragment){
       const clipped=lens.clip(points,line);
       if(clipped.length<(line?2:3))return;
       const projected=clipped.map(lens.screen);
@@ -643,6 +642,7 @@ globalThis.ObservationMap=(()=>{
         item.clips.push(projected);
       }else{
         const item={z:clipped.reduce((sum,p)=>sum+p.z,0)/clipped.length,points:projected,color,line,edge,sourceOrder,opacity,mark};
+        if(compact && fragment)item.fragment=fragment;
         // Even faint non-occluding pin fragments spend a visible layer.
         // Opaque number strokes, wire edges and portrait cutouts are separate.
         if(projection && !compact && !line && !mark && opacity>0){
@@ -686,7 +686,7 @@ globalThis.ObservationMap=(()=>{
         const {material,opacityScale}=fragment;
         const occludes=!portrait && opacityScale===1 && material.opacity===1 && !material.transparent &&
           material.depthWrite!==false && !material.alphaMap && !material.alphaTest;
-        primitive(vertices,fragment.color,vertices.length===2,false,0,opacityScale*material.opacity,portrait,!localGlass && occludes);
+        primitive(vertices,fragment.color,vertices.length===2,false,0,opacityScale*material.opacity,portrait,!localGlass && occludes,false,fragment);
       }
     }
     function projectPlate(plate,color){
@@ -838,9 +838,10 @@ globalThis.ObservationMap=(()=>{
           ctx.fillStyle=ink(item.color);ctx.fill();
         }
       }else{
-        // Adjacent same-ink faces share a native path. Equal winding keeps
-        // overlapping panels visible and preserves order across different inks.
-        if(!samePaint(batch,item)){
+        // Keep triangles of a surface together. Distinct transparent sources
+        // and individual strokes must still composite over the earlier ink.
+        if(!samePaint(batch,item) || compact && selection &&
+            (item.line || (localGlass || item.opacity<1) && !sameSheet(batch,item))){
           flush();batch=item;clip=cuts?.get(index);
           if(clip){
             ctx.save();ctx.beginPath();ctx.rect(0,0,w,h);
@@ -896,8 +897,9 @@ globalThis.ObservationMap=(()=>{
       if(frame?.grid)for(const data of Object.values(frame.grid))visit.buffer('minimap',data);
     }
   }
-  return Object.freeze({layerLimit,blindSpots,clearBackdrop,drawBackdrop,draw,hide,paintFeed,copyFrame,allocations,cameraFor,makeLens,meshLimit,modes,layers,select,moved,maxPanes,addPane,removePane,setPaneScale,get panes(){return panes.slice();},
-    sizes,setSize,get size(){return size;},
+  return Object.freeze({layerLimit,blindSpots,clearBackdrop,drawBackdrop,draw,hide,paintFeed,copyFrame,allocations,cameraFor,makeLens,meshLimit,modes,layers,select,moved,maxPanes,addPane,removePane,
+    get panes(){return paneSizes.map(()=>1);},get paneSizes(){return paneSizes.slice();},
+    sizes,setSize,setPaneSize,get size(){return size;},
     cycle(){select(modes[(modes.indexOf(mode)+1)%modes.length]);},
     setVisibility(value){if(Number.isInteger(value) && layers[value])visibility=value;},
     cycleVisibility(){visibility=(visibility+1)%layers.length;},

@@ -4,13 +4,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 const source=readFileSync(new URL('../plate/plate-ui.js',import.meta.url),'utf8');
+const world=source.indexOf('const worldView='), camera=source.indexOf('const openingCamera=',world);
 const begin=source.indexOf('const film='), end=source.indexOf('const dockChanged=',begin);
+assert.ok(world>0 && camera>world && begin>camera);
 assert.ok(begin>0 && end>begin);
 const draw=runInNewContext(`({renderer,root,panel,commandsBlocked,lessonOpen,scoped,program,hollow,
     openingCamera,state,newsroom,extraViewVisible,ObservationMap,observationMap})=>{
   const regularCourt=!program && state.mapId==='backup-strats' && state.mode==='play';
   const obscured=panel.open || commandsBlocked;
-  const mapAvailable=!program && !hollow.visible && state.mode==='play';
+  const local=state,game={ratLens:null};
+  ${source.slice(world,camera)}
   let lastPinSample=100,loadoutRepaint=false;
   ${source.slice(begin,end)}
   return {film,showMap,layout,loadoutRepaint,lastPinSample,hologram,normal};
