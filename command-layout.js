@@ -425,7 +425,7 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
           el.className+=' cb-widget';el.setAttribute('aria-label',widgetTitle(id));
           for(const key of widgetKeys(chosenProfile,id)){
             const face=make('span','cb-widget-face');
-            placeWidgetKey(face,key);face.append(make('kbd','',key.label),make('span','cb-key-name',label(key.command)));
+            placeWidgetKey(face,key);face.append(win.MAXKeyboardLayout.keyLegend(doc,key),make('span','cb-key-name',label(key.command)));
             el.append(face);
           }
           const grip=make('span','cb-widget-grip');grip.title='Resize '+widgetTitle(id);el.append(grip);

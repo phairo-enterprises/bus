@@ -169,9 +169,10 @@
 }
 .command-board .cb-key kbd {
   color: #b8f0df;
-  font: 600 13px/1.05 var(--locus-display, "Locus Bitmap", "Locus Text", monospace);
+  font: 400 16px/1 var(--locus-display, "Locus Bitmap", "Locus Text", monospace);
   white-space: nowrap;
 }
+.command-board .cb-key kbd[data-word] { font-size: 12px; }
 .command-board .cb-key-name {
   display: block;
   max-width: 100%;
@@ -199,7 +200,7 @@
     --cb-gap: 1px;
   }
   .command-board .cb-key { padding: 2px 1px; border-radius: 3px; }
-  .command-board .cb-key kbd { font-size: clamp(9px, 2.5vw, 12px); }
+  .command-board .cb-key kbd[data-word] { font-size: clamp(9px, 2.5vw, 12px); }
   .command-board .cb-row kbd[data-short] { font-size: 0; }
   .command-board .cb-row kbd[data-short]::after { content: attr(data-short); font: 600 12px/1 var(--locus-display, "Locus Bitmap", "Locus Text", monospace); }
 }
@@ -448,7 +449,7 @@
 }
 :root .command-board .cb-grid .cb-row .cb-key-name[data-icon="⚲"]::before {transform:rotate(-45deg);}
 @container cap (width > 78px) {
-  :root .command-board .cb-grid .cb-row .cb-key-name:is([data-icon="Use"],[data-icon="Map"])::before {
+  :root .command-board .cb-grid .cb-row .cb-key-name:is([data-icon="Use"],[data-icon="Map"],[data-icon="Dive"],[data-icon="Web zip"],[data-icon="Jump"],[data-icon="Dash"],[data-icon="Menu"])::before {
     display:none;
   }
 }
@@ -459,8 +460,25 @@
   :root .command-board .cb-grid .cb-row .cb-key-name[data-icon]::before {
     margin:0;font:600 clamp(10px,44cqi,16px)/1 var(--immersion-reading,"Locus Text",monospace);
   }
-  :root .command-board .cb-grid .cb-row .cb-key-name:is([data-icon="Use"],[data-icon="Map"])::before {
-    font-size:clamp(8px,31cqi,11px);
+  :root .command-board .cb-grid .cb-row .cb-key-name:is([data-icon="Use"],[data-icon="Map"],[data-icon="Dive"],[data-icon="Web zip"],[data-icon="Jump"],[data-icon="Dash"],[data-icon="Menu"])::before {
+    font:400 clamp(8px,31cqi,11px)/1 var(--immersion-reading,"Locus Text",monospace);
+  }
+}
+/* Four Locus letters at 8px need 24px. Use the actual Dive mark below
+   that width, without a missing-font glyph or changing the physical letter. */
+@container cap (width < 58px) {
+  :root .command-board .cb-grid .cb-row .cb-key-name[data-icon="Web zip"]::before { content:"Zip"; }
+}
+@container cap (width < 24px) {
+  :root .command-board .cb-grid .cb-row .cb-key-name[data-icon="Dive"]::before {
+    content:""; width:12px; height:12px; background:currentColor;
+    clip-path:polygon(25% 0,75% 0,75% 42%,100% 42%,50% 100%,0 42%,25% 42%,
+      25% 0,37.5% 12.5%,37.5% 55%,28% 55%,50% 80%,72% 55%,62.5% 55%,62.5% 12.5%,37.5% 12.5%);
+  }
+  :root .command-board .cb-grid .cb-row .cb-key-name[data-icon="Menu"]::before {
+    content:""; box-sizing:border-box; width:12px; height:12px; border:2px solid currentColor;
+    background:linear-gradient(currentColor 0 0) center/2px 100% no-repeat,
+      linear-gradient(currentColor 0 0) center/100% 2px no-repeat;
   }
 }
 @container cap (max-height:27px) {

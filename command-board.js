@@ -820,7 +820,7 @@
       const actionOnly=!!item&&(code==='Backspace'||source.startsWith('touch.'));
       cap.querySelector('kbd').hidden=actionOnly;
       if(source!==code)cap.dataset.source=source;else delete cap.dataset.source;
-      const icon=item&&(item.icon||layout.icons[item.id]);
+      const icon=item&&(item.icon||(item.id==='play.dive'&&item.label!=='Dive'?item.label:layout.icons[item.id]));
       if(icon)name.dataset.icon=icon;else delete name.dataset.icon;
       if(item?.short)name.dataset.brief=item.short;else delete name.dataset.brief;
       const text=item?.label||'';
@@ -1096,7 +1096,7 @@
           for(const key of keys){
             const face=createElement('button','cb-widget-face');face.type='button';
             face.dataset.code=key.code;face.dataset.command=key.command;
-            const legend=createElement('kbd','');legend.textContent=key.label;
+            const legend=layout.keyLegend(doc,key);
             face.append(legend,createElement('span','cb-key-name'));
             hud.placeWidgetKey(face,key);group.append(face);
           }
