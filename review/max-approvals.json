@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "base": "e8d1b3c42b38a6f185d0a10fcedc8ebf8152ca0d",
+  "base": "664e8f90b316e28c2a0c936840fc453805018704",
   "verifier": "0d06cd348fc16859801e2a83e00c3fe893f8185e",
   "workflowBlob": "8b7ef8fdf4158f22f0f68ae618d81721b689d8a8",
   "publisher": {
@@ -9,92 +9,15 @@
   },
   "subjects": [
     {
-      "subject": "ui/rat-race.active.zoom.player-view",
-      "operation": "restore",
-      "sources": [
-        "plate/plate-ui.js"
-      ],
-      "source": "836390f4b1a2ec1e0257ecfed285f4f6e26c58dd",
-      "handoff": {
-        "comment": 7824418825,
-        "sha256": "093d91d6e1171cbc00cd39a41e48ce9fdfeabd5af0e07426a689a3fd873cca1e"
-      }
-    },
-    {
-      "subject": "ui/observation-map.pane-layout",
-      "operation": "change",
-      "sources": [
-        "plate/observation-map.css"
-      ],
-      "source": "9bcb73e26fe86bc5a3675856cc0e6720b643ff17",
-      "handoff": {
-        "comment": 7823679424,
-        "sha256": "d2c0bc4cade203a19a6a8c38e1b61e19a80879e9531733361992c2f41389664b"
-      }
-    },
-    {
-      "subject": "ui/observation-map.size-and-pin-menu",
-      "operation": "change",
-      "sources": [
-        "plate/plate-ui.js",
-        "plate/observation-map.js"
-      ],
-      "source": "836390f4b1a2ec1e0257ecfed285f4f6e26c58dd",
-      "handoff": {
-        "comment": 7824418825,
-        "sha256": "093d91d6e1171cbc00cd39a41e48ce9fdfeabd5af0e07426a689a3fd873cca1e"
-      }
-    },
-    {
-      "subject": "ui/keyboard.menu-and-system",
-      "operation": "restore",
-      "sources": [
-        "command-board.js"
-      ],
-      "source": "9c4f896b54e730fb9de23467b0233dc8bb784aca",
-      "handoff": {
-        "comment": 7823766931,
-        "sha256": "8ff9968aaf38267d66afd6f0cc605e1c6b9bc94541e909a57f325c913e92e87e"
-      }
-    },
-    {
       "subject": "entryPoints/renderer.observation-map.optical-frame",
       "operation": "restore",
       "sources": [
-        "plate/plate-render.js",
-        "plate/render-fallback.js",
         "plate/observation-map.js"
       ],
-      "source": "836390f4b1a2ec1e0257ecfed285f4f6e26c58dd",
+      "source": "ee1c4c139d3b1cf7d015e105a97080c684596747",
       "handoff": {
-        "comment": 7824418825,
-        "sha256": "093d91d6e1171cbc00cd39a41e48ce9fdfeabd5af0e07426a689a3fd873cca1e"
-      }
-    },
-    {
-      "subject": "entryPoints/observation-map.rotation-commands",
-      "operation": "restore",
-      "sources": [
-        "plate/minimap-pin-controls.js"
-      ],
-      "source": "9c4f896b54e730fb9de23467b0233dc8bb784aca",
-      "handoff": {
-        "comment": 7823766931,
-        "sha256": "8ff9968aaf38267d66afd6f0cc605e1c6b9bc94541e909a57f325c913e92e87e"
-      }
-    },
-    {
-      "subject": "entryPoints/renderer.rat-race.player-look",
-      "operation": "restore",
-      "sources": [
-        "plate/plate-ui.js",
-        "plate/plate-render.js",
-        "plate/render-fallback.js"
-      ],
-      "source": "836390f4b1a2ec1e0257ecfed285f4f6e26c58dd",
-      "handoff": {
-        "comment": 7824418825,
-        "sha256": "093d91d6e1171cbc00cd39a41e48ce9fdfeabd5af0e07426a689a3fd873cca1e"
+        "comment": 7824526792,
+        "sha256": "88954a503fa19027a1fde6ba265c9b011c01192eb370cc02a4db5bd5efd6d8d6"
       }
     }
   ],
