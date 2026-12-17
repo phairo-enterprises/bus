@@ -63,11 +63,14 @@ function along(p,a,b){
   const u=y*dz-z*dy,v=z*dx-x*dz,w=x*dy-y*dx;
   return u*u+v*v+w*w<=(x*x+y*y+z*z)*1e-12;
 }
-export function outlineEdges(next,indices,verts,i,p,q,r,boundaryOnly=false){
+export function outlineEdges(next,indices,verts,i,p,q,r,boundaryOnly=false,tileJoins=0){
   const a=verts[indices[i]],b=verts[indices[i+1]],c=verts[indices[i+2]];
   let mask=Number(next[i]<0 || silhouette(a,b,c,verts[next[i]])) |
     (next[i+1]<0 || silhouette(b,c,a,verts[next[i+1]])?2:0) |
     (next[i+2]<0 || silhouette(c,a,b,verts[next[i+2]])?4:0);
+  // Only the surface changes representation at this edge. Apply this
+  // before remapping any later eye or near-plane intersections.
+  mask&=~tileJoins;
   if(boundaryOnly)mask&=Number(next[i]<0)|(next[i+1]<0?2:0)|(next[i+2]<0?4:0);
   // Any opposite face across the projected edge makes the surface continuous.
   if(mask && next.shared){

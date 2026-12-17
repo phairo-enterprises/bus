@@ -89,7 +89,11 @@ function splitSkin(part,origin,eye,outer,next){
       poly.push(p);
     }
     const original=poly;
-    for(const [x,y,z] of tangents){
+    // A shared bit identifies a cut segment. An original outside edge or
+    // the diagonal of a clipped polygon is never a handoff.
+    const margin=2*outer/next.size;
+    for(let axis=0;axis<tangents.length;axis++){
+      const [x,y,z]=tangents[axis],bit=1<<axis;
       const limit=outer+x*origin.x+y*origin.y+z*origin.z;
       const distance=p=>x*p[0]+y*p[1]+z*p[2]-limit;
       if(poly.every(p=>distance(p)<=0))continue;
@@ -103,10 +107,21 @@ function splitSkin(part,origin,eye,outer,next){
         const db=distance(b);
         if(da*db<0){
           const t=da/(da-db),p=a.map((v,i)=>v+t*(b[i]-v));
-          keep.push(p);cut.push(p);
+          p.cutMask=(a.cutMask&b.cutMask)|bit;
+          keep.push(p);
         }
+        if(db===0)b.cutMask|=bit;
         if(db<=0)keep.push(b);
-        if(db>=0)cut.push(b);
+        // The filter footprint at the cut needs the original paint on
+        // both sides. Extend the bake one texel along the authored face.
+        // Live vertices, collision and the physical tile radius stay put.
+        if(bake){
+          if((da+margin)*(db+margin)<0){
+            const t=(da+margin)/(da-db);
+            cut.push(a.map((v,i)=>v+t*(b[i]-v)));
+          }
+          if(db>=-margin)cut.push(b);
+        }
         a=b;da=db;
       }
       if(bake)fan(spill,cut);
@@ -116,6 +131,14 @@ function splitSkin(part,origin,eye,outer,next){
     if(poly===original)continue;
     const inside=[];
     fan(inside,poly);
+    if(bake)for(let j=0;j<inside.length;j+=3){
+      for(let edge=0;edge<3;edge++){
+        const a=inside[j+edge],b=inside[j+(edge+1)%3];
+        if(!(a.cutMask&b.cutMask))continue;
+        (inside.joins??=[])[j/3]|=1<<edge;
+        (next.cuts.joins??=[]).push(a,b,inside[j+(edge+2)%3]);
+      }
+    }
     (next.cuts[kind]??=new Map()).set(k,inside);
   }
   if(spill.length || whole.length){
@@ -162,6 +185,10 @@ function liveBatch(T,family,layer,stage){
     }
     if(!packed.length)return;
     const geometry=new T.BufferGeometry();
+    for(const [start,fragment] of pieces)if(fragment.joins){
+      const joins=geometry.userData.tileJoins??=new Uint8Array(packed.length/3);
+      joins.set(fragment.joins,start/3);
+    }
     function write(name,source,channel){
       if(!source)return;
       const values=new Float32Array(packed.length*3);
@@ -330,6 +357,11 @@ export function withSkyTiles(T,renderer,stage,fields,lights,submit,nearLayer,uni
       else eye.set(actor.x,avatarCrownHeight-actor.y,actor.z??0);
       tiles.prepare(origin,eye,fields.centerProjection().radius,fields.farStartMetres()*unit,
         fields.farResolution(),Boolean(camera && !reference && !scope));
+    },
+    centerProjection(){
+      const projection=fields.centerProjection();
+      projection.tileJoins=tiles?.joins();
+      return projection;
     },
     hasVisibleNear:()=>tiles?.hasNear() || fields.hasVisibleNear(),
     drawRoots:roots=>tiles?.drawRoots(roots)??roots,
@@ -512,6 +544,7 @@ export function createTileField(T,stage,roots,nearLayer,makeBackend){
     display.length=0;local.length=0;pending=null;
   }
   return {prepare,drawRoots,dispose,invalidate,
+    joins:()=>active?cuts.joins:undefined,
     forEachLocal(visit){
       if(!active)return;
       // Canvas uses the full map geometry for middle stone. Pass the matching

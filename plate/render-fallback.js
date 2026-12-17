@@ -646,7 +646,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     const indices=points.map((_,i)=>i);
     const shape=g===object.geometry?object:{geometry:g,material:object.material};
     item={local:true,key:object,object,points,indices,facePaint:facePaint(shape,indices),
-      center:g.boundingSphere.center,bounds:g.boundingBox,mirrored:false};
+      center:g.boundingSphere.center,bounds:g.boundingBox,mirrored:false,tileJoins:g.userData?.tileJoins};
     if(localFaces){
       item.startingFaces=localFaces(ids,records);
       if(kind==='stone' || kind==='glass'){
@@ -778,6 +778,9 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     const marks=body && object.userData?.startingEnds && material.transparent && !material.depthWrite && opacity>0 &&
       startingContours(object.userData.startingEnds);
     const outline=marks || (body && material.depthWrite && !material.transparent && opacity===1);
+    // Only intact, opaque neighbours of an actual tile cut may share a
+    // sample. A masked wall, digit, silhouette or separate surface cannot.
+    const joined=outline && item.tileJoins && opacity===1 && !material.transparent?[]:null;
     let next,i;
     const ground=item.groundPlanes;
     function contact(face){
@@ -791,8 +794,19 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         const area=(q.x-p.x)*(r.y-p.y)-(q.y-p.y)*(r.x-p.x);
         if(material.side===T.BackSide?area<=0:area>=0)return;
       }
-      const edges=outline?outlineEdges(next??=outlineNeighbors(points,indices),indices,verts,i,p,q,r,!!marks):0;
+      const edges=outline?outlineEdges(next??=outlineNeighbors(points,indices),indices,verts,i,p,q,r,
+        !!marks,item.tileJoins?.[i/3]):0;
       const face={d:r?(p.d+q.d+r.d)/3:(p.d+q.d)/2,p,q,r,color,opacity,item,masks,edges};
+      if(joined && !masks && p===verts[i] && q===verts[i+1] && r===verts[i+2]){
+        const faceId=i/3;
+        joined[faceId]=face;
+        for(let side=0;side<3;side++){
+          const opposite=next[i+side],other=Math.floor(opposite/3);
+          if(opposite<0 || (edges&(1<<side)) || next.shared?.has(i+side) ||
+             !(item.tileJoins[faceId] || item.tileJoins[other]) || joined[other]?.color!==color)continue;
+          (face.sharedPaint??=[])[side]=verts[opposite];
+        }
+      }
       if(material.userData.vehicleGlass)face.vehicleGlass=true;
       if(marks)marks(i,face);
       if(item.startingFaces)face.startingFace=item.startingFaces[i/3];
@@ -819,6 +833,20 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         visiblePrimitive(verts[indices[i]],verts[indices[i+1]],line?null:verts[indices[i+2]],w,h,emit,true);
       }
     }
+  }
+
+  // Keep the fill inside the union of the two matching triangles. Extend
+  // one side at most a single sample into its neighbour before filling.
+  function sharedSide(context,a,b,opposite,sample){
+    if(opposite){
+      const dx=b.x-a.x,dy=b.y-a.y,x=opposite.x-a.x,y=opposite.y-a.y;
+      const area=Math.abs(dx*y-dy*x);
+      if(area>0){
+        const t=Math.min(1,sample*Math.hypot(dx,dy)/area);
+        context.lineTo(a.x+t*x,a.y+t*y);context.lineTo(b.x+t*(x-dx),b.y+t*(y-dy));
+      }
+    }
+    context.lineTo(b.x,b.y);
   }
 
   function paintPrimitive(context,f,padding=2,after,pitch=1) {
@@ -865,9 +893,17 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     } else if(p) {
         context.fillStyle=f.color;context.beginPath();context.arc(p.x,p.y,f.r,0,Math.PI*2);context.fill();
     } else {
-      context.globalAlpha=f.opacity;context.beginPath();context.moveTo(f.p.x,f.p.y);context.lineTo(f.q.x,f.q.y);
+      context.globalAlpha=f.opacity;context.beginPath();context.moveTo(f.p.x,f.p.y);
+      if(f.r && f.sharedPaint && pitch===1 && !f.surfaceBands){
+        sharedSide(context,f.p,f.q,f.sharedPaint[0],padding*.5);
+        sharedSide(context,f.q,f.r,f.sharedPaint[1],padding*.5);
+        sharedSide(context,f.r,f.p,f.sharedPaint[2],padding*.5);
+      }else{
+        context.lineTo(f.q.x,f.q.y);
+        if(f.r)context.lineTo(f.r.x,f.r.y);
+      }
       if(f.r) {
-        context.lineTo(f.r.x,f.r.y);context.closePath();context.fillStyle=f.color;context.fill();
+        context.closePath();context.fillStyle=f.color;context.fill();
       }
       else {context.strokeStyle=f.color;context.stroke();}
       context.globalAlpha=1;
