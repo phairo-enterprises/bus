@@ -386,7 +386,16 @@ export function createTileField(T,stage,roots,nearLayer,makeBackend){
     display.length=0;local.length=0;pending=null;
   }
   return {prepare,drawRoots,dispose,invalidate,
-    forEachLocal(visit){if(active)for(const mesh of display)if(mesh!==screen)visit(mesh);},
+    forEachLocal(visit){
+      if(!active)return;
+      // Canvas uses the full map geometry for middle stone. Pass the matching
+      // packed vertex indices so it can retain the original face order keys.
+      for(const group of groups){
+        const {near,middle,map}=group;
+        if(near?.ids.length)visit(near.mesh,near.ids,group);
+        if(middle?.ids.length)visit(middle.mesh,(map??middle).ids,group);
+      }
+    },
     drawSky(...args){if(active && farTriangles)backend.draw(...args);},
     contains:object=>sources.has(object) || members.has(object),
     owns:object=>active && (sources.has(object) || members.get(object)?.cached),hasNear:()=>active && nearTriangles>0,

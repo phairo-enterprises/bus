@@ -138,10 +138,8 @@ export function indexScenery(T,roots,stage){
   return {parts,groups,sources,props};
 }
 
-// A medium solid retains its entire eye-facing skin. At low detail, omit
-// faces below a fraction of a captured texel. Very small distant pieces
-// retain the strongest original facet and the other half of that quad.
-// The face pairs, paint and winding all come from this particular object.
+// A medium solid retains its entire eye-facing skin. At low detail, measured
+// solids can omit subpixel faces and fall back to the strongest original quad.
 export function appendScenery(indices,part,eye,tier,resolution=0,distance=0){
   const {first,end,source}=part,{planes,kind}=source.family;
   if(kind==='marks'){
@@ -155,6 +153,9 @@ export function appendScenery(indices,part,eye,tier,resolution=0,distance=0){
     for(let k=first;k<end;k++)indices.push(k);
     return;
   }
+  // One prop mesh can contain several bodies with no guaranteed quad pairs.
+  // Bake the full eye-facing skin and let the distant texture reduce it.
+  if(kind==='prop' && tier>1)tier=1;
   const start=indices.length,limit=tier===2 ? .7*distance*distance*distance/(resolution*resolution) : 0;
   let best=0,dominant=-1;
   for(let k=first;k<end;k+=3){

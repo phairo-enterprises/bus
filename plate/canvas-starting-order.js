@@ -130,14 +130,70 @@ function separateGround(mark,f,w,h,px,py){
     (clearAxis(f,mark,px,py) || clearAxis(mark,f,px,py));
 }
 
+// Carry the indexed contacts into Canvas's packed near and middle meshes.
+// Only the first block changes with the reservation. Its two rim bands
+// occupy the first 16 triangles. Leave every other mark in painter order.
+export function localStartingFaces(items){
+  const sources=new WeakMap();
+  for(const {object,startingFaces} of items){
+    if(!startingFaces)continue;
+    const ends=object.userData.startingEnds;
+    sources.set(object,ends?startingFaces.slice(0,ends[0]).fill(0,0,16):startingFaces);
+  }
+  return (ids,records)=>{
+    let i=0,faces;
+    // Both records and the selected triangles retain source order.
+    for(const {start,count,object} of records){
+      if(i===ids.length)break;
+      const keys=sources.get(object);
+      for(const end=start+count;i<ids.length && ids[i]<end;i+=3){
+        const key=keys?.[(ids[i]-start)/3];
+        if(key)(faces??=new Int16Array(ids.length/3))[i/3]=key;
+      }
+    }
+    return faces;
+  };
+}
+
+// Forward map ink can include the back of a slab. Only pass overlapping
+// ink if both viewpoints and the entire digit are strictly on one side
+// of its original survey plane. A cut or mask cannot expand a triangle.
+function clearOfDigit(mark,f,eye,lens,w,h){
+  const planes=f.groundPlanes;
+  if(!planes || !eye || !lens || !mark.item?.local || mark.masks || mark.clip || mark.surfaceBands ||
+     f.startingFace<0 || f.tile || f.clip || !intact(mark.p,w,h) || !intact(mark.q,w,h) || !intact(mark.r,w,h))return false;
+  if(!f.item.local){
+    const k=f.groundIndex,x=planes[k],y=planes[k+1],z=planes[k+2],d=planes[k+3];
+    const sign=Math.sign(x*eye.x+y*eye.y+z*eye.z+d);
+    const clear=p=>sign*(x*p.wx+y*p.wy+z*p.wz+d)>0;
+    if(sign*(x*lens.x+y*lens.y+z*lens.z+d)>0 && clear(mark.p) && clear(mark.q) && clear(mark.r))return true;
+  }
+  // Regular stone, walk glass and any remaining ink must clear both
+  // raster footprints. Use paintAtPitch's two source cells on each side.
+  // Each band's coarsest pitch comes first.
+  const pitch=a=>a.surfaceBands?.[0].pitch??a.surfacePitch??(a.item.centerField?a.item.centerPitch:1);
+  const pad=2*(pitch(mark)+pitch(f))/worldPixelRatio(w,h,globalThis.devicePixelRatio);
+  return clearAxis(mark,f,pad,pad) || clearAxis(f,mark,pad,pad);
+}
+
 // Mean depths can sort a long, receding floor over attached markings.
 // Move only a mark with a later overlapping support, and only past empty
 // space or the registered support. Preserve all cut paths and the ordinary depth.
-export function orderStartingFaces(queue,width,height){
+export function orderStartingFaces(queue,width,height,eye,lens){
   const start=queue.findIndex(f=>f.startingFace>0);
   if(start<0)return queue;
   let end=queue.length-1;
-  while(end>start && !(queue[end].startingFace<0))end--;
+  // Packed marks contain only the first numeral. Limit the blocker pass
+  // to the last support fragment that can actually receive a stroke.
+  if(queue[start].item?.local){
+    const strokes=[];
+    for(let i=start;i<=end;i++)if(queue[i].startingFace>0)strokes.push(queue[i]);
+    while(end>start){
+      const f=queue[end];
+      if(f.startingFace<0 && strokes.some(s=>s.startingFace===-f.startingFace && overlap(s,f)))break;
+      end--;
+    }
+  }else while(end>start && !(queue[end].startingFace<0))end--;
   if(end<=start)return queue;
   const supports=[],after=[],bounds=[],bins=[],portraits=[],moves=new Uint32Array(queue.length);
   const cell=(x,span)=>Math.max(0,Math.min(63,Math.floor(x*(64/span))));
@@ -227,6 +283,7 @@ export function orderStartingFaces(queue,width,height){
             if(!pixelX)readPixels();
             if(separateGround(queue[i],queue[j],width,height,pixelX,pixelY))continue;
           }
+          if(clearOfDigit(queue[i],queue[j],eye,lens,width,height))continue;
           safe=false;break;
         }
       }

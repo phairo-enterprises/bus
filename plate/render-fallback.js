@@ -1,6 +1,6 @@
 import {renderingResources} from './rendering-resources.js';
 import {indexSurveyGroups,selectSurveyGroups} from './canvas-survey-groups.js';
-import {indexStartingFaces,orderStartingFaces} from './canvas-starting-order.js';
+import {indexStartingFaces,localStartingFaces,orderStartingFaces} from './canvas-starting-order.js';
 import {createAvatarHud} from './avatar-hud.js';
 import {createEnvironmentProxies} from './environment-proxy.js';
 import {createDistantActorView} from './distant-actor-view.js';
@@ -239,6 +239,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   let worldStage,courtyardStage,priorResidency;
   const panorama=createCanvasPanorama(T,canvas.ownerDocument,unit*4);
   const localMeshes=new WeakMap(),tileEye=new T.Vector3(),tileOrigin=new T.Vector3();
+  let localFaces;
   let tiles,mapInk;
   const mapItem={centerField:false};
   const sphereComparison=createCanvasSphereComparison(T);
@@ -579,7 +580,11 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       environmentProxies.removeTerrain(key);
     }
     stage.traverse(indexObject);
-    if(mountedJungle?.lineup?.seats?.length)indexStartingFaces(T,all,mountedJungle);
+    localFaces=null;
+    if(mountedJungle?.lineup?.seats?.length){
+      indexStartingFaces(T,all,mountedJungle);
+      if(tiles)localFaces=localStartingFaces(all);
+    }
     courtyardStage?.sync(paving,space);
     drawHousing=world(state) && !state.map.waitRoom ? createHousingScene(T,stage,own,mesh=>{
       borders.add(mesh);indexObject(mesh);
@@ -629,7 +634,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     if(mask){entry.clip=mask;queue.push(entry);}
   }
   let drawContours=false;
-  function localMesh(object){
+  function localMesh(object,ids,{records,planes,kind}){
     const g=object.userData.mapGeometry??object.geometry;
     let item=localMeshes.get(g);
     if(item)return item;
@@ -639,6 +644,12 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     const shape=g===object.geometry?object:{geometry:g,material:object.material};
     item={local:true,key:object,object,points,indices,facePaint:facePaint(shape,indices),
       center:g.boundingSphere.center,bounds:g.boundingBox,mirrored:false};
+    if(localFaces){
+      item.startingFaces=localFaces(ids,records);
+      if(kind==='stone' || kind==='glass'){
+        item.groundPlanes=planes;item.groundIds=ids;
+      }
+    }
     localMeshes.set(g,item);
     return item;
   }
@@ -764,6 +775,13 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       startingContours(object.userData.startingEnds);
     const outline=marks || (body && material.depthWrite && !material.transparent && opacity===1);
     let next,i;
+    const ground=item.groundPlanes;
+    function contact(face){
+      if(ground){
+        face.groundPlanes=ground;
+        face.groundIndex=item.groundIds[i]/3*4;
+      }
+    }
     const emit=(p,q,r,masks)=>{
       if(r && !volume && material.side!==T.DoubleSide){
         const area=(q.x-p.x)*(r.y-p.y)-(q.y-p.y)*(r.x-p.x);
@@ -774,6 +792,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       if(material.userData.vehicleGlass)face.vehicleGlass=true;
       if(marks)marks(i,face);
       if(item.startingFaces)face.startingFace=item.startingFaces[i/3];
+      contact(face);
       queue.push(face);
     };
     const map=mapInk && !panoramaFace && volume && !line && !item.vehicle && object.isMesh &&
@@ -782,7 +801,8 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     function shadow(p,q,r){
       const paint=parseInt(color.slice(1),16);
       const tint='rgb('+Math.round(25+.57*(paint>>16))+','+Math.round(64+.69*((paint>>8)&255))+','+Math.round(65+.67*(paint&255))+')';
-      queue.push({d:(p.d+q.d+r.d)/3,p,q,r,color:tint,opacity:mapInk.opacity,item:mapItem});
+      const face={d:(p.d+q.d+r.d)/3,p,q,r,color:tint,opacity:mapInk.opacity,item:mapItem};
+      contact(face);queue.push(face);
     }
     for(let j=0;j<(groups?groups.count:2);j+=2){
       const stop=groups?groups.ranges[j+1]:end;
@@ -993,7 +1013,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       batch.outlined ||= !f.markContour && Boolean(outlined(f));
       batch.items.push({f,area});
     }
-    const paintOrder=mountedJungle?.lineup?.seats?.length?orderStartingFaces(queue,w,h):queue;
+    const paintOrder=mountedJungle?.lineup?.seats?.length?orderStartingFaces(queue,w,h,volume.origin,camera.position):queue;
     let painted=0;
     for(const target of queue){
       // A mixed-resolution face still has exactly one position in picking
@@ -1339,7 +1359,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       if(opticalEye)tileEye.copy(opticalEye);else tileEye.set(a.x,avatarCrownHeight-a.y,a.z??0);
       tiles?.prepare(tileOrigin,tileEye,centerDistance*unit,middle*unit,panorama.farResolution(),
         !optic && !usingSource && !capturePair && !mapScope && (!shared || exteriorVisible));
-      tiles?.forEachLocal(mesh=>live.push(localMesh(mesh)));
+      tiles?.forEachLocal((mesh,ids,group)=>live.push(localMesh(mesh,ids,group)));
       for(const item of live.length?[...all,...live]:all) {
         const {object,id}=item;
         // Reject hidden layers before occlusion, picking, minimap and panorama collection.

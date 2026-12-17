@@ -3,6 +3,7 @@
 // return bank. The remaining joins are separate Looking Glass groups.
 import {survey} from '../recovered-blocks.js';
 import {surveyedTerrain,surveyPoint,mountSurvey} from '../recovered-terrain.js';
+import {insertPaint} from '../survey-paint.js';
 import {triangleCollider} from '../editor-face-contact.js';
 import {openingGroups,openingDigest,openingPlate} from './stage.js';
 
@@ -81,7 +82,7 @@ export function mountPractice(T,stage,own,scene){
    const {points,ink}=part;
    changed=true;
    for(const [i,face]of survey.faces.entries()){
-    const shade=new T.Color(Array.isArray(ink)?ink[i]:ink);
+    const shade=new T.Color(insertPaint(part,Array.isArray(ink)?ink[i]:ink,false));
     for(const k of face){
      const [x,y,z]=points[k];
      position.setXYZ(v,x,-y,z);color.setXYZ(v++,shade.r,shade.g,shade.b);
