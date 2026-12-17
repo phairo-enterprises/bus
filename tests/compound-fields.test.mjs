@@ -43,6 +43,11 @@ test('fresh desktop and phone views budget the common raster and honor saved dis
   reloadWorldRaster();
   assert.equal(worldRasterMode(),'standard');
   media.matches=false;
+  assert.equal(worldRasterMode(),'display');
+  assert.equal(worldPixelRatio(1920,1080,2),2);
+  assert.equal(worldPixelRatio(3840,2160,1),1);
+  assert.equal(storage.size,0);
+  setWorldRaster('standard',false);
   assert.equal(worldPixelRatio(1920,1080,2),2/3);
   assert.equal(worldPixelRatio(3840,2160,1),1/3);
   assert.equal(storage.size,0);
@@ -266,9 +271,13 @@ test('a one-cell near peer retains body coverage independently of grid phase',()
 test('a texel matching the Center rim continues to shrink across both outer fields on one raster',()=>{
   const width=1920,height=1080,center=12,outer=21.75;
   const camera=new T.PerspectiveCamera(60,width/height,.01,1000);
-  const ratio=worldPixelRatio(width,height,1,8192);
-  assert.equal(ratio,2/3);
-  for(const retreat of [0,6,40]){
+  const initial=worldRasterMode(),fresh=worldPixelRatio(width,height,1,8192);
+  assert.equal(fresh,1);
+  setWorldRaster('standard',false);
+  const standard=worldPixelRatio(width,height,1,8192);
+  setWorldRaster(initial,false);
+  assert.equal(standard,2/3);
+  for(const ratio of [fresh,standard])for(const retreat of [0,6,40]){
     camera.position.z=retreat;camera.updateMatrixWorld();
     const texel=2*(retreat+center)/(height*ratio*camera.projectionMatrix.elements[5]);
     for(const metres of [center,center+.001,18,outer-.001,outer,outer+.001,90]){
