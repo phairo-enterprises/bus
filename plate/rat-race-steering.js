@@ -1,6 +1,6 @@
 // Local drivers use exactly the registered supports. The targets below
 // are analog stick aims. Only a native Gravy step can move the driver.
-import {BASIS_SCALE as K,PLATE_SCALE as S,compileMovement,MOVEMENT_COMPONENTS,stepPlateBody} from './plate-movement.js';
+import {BASIS_SCALE as K,PLATE_SCALE as S,WORLD_DASH_SPEED,WORLD_TOP_SPEED,compileMovement,MOVEMENT_COMPONENTS,stepPlateBody} from './plate-movement.js';
 import {galleryTurns} from './rat-course/level-one-lines.js';
 import {feet} from './runner-forecast.js';
 
@@ -15,11 +15,22 @@ export function steer(dx,dz,strength=1){
 
 // Resolve the aim in the same axes that stickHeading will use. The view
 // belongs to the player even when the next input comes from the bot.
-function aim(dx,dz,basis){
+function aim(dx,dz,basis,strength=1){
   if(!dx&&!dz)return {};
-  if(!basis)return steer(dx,dz);
+  if(!basis)return steer(dx,dz,strength);
   const {rightX=K,rightZ=0,invertedPitch}=basis;
-  return steer(dx*rightX+dz*rightZ,(dz*rightX-dx*rightZ)*(invertedPitch?-1:1));
+  return steer(dx*rightX+dz*rightZ,(dz*rightX-dx*rightZ)*(invertedPitch?-1:1),strength);
+}
+
+// A player can hand back an already paid boost. Ease the stick ahead
+// of a sharp bend and let the native gearbox spend the remaining speed.
+function turnStrength(state,dx,dz,target,next){
+  if((state.body.motion?.speed??0)<WORLD_DASH_SPEED||Math.hypot(dx,dz)>=560)return 1;
+  const x=next?.[0]??state.line?.[1]?.x,z=next?.[1]??state.line?.[1]?.z;
+  if(x==null||z==null)return 1;
+  const u=x-target[0],v=z-target[1];
+  return dx*u+dz*v<.87*Math.hypot(dx,dz)*Math.hypot(u,v)?
+    (WORLD_DASH_SPEED-1)/WORLD_TOP_SPEED:1;
 }
 
 export function raceDriver(map,windowAt){
@@ -45,12 +56,12 @@ export function raceDriver(map,windowAt){
   // When a line is blocked or control returns, compare a short sequence
   // of ordinary stick inputs on copies, including the pending blend.
   // Only the winning input is offered to the live heat.
-  function compare(state,target,tick,basis,blocked){
+  function compare(state,target,tick,basis,blocked,strength){
     const p=feet(state.body),[x,z]=target,dx=x-p.x,dz=z-p.z;
     const radius=map.space.radius,span=blocked?Math.ceil(2*plan.leap/plan.gravity)+6:18;
     let best=Infinity,choice;
     function tryLine(u,v,jump=false){
-      const test={body:structuredClone(state.body)},input=aim(u,v,basis);
+      const test={body:structuredClone(state.body)},input=aim(u,v,basis,strength);
       let closest=Infinity;
       for(let i=0;i<span;i++){
         move(test,i===0&&jump?{...input,jump:true}:input,tick+i,basis);
@@ -75,14 +86,15 @@ export function raceDriver(map,windowAt){
     const {targets,lip,turn,low,rise,step}=path;
     const p=feet(state.body),target=targets[state.stage]??targets.at(-1);
     const [x,z]=target,dx=x-p.x,dz=z-p.z;
+    const strength=turnStrength(state,dx,dz,target,targets[state.stage+1]);
     const blocked=p.grounded&&tick>25&&state.stuck>=8;
     if(state.choice&&(state.choice.target!==target||tick>=state.choice.until))state.choice=null;
     if(windowAt&&!state.choice&&(state.resume||blocked||path.from&&state.newLeg)){
-      compare(state,target,tick,basis,blocked);
+      compare(state,target,tick,basis,blocked,strength);
       state.resume=state.newLeg=false;
     }
     const choice=state.choice;
-    const input=choice?aim(choice.u,choice.v,basis):aim(dx,dz,basis);
+    const input=aim(choice?.u??dx,choice?.v??dz,basis,strength);
     // Leave the board aims soon enough to carry the full arc over the step.
     // The narrower finish and coin approaches need a closer aim.
     const tolerance=state.stage>=path.first?8:state.stage>=path.board?18:15;

@@ -134,7 +134,14 @@ export function liveField(heat,driver,size,control){
     const {x,z}=to,gate=net.goals.indexOf(to),targets=[];
     const reverse=q.previous.z>=z;
     const jump=net.out.get(from)?.get(to)?.mode==='jump';
-    if(gate===rules.checkpoints.length){
+    if(gate>=0&&q.line[1]){
+      // This window is on the way to another point. Cross it once in
+      // the outgoing direction, even on a return for a missed pickup.
+      const dir=q.line[1].z<z?-1:1;
+      const lane=rules.checkpoints[gate]?.reverse?22*dir:0;
+      if((z-q.previous.z)*dir>124)targets.push([x+lane,z-dir*124]);
+      targets.push([x+lane,z+dir*76]);
+    }else if(gate===rules.checkpoints.length){
       // Cross from behind the line even after climbing up from below.
       if(reverse)targets.push([x,z-124]);
       targets.push([x,z],[x,z+88]);
@@ -159,11 +166,14 @@ export function liveField(heat,driver,size,control){
     if(!line.length)return false;
     const [a,b]=line;
     if(b&&a===from)line.shift();
-    else if(b&&a.support===r.support&&!net.goals.includes(a)){
+    else if(b&&a.support===r.support){
       // A takeover may carry the ball past the middle of a pad. Continue
       // onto its outgoing edge without turning back to the old center.
       const {x,z}=q.previous,passed=(x-a.x)*(b.x-a.x)+(z-a.z)*(b.z-a.z);
-      if(passed>=0&&(!net.coins.has(a)||heat.taken.has(a.id))){
+      const gate=net.goals.indexOf(a);
+      const onward=gate>=0?gate<r.gate&&(z-a.z)*(b.z-a.z)>=0:
+        passed>=0&&(!net.coins.has(a)||heat.taken.has(a.id));
+      if(onward){
         line.shift();from=a;
       }
     }
