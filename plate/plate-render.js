@@ -6,6 +6,7 @@ import {createCourtBatches} from './court-batches.js';
 import {dockEye} from './dock-views.js';
 import {createAvatarHud} from './avatar-hud.js';
 import {createMarbleMotion,hasMarbleShell,peerFinish} from './marble-motion.js';
+import {createShellDisplay,shellWorld,shellPeer,singleShellInk} from './marble-surface.js';
 import {createCourtyardStage} from './courtyard-stage.js';
 import {createTerrainMarkBatch} from './terrain-mark-batch.js';
 import {createBounceLighting} from './bounce-lighting.js';
@@ -755,6 +756,57 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
   const distantActors=createDistantActorView();
   let residentArtReady=false;
   const marbleMotion=createMarbleMotion();
+  const shellDisplay=createShellDisplay(T,own),peerActors=new WeakMap();
+  const attached=[];
+  let playerShell,emptyPortrait;
+  function nearPart(part){part.layers.set(NEAR_FIELD_LAYER);}
+  function showShells(state,shell,opacity,radius){
+    shellDisplay.begin(camera,radius);
+    const ink=eyeBody.mesh.material;
+    playerShell=shellDisplay.player(state,shell,zoomAnchor,ink.color,opacity);
+    if(playerShell){
+      if(playerShell.id)ink.visible=false;
+      else singleShellInk(T,ink); // The unnamed World keeps its original sphere.
+      playerShell.root.position.copy(zoomAnchor);
+      cutScene.add(playerShell.root);
+    }
+    if(!peers.size)return;
+    portraitView.setFromProjectionMatrix(portraitMatrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+    for(const body of peers.values()){
+      const sprite=body.children[0],actor=peerActors.get(body);
+      if(!actor || !body.visible || !sprite.visible || !(sprite.layers.mask & (1<<NEAR_FIELD_LAYER)) ||
+          !portraitView.intersectsSprite(sprite))continue;
+      const {tint,finish}=body.userData.plateOccupant;
+      const slot=shellDisplay.resident(actor,tint,finish);
+      // Preserve child zero and its exact fine-grid disk. No portrait pixels
+      // or batch instance are drawn while the real mesh is attached.
+      if(!emptyPortrait){
+        emptyPortrait=own(sprite.geometry.clone());
+        emptyPortrait.setDrawRange(0,0);
+      }
+      slot.portrait=sprite.geometry;
+      sprite.geometry=emptyPortrait;
+      sprite.add(slot.root);
+      attached.push(slot);
+      slot.root.scale.set(1/sprite.scale.x,1/sprite.scale.y,1/sprite.scale.z);
+      slot.root.traverse(nearPart);
+      slot.root.updateWorldMatrix(true,true);
+    }
+  }
+  function hideShells(){
+    if(playerShell){
+      cutScene.remove(playerShell.root);playerShell=null;
+      eyeBody.mesh.material.visible=true;
+      eyeBody.mesh.material.stencilWrite=false;
+      renderer.state.buffers.stencil.setMask(255);
+    }
+    for(const slot of attached){
+      const sprite=slot.root.parent;
+      sprite.remove(slot.root);
+      sprite.geometry=slot.portrait;
+    }
+    attached.length=0;
+  }
   const roomMarkers=new Map();
   const mobileMeshes=new Map();
   let drawHousing;
@@ -813,6 +865,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
         if(ride){body.add(ride);rides.set(body,ride);}
       }
       if(ride)transports.pose(ride,peer.vehicle);
+      peerActors.set(body,shellPeer(peer)?peer:null);
       const tint=peerTint(peer),ghost=Boolean(peer.ghost);
       Object.assign(body.userData.plateOccupant,{plateId:peer.plateId,tint,ghost,
         finish:state.mapId==='backup-strats'?peerFinish(peer):undefined});
@@ -1784,6 +1837,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
         centerProjection.sampling=playerSampling(canvas.width,canvas.height,camera,centerProjection.primary,
           centerProjection.radius,avatarRadius);
         centerProjection.racerGeometry=ratBallShape;
+        if(!travelerVisible && shellWorld(state,options))showShells(state,shell,eyeOpacity,centerProjection.radius);
       }
       const paintWorld=()=>drawEyeSurfaces(detached,()=>fields.drawVisible(()=>drawAvatarField(lens,()=>nearPass.draw(scene,lens,fields.hasVisibleNear() || Boolean(scope) || travelerVisible,selectWorldPlanes,centerProjection,camera,projection,prepared))),lens,options.compareFrame || inWorld?0:centerProjection.radius,projection);
       programs.poll();
@@ -1795,6 +1849,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
         programsPrepared=preloadCourtyardPrograms(T,renderer,scene,stage,lens,volume,eyeDepth,nearPass.bindRimMaterial,own);
       drawRear(lens,inWorld && detached?
         ()=>localMap.draw(lens,fields.farStartMetres()*PLATE_UNITS_PER_METRE,options.blindOpacity,camera.position):null);
+      hideShells(); // The detached prelink and later surveys use the original materials.
       // Link the next view on the parallel compiler. Keep the references
       // until a detached paint has acquired its own material handles.
       programs.prepareDetached(lens,inWorld && !detached?add=>{
@@ -1830,7 +1885,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
         cut.renderOrder=deck.renderOrder=0;
       }
     }
-    }finally{stage.children=roots;}
+    }finally{stage.children=roots;hideShells();}
     signage.draw(camera,state,screens,w,h,hub && showExterior && !options.program && !options.mapPrimary,visiblePoint,
       androidView?.opaqueBounds(w,h));
     }finally{

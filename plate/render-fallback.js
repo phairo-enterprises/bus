@@ -21,7 +21,7 @@ import {buildTeleportPads} from './zero-pad-mesh.js';
 import {pixelPose,applyCameraFraction,defaultFollowLift,cameraModes,createCameraViewState,createFollowCameraHeight,applyNearEndpoint,shoulderZoomPivot,stabilizeFollowFrame,setSecondViewEye,secondViewZoom,hasFollowHeight,atAvatarEye,avatarCrownHeight,avatarRadius,projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,avatarScreenFootprint,cameraBasis as opticalBasis} from './plate-camera.js';
 import {buildCourseTerrain} from './course-terrain.js';
 import {checkpointFaces} from './course-sign.js';
-import {paintMarbleShell} from './marble-surface.js';
+import {paintMarbleShell,createShellDisplay,paintCharacterShell,shellWorld,shellPeer} from './marble-surface.js';
 import {avatarArt,avatarFrameRatio,drawGravyAvatar,drawGravyPickup,avatarEyeOpacity,avatarDisplayScale,avatarShellTint,peerTint,pickupLook} from './gravy-avatar.js';
 import {createHollowSoulTraveler} from './hollow-soul-traveler.js';
 import {buildBonusScene,buildBonusEntrance,createBonusTraveler} from './bonus-scene.js';
@@ -298,6 +298,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   let mapScope=null, counts={near:0,middle:0,far:0,hidden:0};
   const distantActors=createDistantActorView();
   const marbleMotion=createMarbleMotion();
+  let shellDisplay;
   let insetAnchor=null,physicalFootprint=null, cameraBasis=null;
   let yaw=0,pitch=.33,arrival=null,body=null,overviewProgress;
   let observer=createObservationCamera();
@@ -358,6 +359,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   function setSightline(value){followHeight.setSightline(value);dirty=true;}
   function setNearEndpoint(value){followHeight.setNearEndpoint(value);dirty=true;}
   function disposeMap() {
+    shellDisplay=null;
     tiles?.dispose();tiles=null;
     for(const ride of transports.values())travelerParts.delete(ride);
     transports.clear();fleet=null;
@@ -611,7 +613,8 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   function queueBillboard(entry,project,focal,w,h,queue){
     const {point,d}=entry;
     if(!point.volume){queue.push(entry);return;} // Unrestricted far-face capture.
-    const halfW=entry.border?.halfW??entry.r*1.125,halfH=entry.border?.halfH??halfW;
+    const reach=entry.item.fins && entry.item.centerField?1.5:1.125;
+    const halfW=entry.border?.halfW??entry.r*reach,halfH=entry.border?.halfH??halfW;
     const {right,up,forward,eye}=cameraBasis;
     const corners=[[-halfW,-halfH],[halfW,-halfH],[halfW,halfH],[-halfW,halfH]].map(([dx,dy])=>{
       const x=(point.x+dx-w/2)*d/focal,y=(h/2-point.y-dy)*d/focal;
@@ -709,7 +712,8 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         const projectedRadius=Math.sqrt(item.radius*item.radius-cut*cut)*focal/point.d;
         const dot=item.peer && !item.ghost && !cut && projectedRadius<1;
         const r=dot?1:projectedRadius;
-        if(point.x+r>=0 && point.x-r<=w && point.y+r>=0 && point.y-r<=h)
+        const bound=item.fins && item.centerField?1.5*r:r;
+        if(point.x+bound>=0 && point.x-bound<=w && point.y+bound>=0 && point.y-bound<=h)
           queueBillboard({d:point.d,point,r,color:dot?swatchCss(item.color):item.color,
             sphere:!dot && item.sphere,kind:item.kind,item},project,focal,w,h,queue);
         return;
@@ -834,11 +838,14 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     }
     if(f.vehicleRuns){
       context.fillStyle=f.color;context.fill(f.vehicleRuns);
+    }else if(f.detail?.id){
+      paintCharacterShell(context,f.detail,p,f.border?.halfW??f.r,f.border?.halfH??f.r,
+        f.opacity??1,camera.matrixWorld.elements);
     }else if(f.shell){
       context.save();context.globalAlpha*=f.opacity;context.fillStyle=f.color;
       context.beginPath();context.moveTo(...f.shell[0]);
       for(let i=1;i<f.shell.length;i++)context.lineTo(...f.shell[i]);
-      context.closePath();paintMarbleShell(context,f.actor,f.point,f.border,camera.matrixWorld.elements);context.restore();
+      context.closePath();paintMarbleShell(context,f.actor,f.point,f.border,camera.matrixWorld.elements,f.detail);context.restore();
     }else if(f.tile) {
       textureTriangle(context,f.tile,f.p,f.q,f.r,f.seal);
     } else if(f.picture) {
@@ -1329,13 +1336,17 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     // Canvas paints the pigment across a clipped 2D footprint. Fit that
     // width instead of projecting a second curved surface over the first.
     const playerOutline=eyeOpacity>0 && !carLens ? physicalFootprint??avatarScreenFootprint(camera,zoomAnchor,w,h):null;
-    let profile;
+    let profile,detail;
     if(!optic && !mapScope && !options.scoped && !sphereOnly && !capturePair && !options.program && !inspecting &&
        !carLens && !state.ratLens && hasMarbleShell(state.map)){
       const x=playerOutline?.map(p=>p[0]);
       profile=playerSampling(w*referenceRatio,h*referenceRatio,camera,origins[0],centerDistance*unit,avatarRadius,
         x?.length?(Math.max(...x)-Math.min(...x))*referenceRatio:0);
       if(profile)corePitches[0]=profile.core;
+      if(!subject && shellWorld(state,options)){
+        detail=shellDisplay??=createShellDisplay(T,own,true);
+        detail.begin(camera,centerDistance*unit);
+      }
     }
     let eyeShell=null;
     function collectWorld(){
@@ -1458,8 +1469,12 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         const finish=marble?peerFinish(actor):undefined;
         const item={ball:true,key,center,bounds,radius,color,sphere,kind,finish,peer:peer && !usingSource && !optic,
           scopedMarble:Boolean(optic && marble),ghost:Boolean(actor.ghost),revision:center.toArray().join(',')+color+(kind??'')};
+        const start=queue.length,resident=detail && item.peer && shellPeer(actor);
+        if(resident && actor.character==='tangy')item.fins=true;
         if(!key)enqueue(item,project,focal,w,h,queue);
         else classify(item);
+        if(resident && item.centerField && queue[start]?.sphere)
+          queue[start].detail=detail.resident(actor,color,finish);
       }
       if(eyeOpacity>0){
         const riding=state.drivingBodies?.mounted && state.drivingBodies.car && !atAvatarEye(view,zoom) && !optic;
@@ -1477,6 +1492,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
             border:{halfW:(right-left)/2,halfH:(bottom-top)/2},shell:outline,
             actor:usingSource?a:shell,
             color:'#'+avatarShellTint(state.actor).toString(16).padStart(6,'0'),opacity:eyeOpacity,item:{centerField:false}};
+          if(detail)eyeShell.detail=detail.player(state,shell,anchor,avatarShellTint(state.actor),eyeOpacity);
           queue.push(eyeShell);
         }
       }
