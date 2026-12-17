@@ -33,9 +33,12 @@
   let scope='',expanded=false,placement,automatic=false,drag=null,suppressedClick=false;
   let profile=null,bumperEntry={},entryOrientation;
   let fieldAtPress;
-  const defaults=()=>({handle:'board.apps',slots:[{id:'back',command:'board.back',edge:'left',label:'Back'}],
+  const defaults=()=>({handle:'bumper.pin',slots:[{id:'back',command:'board.back',edge:'left',label:'Back'}],
     keyboardEdge:'right'});
   const setup=()=>prefs.layouts?.[scope] || defaults();
+  // Saving an edge also copied the old default. Only choosing a handle wrote its label.
+  const handleAction=conf=>conf.handle==='board.apps'&&!conf.handleLabel?'bumper.pin':conf.handle;
+  const pinLabel=()=>prefs.locked?'Unpin bumper':'Pin bumper';
   const activeSlot=slot=>!window.MAXKeyboardLayout?.retiredBinding?.(slot.command);
   const rememberLayout=value=>{(prefs.layouts ||= {})[scope]=value;save();render();restore();};
   const savedPosition=()=>prefs.positions?.[orientation()];
@@ -131,20 +134,20 @@
     if(command==='board.apps' && modalKeyboard())return;
     board()?.bumperInput(command,'bumper:tap','click');
   }
-  let keyboard,pin,settings,up,down;
+  let keyboard,up,down;
   function updateButtons(){
     if(!keyboard)return;
     const conf=setup();
     bar.dataset.locked=String(Boolean(prefs.locked));
     bar.dataset.expanded=String(expanded);
-    handle.title=(conf.handleLabel || 'Command menu')+(prefs.locked?'':' · Drag to move');
+    const pin=handleAction(conf)==='bumper.pin';
+    handle.title=(pin?pinLabel():conf.handleLabel || 'Command menu')+(prefs.locked?'':' · Drag to move');
     handle.setAttribute('aria-label',handle.title);
+    if(pin)handle.setAttribute('aria-pressed',String(Boolean(prefs.locked)));
+    else handle.removeAttribute('aria-pressed');
     keyboard.setAttribute('aria-expanded',String(expanded));
     keyboard.setAttribute('aria-label',expanded?'Switch keyboard view':'Open keyboard');
     keyboard.title=keyboard.getAttribute('aria-label');
-    pin.title=prefs.locked?'Unpin bumper':'Pin bumper';
-    pin.setAttribute('aria-label',pin.title);pin.setAttribute('aria-pressed',String(Boolean(prefs.locked)));
-    pin.hidden=settings.hidden=!expanded || !!doc.querySelector('dialog[open]');
     const onTop=prefs.side!=='below';
     up.dataset.current=String(onTop);down.dataset.current=String(!onTop);
   }
@@ -206,8 +209,6 @@
     keyboard.addEventListener('click',toggleKeyboard);
     keyboard.addEventListener('pointerdown',()=>{fieldAtPress=doc.activeElement;});
     for(const slot of conf.slots)if(activeSlot(slot))attach(slot);
-    pin=button('Pin bumper','⚑','bumper-pin',docks.get('top'));pin.addEventListener('click',setPinned);
-    settings=button('Configure bumper','⚙','bumper-configure',docks.get('top'));settings.addEventListener('click',configure);
     updateButtons();
   }
   function configure(){
@@ -215,8 +216,10 @@
     const conf=setup(),commands=current.bumperCommands().filter(item=>!item.disabled);
     function edit(id,title){
       const stored=conf.slots.find(slot=>slot.id===id);
-      const selected=id==='handle'?conf.handle:stored?.command||'board.search';
-      let command=commands.find(item=>item.id===selected) || (stored && {id:stored.command,label:stored.label,glyph:stored.glyph});
+      const selected=id==='handle'?handleAction(conf):stored?.command||'board.search';
+      const choices=id==='handle'?[{id:'bumper.pin',label:'Pin or unpin bumper'},...commands.filter(
+        cmd=>cmd.run && cmd.id.startsWith('board.') && cmd.id!=='board.back')]:commands;
+      let command=choices.find(item=>item.id===selected) || (stored && {id:stored.command,label:stored.label,glyph:stored.glyph});
       let edge=id==='keyboard'?conf.keyboardEdge:stored?.edge||'bottom';
       function saveSlot(){
         if(id==='keyboard')rememberLayout({...conf,keyboardEdge:edge});
@@ -230,7 +233,6 @@
         current.openApps();
       }
       function chooseCommand(){
-        const choices=commands.filter(cmd=>id!=='handle'||(cmd.run && cmd.id.startsWith('board.') && cmd.id!=='board.back'));
         current.openPage({id:'bumper-command',title:'Command',back:showSlot,items:choices.map(cmd=>({
           id:cmd.id,label:cmd.label,pressed:cmd.id===command?.id,run:()=>{command=cmd;showSlot();}
         }))});
@@ -255,7 +257,7 @@
     const slots=[['handle','Handle'],['keyboard','Keyboard'],...conf.slots.filter(activeSlot).map(slot=>[slot.id,slot.label]),['new','Add shortcut']];
     current.openPage({id:'bumper-setup',title:'Configure bumper',back:()=>current.openApps(),items:[
       ...slots.map(([id,label])=>({id:'bumper.slot.'+id,label,run:()=>edit(id,label)})),
-      {id:'bumper.pin',label:prefs.locked?'Unpin bumper':'Pin bumper',run:()=>{setPinned();configure();}},
+      {id:'bumper.pin',label:pinLabel(),run:()=>{setPinned();configure();}},
       {id:'bumper.close',label:'Close bumper',run:close}
     ]});
   }
@@ -349,7 +351,10 @@
   }
   handle.addEventListener('click',event=>{
     if(suppressedClick && event.detail){suppressedClick=false;return;}
-    run(setup().handle);
+    if(bar.inert)return;
+    const action=handleAction(setup());
+    if(action==='bumper.pin')setPinned();
+    else run(action);
   });
   let wakePointer=null;
   doc.addEventListener('pointerdown',event=>{

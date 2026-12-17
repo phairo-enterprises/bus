@@ -574,7 +574,9 @@ test('the existing Settings Mouse key commits once on release, independently of 
 
 test('a leftover tour marker cannot take over the World bumper or change the saved handle',()=>{
   for(const open of [false,true]){
-    const memory=new Map(),f=bumperFixture(memory);
+    const saved={layouts:{arcade:{handle:'board.apps',handleLabel:'Menu',keyboardEdge:'right',
+      slots:[{id:'back',command:'board.back',edge:'left',label:'Back'}]}}};
+    const memory=new Map([['backup-strats.desktop-bumper.v1',JSON.stringify(saved)]]),f=bumperFixture(memory);
     const handle=f.find('handle'),original=handle.title;
     if(open)f.wake(28,320,'touch');
     let toggles=0;
@@ -647,14 +649,16 @@ test('touch and mouse summon the same movable bumper; keyboard docks on either s
   up.emit('click');assert.equal(parseFloat(f.panel.style.top)+parseFloat(f.panel.style.height),parseFloat(f.bar.style.top));
   down.emit('click');
   assert.equal(f.panel.style.top,Number.parseFloat(f.bar.style.top)+70+'px');
-  f.find('pin').emit('click');
-  assert.equal(f.find('pin').getAttribute('aria-pressed'),'true');
+  assert.equal(f.find('pin'),null);
+  assert.equal(f.find('configure'),null);
+  handle.emit('click');
+  assert.equal(handle.getAttribute('aria-pressed'),'true');
   f.find('shortcut').emit('pointerdown',{pointerId:3});
   f.hold();assert.ok(f.bar.hidden);assert.equal(f.board.visible,false);
   const second=bumperFixture(memory);
   second.wake(380,810,'mouse');
   assert.deepEqual([second.bar.style.left,second.bar.style.top],[f.bar.style.left,f.bar.style.top]);
-  assert.equal(second.find('pin').getAttribute('aria-pressed'),'true');
+  assert.equal(second.find('handle').getAttribute('aria-pressed'),'true');
 });
 
 test('dragging the bumper carries the whole keyboard past the screen edge on the selected side',()=>{
@@ -2609,9 +2613,9 @@ test('assigned keys, fields, and a pinned keyboard retain their input while keyb
   begin(key);sweep();
   assert.deepEqual(f.keys.map(([action,down])=>[action,down]),[['up',true],['up',false]]);
   begin(input);sweep();
-  f.find('pin').emit('click');begin(f.cap('Insert'));sweep();
+  f.find('handle').emit('click');begin(f.cap('Insert'));sweep();
   assert.deepEqual(f.bar.getBoundingClientRect(),initial);
-  f.find('pin').emit('click');begin(f.panel.querySelector('.cb-grid'));sweep();
+  f.find('handle').emit('click');begin(f.panel.querySelector('.cb-grid'));sweep();
   assert.equal(f.bar.getBoundingClientRect().left,initial.left+55);
   assert.equal(f.bar.getBoundingClientRect().top,initial.top-40);
 });
@@ -3433,7 +3437,12 @@ test('each compact child page preserves all 47 choices and the original command 
 
 function placeKeyboard(f){
   assert.ok(!f.panel.querySelector('[data-adjust]'));
-  f.win.MAXCommandBoard.current(f.doc).bumperInput('board.apps','bumper:tap','click');
+  if(f.board.editingField){
+    if(!f.command('board.apps'))f.board.toggleKeys();
+    const menu=f.command('board.apps');
+    assert.equal(menu.dataset.code,'ContextMenu');
+    tapKey(f,menu);
+  }else f.win.MAXCommandBoard.current(f.doc).bumperInput('board.apps','bumper:tap','click');
   tapKey(f,f.command('board.reformat'));
   tapKey(f,f.command('board.grid'));
   const editor=f.root.querySelector('.cb-placement');assert.ok(editor);

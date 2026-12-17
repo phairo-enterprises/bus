@@ -389,7 +389,7 @@
       trail.replaceChildren(...nodes);
       scrollPath=true;
     }
-    // The bumper opens settings over the active keyboard. Keep its destination
+    // Opening Menu over the active keyboard keeps its destination
     // only for that menu visit, so Grid edits the right instance and draft.
     let gridOrigin=null;
     function leaveGridOrigin(){
@@ -852,8 +852,11 @@
       cap.setAttribute('aria-label',actionOnly?item.title||text:
         (kind==='type'?'Type ':'')+glyph(code)+(item?' · '+(item.title||text)+binding:destination?' · Assign a command':''));
     }
-    function utilities() {
+    function utilities(showAll) {
       const list=[];
+      // Full already has a Menu key. It keeps Grid reachable while Q types into the field.
+      if(showAll && (view==='field'||view==='page'||mode==='cave'&&view==='play'))
+        list.push(tool('apps','Menu',()=>{keepGridOrigin();openApps();},'ContextMenu'));
       if(view!=='field'&&!typingMode()&&(view!=='play'||full))list.push(tool('back',view==='remap'?'Cancel':'Back',back,'Backspace'));
       if(view==='field')return list;
       if(!scopedSearch && view!=='remap' && view!=='layouts' && activeTable.size && !(mode==='cave' && !full) && !typingMode())list.push(tool('remap','Remap keys',openRemap,'F2'));
@@ -1249,7 +1252,7 @@
         searchField.inputMode='none';
         if(searchField.value!==query)searchField.value=query;
       }
-      toolTable=new Map(utilities().map(item=>[item.code,item]));
+      toolTable=new Map(utilities(showAll).map(item=>[item.code,item]));
       for(const [code,item] of [...toolTable]){
         if(view==='play'&&entries[item.id]?.removed){removedCodes.add(code);toolTable.delete(code);}
         else if(small&&table.has(code)){
