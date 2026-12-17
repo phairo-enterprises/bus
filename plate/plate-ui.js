@@ -4157,7 +4157,8 @@ try {
 // Ordinary Immersion enters the registered stage. A saved cabinet is a
 // selector preference, not an instruction to leave the starting surface.
 const stageEntry=integrated && game.courtyardMap.worldFoundation===true &&
-  !['open','play','preview','view','store'].some(key=>params.has(key)) && !invitedWorldHost() && !isCommaLocalOrigin(location);
+  ![...params].some(([key,value])=>key==='store'||(value!=='demo'&&['open','play','preview','view'].includes(key))) &&
+  !invitedWorldHost() && !isCommaLocalOrigin(location);
 choosingEntry=publicEntry && stageEntry && !root.dataset.initialCar && !root.directWorld;
 if(stageEntry)renderer.prelinkOpening?.();
 const startup = {mapId:hubId,mode:'play',actorName:'Gravy Guy',
