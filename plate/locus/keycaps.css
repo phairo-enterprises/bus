@@ -49,17 +49,15 @@ button[data-wire-key] { position: relative; }
    with the home row at the low point and raised outer columns. */
 @media (forced-colors: none) {
   .command-board .cb-grid .cb-row:nth-child(1),
-  .cb-widget-face[data-cap-row="1"] { --row-tip: 12deg; }
+  .cb-widget-face[data-cap-row="1"] { --row-tip: 10deg; }
   .command-board .cb-grid .cb-row:nth-child(2),
-  .cb-widget-face[data-cap-row="2"] { --row-tip: 10deg; }
+  .cb-widget-face[data-cap-row="2"] { --row-tip: 7deg; }
   .command-board .cb-grid .cb-row:nth-child(3),
-  .cb-widget-face[data-cap-row="3"] { --row-tip: 7deg; }
+  .cb-widget-face[data-cap-row="3"] { --row-tip: 2deg; }
   .command-board .cb-grid .cb-row:nth-child(4),
-  .cb-widget-face[data-cap-row="4"] { --row-tip: 2deg; }
+  .cb-widget-face[data-cap-row="4"] { --row-tip: -3deg; }
   .command-board .cb-grid .cb-row:nth-child(5),
-  .cb-widget-face[data-cap-row="5"] { --row-tip: -3deg; }
-  .command-board .cb-grid .cb-row:nth-child(6),
-  .cb-widget-face[data-cap-row="6"] { --row-tip: -6deg; }
+  .cb-widget-face[data-cap-row="5"] { --row-tip: -6deg; }
   .command-board .cb-row > .cb-key:has(> .wire-cap),
   .cb-widget:not([data-avatar-plane]) > .cb-widget-face:has(> .wire-cap) {
     --column: clamp(-5, calc(6.5 - var(--cb-x) - var(--cb-width)/2), 5);
@@ -164,8 +162,7 @@ button[data-wire-key] { position: relative; }
   @container cap (max-width: 36px) {
     & .command-board .cb-row .cb-key kbd:not([data-word]) { font-size: 16px; }
     & .command-board .cb-row .cb-key kbd[data-word] { font: 500 clamp(8px, 42cqi, 11px)/1 var(--key-legend); }
-    & .command-board .cb-row .cb-key kbd[data-short],
-    & .command-board .cb-row .cb-key:is([data-code=PrintScreen], [data-code=ScrollLock], [data-code=Pause]) kbd[data-word] { font-size: 0; }
+    & .command-board .cb-row .cb-key kbd[data-short] { font-size: 0; }
     & .command-board .cb-row .cb-key kbd[data-short]::after { content: attr(data-short); font: 600 10px/1 var(--key-legend); }
   }
 }

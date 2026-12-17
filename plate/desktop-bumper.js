@@ -211,9 +211,10 @@
     for(const slot of conf.slots)if(activeSlot(slot))attach(slot);
     updateButtons();
   }
-  function configure(){
+  function configure(back){
     const current=board();if(!current)return;
     const conf=setup(),commands=current.bumperCommands().filter(item=>!item.disabled);
+    const again=()=>configure(back);
     function edit(id,title){
       const stored=conf.slots.find(slot=>slot.id===id);
       const selected=id==='handle'?handleAction(conf):stored?.command||'board.search';
@@ -247,17 +248,17 @@
         if(id!=='keyboard')items.push({id:'bumper.command',label:'Command · '+(command?.label||'Choose'),run:chooseCommand});
         if(id!=='handle')items.push({id:'bumper.edge',label:'Edge · '+edge,run:chooseEdge});
         if(stored && id!=='back')items.push({id:'bumper.remove',label:'Remove shortcut',run:()=>{
-          rememberLayout({...conf,slots:conf.slots.filter(slot=>slot.id!==id)});configure();
+          rememberLayout({...conf,slots:conf.slots.filter(slot=>slot.id!==id)});again();
         }});
         items.push({id:'bumper.save',label:'Save',code:'Enter',disabled:id!=='keyboard'&&!command,run:saveSlot});
-        current.openPage({id:'bumper-slot-'+id,title,back:configure,items});
+        current.openPage({id:'bumper-slot-'+id,title,back:again,items});
       }
       showSlot();
     }
     const slots=[['handle','Handle'],['keyboard','Keyboard'],...conf.slots.filter(activeSlot).map(slot=>[slot.id,slot.label]),['new','Add shortcut']];
-    current.openPage({id:'bumper-setup',title:'Configure bumper',back:()=>current.openApps(),items:[
+    current.openPage({id:'bumper-setup',title:'Configure bumper',back:back||(()=>current.openApps()),items:[
       ...slots.map(([id,label])=>({id:'bumper.slot.'+id,label,run:()=>edit(id,label)})),
-      {id:'bumper.pin',label:pinLabel(),run:()=>{setPinned();configure();}},
+      {id:'bumper.pin',label:pinLabel(),run:()=>{setPinned();again();}},
       {id:'bumper.close',label:'Close bumper',run:close}
     ]});
   }

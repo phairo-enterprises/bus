@@ -166,11 +166,12 @@ test('Rat Race automatically opens the original cockpit and the named avatar dri
 test('the retired third shortcut cannot take a name, open a scene or move the player',t=>{
   const {game,world,f,board,remembered,back}=mounted(t);
   const before=game.getState();
-  // Removing the third destination keeps its slot empty. Remap stays on F2.
+  // The third destination stays empty. Hardware remap has no function cap.
   assert.equal(f.cap('KeyE').dataset.command,undefined);
   for(const type of ['keydown','keyup'])f.win.emit(type,{code:'KeyE',key:'e',target:f.canvas});
   assert.equal(board.pageId,'entry-destinations');assert(!board.editingField);
-  assert.equal(f.cap('F2').dataset.command,'board.remap');
+  assert.equal(f.cap('F2'),null);
+  assert.equal(f.command('board.remap').dataset.source,'F2');
   for(const type of ['keydown','keyup'])f.win.emit(type,{code:'F2',key:'F2',target:f.canvas});
   assert.equal(f.panel.dataset.view,'remap');back();
   assert.equal(board.pageId,'entry-destinations');

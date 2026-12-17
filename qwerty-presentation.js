@@ -10,10 +10,10 @@ window.MAXKeyboardLayout = (() => {
   }
   const letters = text => Array.from(text, letter => ['Key'+letter, letter]);
   const functions = first => Array.from({length:4}, (_, i) => ['F'+(first+i), 'F'+(first+i)]);
-  const rows = [
+  const hardwareRows = [
     [...group(0, [['Escape','Esc']]), ...group(2, functions(1)), ...group(6.5, functions(5)),
       ...group(11, functions(9)), ...group(15.5, [['PrintScreen','PrtSc'],['ScrollLock','ScrLk'],['Pause','Pause']])],
-    [...group(0, [['Backquote','`'], ...Array.from('1234567890', digit => ['Digit'+digit, digit]),
+    [...group(0, [['Backquote','~'], ...Array.from('1234567890', digit => ['Digit'+digit, digit]),
       ['Minus','-'],['Equal','='],['Backspace','Backspace',2]]),
       ...group(15.5, [['Insert','Ins'],['Home','Home'],['PageUp','PgUp']])],
     [...group(0, [['Tab','Tab',1.5], ...letters('QWERTYUIOP'), ['BracketLeft','['],['BracketRight',']'],['Backslash','\\',1.5]]),
@@ -58,7 +58,12 @@ window.MAXKeyboardLayout = (() => {
     if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','Delete','Space','Enter','Tab','CapsLock'].includes(code))return code;
   }
 
-  const width = 18.5;
+  // Preserve the source codes of hardware bindings and saved layouts. The
+  // five-row keyboard ends at the main block. Every surviving cap keeps x/w.
+  const width=15;
+  const rows=hardwareRows.slice(1).map(row=>row.filter(key=>
+    key.x<width&&!['MetaLeft','AltRight','MetaRight','ContextMenu','ControlRight'].includes(key.code)));
+  const visible=new Set(rows.flat().map(key=>key.code));
   const alphabet=rows.flat().filter(key=>/^Key[A-Z]$/.test(key.code)).map(key=>key.code);
   const essentials=new Set([...alphabet,'Space','Backspace']);
   // Earlier saved layouts retain these exact menu IDs. Keep their records
@@ -122,7 +127,6 @@ window.MAXKeyboardLayout = (() => {
         const cap=createElement('button','cb-key');
         cap.type='button';
         cap.dataset.code=code;
-        if(code==='Escape'){cap.disabled=true;cap.hidden=true;}
         if(width>1)cap.dataset.profile='wide';
         cap.style.setProperty('--cb-x',first&&!keepSlots?0:x);
         cap.style.setProperty('--cb-width',width);
@@ -182,5 +186,5 @@ window.MAXKeyboardLayout = (() => {
     const width=Math.min(800,available)*scale, height=Math.min(250,h-clearance-12)*scale;
     return {width,height,left:(w-width)*(old.x??.5),top:(h-height-clearance)*(old.y??1)};
   }
-  return {rows,width,keycapFace,keyLegend,buildGrid,surface,compactGrid,essentials,icons,controls,punctuation,fieldKey,phone,defaultBox,retiredBinding};
+  return {rows,hardwareRows,visible,width,keycapFace,keyLegend,buildGrid,surface,compactGrid,essentials,icons,controls,punctuation,fieldKey,phone,defaultBox,retiredBinding};
 })();

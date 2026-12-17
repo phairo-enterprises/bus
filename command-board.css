@@ -50,7 +50,7 @@
 /* A keyboard always occupies the full layout rectangle. Unbound keys may
    disappear, but row tracks and the space between keys stay fixed. */
 .command-board {
-  --cb-units: 18.5;
+  --cb-units: 15;
   --cb-gap: 3px;
   --cb-stick-size: 100px;
   position: absolute;
@@ -133,9 +133,8 @@
   clip-path: inset(50%); white-space: nowrap;
 }
 /* Both faces use the same coordinate system, even when only a few keys are visible. */
-.command-board .cb-grid { display: grid; grid-template-rows: repeat(6,minmax(0,1fr)); gap: var(--cb-gap); min-width: 0; }
+.command-board .cb-grid { display: grid; grid-template-rows: repeat(5,minmax(0,1fr)); gap: var(--cb-gap); min-width: 0; }
 .command-board .cb-row { position: relative; min-height: 0; }
-.command-board .cb-row:first-child { margin-bottom: calc(1.5 * var(--cb-gap)); }
 .command-board .cb-row > .cb-key {
   container: cap / inline-size;
   position: absolute;
@@ -221,19 +220,6 @@
   .cb-row .cb-key-name {
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     font-size: 10px; line-height: 1;
-  }
-  .cb-key[data-code=PrintScreen] kbd { --cb-short-glyph: "⎙"; }
-  .cb-key[data-code=ScrollLock] kbd { --cb-short-glyph: "⇳"; }
-  .cb-key[data-code=Pause] kbd { --cb-short-glyph: "Ⅱ"; }
-  .cb-key[data-code=Home] kbd { --cb-short-glyph: "↖"; }
-  .cb-key[data-code=PageUp] kbd { --cb-short-glyph: "⇞"; }
-  .cb-key[data-code=PageDown] kbd { --cb-short-glyph: "⇟"; }
-  .cb-key:is([data-code=PrintScreen],[data-code=ScrollLock],[data-code=Pause],[data-code=Home],[data-code=PageUp],[data-code=PageDown]) kbd {
-    font-size: 0;
-  }
-  .cb-key:is([data-code=PrintScreen],[data-code=ScrollLock],[data-code=Pause],[data-code=Home],[data-code=PageUp],[data-code=PageDown]) kbd::after {
-    content: var(--cb-short-glyph);
-    font: 600 11px/1 var(--locus-display, "Locus Bitmap", "Locus Text", monospace);
   }
 }
 @media (max-height: 480px) {
