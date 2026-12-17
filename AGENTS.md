@@ -1,3 +1,11 @@
+# Public MAX work
+
+“get the map public and then continue all work public.”
+
+Continue from the current public branch and the latest open and merged handoffs in [#93](https://github.com/phairo-enterprises/bus/issues/93). Put changes on public branches and pull requests targeting the existing `gh-pages` release queue. Keep one website integrator and release owner. Verify the deployed revision at [BackupStrats](https://backupstrats.com/) before reporting a change live.
+
+Keep builds, verification and follow-up work public. No private builds, previews, packages or local gameplay. Only the named physical operator playtests on BackupStrats. Keep personal footage, saves and credentials off the public site and repository.
+
 # Shared browser playtests
 
 Run every new browser playtest and rerun on the architect’s physical computer, with one worker controlling its visible browser at a time. Only tests already underway when the architect issued the December 3 correction may finish in their original browsers. Do not start a game test in a ChatGPT browser, a worker’s own browser, or a hosted browser runner.
