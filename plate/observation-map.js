@@ -265,6 +265,22 @@ globalThis.ObservationMap=(()=>{
     return a && !a.where && !b.where && a.mark===b.mark && a.color===b.color &&
       a.line===b.line && a.edge===b.edge && a.opacity===b.opacity;
   }
+  // One mesh can hold several translucent decks. A single fill would erase
+  // their overlaps. Keep the triangles of each flat surface in one path,
+  // using the same world-space plane check as canvasOccludingFaces.
+  function sameSheet(a,b){
+    if(a.sourceOrder!==b.sourceOrder)return false;
+    const first=a.fragment,next=b.fragment;
+    if(first.primitive!=null && first.primitive===next.primitive)return true;
+    const [p,q,r]=first.points;
+    const x=q.x-p.x,y=q.y-p.y,z=q.z-p.z,dx=r.x-p.x,dy=r.y-p.y,dz=r.z-p.z;
+    const nx=y*dz-z*dy,ny=z*dx-x*dz,nz=x*dy-y*dx;
+    const limit=1e-7*Math.hypot(nx,ny,nz);
+    for(const v of next.points){
+      if(Math.abs(nx*(v.x-p.x)+ny*(v.y-p.y)+nz*(v.z-p.z))>limit)return false;
+    }
+    return true;
+  }
   // A registered mesh can contain dozens of disconnected panels. The broad
   // box test cannot discard half a polygon or count different sheets inside
   // the same mesh. Apply the existing saturation limit to actual fill paths.
@@ -587,7 +603,7 @@ globalThis.ObservationMap=(()=>{
         queue.push(item);
       }
     }
-    function primitive(points,color,line=false,edge=false,side=0,opacity=1,portrait,occludes=true,mark=false){
+    function primitive(points,color,line=false,edge=false,side=0,opacity=1,portrait,occludes=true,mark=false,fragment){
       const clipped=lens.clip(points,line);
       if(clipped.length<(line?2:3))return;
       const projected=clipped.map(lens.screen);
@@ -626,6 +642,7 @@ globalThis.ObservationMap=(()=>{
         item.clips.push(projected);
       }else{
         const item={z:clipped.reduce((sum,p)=>sum+p.z,0)/clipped.length,points:projected,color,line,edge,sourceOrder,opacity,mark};
+        if(compact && fragment)item.fragment=fragment;
         // Even faint non-occluding pin fragments spend a visible layer.
         // Opaque number strokes, wire edges and portrait cutouts are separate.
         if(projection && !compact && !line && !mark && opacity>0){
@@ -669,7 +686,7 @@ globalThis.ObservationMap=(()=>{
         const {material,opacityScale}=fragment;
         const occludes=!portrait && opacityScale===1 && material.opacity===1 && !material.transparent &&
           material.depthWrite!==false && !material.alphaMap && !material.alphaTest;
-        primitive(vertices,fragment.color,vertices.length===2,false,0,opacityScale*material.opacity,portrait,!localGlass && occludes);
+        primitive(vertices,fragment.color,vertices.length===2,false,0,opacityScale*material.opacity,portrait,!localGlass && occludes,false,fragment);
       }
     }
     function projectPlate(plate,color){
@@ -824,7 +841,7 @@ globalThis.ObservationMap=(()=>{
         // Keep triangles of a surface together. Distinct transparent sources
         // and individual strokes must still composite over the earlier ink.
         if(!samePaint(batch,item) || compact && selection &&
-            (item.line || (localGlass || item.opacity<1) && batch.sourceOrder!==item.sourceOrder)){
+            (item.line || (localGlass || item.opacity<1) && !sameSheet(batch,item))){
           flush();batch=item;clip=cuts?.get(index);
           if(clip){
             ctx.save();ctx.beginPath();ctx.rect(0,0,w,h);
