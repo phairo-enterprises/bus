@@ -60,6 +60,8 @@ import {createFocusedGamepadReader,sampleStandardGamepad} from './gamepad-input.
 import {cabinetExhibit,exhibitGate,freezeCabinetScreens,setExhibitDestination} from './cabinet-exhibit.js';
 import {MAP_CATALOG as PLATE_MAPS,loadCourse,canPrefetchCourse} from './map-stream.js';
 import {sharedJungleWorld} from './shared-jungle-world.js';
+import {jungleDriver} from './jungle-driver.js';
+import {junglePilotMenu} from './jungle-pilot-menu.js';
 import {WORLD_PLACES} from './world-landmarks.js?v=void-20261202-1';
 import {creatorCourses,creatorLocation,hollowDoorways} from './creator-atlas.js';
 import {openBonusMap} from './bonus-map-panel.js';
@@ -388,7 +390,7 @@ if (!renderer) {
   if (!integrated) $('titlecard').replaceChildren(tex('p','3D rendering could not start on this device.'));
   throw new Error('3D rendering could not start on this device.');
 }
-let world;
+let world,levelOneDriver;
 const newsroom=createNewsroomControls({doc:document,readPlaces:()=>world.places,readSupport:id=>world.placeSupport(id),
   readReaders:()=>world.newsReaders(),
   refreshExamples:scheduleCityExamples,
@@ -522,7 +524,10 @@ const game = createPlateGame(canvas, {
     }
   },
   composeWorldLayout:base=>composeWorkshop(base,editorParts,workshop.library,PLATE_DEVICES,editorSerial),
-  stepSandbox:sandbox?.step,
+  stepSandbox:sandbox?(hub,body,scale)=>{
+    sandbox.step(hub,body,scale);
+    levelOneDriver?.step(hub,body);
+  }:undefined,
   isHaulingFurniture:map=>map.id===hubId && sandbox?.housing.canHaul(),
   onFurnitureStep:sample=>sandbox.housing.haulStep(sample),
   maps,loadMap:loadCourse,canPrefetchCourse,sharedJungleGround:sharedJungleWorld,
@@ -578,6 +583,8 @@ world=createWorldPlay(game,renderer.movementBasis,toast,window,sandbox,()=>
     {lens:reviveOptics?.peerLens,range:renderer.fields.farStartMetres()},
     {packages:()=>workshop.projectedPackages(),pins:minimapPins});
 world.setCommunityParts(editorParts);
+if(sandbox&&world.jungle)levelOneDriver=jungleDriver(game,world.jungle,renderer.movementBasis,
+  ()=>!sandbox.online&&!sandbox.housing.canHaul());
 const deviceGauge=createLocalAxiom(window);
 const deviceGaugeScope=Symbol('device gauge');
 const callGauge=async packet=>{
@@ -1994,6 +2001,9 @@ function buildJungleTickets(present){
     if(claims)reserve('advance','Level Two · Use pass');
     reserve('spectator','Level Two · Spectator');
   }
+  if(ticket?.kind==='race'&&!jungle.blocked&&!jungle.pendingResume)
+    junglePilotMenu(levelOneDriver,ticket,notes,choices,{button,tex,list,openDialog,closeDialog,makeSelect,
+      back:()=>buildJungleTickets(openDialog)});
   const back=button('Back to destinations',openWorld),play=button('Back to play',closeDialog);
   back.dataset.ticketKey='KeyP';play.dataset.ticketKey='KeyL';
   choices.push(back,play);
