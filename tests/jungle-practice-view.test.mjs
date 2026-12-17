@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
-import {createHash} from 'node:crypto';
 import {surveyedTerrain} from '../plate/recovered-terrain.js';
 import {createPlateGame} from '../plate/plate-runtime.js';
 import {sharedJungleWorld} from '../plate/shared-jungle-world.js';
@@ -133,8 +132,8 @@ test('both approaches to the trial finish on the filmed ground, including the re
   const heat=practiceRace(original,k),inputs=new Map();
   const r=heat.enroll({owner:'You',number:1}),body=r.body;
   assert(heat.begin());
-  for(const q of routes[k])for(let i=0;i<q[0];i++){
-   inputs.set(r.owner,controlsAt(q,i));heat.advance(inputs);
+  for(const input of trialInputs(original,r,k)){
+   inputs.set(r.owner,input);heat.advance(inputs);
   }
   assert.equal(r.phase,'finished');assert.equal(r.body,body);
   assert.equal(r.support,'rat-001-finish-line');assert.equal(r.elapsed,heat.clock);
