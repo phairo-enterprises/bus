@@ -39,6 +39,12 @@ test('old scales and mixed feeds keep their count and shared size until individu
   const resumed=open();
   assert.deepEqual([...resumed.paneSizes],['small','large','medium','medium','off']);
   assert.equal(resumed.size,'large');
+  assert.equal(resumed.mode,'cinematic');
+  assert.equal(resumed.moved(),true);
+  assert.equal(resumed.mode,'cinematic');
+  resumed.cycle();
+  assert.equal(resumed.mode,'second');
+  assert.deepEqual([...resumed.paneSizes],['small','large','medium','medium','off']);
   assert.ok(resumed.removePane(1));
   const remaining=open();
   assert.deepEqual([...remaining.panes],[1,1,1,1]);
