@@ -28,6 +28,13 @@ const stopPrefix='Exact replay stopped at tick ';
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const integer=Number.isSafeInteger;
 const time=n=>integer(n)&&n>=0;
+// The replay seed is the engine's full fixed-point body, not a view pose.
+const encodeNativeSeed=body=>JSON.stringify(body);
+export function captureNativeBodySeed(body){
+  const seed=JSON.parse(encodeNativeSeed(body));
+  requireSeed(seed);
+  return seed;
+}
 const supportedBody=body=>body && poseKeys.every(key=>integer(body[key])) &&
   !body.nookRide && !body.nookCatch && !body.voidTrail && !body.pendingLip;
 
@@ -177,7 +184,7 @@ export function nativeExactReplay(saved,details,inputFromRow) {
       }else lastGeometry=lastLayout;
       if(!collisions.has(lastGeometry.digest) && geometryBytes+bytes>budget)
         return {...clocks,boundary:'Native collision history exceeds the retention limit.'};
-      return {...clocks,pre:JSON.stringify(actor),geometry:lastGeometry};
+      return {...clocks,pre:encodeNativeSeed(actor),geometry:lastGeometry};
     }catch(error){return {boundary:'Native capture unavailable · '+error.message};}
   }
   function retain(step,geometry){
