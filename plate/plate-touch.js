@@ -21,18 +21,17 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose, onSubmit, k
       try{compact=JSON.parse(win.localStorage.getItem('max.command-board.v1'))?.extended!==true;}catch{}
     }
     let expanded=false;
-    const display=layout.controls(grid,null,()=>{releaseAll();expanded=!expanded;paint(!!field);});
+    const display=layout.controls(grid,()=>{releaseAll();expanded=!expanded;paint(!!field);});
     function paint(editing){
       const small=compact&&!expanded;
       layout.compactGrid(grid,caps,small);
       for(const [code,{cap}] of caps){
-        cap.hidden=cap.disabled=code==='Escape'||small&&!layout.essentials.has(code);
+        cap.hidden=cap.disabled=code==='Escape'||small&&!layout.essentials.has(code)&&!(editing&&code==='Enter');
         if(cap.hidden){delete cap.dataset.qkey;continue;}
-        if(code==='Backspace'){
-          cap.dataset.dismiss='';cap.setAttribute('aria-label','Backspace · Back');
-        }else cap.dataset.qkey=layout.fieldKey(code)||(/^Meta(Left|Right)$/.test(code)?'Meta':code);
+        cap.dataset.qkey=layout.fieldKey(code)||(/^Meta(Left|Right)$/.test(code)?'Meta':code);
+        if(code==='Backspace'&&!editing)delete cap.dataset.qkey;
       }
-      display(editing,editing,null,editing,small,compact);
+      display(editing&&compact,small);
     }
     standaloneControls=editing=>{expanded=false;paint(editing);};
     paint(false);
@@ -80,8 +79,10 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose, onSubmit, k
     const box=layout.defaultBox(width,height);
     const dock=win.MAXBumper?.dock(box.width,box.height);
     const hostRect=dock && host.getBoundingClientRect();
+    const x=dock?dock.left-hostRect.left:box.left,y=dock?dock.top-hostRect.top:box.top;
     Object.assign(panel.style,{width:box.width+'px',height:box.height+'px',bottom:'auto',transform:'none',
-      left:(dock?dock.left-hostRect.left:box.left)+'px',top:(dock?dock.top-hostRect.top:box.top)+'px'});
+      left:(dock?.autoFit?Math.max(0,Math.min(width-box.width,x)):x)+'px',
+      top:(dock?.autoFit?Math.max(0,Math.min(height-box.height,y)):y)+'px'});
   }
   function active(id) {
     return toggles.has(id) || [...held.values()].some(h=>h.id===id);
@@ -244,7 +245,6 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose, onSubmit, k
   },{signal});
   for (const type of ['pointerup','pointercancel','lostpointercapture']) panel.addEventListener(type,e=>release(e.pointerId,type==='pointerup'),{signal});
   panel.addEventListener('click',event=>{
-    if (event.target.closest('[data-dismiss]')) {dismiss();return;}
     const key=event.target.closest('[data-qkey]');
     if (key && event.detail===0 && !event.pointerType) {
       if (keyGrid) event.stopPropagation?.();
@@ -259,10 +259,6 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose, onSubmit, k
     else if(e.target===getGameTarget?.())setField(null);
   },{signal});
   if (!keyGrid) {
-    win.addEventListener('keydown',e=>{
-      if(panel.hidden||e.isComposing||e.ctrlKey||e.altKey||e.metaKey||(e.code!=='Backspace'&&e.key!=='Backspace'))return;
-      e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)dismiss();
-    },{signal,capture:true});
     win.addEventListener('resize',placeStandalone,{signal});
     win.addEventListener('max:bumper-layout',placeStandalone,{signal});
   }

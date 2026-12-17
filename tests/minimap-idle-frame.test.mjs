@@ -138,21 +138,23 @@ test('the live deadline runs before the driving view, even on a pending timeout'
   assert.deepEqual(order,['deadline','view']);
 });
 
-test('a paused Demo checks the receiver before drawing the shortcut or a borrowed lens',()=>{
+test('the receiver deadline precedes the normal shortcut and a stale Demo never borrows the lens',()=>{
   const {frame,runtime,ticks}=displayFixture(),order=[];
   runtime.carFeed={expireIfDue(){order.push('deadline');}};
   runtime.shortcut={draw(){order.push('shortcut');}};
+  runtime.game.driving.pose={};
+  runtime.updateDrivingControls=()=>runtime.shortcut.draw();
   runtime.touchDemo={active:true,paused:true,draw(){order.push('demo');}};
   runtime.savedSceneHolds.add('replay');
   frame(0);
   assert.deepEqual(order,[]);
   runtime.savedSceneHolds.clear();
   frame(10);
-  assert.deepEqual(order,['deadline','shortcut','demo']);
-  assert.deepEqual(ticks,[]);
+  assert.deepEqual(order,['deadline','shortcut']);
+  assert.deepEqual(ticks,[10]);
 });
 
-test('Demo owns only the displayed frames while the local World and live player stay parked',()=>{
+test('a stale Demo reference cannot park World frames or bypass a hold or hidden tab',()=>{
   const {frame,runtime,submissions,ticks}=displayFixture();
   const painted=[];
   runtime.touchDemo={active:true,draw:time=>painted.push(time)};
@@ -160,14 +162,15 @@ test('Demo owns only the displayed frames while the local World and live player 
   runtime.savedSceneHolds.add('replay');frame(10);
   runtime.savedSceneHolds.clear();frame(20);
   runtime.document.hidden=true;frame(30);
-  assert.deepEqual(painted,[0,20]);
-  assert.equal(submissions.length,0);
-  assert.equal(ticks.length,0);
+  assert.deepEqual(painted,[]);
+  assert.ok(submissions.length);
+  assert.deepEqual(ticks,[0,20]);
   runtime.touchDemo.active=false;
   runtime.document.hidden=false;
   frame(40);
   assert.ok(submissions.length);
-  assert.deepEqual(painted,[0,20]);
+  assert.deepEqual(painted,[]);
+  assert.deepEqual(ticks,[0,20,40]);
 });
 
 test('holographic view coasts at courtyard cadence, survives first person and pauses behind menus',()=>{
@@ -274,7 +277,7 @@ test('holographic view coasts at courtyard cadence, survives first person and pa
   assert.equal(f.releases,1);
 });
 
-test('the same blind-spot projection survives takeover and stays registered below the mixed dock',()=>{
+test('admission preserves the selected director projection and the mixed dock remains registered in follow',()=>{
   const {frame,runtime,renderer,lens,mapCanvas,panes}=displayFixture();
   const calls=[],scene=runtime.game.getState(),handoff=[];
   const createPane=()=>({style:{},clientWidth:390,clientHeight:844,setAttribute(){},getAttribute(){}});
@@ -284,15 +287,16 @@ test('the same blind-spot projection survives takeover and stays registered belo
   const snapshot={primary:{x:0,y:0,z:0},cameraBasis:{eye:{x:0,y:0,z:-100},
     right:{x:1,y:0,z:0},up:{x:0,y:1,z:0},forward:{x:0,y:0,z:1}}};
   const settings=[1,'first','regular'];
-  runtime.ObservationMap={...globalThis.ObservationMap,automatic:true,mode:'second',size:'off',panes:settings,
+  runtime.ObservationMap={...globalThis.ObservationMap,automatic:true,mode:'second',size:'small',panes:settings,
     draw(canvas,source,options){calls.push(options);options.readSolids?.();canvas.hidden=false;return {drawn:7};},
     hide(canvas){handoff.push('clear');canvas.hidden=true;}};
-  runtime.arcadeColors={};runtime.extraViewVisible=false;
+  runtime.arcadeColors={};runtime.extraViewVisible=true;
   runtime.paintObservationPanes=runInNewContext(ui.slice(ui.indexOf('function paintObservationPanes('),
     ui.indexOf('function refreshMapPresentation()'))+'\npaintObservationPanes',runtime);
-  scene.mode='demo';scene.map.space={plates:[],terrainPreview:[]};
+  scene.mode='play';scene.map.space={plates:[],terrainPreview:[]};
   let live=true,surveys=0,feeds=[];
-  renderer.setCinematic=active=>{lens.view=active?'director':'follow';};
+  lens.view='director';
+  renderer.setCinematic=(_active,opening)=>assert.equal(opening,false);
   renderer.fields.mapFrame=()=>snapshot;
   renderer.fields.mapSolids=()=>{surveys++;return [];};
   renderer.draw=(_,options)=>{
@@ -317,8 +321,9 @@ test('the same blind-spot projection survives takeover and stays registered belo
   runtime.canvas.focus=()=>{};
   runtime.world.takeOver=()=>{handoff.push('play');scene.mode='play';};
   runInNewContext(takeover+'\ntakeControl()',runtime);
-  assert.deepEqual(handoff,['clear','play']);assert.equal(mapCanvas.hidden,true);
-  live=false;runtime.extraViewVisible=true;runtime.ObservationMap.size='small';
+  assert.deepEqual(handoff,['play']);assert.equal(mapCanvas.hidden,false);
+  assert.equal(lens.view,'director');
+  live=false;lens.view='follow';
   frame(1);
   assert.equal(runtime.root.dataset.viewLayout,'second');
   assert.deepEqual(settings,[1,'first','regular']);assert.equal(panes.length,3);

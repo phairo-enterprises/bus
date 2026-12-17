@@ -50,22 +50,28 @@ function mounted(t,remote){
   const game=remote?.game??createPlateGame(null,{sharedJungleGround:sharedJungleWorld});
   const world=remote?.world??createWorldPlay(game,()=>null,m=>notices.push(m));
   if(!remote)game.start({mode:'play'});
-  game.setPaused(true);
   const c={root,game,world,entryName,entryNameHint,sameGuest,openGameEntry,entryDestinations,
     arrivalBank,atArrival,loadInspection,districtServiceAt,atBonusEntrance,
     commandBoard:true,program:false,touchDeck:board,renderer:{},canvas,openRatLens,openBotMenu,
-    sandbox:null,laVisit:null,laRequest:null,transfer:null,courtyardTour:null,touchDemo:null,raceSpectator:false,
+    sandbox:null,laVisit:null,laRequest:null,transfer:null,courtyardTour:null,raceSpectator:false,
     isHollowSoul:()=>false,hubId:'backup-strats',
     startFeature:(...args)=>Object.assign(keyboard.begin(...args),{game,world,releaseInputs:()=>game.clearInput()}),closeDialog:()=>board.close(),releaseInputs:()=>game.clearInput(),
-    syncShell(){game.setPaused(c.choosingEntry||!!c.ratLens);},takeControl:()=>world.takeOver(),
+    takeControl:()=>world.takeOver(),lessonOpen:false,featureKeyboard:keyboard,integrated:true,
+    document:{hidden:false,body:{classList:{contains:id=>id==='paused'?c.paused:id==='playing'&&c.playing}}},
+    currentDialog:null,panel,reviveOptics:null,turnRendering:null,cardTable:null,displayFrame:null,
+    lastPad:{},savedSceneHolds:new Set(),frame(){},requestAnimationFrame:()=>1,cancelAnimationFrame(){},
+    playing:true,paused:false,
     currentWorldHost:()=>remote,updateHud(){},readWorldGuestName:()=>null,writeGuestName:name=>remembered.push(name),
     knownMaps:new Map([['rat-001',{}]]),loadoutRepaint:false,ratLens:null,
     choosingEntry:true,entryVisit:null,toast:m=>notices.push(m),$:id=>({click(){assert.equal(id,'close-game');c.closed=true;}})};
+  Object.defineProperty(game,'ratLens',{get:()=>c.ratLens});
   const menu=runInNewContext([
+    part('const shellActive = ()','const params = new URLSearchParams'),
+    part('function syncShell() {','function openEntry() {'),
     part('function enter(id, storyFile','function openTextMe('),
     part('function localCourtyard(','function runWorldAction('),
     part('function ratPracticeAvailable(','function openDevice('),
-    part('function chooseDestination(','function observerOrName('),
+    part('function chooseDestination(','function nameCommands('),
     part('function interact() {','function message(title, text)'),
     part('function pickCabinet(id,point)','function stepDevice(delta)'),
     '({start:chooseDestination,edit:editDisplayCase,leave:leaveRatMap,map:openRatMapCommands,use:interact,tap:pickCabinet})'
@@ -81,10 +87,8 @@ function mounted(t,remote){
     field.emit('keydown',{key:'Enter'});
     await settle();
   }
-  const back=()=>{
-    for(const type of ['keydown','keyup'])win.emit(type,{code:'Backspace',key:'Backspace',target:board.editingField??canvas});
-  };
-  menu.start();
+  const back=()=>win.MAXCommandBoard.current(doc).bumperInput('board.back','bumper:tap','click');
+  c.syncShell();menu.start();
   return {c,menu,f,board,pick,back,submit,remembered,notices,game,world};
 }
 
@@ -106,9 +110,30 @@ test('only registered playable destinations are offered and Back returns to the 
   const s=game.getState();
   const disabled={...s,devices:s.devices.map(d=>({...d,availability:'exhibit'}))};
   assert.deepEqual(entryDestinations(disabled,{shared:false,practice:true}).map(d=>d.id),['free']);
-  game.step(240);assert.equal(game.getState().tick,0);
+  game.step(240);assert.equal(game.getState().tick,240);
+  assert.deepEqual(game.getState().actor,s.actor);
   pick('free');back();assert.equal(board.pageId,'entry-destinations');back();
   assert(c.closed);assert.equal(c.world.playerName,'');assert.equal(c.world.status().mode,'idle');
+});
+test('the same World and actor advance behind the outer title, through the name field and into play',async t=>{
+  const {game,world,c,menu,pick,submit,remembered}=mounted(t);
+  const start=game.getState(),key=game.playerSavePositionKey();
+  c.playing=false;c.root.hidden=true;c.syncShell();game.step(120);
+  assert.equal(game.getState().tick,120);
+  c.document.hidden=true;c.syncShell();game.step(60);assert.equal(game.getState().tick,120);
+  c.document.hidden=false;c.paused=true;c.syncShell();game.step(60);assert.equal(game.getState().tick,120);
+  c.paused=false;c.playing=true;c.root.hidden=false;c.syncShell();menu.start();
+  pick('free');game.step(120);
+  assert.equal(game.getState().tick,240);assert.equal(world.playerName,'');
+  assert.equal(game.getState().arrival,start.arrival);
+  assert.equal(game.playerSavePositionKey(),key);
+  await submit('Ria');
+  assert.equal(game.getState().tick,240);assert.equal(game.getState().map,start.map);
+  assert.deepEqual(game.getState().actor,start.actor);assert.equal(world.playerName,'Ria');
+  assert.deepEqual(remembered,['Ria']);
+  game.press('right');game.step(36);game.press('right',false);
+  assert.equal(game.getState().tick,276);assert.notEqual(game.getState().actor.x,start.actor.x);
+  c.paused=true;c.syncShell();game.step(36);assert.equal(game.getState().tick,276);
 });
 test('free spawn, naming and case-only edits preserve the existing body',async t=>{
   const {c,menu,game,pick,submit,remembered,notices}=mounted(t);
@@ -141,9 +166,12 @@ test('Rat Race automatically opens the original cockpit and the named avatar dri
 test('the retired third shortcut cannot take a name, open a scene or move the player',t=>{
   const {game,world,f,board,remembered,back}=mounted(t);
   const before=game.getState();
-  // The compact keyboard naturally moves the existing Remap tool into the freed cap.
-  assert.equal(f.cap('KeyE').dataset.command,'board.remap');
+  // Removing the third destination keeps its slot empty. Remap stays on F2.
+  assert.equal(f.cap('KeyE').dataset.command,undefined);
   for(const type of ['keydown','keyup'])f.win.emit(type,{code:'KeyE',key:'e',target:f.canvas});
+  assert.equal(board.pageId,'entry-destinations');assert(!board.editingField);
+  assert.equal(f.cap('F2').dataset.command,'board.remap');
+  for(const type of ['keydown','keyup'])f.win.emit(type,{code:'F2',key:'F2',target:f.canvas});
   assert.equal(f.panel.dataset.view,'remap');back();
   assert.equal(board.pageId,'entry-destinations');
   assert(!board.editingField);

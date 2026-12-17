@@ -327,3 +327,38 @@ test('retained World inputs keep the source revision across a compatible Gravy h
   assert.ok(history.replay(29).body);
   assert.ok(history.replay(628).body);
 });
+
+test('old and restored title World files keep their own proofs after admission',async t=>{
+  const {priorEnvironments,matchesEnvironment}=await import('../plate/world-drive-history.js');
+  const {nativeReplayIdentity}=await import('../plate/native-exact-replay.js');
+  const active=nativeReplayIdentity().environment;
+  const revisions=priorEnvironments(active);
+  assert.deepEqual(revisions.map(v=>v.revision),[
+    '06d560153107a8ff87d33fb214824bb045571be76c9ad684858ac8a3816ea8d1',
+    'be190eff0974d954644b4cfbdfacf56864fb82fdbac134cc672e43e0bf0653bf',
+    '30710100b21ab541620c374b74c430ac570c2f3540937ec55683d419e3ecbe8e'
+  ]);
+  assert.equal(matchesEnvironment({...active,revision:'unmeasured'},active),false);
+  for(const source of revisions){
+    assert.equal(matchesEnvironment({...source,mapId:'other'},active),false);
+    const {game,world,save,outputs}=run(t);
+    game.step(25);
+    const scene=save();
+    scene.sharedPlate.nativeRecording.exact.identity.environment=source;
+    const previous=structuredClone(scene.sharedPlate.nativeRecording.exact);
+    assert.ok(world.restore(scene));
+    game.press('right');game.step(21);game.press('right',false);game.step(12);
+    const file=save(),record=file.sharedPlate.nativeRecording;
+    assert.deepEqual(record.exact.identity,previous.identity);
+    assert.deepEqual(record.exact.steps.slice(0,25),previous.steps);
+    const reopened=nativeMovementHistory(record);
+    for(let i=1;i<=58;i++)assert.deepEqual(reopened.replay(i).body,outputs.get(i));
+    for(const revision of [undefined,...revisions.map(p=>p.revision),'unmeasured']){
+      const copy=structuredClone(record),step=copy.exact.steps[25];
+      if(revision)step.sourceScene=revision;else delete step.sourceScene;
+      const invalid=nativeMovementHistory(copy);
+      assert.ok(invalid.replay(25).body);
+      assert.ok(invalid.replay(26).dependency);
+    }
+  }
+});

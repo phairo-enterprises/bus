@@ -17,34 +17,41 @@ function session(browser){
   game.start({mode:'demo'});
   world=createWorldPlay(game,()=>null,()=>{},browser);
   function view(steps){game.step(steps);return world.view(game.getState());}
-  return {game,world,view};
+  // Exercise the archived checkpoint reader in isolation. It has no
+  // ownership of the World, its clock or its current player.
+  const reader=createWorldDemo(browser);
+  function read(steps){game.step(steps);return reader.view(game.getState());}
+  return {game,world,view,reader,read};
 }
-test('a fresh title stays parked, then Demo resumes the bot turn and its full physics on the same sphere',()=>{
+test('a legacy checkpoint reproduces its bot body without controlling the ordinary World',()=>{
   const browser=device(),a=session(browser);
   const title=a.view(70);assert.equal(title.demoSource,undefined);assert.equal(browser.values.has(key),false);
-  a.world.beginDemo();
-  let before=a.view(120);
-  for(let i=0;i<12 && !JSON.parse(browser.values.get(key)).waypoint;i++)before=a.view(120);
+  assert.equal(title.mode,'play');assert.equal(a.world.beginDemo,undefined);
+  a.reader.start(a.game.getState());
+  let before=a.read(120);
+  for(let i=0;i<12 && !JSON.parse(browser.values.get(key)).waypoint;i++)before=a.read(120);
   assert.ok(JSON.parse(browser.values.get(key)).waypoint,'checkpoint at a new waypoint');
-  before=a.view(7);browser.pagehide();
+  before=a.read(7);a.reader.checkpoint();
   const stored=browser.values.get(key),save=JSON.parse(stored);
   assert.equal(save.body.x,before.actor.x*4096);assert.equal(save.body.vx,before.actor.vx*4096);
   assert.equal(save.body.logicTick,save.nextTick);assert.equal(save.elapsedTicks,save.nextTick-70);
   assert.ok(save.body.motion);assert.deepEqual([...browser.values.keys()],[key]);
-  const reference=a.view(37);
+  const reference=a.read(37);
   const fresh=device();fresh.values.set(key,stored);
   const b=session(fresh),parked=b.view(3).actor;
   assert.equal(fresh.values.get(key),stored);
-  b.world.beginDemo();
-  assert.deepEqual(b.view(0).actor,before.actor);
-  const resumed=b.view(37);
+  assert.equal(b.view(0).mode,'play');
+  assert.equal(b.view(0).demoSource,undefined);
+  b.reader.start(b.game.getState());
+  assert.deepEqual(b.read(0).actor,before.actor);
+  const resumed=b.read(37);
   assert.deepEqual(resumed.actor,reference.actor);
   assert.deepEqual(b.game.getState().actor,parked);
-  b.world.takeOver();
+  b.reader.stop();b.world.takeOver();
   const taken=b.game.getState();
   assert.equal(taken.mode,'play');
-  for(const axis of ['x','y','z'])assert.equal(taken.actor[axis],reference.actor[axis]);
-  assert.equal(b.world.demoSource,null);
+  assert.deepEqual(taken.actor,parked);
+  assert.equal(b.view(0).demoSource,undefined);
   a.game.destroy();b.game.destroy();
 });
 

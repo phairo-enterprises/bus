@@ -1,6 +1,6 @@
 import {PLATE_HZ,PLATE_SCALE,BASIS_SCALE,GRAVY_PHYSICS_REVISION,MOVEMENT_COMPONENTS,compileMovement,stepPlateBody} from './plate-movement.js';
 import {sceneEnvironment} from './scene-environment.js';
-import {pairedEnvironment} from './world-drive-history.js';
+import {priorEnvironments} from './world-drive-history.js';
 import {replayDigest} from './replay-digest.js';
 import {captureNativeWindow,nativeLayouts,readNativeGeometry,requireNativeWindow,unsupportedNativeDepth} from './native-replay-geometry.js';
 
@@ -19,7 +19,7 @@ const identity={
   component:{id:plan.id,revision:GRAVY_PHYSICS_REVISION,definition:replayDigest(planText),abilities},
   numeric:{hz:PLATE_HZ,positionScale:PLATE_SCALE,basisScale:BASIS_SCALE}
 };
-const paired=pairedEnvironment(identity.environment);
+const priorWorlds=priorEnvironments(identity.environment);
 export function nativeReplayIdentity(){return structuredClone(identity);}
 export const poseKeys=Object.freeze(['x','y','z','vx','vy','vz','lookX','lookZ']);
 const eyeKeys=['lookX','lookZ','facing','lookPitch','lookRoll','eyeManeuver','clutchForced'];
@@ -91,8 +91,8 @@ function proof(step,row,before,after){
 // is the runtime contact signal. A landing requires a transition to grounded.
 export function stepNativeReplay(step,row,body,geometry,inputFromRow,component=plan,trial=false){
   if(!geometry)throw Error('Missing collision dependency '+(step.collision??'identity')+'.');
-  if(Object.hasOwn(step,'sourceScene') && (!paired ||
-      step.sourceScene!==identity.environment.revision && step.sourceScene!==paired.revision))
+  if(Object.hasOwn(step,'sourceScene') && (!priorWorlds.length ||
+      step.sourceScene!==identity.environment.revision && !priorWorlds.some(prior=>step.sourceScene===prior.revision)))
     throw Error('Unsupported native step environment.');
   let skills=abilities;
   if(Object.hasOwn(step,'component')){
@@ -317,10 +317,10 @@ export function nativeExactReplay(saved,details,inputFromRow) {
       }
     }else for(const tick of details.keys())retain({tick,boundary:problem??'Missing native replay steps.'});
     if(problem && details.size){
-      // A reload must not extend the old interval. Only the two matching
+      // A reload must not extend the old interval. Only explicitly matched
       // World builds can append tagged proofs. Other imports still stop
       // new capture at an explicit boundary until the interval expires.
-      const compatible=Boolean(paired && same(exact?.identity,{...identity,environment:paired}));
+      const compatible=priorWorlds.some(environment=>same(exact?.identity,{...identity,environment}));
       let through=-Infinity;
       for(const tick of details.keys()){
         const step=steps.get(tick);

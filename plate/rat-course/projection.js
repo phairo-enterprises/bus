@@ -46,11 +46,13 @@ export function activeFaces(b,motion){
 export function stage(model){
  if(register.has(model))return register.get(model);
  const fronts=['tee','plank','basin','looking-glass-start','looking-glass-course','wood','cup','wrap','skip'];
+ if(model.geometry.registration)fronts.push('turnback','undertail','eave','home');
  if(model.gallery)fronts.push('gallery');
  const table=model.geometry.parts.filter(p=>fronts.includes(p.group)).map(part=>{
   const {box,points,ink}=part;
   const color=Array.isArray(ink)?ink[0]:ink;
-  return {p:{...box,id:part.id,floor:box.top,color},corners:[3,7,6,2].map(i=>points[i]),
+  const rim=model.geometry.registration&&part.id==='s9-tee-02-007'?[1,2,6,5]:[3,7,6,2];
+  return {p:{...box,id:part.id,floor:box.top,color},corners:rim.map(i=>points[i]),
    color:swatchCss(color),kind:part.group};
  }).sort((a,b)=>b.p.floor-a.p.floor);
  register.set(model,table);return table;
@@ -161,12 +163,13 @@ export function drawProjection(c,model,state,w,h,{mini=false}={}){
    c.strokeStyle=color;c.lineWidth=1.8;c.strokeRect(u-width/2,v-15,width,30);
    label(c,name,u,v+1,23,color,width-8,'center');
   };
-  const site=k=>model.courses[0].sites[k];
+  const jungle=model.courses[0],cut=jungle.sites['cut-lip'];
+  const finish=model.ctx.sites.get(jungle.terminal)??jungle.sites['finish-line'];
   dot('Start '+state.seat,where,7,61,snow,114);
   for(const [i,g]of model.race.checkpoints.entries())
    dot((i+1)+'  •  '+g.requiredCoins,g,[-20,75,-40][i],[54,-54,-73][i],gold,84);
-  dot('High cut',site('cut-lip'),-22,95,ice,108);
-  dot('Finish',site('finish-line'),12,-128,snow,97);
+  if(cut)dot('High cut',cut,-22,95,ice,108);
+  if(finish)dot('Finish',finish,12,-128,snow,97);
   const tip=state.outside&&trace(state.outside);
   if(tip&&onMap(tip)){
    const [x,y]=tip;diamond(c,x,y,10,light);

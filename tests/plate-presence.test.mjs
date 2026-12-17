@@ -310,19 +310,22 @@ test('a delayed spectator sync cannot stall or rewind the local painting contact
   assert.deepEqual(after.bonus.frame,reached.bonus.frame);
 });
 
-test('watching the bot in a named session preserves its parked sphere and the offline bot checkpoint',async()=>{
+test('a legacy bot checkpoint cannot replace the named sphere or enter its admission packet',async()=>{
   const {world,game,pose,storage,admission,receipt,calls,runFirstSync}=onlineScene();
   const key='max.local-demo.attract.v1';
-  world.beginDemo();game.step(120);world.view(game.getState());world.takeOver();
-  const privateBot=storage.get(key);assert.ok(privateBot);
+  const privateBot=JSON.stringify({waypoint:3,elapsedTicks:120,body:{logicTick:120}});
+  storage.set(key,privateBot);
+  assert.equal(world.beginDemo,undefined);
+  assert.equal(game.demo,undefined);
+  game.step(120);world.view(game.getState());world.takeOver();
   const joining=world.join('Guest'),args=await admission.sent;admit(admission,args);await joining;
   const sync=runFirstSync(),packet=JSON.parse((await receipt.sent)[1]);
   receipt.reply({accepted:packet.seq,frame:frame(packet.pose)});await sync;
   assert.equal(world.status().mode,'live');
-  const parked=pose();world.beginDemo();game.step(120);
-  const watched=world.view(game.getState());
-  assert.equal(watched.demoSource,'bot');
-  assert.notEqual(watched.actor.z,parked.z);
+  const parked=pose();game.step(120);
+  const current=world.view(game.getState());
+  assert.equal(current.demoSource,undefined);
+  assert.equal(current.actor.z,parked.z);
   world.takeOver();
   assert.deepEqual(pose(),parked);assert.equal(storage.get(key),privateBot);
   assert.deepEqual(calls.map(c=>c.method),['world_join','world_sync']);
@@ -332,7 +335,7 @@ test('watching the bot in a named session preserves its parked sphere and the of
 
 test('title households advance until a confirmed seat, then resume the same local save after logout',async()=>{
   const {game,world,sandbox,admission,receipt,calls,runFirstSync}=onlineScene(true,true);
-  game.demo();game.step(120);
+  assert.equal(game.getState().mode,'play');game.step(120);
   const title=world.view(game.getState());
   assert.ok(title.housing.residents.length && title.housing.furniture.length);
   const joining=world.join('Guest'),args=await admission.sent;

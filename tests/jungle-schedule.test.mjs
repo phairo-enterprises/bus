@@ -112,6 +112,37 @@ test('the first chair follows a winner, and an absent owner retains title during
   assert.equal(result.holder,junglePlayer);
   assert.deepEqual(result.residents,[junglePlayer]);
 });
+test('retry credits only fresh pickups, requires all gates and banks the balance once',t=>{
+  const {map,course,pose,s}=court(t);
+  s.request('race');signal(s,map,pose(1));
+  const order=[...Array.from({length:99},(_,i)=>'jungle-'+(i+2)),junglePlayer];
+  assert.equal(s.finish({...finish,order}).place,100);
+  assert.equal(s.snapshot().globs,75);
+  assert.equal(s.request('race').number,2);
+  const missed=createJungleSchedule(course,s.snapshot());
+  assert.equal(signal(missed,map,pose(1)).phase,'forfeit');
+  assert.equal(missed.snapshot().globs,74);
+  assert.equal(missed.finish(finish),false);
+  assert.equal(s.request('race'),false);
+  assert.equal(signal(s,map,pose(2)).phase,'racing');
+  const retry=createJungleSchedule(course,s.snapshot());
+  assert.equal(retry.snapshot().globs,74);
+  assert.equal(retry.finish({...finish,coins:0}),false);
+  assert.equal(retry.finish({...finish,gateIndex:2,coins:5}),false);
+  assert.equal(retry.finish({...finish,coins:-1}),false);
+  assert.equal(retry.finish({...finish,coins:course.coins.reduce((n,c)=>n+c.value,1)}),false);
+  assert.equal(retry.finish({...finish,coins:5}).coins,5);
+  assert.equal(retry.finish({...finish,coins:5}),false);
+  assert.equal(retry.snapshot().globs,79);
+  assert.equal(retry.snapshot().claims,1);
+  assert.equal(retry.request('advance').phase,'reserved');
+  assert.equal(retry.snapshot().banked,0);
+  assert.equal(signal(retry,map,null).phase,'admitted');
+  assert.equal(retry.advance(map.space,null),undefined);
+  assert.equal(retry.snapshot().globs,0);
+  assert.equal(retry.snapshot().banked,79);
+  assert.equal(retry.snapshot().claims,0);
+});
 test('corrupt saved tickets cannot be turned into fresh paid seats',t=>{
   const {course,s}=court(t);
   s.request('race');

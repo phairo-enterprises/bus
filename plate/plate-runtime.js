@@ -1,4 +1,3 @@
-import {createCourtyardActivities} from './courtyard-activities.js';
 import {createMovementQueue} from './movement-queue.js';
 import {readBotBody,writeBotBody} from './attract-bot-state.js';
 import {acceptsJungleCheckpoint} from './jungle-lineup.js';
@@ -7,7 +6,7 @@ export {PLATE_DEVICES} from './plate-devices.js';
 import {createDrivingAvatars} from './driving-avatars.js';
 import {createPlayTurnClock} from './play-turn-clock.js';
 import {turnChoices,turnPlateInput,reactionChoice} from './strawman-turn.js';
-import { PLATE_HZ, PLATE_SCALE, BASIS_SCALE, usesWorldDrive, retiredRunner, MOVEMENT_COMPONENTS, compileMovement, spawnPlateBody, stepPlateBody, teleportBody, resetPlateMotion, setPlateClutchForced, bodyInVoid, restsOnSurface, wireSlopeContact, canAdmitDirection, releasePlateSteering } from './plate-movement.js?v=void-20261202-1';
+import { PLATE_HZ, PLATE_SCALE, BASIS_SCALE, usesWorldDrive, retiredRunner, MOVEMENT_COMPONENTS, compileMovement, spawnPlateBody, stepPlateBody, teleportBody, resetPlateMotion, setPlateClutchForced, bodyInVoid, restsOnSurface, wireSlopeContact, canAdmitDirection } from './plate-movement.js?v=void-20261202-1';
 import {recordedRunner} from './archived-runner.js';
 import { PLATE_UNITS_PER_METRE } from './plate-fields.js?v=void-20261202-1';
 import {stepFurnitureCarrier} from './furniture-movement.js';
@@ -146,7 +145,8 @@ export function createPlateGame(canvas, options={}) {
   const raceScene=()=>ratRaceActive?hub.sharedJungle:map;
   const driving=createDrivingAvatars(options.drivingPreferences);
   let loadingMap=null,failedMap=null;
-  let controller='demo', actorName='Gravy Guy', tick=0, mapTick=0;
+  const controller='play';
+  let actorName='Gravy Guy', tick=0, mapTick=0;
   let admitLocalStep=options.admitLocalStep, movementTick=0;
   let movementSample=null, prepareMovement=null, parkedMovement=null, steppingBranch=false, runningBranch=false;
   // Registered Worlds supply the actual cabin positions. A legacy scene
@@ -368,13 +368,14 @@ export function createPlateGame(canvas, options={}) {
       ...(detached?{connected:false}:{}),
       ...(body?{body:structuredClone(writeBotBody(body))}:{}),
       ...(running?.ticket?{ticket:running.ticket}:{}),
+      ...(running?.ticket && localJungle?.pickups?{pickups:localJungle.pickups()}:{}),
       elapsedTicks:running?tick-running.start:0,gateIndex:running?.gateIndex??0,found:[...(running?.found??[])],
       exterior:raceExteriorVisible,movement:structuredClone(sources.get(movement)),
       freeMovement:structuredClone(sources.get(movement))};
   }
   // Decode completely before leaving the active scene. A local checkpoint
   // can retain an attempted run but cannot supply a ranked finish.
-  function readRegisteredRace(saved,clock){
+  function readRegisteredRace(saved,clock,schedule){
     const course=hub.sharedJungle;
     if(!course || saved?.version!==1 || !acceptsJungleCheckpoint(course,saved.course) ||
         !Array.isArray(saved.position) || saved.position.length!==3 ||
@@ -386,13 +387,38 @@ export function createPlateGame(canvas, options={}) {
     if(saved.connected!==undefined && typeof saved.connected!=='boolean')throw Error('Invalid race phase.');
     if(saved.ticket!==undefined && (!Number.isSafeInteger(saved.ticket) || saved.ticket<=0))
       throw Error('Invalid saved race ticket.');
+    if(saved.ticket!==undefined && !elapsedTicks && (saved.found.length || gateIndex))
+      throw Error('Invalid saved start signal.');
+    // Old checkpoints know only the personal indices. Their replay can reserve
+    // that prefix at zero, never add a pickup or move one ahead of the clock.
+    if(saved.pickups!==undefined){
+      if(!saved.ticket || !Array.isArray(saved.pickups) || saved.pickups.length!==saved.found.length)
+        throw Error('Invalid saved pickup history.');
+      let previous=0;
+      for(const [i,pair] of saved.pickups.entries()){
+        if(!Array.isArray(pair) || pair.length!==2 || pair[1]!==saved.found[i] ||
+            !Number.isSafeInteger(pair[0]) || pair[0]<previous || pair[0]>elapsedTicks)
+          throw Error('Invalid saved pickup history.');
+        previous=pair[0];
+      }
+    }
+    // A running ticket's schedule already debited the fee. Only the found
+    // indices describe this run's earnings, including in older checkpoints.
+    let opening=0;
+    if(saved.ticket!==undefined && schedule!==undefined){
+      const entry=schedule.ticket;
+      if(entry?.id!==saved.ticket || entry.kind!=='race' || entry.phase!=='racing' ||
+          !Number.isSafeInteger(schedule.globs) || schedule.globs<0)throw Error('Invalid saved race wallet.');
+      opening=schedule.globs;
+    }
     let coins=0;
     for(const i of saved.found){
       if(!Number.isSafeInteger(i) || i<0 || i>=course.coins.length || found.has(i))throw Error('Invalid saved pickup.');
       found.add(i);
       coins+=course.coins[i].value;
     }
-    for(let i=0;i<gateIndex;i++)if(coins<course.checkpoints[i].requiredCoins)throw Error('Invalid saved gate.');
+    if(!Number.isSafeInteger(opening+coins))throw Error('Invalid saved race wallet.');
+    for(let i=0;i<gateIndex;i++)if(opening+coins<course.checkpoints[i].requiredCoins)throw Error('Invalid saved gate.');
     // Check the body against the program that actually produced the file.
     // A parked free kit wins over the historical automatic race selection.
     const archived=retiredRunner(saved.movement);
@@ -425,7 +451,7 @@ export function createPlateGame(canvas, options={}) {
         }
       }
       raceExteriorVisible=exterior;
-      const attempt={start:tick-elapsedTicks,gateIndex,coins,found,ranked:false,ticket:saved.ticket};
+      const attempt={start:tick-elapsedTicks,gateIndex,opening,coins,found,ranked:false,ticket:saved.ticket};
       ticketRace=saved.ticket?attempt:null;
       race=connected?attempt:null;
       emit();
@@ -436,22 +462,28 @@ export function createPlateGame(canvas, options={}) {
     if((map.raceRecordId || map.componentRoute) && !race.ranked)return null;
     return bestTimes.get(raceKey())??null;
   }
+  // Gates read the personal balance. Settlement credits only the new pickups.
+  function raceBalance(){return (race.opening??0)+race.coins;}
+  function pickupTaken(index){
+    return race.found.has(index) || (race.ticket && localJungle?.taken?.(index));
+  }
   function raceDisplay() {
     const map=raceScene();
     if (!race || localJungle?.watching) return null;
     const checkpoints=map.checkpoints??[], pickups=map.coins??[];
     return {elapsedTicks:tick-race.start,bestTicks:currentRaceBest(),
-      gateIndex:race.gateIndex,gateCount:checkpoints.length,coins:race.coins,ranked:race.ranked,
+      gateIndex:race.gateIndex,gateCount:checkpoints.length,coins:raceBalance(),ranked:race.ranked,
       ...(race.components?{components:[...race.components],switchTicks:Math.max(0,race.switchAt-tick)}:{}),
-      checkpoints,pickups:pickups.filter((_,index)=>!race.found.has(index))};
+      checkpoints,pickups:pickups.filter((_,index)=>!pickupTaken(index))};
   }
   function checkRace() {
     const map=raceScene();
     if (!race || localJungle?.hold(map)) return;
     for (const [index,coin] of (map.coins??[]).entries()) {
-      if (!race.found.has(index) && near(coin.x,coin.y,22,22,coin.z??0)) {
+      if (near(coin.x,coin.y,22,22,coin.z??0) && !pickupTaken(index)) {
         race.coins+=coin.value;
         race.found.add(index);
+        if(race.ticket)localJungle?.collect?.(index);
         if(race.components && coin.component){
           race.components.add(coin.component);
           options.onMovementPickup?.(coin.component);
@@ -462,10 +494,10 @@ export function createPlateGame(canvas, options={}) {
     }
     const gate=map.checkpoints?.[race.gateIndex];
     if (gate && near(gate.x,gate.y,28,78,gate.z??0)) {
-      if (race.coins >= (gate.requiredCoins??0)) {
+      if (raceBalance() >= (gate.requiredCoins??0)) {
         race.gateIndex++;
         notice='Gate '+race.gateIndex+' cleared';
-      } else notice=(gate.requiredCoins-race.coins)+' more coins for gate '+(race.gateIndex+1);
+      } else notice=(gate.requiredCoins-raceBalance())+' more coins for gate '+(race.gateIndex+1);
     }
   }
   function currentMovement() {
@@ -522,7 +554,6 @@ export function createPlateGame(canvas, options={}) {
     return {
       map, mapId:map.id, mode:controller, tick, mapTick, revision, arrival,
       ratRaceActive,raceExteriorVisible:!ratRaceActive || raceExteriorVisible,
-      ...(openingActivities&&map.id===hubId?{openingActivity:openingActivities.view()}:{}),
       bonus:bonus?.view(bonusPosition())??null,
       arcadeRide:boarded?{id:boarded.id,tick:seatTicks}:null,
       actor:{...(avatarColor!==undefined?{color:avatarColor}:{}),x:actor.x/scale,y:actor.y/scale,z:actor.z/scale,vx:actor.vx/scale,vy:actor.vy/scale,
@@ -962,7 +993,6 @@ export function createPlateGame(canvas, options={}) {
   }
   function faceActor(x,z,pitch,roll) {
     if (!Number.isFinite(x) || !Number.isFinite(z)) return;
-    if(!parkedMovement && controller==='play')openingOrigin=null;
     actor.lookX=Math.round(x); actor.lookZ=Math.round(z);
     if(Number.isFinite(pitch))actor.lookPitch=pitch%(2*Math.PI);
     if(Number.isFinite(roll))actor.lookRoll=roll%(2*Math.PI);
@@ -983,13 +1013,12 @@ export function createPlateGame(canvas, options={}) {
   }
   function turnAvatar(dx,dy,bank){
     const turned=controller==='play' && driving.manual && Boolean(map.space || map.room || map.depthCourse) && turnEye(actor,dx,dy,bank);
-    if(turned && !parkedMovement && (dx || dy || bank))openingOrigin=null;
     return turned;
   }
   function eyeManeuver(id){
     return controller==='play' && driving.manual && Boolean(map.space || map.room || map.depthCourse) && startEyeManeuver(actor,id);
   }
-  // A server checkpoint, an authored destination and a demo handoff all place
+  // A server checkpoint, an authored destination and a control transfer all place
   // the existing body on the current plate, using its integer position units.
   function placeActor(pose, {arrival: arrived = false, wireMillimetres = false, destination = false} = {}) {
     if (!pose || ![pose.x,pose.y,pose.z].every(Number.isFinite)) return false;
@@ -1011,7 +1040,6 @@ export function createPlateGame(canvas, options={}) {
     }
     const completing=Boolean(deferredPose);
     if (map.id===hubId && !completing) beforeDeparture();
-    if (map.id===hubId) openingOrigin=null;
     deferredPose=null;
     const flying=wireMillimetres && (pose.inVoid===true || pose.grounded===false);
     if(wireMillimetres && map.space?.plates && !flying){
@@ -1240,24 +1268,8 @@ export function createPlateGame(canvas, options={}) {
     stick=strength ? {x:Math.round(x*BASIS_SCALE/length),z:Math.round(y*BASIS_SCALE/length),strength} : null;
     if(stick && playClock.state)turnStick=stick;
   }
-  let openingActivities=null,openingOrigin=null;
-  // The opening route changes both position and heading. Ignore both for
-  // autosave until a player command or destination takes over. Live motion
-  // and explicit saves keep the real body and momentum across the handoff.
   function playerSavePositionKey(){
-    if(map.id===hubId && openingOrigin?.arrival===arrival)return openingOrigin.key;
     return [map.id,actor.x,actor.y,actor.z,actor.lookX,actor.lookZ,actor.lookPitch??0,actor.lookRoll??0].join('/');
-  }
-  function demoInput() {
-    if(map.id===hubId){
-      if(openingActivities)openingOrigin??={arrival,key:playerSavePositionKey()};
-      return {...cleanInput(),...openingActivities?.input(actor,movementTick,map)};
-    }
-    // Attract input is put through the same program and collision rules.
-    const x=actor.x/scale;
-    const edge=map.platforms.find(([left,top,width]) => actor.y===top*scale &&
-      x>=left-4 && x<=left+width+4 && x+34>=left+width);
-    return {...cleanInput(),right:true,jump:actor.grounded&&!!edge};
   }
   function turnScript(choice=draft.choice, ability=draft.ability) {
     const x=Number(held.right)-Number(held.left);
@@ -1372,7 +1384,7 @@ export function createPlateGame(canvas, options={}) {
     const event=localJungle.step(map,ratRaceActive,actor,tick);
     if(event?.phase==='racing'){
       finishReported=false;
-      ticketRace={start:tick,ranked:false,gateIndex:0,coins:0,found:new Set(),ticket:event.id};
+      ticketRace={start:tick,ranked:false,gateIndex:0,opening:localJungle.status.globs,coins:0,found:new Set(),ticket:event.id};
       if(ratRaceActive)race=ticketRace;
     }else if(event?.phase==='forfeit'){
       ticketRace=null;
@@ -1420,7 +1432,7 @@ export function createPlateGame(canvas, options={}) {
       else positionAtSeat();
       edges=cleanInput();return;
     }
-    let input=controller==='demo' ? demoInput() :
+    let input=
       {...held,stick:stick??(turnInput?turnStick:null),jump:edges.jump,dive:edges.dive,teleport:edges.teleport,dash:edges.dash,
        jumpHeld:held.jump||edges.jump,diveHeld:held.dive||edges.dive,
        shoot:edges.shoot,shootHeld:held.shoot,switchMode:edges.switchMode};
@@ -1460,9 +1472,6 @@ export function createPlateGame(canvas, options={}) {
     dashDirection=null;
     turnStick=null;
     input.nookEngage=hasClutch() && Boolean(input.clutch || (!playbackScript && edges.clutch));
-    if(openingOrigin && !parkedMovement && controller==='play' && map.id===hubId &&
-        (input.left || input.right || input.forward || input.backward || input.stick || input.jump ||
-         input.dive || input.teleport || input.dash || input.nookEngage || input.crawl || actor.eyeManeuver))openingOrigin=null;
     input.clutch=hasClutch() && Boolean(input.clutch || actor.clutchForced);
     edges=cleanInput();
     applyCourseStick(input);
@@ -1474,8 +1483,7 @@ export function createPlateGame(canvas, options={}) {
     const priorPlatePose=place && bodyPose(actor);
     const skills=stepAbilities(currentAbilities());
     const basis=playbackScript?.basis ?? (map.space && controller==='play' ?
-      options.cameraBasis?.(map.id,arrival) ?? eyeBasis() : openingActivities && map.id===hubId ?
-        {rightX:BASIS_SCALE,rightZ:0}:null);
+      options.cameraBasis?.(map.id,arrival) ?? eyeBasis() : null);
     // Gear transitions use exact step deadlines. Waiting for an admitted
     // step must not skip one of those deadlines or consume a pending jump.
     if (!admitLocalStep) movementTick=tick-1;
@@ -1590,7 +1598,7 @@ export function createPlateGame(canvas, options={}) {
     emit();
     if (active && !paused && getFrame) frame=getFrame(animate);
   }
-  function start({mapId=hubId,actorName:name='Gravy Guy',mode='demo',deviceId,unlocked:found=false,records,storyFile}={}) {
+  function start({mapId=hubId,actorName:name='Gravy Guy',deviceId,unlocked:found=false,records,storyFile}={}) {
     deferredPose=null;waitingForTerrain=false;
     beforeDeparture();
     loadingMap=null;failedMap=null;
@@ -1603,10 +1611,7 @@ export function createPlateGame(canvas, options={}) {
     actorName=name; selected=findDevice(deviceId)??registeredDevices()[0];
     actor=spawnPlateBody(...hub.spawn,hub);
     cast=readZeroCast(storyFile,readStoryAbilities);
-    openingOrigin=null;
-    openingActivities=mode==='demo' && mapId===hubId && options.openingActivities?
-      createCourtyardActivities(options.demoRandom):null;
-    controller=mode==='play'?'play':'demo'; unlocked=Boolean(found); abilities=cast.members.gravy;
+    unlocked=Boolean(found); abilities=cast.members.gravy;
     warpSequence=0; warpDistance=0; lastWarpWasRecall=false;
     active=true; paused=false; tick=0; movementTick=0; playClock.reset();boarded=null;seatTicks=0;
     if (records && typeof records==='object') {
@@ -1626,19 +1631,7 @@ export function createPlateGame(canvas, options={}) {
     return getState();
   }
   function takeControl() {
-    if(openingActivities && map.id===hubId)releasePlateSteering(actor);
-    openingActivities=null;
-    controller='play'; clearInput(); emit();
-  }
-  function demo() {
-    if(ratRaceActive){switchRacePhase(false);prepareRace();}
-    openingActivities=null;
-    beforeDeparture();
-    setWorldFlight(false);
-    leaveSeat();
-    globRun=null;
-    if (race) race.ranked=false;
-    controller='demo'; clearInput(); emit();
+    clearInput(); emit();
   }
   function setPaused(value) {
     if (!active || paused===Boolean(value)) return;
@@ -1747,7 +1740,7 @@ export function createPlateGame(canvas, options={}) {
     if(!driving.pose && (keepSeparate || driving.preferences().manual===true))return driving.accept(detail,{...spawn,x:spawn.x+48});
     return driving.accept(detail,spawn);
   }
-  return {driving,acceptVehicleInput,start,step,press,setAnalog,placeActor,faceActor,eyeBasis,turnAvatar,eyeManeuver,enterMap,enterBonusChapter,leaveBonus,enterExhibit,prepareMap,selectDevice,interact,tagMember,moveTag,storyCast,takeControl,demo,setMovement,setHasDash,getState,destroy,clearInput,setPaused,setLocalStepAdmission,setWorldLayout,setChatPlate,refreshWorldLayout:()=>setWorldLayout(baseWorldLayout,true),
+  return {driving,acceptVehicleInput,start,step,press,setAnalog,placeActor,faceActor,eyeBasis,turnAvatar,eyeManeuver,enterMap,enterBonusChapter,leaveBonus,enterExhibit,prepareMap,selectDevice,interact,tagMember,moveTag,storyCast,takeControl,setMovement,setHasDash,getState,destroy,clearInput,setPaused,setLocalStepAdmission,setWorldLayout,setChatPlate,refreshWorldLayout:()=>setWorldLayout(baseWorldLayout,true),
     setSceneComposer(compose){sceneComposer=compose;},get courtyardGravity(){return gravityEnabled;},
     get courtyardMap(){return hub;},
     get cityArchiveSource(){return archiveSource;},

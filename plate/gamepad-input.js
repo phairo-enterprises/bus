@@ -27,7 +27,7 @@ export function sampleStandardGamepad(navigator) {
 export function createFocusedGamepadReader(doc, sample) {
   const focused = () => !doc.hidden && doc.hasFocus();
   const heldOnReturn = new Set();
-  let needsBaseline = !focused();
+  let needsBaseline = !focused(), seenPad = false;
 
   function read() {
     if (!focused()) {
@@ -35,16 +35,19 @@ export function createFocusedGamepadReader(doc, sample) {
       return null;
     }
     const keys = sample();
+    if (!keys) {
+      // A missing reading cannot prove a release. Keep the return mask for
+      // a known pad, without swallowing the first input from a new player.
+      if (!seenPad) needsBaseline = false;
+      return null;
+    }
+    seenPad = true;
     if (needsBaseline) {
       heldOnReturn.clear();
-      for (const [action, down] of Object.entries(keys ?? {})) {
+      for (const [action, down] of Object.entries(keys)) {
         if (down) heldOnReturn.add(action);
       }
       needsBaseline = false;
-    }
-    if (!keys) {
-      heldOnReturn.clear();
-      return null;
     }
     for (const action of heldOnReturn) {
       if (!keys[action]) heldOnReturn.delete(action);

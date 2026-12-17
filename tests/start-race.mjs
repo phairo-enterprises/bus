@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
 
+// Registered R11, Block 1. Early Dash reaches the pickups before the live
+// rivals. The later line remains a contested route in jungle-world-phase.
+export const competitive=[['ds',40],['as',820],['s',276],['as',888],['ah',1],
+  ['a',173],['as',111],['a',44],['s',985],['ds',183],['s',1127],['as',117],['a',553],['as',268],['s',834]];
+
 export function startRace(game,mapId,storyFile){
   game.start({mode:'play',storyFile});
   assert.equal(game.getMovementSource(),'gravy');

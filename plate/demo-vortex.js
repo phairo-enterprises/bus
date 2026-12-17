@@ -1,5 +1,5 @@
 import {demoNetwork} from './demo-network.js';
-import {pairedEnvironment} from './world-drive-history.js';
+import {priorEnvironments} from './world-drive-history.js';
 import {decodeRoutes,registration,startBody,exactStep} from './demo-paths.js';
 import {previousNetwork,previousSource as previous,priorEdge,decodeStep} from './demo-archive.js';
 import {bearing,steer} from './demo-steering.js';
@@ -9,16 +9,14 @@ import {replayDigest} from './replay-digest.js';
 
 export const signature=value=>replayDigest(JSON.stringify(value));
 export const networkKey=signature(demoNetwork);
-// Recompute the old digest from the full measured table with only the
-// paired simulator stamp. Changed steering or even a single stride fails.
-const paired=pairedEnvironment({mapId:demoNetwork.source.map,revision:demoNetwork.source.scene});
-const pairedSource=paired&&{...demoNetwork.source,scene:paired.revision};
-let pairedKey;
+// Recompute each old digest against the entire measured table. Changed
+// steering or even a single stride fails, regardless of the scene stamp.
+const priorWorlds=priorEnvironments({mapId:demoNetwork.source.map,revision:demoNetwork.source.scene});
+let priorKeys;
 export function matchesGravyNetwork(key){
   if(key===networkKey)return true;
-  if(!pairedSource)return false;
-  pairedKey??=signature({...demoNetwork,source:pairedSource});
-  return key===pairedKey;
+  priorKeys??=priorWorlds.map(({revision})=>signature({...demoNetwork,source:{...demoNetwork.source,scene:revision}}));
+  return priorKeys.includes(key);
 }
 export const openNetwork=map=>decodeRoutes(map,demoNetwork);
 export const watchTicks=PLATE_HZ/2;

@@ -5,6 +5,7 @@ import {practiceSurvey,mountPractice} from './adaptation.js';
 import {sharedJungleGround} from '../shared-jungle-ground.js';
 import {registerSurvey} from '../survey-stage.js';
 import {occupiesStartingBlock} from '../jungle-lineup.js';
+import {residentExterior} from './july-housing.js';
 import {Block,bounds,boxOf} from './block.js';
 import {openingId,openingGrid} from './stage.js';
 import {connectJungle} from './safe-side.js';
@@ -13,15 +14,16 @@ import {cliffHomes} from './cliff.js';
 
 const worlds=new WeakMap();
 let terrain;
-export function jungleModel(original,geometry,lineup,extend){
+export function jungleModel(original,geometry,lineup,extend,passage){
  const ctx={blocks:new Map(),pieces:new Map(),sites:new Map()};
  const jungle=new Block(1,ctx,'moss','leaf'),lower=new Block(99,ctx,'stone','sun');
  const [x,y]=original.spawn,z=original.space.spawnZ;
  jungle.site('stage',{x,y,z},'s9-tee-01-005','start');
- const race=connectJungle(ctx);
+ const race=passage?passage(jungle,geometry,lineup,original):connectJungle(ctx);
  if(extend)extend(jungle,race);
- cliffHomes(ctx);
- const chamber=undercroft(ctx);
+ if(!passage)cliffHomes(ctx);
+ const chamber=undercroft(ctx,!!passage);
+ if(passage)chamber.push(...geometry.depth);
  // The 87 crossing shares the upper lip of the recovery road. Its incline
  // materially changes a westbound landing. Keep the actual junction and the
  // two overlooks. Do not turn this connection into a separate playable event.
@@ -35,9 +37,12 @@ export function jungleModel(original,geometry,lineup,extend){
  const pieces=Array.from(ctx.pieces.values()),extent=bounds(pieces.map(boxOf));
  for(const b of [jungle,lower,street])b.extent=bounds(b.plates.map(boxOf));
  const model={ctx,geometry,race,lineup,pieces,extent,chamber,courses:[jungle,lower,street]};
- // Each measured surface uses the same eight vertices as collision. The
- // opening adapter only replaces the bank and its connections for this ride.
- registerSurvey(geometry.space.plates,(T,group,own)=>mountPractice(T,group,own,geometry),{survey,terrain:geometry});
+ if(passage){
+  model.passage=passage;
+  jungle.extent=bounds(geometry.parts.map(p=>p.box));
+ }
+ // The native course's own plate array identifies its registered drawing.
+ registerSurvey(geometry.space.plates,geometry.draw??((T,group,own)=>mountPractice(T,group,own,geometry)),{survey,terrain:geometry});
  return model;
 }
 function check(original,{lineup,race}){
@@ -71,7 +76,12 @@ export function mountJungleWorld(hub,model,registration){
  check(original,model);
  const {chamber,race,geometry,lineup,pieces,extent}=model;
  const course={...original,...race,space:{...geometry.space,spawnZ:original.space.spawnZ},
-  lineup,raceRecordId:registration,areaName:'Safe Side Jungle',geometrySource:'R11 with Safe Side Jungle adaptation'};
+  lineup,raceRecordId:registration,areaName:'Safe Side Jungle',geometrySource:geometry.registration??'R11 with Safe Side Jungle adaptation'};
+ if(model.passage){
+  const at=model.courses[0].axis('stage');
+  course.spawn=[at.x,at.y];course.space.spawnZ=at.z;
+  course.platforms=geometry.space.plates.map(p=>[p.minX,p.floor,p.maxX-p.minX]);
+ }
  const joined=sharedJungleGround(hub,course),s=joined.space;
  const fluid=hub.space.gravityFluid,shaft=fluid?.chamber;
  const gravityFluid={...fluid,chamber:{...(shaft??chamber[0]),extensions:[...(shaft?.extensions??[]),...chamber]}};
@@ -85,6 +95,10 @@ export function mountJungleWorld(hub,model,registration){
  for(const [i,p]of lineup.seats.entries()){
   if(p.number!==i+1||!occupiesStartingBlock(space,p,{...p,grounded:true}))
    throw Error('Unsupported practice seat '+(i+1));
+ }
+ if(model.passage){
+  residentExterior(space,hub.space);
+  space.populationSites=hub.space.populationSites??hub.space.plates;
  }
  const world={...joined,ratWorld:model,space,
   worldLayout:{...hub.worldLayout,signature:hub.worldLayout.signature+';'+registration}};

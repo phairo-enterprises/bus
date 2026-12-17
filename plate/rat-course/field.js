@@ -1,5 +1,4 @@
-// Choose a practice field before the signal. Each seat supplies only native
-// input changes. Coins, order, physical contacts and exits remain live.
+// Input witnesses for historical audits. No registration or heat mutation.
 import {acceptedInput} from '../native-movement-history.js';
 import {controls,departures} from './departures.js';
 const bare=new Map();
@@ -30,28 +29,6 @@ export function pilot(number){
    ticks++;
    if(frames===a[0]){leg++;frames=0;}
    return input;
-  }
- };
-}
-
-export function linePractice(heat,driver,size,table){
- if(heat.level!==1||![1,5,100].includes(size))throw RangeError('Unknown opening field');
- const rows=size===1?[]:size===5?[26,51,75,100,1].filter(k=>k!==driver.number).slice(0,4):
-  Array.from({length:100},(_,i)=>i+1).filter(k=>k!==driver.number);
- const participants=rows.map(n=>{
-  const route=pilot(n);
-  const racer=heat.enroll({owner:'Seat '+n,number:n,carry:route.carry});
-  if(!racer)throw Error('Occupied practice seat '+n);
-  if(table)racer.playback=table.passenger(racer);
-  return {route,racer};
- });
- return {roster:participants.map(o=>o.racer),
-  fill(inputs){
-   for(const {route,racer} of participants){
-    if(racer.phase!=='running'){inputs.delete(racer.owner);continue;}
-    if(racer.playback?.complete||route.complete){heat.retire(racer);inputs.delete(racer.owner);continue;}
-    if(!racer.playback)inputs.set(racer.owner,route.next());
-   }
   }
  };
 }

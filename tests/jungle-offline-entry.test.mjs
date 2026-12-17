@@ -101,7 +101,7 @@ test('a missing Peaks chunk cannot report arrival or spend a second ticket',asyn
   assert.equal(messages.filter(m=>m==='Level Two · Spectator').length,1);
 });
 
-for(const kind of ['advance','spectator'])test('late Peaks bytes during Demo keep the '+kind+' ticket on the original frame',async t=>{
+for(const kind of ['advance','spectator'])test('late Peaks bytes during pause keep the '+kind+' ticket on the original frame',async t=>{
   const key='max.local-demo.jungle.v1';
   const files=new Map();
   const storage={getItem:k=>files.get(k)??null,setItem:(k,v)=>files.set(k,v)};
@@ -122,7 +122,10 @@ for(const kind of ['advance','spectator'])test('late Peaks bytes during Demo kee
   game.step(entry.remaining);
   assert.ok(game.getState().courseLoading);
   assert.equal(j.ticket.remaining,1);
-  world.beginDemo();
+  assert.equal(world.beginDemo,undefined);
+  game.setPaused(true);
+  assert.ok(j.persist());
+  const paused=game.getState();
   const checkpoint=files.get(key);
   assert.equal(JSON.parse(checkpoint).schedule.ticket.remaining,1);
   deliver(JSON.parse(bytes).find(map=>map.id===second.id));
@@ -135,13 +138,14 @@ for(const kind of ['advance','spectator'])test('late Peaks bytes during Demo kee
   assert.equal(files.get(key),checkpoint);
   assert.ok(j.persist());
   game.step(20);
+  assert.equal(game.getState().tick,paused.tick);
+  assert.deepEqual(game.getState().actor,paused.actor);
   assert.equal(files.get(key),checkpoint);
-  // Complete the local field read against the late chunk before takeover.
-  // Preparing the roster cannot admit the bearer during Demo.
+  // Completing the map and roster reads cannot spend the final tick of a paused reservation.
   await j.prepare(kind);
   assert.equal(j.ticket.remaining,1);
   assert.equal(files.get(key),checkpoint);
-  world.takeOver();
+  game.setPaused(false);
   game.step();
   assert.equal(game.mapId,'rat-002');
   assert.equal(j.ticket.id,entry.id);

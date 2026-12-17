@@ -1,8 +1,6 @@
 import {jungleDevice} from './jungle-device.js';
 import {createJungleSchedule} from './jungle-schedule.js';
-import {stageRunners} from './jungle-field.js';
-import {prepareJungleField,competingField} from './jungle-competition.js';
-import {preparePeaksField,peaksField} from './peaks-competition.js';
+import {prepareJungleRivals,jungleRivals} from './jungle-rivals.js';
 import {PLATE_HZ,PLATE_SCALE as scale} from './plate-movement.js';
 
 // Local schedules use the mounted game's fixed steps. No browser timer,
@@ -12,7 +10,7 @@ export function localJungleSession(game,available,notify,onResult,house,sceneTic
   if(!hub?.worldFoundation || !course?.lineup)return null;
   let schedule=createJungleSchedule(course),ticket=null;
   const active=()=>available() && game.courtyardMap.sharedJungle===course;
-  let runners,runs,field,watching=false,arrival=null;
+  let profile,field,watching=false,arrival=null;
   let peaks,visit,preparing,unavailable,settlement,refreshPlayer;
   const underway=()=>ticket?.kind==='race' && ['reserved','racing'].includes(ticket.phase);
   let device,checkpoint,resumeScene,held=null,excursion=null,blocked=false,detached=false,lastWriteError='';
@@ -34,7 +32,7 @@ export function localJungleSession(game,available,notify,onResult,house,sceneTic
         if(!scene || scene.app?.room!=='world' || !Number.isSafeInteger(scene.session?.tick) ||
            JSON.stringify(scene.sharedPlate?.jungleSchedule)!==JSON.stringify(file) ||
            (file.ticket.kind==='race' && !point))throw Error('Incomplete race checkpoint.');
-        if(point)game.readRegisteredRace(point,scene.session.tick);
+        if(point)game.readRegisteredRace(point,scene.session.tick,file);
       }else if(scene)throw Error('Unexpected race checkpoint.');
       read(file,point,true)();
       if(unfinished){
@@ -136,33 +134,33 @@ export function localJungleSession(game,available,notify,onResult,house,sceneTic
     if(!persist())return false;
     return resumePlayer(matchingPlayer) || resumeScene(held);
   }
-  function assemble(){
-    field=runs && underway()?competingField(runs,ticket,ticket.defender,ticket.absent):null;
+  function assemble(point){
+    field=underway()?jungleRivals(profile??=prepareJungleRivals(hub),ticket,point,schedule.rivalBalances()):null;
   }
   async function preparePeaks(level){
     if(level.id!==course.next || !level.platforms || level.campaign!=='Rat Race')
       throw Error('Level Two is unavailable.');
+    // The separate Level Two qualifier archive is not a Level One dependency.
+    const {preparePeaksField,peaksField}=await import('./peaks-competition.js');
     const profile=await preparePeaksField(game.courtyardMap,level);
-    peaks={level,profile};
+    peaks={level,profile,peaksField};
     unavailable=null;
   }
   async function prepare(kind='race'){
     if(kind==='race'){
-      runs=await prepareJungleField(game.courtyardMap);
-      assemble();
+      // The snapshot chooser waits for preparation before committing an
+      // existing reservation, including a warm-up already in progress.
+      profile??=await prepareJungleRivals(hub);
     }else{
       await preparePeaks(await game.prepareMap(course.next));
     }
-  }
-  function stage(){
-    return runners??=stageRunners(game.courtyardMap);
   }
   function actors(local){
     if(local.mode!=='play' || !active())return [];
     if(visit && local.mapId===course.next)return visit.field.view(local.tick-visit.start);
     if(!local.ratRaceActive || local.mapId!==hub.id)return [];
-    if(field)return field.view(ticket.phase==='racing'?local.race?.elapsedTicks??0:0);
-    return stage().map(r=>r.view());
+    if(field)return field.view();
+    return [];
   }
   function request(kind){
     if(blocked || held || !active() || !['race','advance','spectator'].includes(kind) || game.mapId!==hub.id)return false;
@@ -218,7 +216,7 @@ export function localJungleSession(game,available,notify,onResult,house,sceneTic
       ticket=schedule.advance(null,null);
       arrival=null;
       watching=ticket.kind==='spectator';
-      visit={start:game.getState().tick,field:peaksField(peaks.profile,ticket,schedule.snapshot().peaks?.holder)};
+      visit={start:game.getState().tick,field:peaks.peaksField(peaks.profile,ticket,schedule.snapshot().peaks?.holder)};
       persist();
       notify(watching?'Level Two · Spectator':'Level Two · Race entry');
     },true,ready);
@@ -226,7 +224,7 @@ export function localJungleSession(game,available,notify,onResult,house,sceneTic
   }
   function step(map,connected,body,tick){
     if(!active())return;
-    if(connected && !field && map===game.courtyardMap)for(const runner of stage())runner.step(map);
+    if(ticket?.phase==='racing'){field.step();return;}
     if(ticket?.phase!=='reserved')return;
     // During the countdown only the clock matters. Check body and contact
     // once, on the signal, at the original native fixed-point coordinate.
@@ -251,7 +249,7 @@ export function localJungleSession(game,available,notify,onResult,house,sceneTic
     if(!active() || !ticket || ticket.id!==id || ticket.phase!=='racing')return false;
     if(!field)return false;
     schedule.updateHouse(house());
-    const finished=schedule.finish({...result,...field.order(result.ticks)});
+    const finished=schedule.finish({...result,...field.order(result.ticks),balances:field.balances()});
     if(!finished)return false;
     ticket=finished;
     field=null;
@@ -308,12 +306,16 @@ export function localJungleSession(game,available,notify,onResult,house,sceneTic
           (ticket || held || file) && JSON.stringify(file)!==JSON.stringify(schedule.snapshot()))detached=true;
       held=excursion=null;
       refreshPlayer=null;
-      schedule=next;ticket=current;watching=false;arrival=visit=null;assemble();
+      schedule=next;ticket=current;watching=false;arrival=visit=null;
+      if(fromDevice)field=null;else assemble(checkpoint);
     };
   }
   return {step,request,hold,finish,finishPeaks,read,active,actors,prepare,openDevice,persist,resume,resumePlayer,
     get pendingResume(){return Boolean(held);},
-    get fieldReady(){return Boolean(runs);},
+    get fieldReady(){return Boolean(profile);},
+    taken(index){return field?.has(index)??false;},
+    collect(index){if(ticket?.phase==='racing')field.collect(index);},
+    pickups(){return field?.pickups()??[];},
     get blocked(){return blocked;},
     // A confirmed World write is a recovery point for a previously refused
     // race record. Never infer a result from an imported or older scene.

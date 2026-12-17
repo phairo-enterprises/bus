@@ -121,7 +121,7 @@ export function createVertexPanel(workshop,{section,el,field,input,options,butto
   button(edit,'Load selected base',()=>load('mesh'));
   button(edit,'Load selected detail',()=>load('detail'));
   button(edit,'Place physical mesh',()=>apply(()=>workshop.placeMesh(title.value.trim(),source(),pose(),color()),'Physical mesh placed.'));
-  button(edit,'Update selected base',()=>apply(()=>workshop.replaceMesh(selected(),source()),'Physical mesh updated.'));
-  button(edit,'Attach ReShade detail',()=>apply(()=>workshop.attachDetail(selected(),source()),'Aligned render detail attached. The base supplies collision.'));
+  button(edit,'Update selected base',()=>apply(()=>workshop.replaceMesh(selected(),source()),'Physical mesh updated.'),selected);
+  button(edit,'Attach ReShade detail',()=>apply(()=>workshop.attachDetail(selected(),source()),'Aligned render detail attached. The base supplies collision.'),selected);
   return refresh;
 }

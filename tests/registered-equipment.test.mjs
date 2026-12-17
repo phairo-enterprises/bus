@@ -8,6 +8,7 @@ import {sharedJungleWorld} from '../plate/shared-jungle-world.js';
 import {createWorldPlay} from '../plate/world-play.js';
 import {nativeMovementHistory} from '../plate/native-movement-history.js';
 import {occupiesStartingBlock} from '../plate/jungle-lineup.js';
+import {competitive} from './start-race.mjs';
 
 // Unmodified #269 native capture. Includes locked and unlocked Runner steps.
 const archive=JSON.parse(readFileSync(new URL('./fixtures/archived-runner-r11.json',import.meta.url),'utf8'));
@@ -130,8 +131,7 @@ test('default Gravy reaches block 1, clears all three gates and retains the race
   assert.equal(tick,3600);
   assert.ok(occupiesStartingBlock(map.space,map.sharedJungle.lineup.seats[0],actor));
   assert.equal(world.jungle.ticket.phase,'racing');
-  drive([['ds',40],['as',820],['s',276],['as',888],['a',761],['as',516],['a',230],
-    ['sh',1],['s',984],['ds',183],['s',1127],['as',117],['a',553],['as',268]]);
+  drive(competitive.slice(0,-1));
   assert.equal(game.getState().race.gateIndex,2);
   drive([['s',832]]);
   assert.equal(game.getState().race.gateIndex,3);
@@ -139,7 +139,7 @@ test('default Gravy reaches block 1, clears all three gates and retains the race
   drive([['s',2]]);
   const {ticket,globs,claims}=world.jungle.status;
   assert.deepEqual([ticket.phase,ticket.ticks,ticket.coins,ticket.place,globs,claims],
-    ['finished',7598,75,1,75,1]);
+    ['finished',6420,75,1,75,1]);
   const save=JSON.parse(world.capture({asText:true}));
   assert.ok(world.restore(save));
   assert.equal(world.jungle.status.claims,1);

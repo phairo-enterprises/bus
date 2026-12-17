@@ -1,5 +1,5 @@
 /* The HUD edits presentation only. Every physical binding stays on the shared command board. */
-window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKeys,keyFor,ownerFor,editBoard,changed}) {
+window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKeys,keyFor,ownerFor,editBoard,changed,keySize}) {
   const win=doc.defaultView;
   const directions=['up','left','down','right'];
   const common=[...directions,'jump','dash','use','warp','recall','dive','clutch','crawl','camera','zoomIn','zoomOut','mapFocus','mapVisibility','pushMuseum','launch'];
@@ -101,9 +101,11 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
     }else{
       const keyboard=box(p,'keyboard',undefined,bounds),key=geometry.get(code||keyFor(p,id));
       if(key){
+        const natural=keySize?.(p,id);
         return {x:keyboard.x+keyboard.w*((key.x+key.width/2)/win.MAXKeyboardLayout.width-.5),
           y:keyboard.y+keyboard.h*((key.row+.5)/win.MAXKeyboardLayout.rows.length-.5),
-          w:keyboard.w*key.width/win.MAXKeyboardLayout.width,h:keyboard.h/win.MAXKeyboardLayout.rows.length,visible:false};
+          w:natural?.w??keyboard.w*key.width/win.MAXKeyboardLayout.width,
+          h:natural?.h??keyboard.h/win.MAXKeyboardLayout.rows.length,visible:!!natural};
       }
     }
     return {x:x/w,y:y/h,w:width/w,h:height/h,visible:['keyboard','bumper','status'].includes(id)};
@@ -157,8 +159,7 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
   // Saved frames are plain viewport fractions, scoped like the other HUD
   // controls. Reading or fitting a frame never mutates the imported values.
   function limit(frame,b,{w,h}){
-    const width=clamp(b.w,Math.min(1,frame.minW/w),1),height=clamp(b.h,Math.min(1,frame.minH/h),1);
-    return {x:clamp(b.x,width/2,1-width/2),y:clamp(b.y,height/2,1-height/2),w:width,h:height};
+    return {x:b.x,y:b.y,w:Math.max(b.w,Math.min(1,frame.minW/w)),h:Math.max(b.h,Math.min(1,frame.minH/h))};
   }
   function frame(p,id,label,rect,minW,minH,bounds){
     const {w,h}=bounds,{left,top,width,height}=rect;
@@ -166,7 +167,7 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
     const item={id,label,base,minW,minH,rect,box:base};
     const saved=prefs.keyboards?.[orientation()]?.[p]?.[id];
     if(saved&&['x','y','w','h'].every(key=>Number.isFinite(saved[key]))&&saved.w>0&&saved.h>0)
-      item.box=limit(item,saved,bounds);
+      item.box={...saved};
     return item;
   }
   let endPlacement,cancelGesture;
@@ -220,8 +221,8 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
         const dx=(e.clientX-x)/bounds.w,dy=(e.clientY-y)/bounds.h;
         if(!resize){update({...b,x:snap(b.x+dx),y:snap(b.y+dy)});return;}
         const left=b.x-b.w/2,top=b.y-b.h/2;
-        const w=clamp(snap(b.w+dx),Math.min(b.w,frame.minW/bounds.w),1-left);
-        const h=clamp(snap(b.h+dy),Math.min(b.h,frame.minH/bounds.h),1-top);
+        const w=Math.max(snap(b.w+dx),Math.min(b.w,frame.minW/bounds.w));
+        const h=Math.max(snap(b.h+dy),Math.min(b.h,frame.minH/bounds.h));
         update({x:left+w/2,y:top+h/2,w,h});
       });
       el.addEventListener('pointerup',e=>{if(gesture?.pointer===e.pointerId)gesture=null;});
@@ -254,6 +255,7 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
     ]);
     for(const [code,{cap,name}] of tools.caps){
       const [label,run]=editCommands.get(code);
+      if(code==='Backspace')cap.querySelector('kbd').hidden=true;
       name.textContent=label;cap.setAttribute('aria-label',label);
       cap.addEventListener('click',run);
     }

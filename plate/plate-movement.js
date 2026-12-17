@@ -688,6 +688,26 @@ function slidePlateRims(from,to,cross,axis,other,plates,y,radius,support,otherEn
   return to;
 }
 
+// The rim of a surveyed block can round to the foot's horizontal
+// coordinate before the side has a vertical span. Cross that rim only
+// when the original face still supports the step at the same edge height.
+function followsSurveyCrest(side,contacts,body,x,z,reach){
+  if(side.shape!=='triangle' || typeof side.owner!=='string' || !side.owner.startsWith('s9-') || side.drifting ||
+     workshopVerticalSpan(side,body.x,body.z,reach,scale))return false;
+  const rim=workshopVerticalSpan(side,x,z,reach,scale);
+  if(!rim)return false;
+  return contacts.some(face=>{
+    if(face===side || face.shape!=='triangle' || face.owner!==side.owner || face.drifting)return false;
+    // A native collision window serializes each face separately. Compare
+    // integer corners on the same block, even after a JSON round trip.
+    const edge=side.vertices.filter(v=>face.vertices.some(p=>v[0]===p[0] && v[1]===p[1] && v[2]===p[2]));
+    return edge.length===2 && edge.every(v=>v[1]<side.bottom && v[1]<face.bottom) &&
+      workshopVerticalSpan(face,body.x,body.z,reach,scale)?.top===body.y &&
+      workshopVerticalSpan(face,x,z,0,scale) &&
+      workshopVerticalSpan(face,x,z,reach,scale)?.top===rim.top;
+  });
+}
+
 function slopeHeight(slope,x) {
   const [left,start,width,end]=slope;
   return start*scale+Math.round((x-left*scale)*(end-start)/width);
@@ -986,7 +1006,19 @@ export function stepPlateBody(body, input, plan, map, maxX, abilities = false, b
     if(nearbyPlates)x=slidePlateRims(body.x,x,body.z,'X','Z',nearbyPlates,previousY,radius,support,nextZ);
     if(rectangles)x=slide(body.x,x,body.z,'x','z',contactSolids,previousY,radius);
     if(walls)x=slideWalls(body.x,x,body.z,0,walls,previousY,bodyHeight*scale);
-    if(blockers)for(const s of blockers)x=slideWorkshopShape(s,body.x,x,body.z,0,previousY,bodyHeight*scale,reach,scale);
+    if(blockers)for(let i=0;i<blockers.length;i++){
+      const s=blockers[i],hit=slideWorkshopShape(s,body.x,x,body.z,0,previousY,bodyHeight*scale,reach,scale);
+      // Preserve ordinary wall slides. A shared crest must pin both sweeps
+      // on its own before it can be excluded from this step's blockers.
+      if(hit===body.x && moveX && moveZ && advanceX && advanceZ && body.grounded &&
+          map.surveyRevision>=8 && x===body.x+advanceX && !input.teleport &&
+          slideWorkshopShape(s,body.z,nextZ,body.x,2,previousY,bodyHeight*scale,reach,scale)===body.z &&
+          followsSurveyCrest(s,roundContacts,body,x,nextZ,reach)){
+        blockers.splice(i--,1);
+        continue;
+      }
+      x=hit;
+    }
     if(nearbyPlates)nextZ=slidePlateRims(body.z,nextZ,x,'Z','X',nearbyPlates,previousY,radius,support,body.x);
     if(rectangles)nextZ=slide(body.z,nextZ,x,'z','x',contactSolids,previousY,radius);
     if(walls)nextZ=slideWalls(body.z,nextZ,x,1,walls,previousY,bodyHeight*scale);

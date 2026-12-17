@@ -5,11 +5,6 @@ export function bindDialogBack(panel,close,boardActive){
   const win=panel.ownerDocument.defaultView;
   panel.addEventListener('keydown',event=>{
     if(event.code==='Escape'||event.key==='Escape'){escaping=true;return;}
-    if((event.code!=='Backspace'&&event.key!=='Backspace')||boardActive()||
-        event.defaultPrevented||event.isComposing||event.metaKey||event.ctrlKey||event.altKey||
-        event.target?.closest?.('input,textarea,select,[contenteditable="true"]'))return;
-    event.preventDefault();event.stopPropagation();
-    if(!event.repeat)close();
   },true);
   const clear=()=>{escaping=false;};
   win.addEventListener('keyup',event=>{

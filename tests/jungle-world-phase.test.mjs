@@ -1,7 +1,8 @@
-import {peaksFast,peaksSteps,peaksWalk,dashStory} from './start-race.mjs';
+import {peaksFast,peaksSteps,peaksWalk,dashStory,competitive} from './start-race.mjs';
 import {recordedRunner} from '../plate/archived-runner.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {createPlateGame} from '../plate/plate-runtime.js';
 import {sharedJungleWorld} from '../plate/shared-jungle-world.js';
 import {jungleRace} from '../plate/shared-jungle.js';
@@ -235,7 +236,12 @@ test('disconnect on the last airborne frame, land at Go and rejoin the same paid
   assert.equal(after.jungle.status.globs,0);
 });
 
-for(const [name,ticks,place,coins] of [['direct',7598,1,75],['optional',36886,100,1000]]){
+// Stop short of the line and let the actual rivals cross. No scripted winner.
+const delayed=[...competitive.slice(0,-1),['s',686],['',25000],['s',627]];
+for(const [name,commands,ticks,place,extra,winner] of [
+  ['earlier Dash',competitive,6420,1,0,'Local player'],
+  ['five rivals ahead',delayed,31899,6,18,'jungle-92']
+]){
   test('scheduled field from the T through the three paid gates · '+name,async t=>{
     const {game,raceRecords,finishes}=start(t);
     assert.equal(game.getMovementSource(),'gravy');
@@ -259,18 +265,19 @@ for(const [name,ticks,place,coins] of [['direct',7598,1,75],['optional',36886,10
     const watch=world.localRaceSample();
     assert.equal(watch.racers.length,100);
     assert.equal(watch.racers[1].id,'jungle-2');
-    drive(game,inputs[name].slice(0,1));
+    drive(game,commands.slice(0,1));
     assert.notDeepEqual(rows(),seated);
-    drive(game,inputs[name].slice(1));
+    drive(game,commands.slice(1));
     const {ticket,claims,holder,globs}=world.jungle.status;
     assert.equal(ticket.phase,'finished');
     assert.equal(ticket.ticks,ticks);
     assert.equal(ticket.place,place);
-    assert.equal(ticket.coins,coins);
-    assert.equal(globs,coins);
+    assert.equal(ticket.coins,75);
+    assert.equal(ticket.extra,extra);
+    assert.equal(globs,75+extra);
     assert.equal(ticket.full,true);
     assert.equal(claims,place===1?1:0);
-    assert.equal(holder,place===1?'Local player':'jungle-2');
+    assert.equal(holder,winner);
     assert.equal(game.mapId,'backup-strats');
     assert.equal(raceRecords.has(record),false);
     assert.deepEqual(finishes,[]);
@@ -279,7 +286,7 @@ for(const [name,ticks,place,coins] of [['direct',7598,1,75],['optional',36886,10
     assert.equal(save.app.results.at(-1).outcome,'Place '+place);
     assert.ok(world.restore(save));
     assert.equal(world.jungle.status.holder,holder);
-    assert.equal(world.jungle.status.globs,coins);
+    assert.equal(world.jungle.status.globs,75+extra);
     if(place!==1){
       assert.equal(world.jungle.request('advance'),false);
       assert.equal(world.jungle.request('race').number,2);
@@ -298,6 +305,25 @@ for(const [name,ticks,place,coins] of [['direct',7598,1,75],['optional',36886,10
   });
 }
 
+for(const [name,elapsed,coins,found] of [
+  ['direct',7598,65,[2,3,4,9,10,11,12,13,18,19,20,21,22]],
+  ['optional',36886,0,[]]
+])test('prior paid line cannot reclaim a rival’s pickup or skip gate one · '+name,async t=>{
+  const {game,raceRecords,finishes}=start(t);
+  const world=createWorldPlay(game,()=>null,()=>{});
+  await world.jungle.prepare();
+  assert.equal(world.jungle.request('race').remaining,3600);
+  drive(game,[...approach,['',2657],...inputs[name]]);
+  const {race,notice}=game.getState(),{ticket,claims,holder,globs}=world.jungle.status;
+  assert.deepEqual([race.elapsedTicks,race.coins,race.gateIndex],[elapsed,coins,0]);
+  assert.deepEqual(game.captureRegisteredRace().found,found);
+  assert.equal(notice,'Clear gate 1 before the finish');
+  assert.deepEqual([ticket.phase,claims,holder,globs],['racing',0,null,0]);
+  assert.equal(world.jungle.request('advance'),false);
+  assert.equal(raceRecords.has(record),false);
+  assert.deepEqual(finishes,[]);
+});
+
 function file(){
   const data=new Map([['max.local-demo.player-scene.v1','parked scene']]);
   return {getItem:key=>data.get(key)??null,setItem:(key,value)=>data.set(key,value),removeItem:key=>data.delete(key),data};
@@ -310,6 +336,126 @@ function restoredCourt(t,storage,storyFile){
   assert.ok(game.setRatRaceActive(true));
   return {game,world,alerts,raceRecords,finishes};
 }
+
+test('R11 rivals share real pickups, so the previous direct line misses gate one',async t=>{
+  const {game,world}=restoredCourt(t,file()),j=world.jungle;
+  await j.prepare();
+  assert.equal(j.request('race').number,1);
+  drive(game,[...approach,['',2657],...inputs.direct.slice(0,8),['s',570]]);
+  const {race,notice}=game.getState();
+  assert.deepEqual([race.elapsedTicks,race.coins,race.gateIndex],[4102,15,0]);
+  assert.deepEqual(game.captureRegisteredRace().found,[2,3,4]);
+  assert.equal(notice,'10 more coins for gate 1');
+  assert.equal(j.ticket.phase,'racing');
+  assert.equal(j.status.claims,0);
+});
+
+test('real R11 finish retains owner balances and a missed restart spends each entry once',async t=>{
+  const storage=file(),{game,world}=restoredCourt(t,storage),j=world.jungle;
+  await j.prepare();
+  assert.equal(j.status.rivalGlobs,undefined);
+  assert.equal(j.request('race').number,1);
+  const opening=j.status.rivalGlobs;
+  assert.equal(Object.keys(opening).length,99);
+  assert.ok(Object.values(opening).every(n=>n===0));
+  // Earlier Dash, with the registered T and actual Gravy controls (#93 comment 7802341782).
+  drive(game,[...approach,['',2657],...competitive]);
+  assert.deepEqual([j.ticket.phase,j.ticket.ticks,j.ticket.full,j.ticket.place,j.status.globs,j.status.claims],
+    ['finished',6420,true,1,75,1]);
+  const earned=j.status.rivalGlobs;
+  assert.ok(Object.values(earned).some(n=>n>0));
+  assert.deepEqual(JSON.parse(storage.getItem(jungleKey)).schedule,j.status);
+  assert.ok(world.action('leaveRoom'));
+  await cabinet(game);
+  const second=j.request('race');
+  assert.equal(second.id,2);
+  const next=Object.fromEntries(Object.entries(earned).map(([id,n])=>[id,n?n-1:0]));
+  assert.equal(j.request('race'),false);
+  assert.deepEqual(j.status.rivalGlobs,next);
+  const paid=storage.getItem(jungleKey),again=restoredCourt(t,storage),resumed=again.world.jungle;
+  await resumed.prepare();
+  assert.ok(resumed.resume());
+  assert.equal(storage.getItem(jungleKey),paid);
+  assert.deepEqual(resumed.status.rivalGlobs,next);
+  again.game.step(second.remaining);
+  assert.equal(resumed.ticket.phase,'forfeit');
+  assert.equal(resumed.status.globs,74);
+  assert.deepEqual(resumed.status.rivalGlobs,next);
+  assert.deepEqual(JSON.parse(storage.getItem(jungleKey)).schedule,resumed.status);
+});
+
+test('a paid R11 retry competes for pickups, reopens and credits only the new coins',async t=>{
+  // The unmodified #299 device writer after Folio's first finish, cabinet and
+  // second booking (#93 comment 7802010419). No start, pickups or gates yet.
+  const initial=readFileSync(new URL('./fixtures/jungle-r11-paid-retry.json',import.meta.url),'utf8');
+  const open=async raw=>{
+    const storage=file();
+    storage.setItem(jungleKey,raw);
+    const {game,world}=restoredCourt(t,storage),j=world.jungle;
+    await j.prepare();
+    assert.ok(j.pendingResume);
+    assert.equal(j.request('race'),false);
+    assert.ok(j.resume());
+    assert.equal(storage.getItem(jungleKey),raw);
+    const peers=()=>world.view(game.getState()).peers.filter(p=>p.strawman);
+    return {storage,game,j,peers};
+  };
+  const {storage,game,j,peers}=await open(initial);
+  assert.deepEqual([j.ticket.id,j.ticket.number,j.ticket.remaining,j.status.globs],[2,2,3600,74]);
+  const keys={L:'left',R:'right',B:'backward',H:'dash'};
+  let held='';
+  function run(sequence){
+    for(const token of sequence.split(' ')){
+      const [,mask,ticks]=/^([-LRBH]+)(\d+)$/.exec(token);
+      for(const k in keys)if(mask.includes(k)!==held.includes(k))game.press(keys[k],mask.includes(k));
+      held=mask;
+      game.step(Number(ticks));
+    }
+  }
+  function observe(clock,balance,gate,visible){
+    const r=game.getState().race;
+    assert.deepEqual([r.elapsedTicks,r.coins,r.gateIndex,r.pickups.length],[clock,balance,gate,visible]);
+    assert.equal(j.status.globs,74);
+  }
+  run('L220 -40 B615 -45 R114 -36 B258 -2272');
+  assert.equal(j.ticket.phase,'racing');
+  assert.equal(peers().length,99);
+  observe(0,74,0,27);
+  assert.deepEqual(game.captureRegisteredRace().pickups,[]);
+  // Block 2 approach, then the existing direct controls with the shorter left turn.
+  run('R11 RB49 LB820 B276 LB888 L761 LB516 L214 BH1 B586');
+  observe(4122,89,1,20);
+  run('B398 RB183 B625');
+  observe(5328,114,2,13);
+  assert.ok(j.persist());
+  const raw=storage.getItem(jungleKey),saved=JSON.parse(raw).scene;
+  const point=saved.sharedPlate.registeredRace,schedule=saved.sharedPlate.jungleSchedule;
+  assert.deepEqual(point.pickups,[[3799,2],[3929,3],[4059,4],[4255,9],[4385,10],[4515,11],[4742,12],[5046,13]]);
+  assert.deepEqual(point.found,point.pickups.map(([,index])=>index));
+  const reject=(data,file=schedule)=>assert.throws(()=>game.readRegisteredRace({...point,...data},saved.session.tick,file),/Invalid/);
+  reject({}, {...schedule,globs:9});
+  reject({}, {...schedule,ticket:{...schedule.ticket,id:1}});
+  reject({pickups:[]});
+  reject({pickups:point.pickups.toReversed()});
+  reject({pickups:point.pickups.with(1,[0,3])});
+  reject({pickups:point.pickups.with(-1,[5329,13])});
+  reject({elapsedTicks:0,pickups:point.found.map(i=>[0,i])});
+  const reopened=await open(raw);
+  assert.deepEqual(reopened.j.ticket,j.ticket);
+  assert.deepEqual(reopened.game.getState().race,game.getState().race);
+  assert.deepEqual(reopened.peers(),peers());
+  assert.deepEqual(reopened.game.captureRegisteredRace().pickups,point.pickups);
+  run('B502 LB117 L553 LB268 B416');
+  observe(7184,129,3,8);
+  run('B415');
+  assert.deepEqual([j.ticket.id,j.ticket.phase,j.ticket.ticks,j.ticket.full,j.ticket.place,j.ticket.coins],
+    [2,'finished',7599,true,1,55]);
+  assert.deepEqual([j.status.globs,j.status.claims],[129,1]);
+  const done=storage.getItem(jungleKey);
+  game.step(12);
+  assert.ok(j.persist());
+  assert.equal(storage.getItem(jungleKey),done);
+});
 
 for(const [source,best] of [[opening,18954],[chamberCourse,30113],[ridgeCourse,18954]])
 test(source+' local entry resumes on the R11 grid without changing the original ticket or best',t=>{
@@ -370,7 +516,8 @@ test('a paid local restart keeps the ticket and original file until explicit res
   b.game.step();
   assert.equal(b.world.jungle.ticket.phase,'racing');
   assert.equal(b.game.getState().race.elapsedTicks,0);
-  drive(b.game,inputs.direct.slice(0,6));
+  drive(b.game,competitive.slice(0,9));
+  assert.equal(b.game.getState().race.gateIndex,1);
   assert.ok(b.world.jungle.persist());
   const c=restoredCourt(t,storage,dashStory);
   await c.world.jungle.prepare();
@@ -378,10 +525,10 @@ test('a paid local restart keeps the ticket and original file until explicit res
   assert.deepEqual(c.game.getState().race,b.game.getState().race);
   let playerResult;
   c.world.jungle.afterPlayerSave(()=>{playerResult=c.world.capture({portable:false});});
-  drive(c.game,inputs.direct.slice(6));
+  drive(c.game,competitive.slice(9));
   await new Promise(setImmediate);
   const win=c.world.jungle.status;
-  assert.equal(win.ticket.ticks,7598);
+  assert.equal(win.ticket.ticks,6420);
   assert.equal(win.ticket.place,1);
   assert.deepEqual(playerResult?.sharedPlate.jungleSchedule,win);
   assert.equal(playerResult.sharedPlate.registeredRace,undefined);
@@ -624,7 +771,7 @@ for(const phase of ['forfeit','finished'])test('a refused Jungle result survives
     if(phase==='forfeit')throw new DOMException('Full','QuotaExceededError');
     // A silently dropped terminal write has the same recovery requirements.
   };
-  if(phase==='finished')drive(game,inputs.direct);
+  if(phase==='finished')drive(game,competitive);
   else game.step(paid.remaining);
   const terminal=j.status;
   assert.equal(terminal.ticket.phase,phase);
@@ -645,7 +792,7 @@ for(const phase of ['forfeit','finished'])test('a refused Jungle result survives
   if(phase==='finished'){
     assert.equal(copy.status.globs,75);
     assert.equal(copy.status.claims,1);
-    assert.equal(copy.status.ticket.ticks,7598);
+    assert.equal(copy.status.ticket.ticks,6420);
     assert.equal(fresh.world.capture({portable:false}).app.houseOwner,'Local player');
     await copy.prepare('advance');
     assert.equal(copy.request('advance').id,paid.id+1);

@@ -2,35 +2,60 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createPlateGame} from '../plate/plate-runtime.js';
 import {createWorldPlay} from '../plate/world-play.js';
+import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
+import {courtyardInputs} from './courtyard-inputs.mjs';
 
 function opening(t,random=.1,ticks=168){
   const game=createPlateGame(null,{openingActivities:true,demoRandom:()=>random});
   const world=createWorldPlay(game,()=>null,()=>{});
   t.after(()=>game.destroy());
-  const start=game.start().actor,key=game.playerSavePositionKey();
+  const start=game.start({mode:'demo'}).actor,key=game.playerSavePositionKey();
   game.step(ticks);
-  const demo=game.getState().actor;
-  assert.notEqual(demo.x,start.x);
-  assert.equal(world.canCapture(),false);
+  assert.equal(game.getState().mode,'play');
+  assert.deepEqual(game.getState().actor,start);
+  assert.equal(game.playerSavePositionKey(),key);
+  assert.ok(world.canCapture());
   world.takeOver();
-  assert.deepEqual(game.getState().actor,demo);
+  assert.deepEqual(game.getState().actor,start);
   assert.equal(game.getState().openingActivity,undefined);
   assert.ok(world.canCapture());
-  return {game,world,key,demo};
+  return {game,world,key};
 }
 
-test('an opening dash or jump can finish after takeover without replacing a parked save',t=>{
-  for(const [random,ticks] of [[.1,168],[.4,30]]){
-    const {game,world,key,demo}=opening(t,random,ticks);
-    assert.equal(game.playerSavePositionKey(),key);
+test('the title protects a parked save and admitted dash and jump momentum survive handback',t=>{
+  const ui=readFileSync(new URL('../plate/plate-ui.js',import.meta.url),'utf8');
+  const first=ui.indexOf('const entrancePosition='),last=ui.indexOf('function frame(time)',first);
+  assert.ok(first>=0 && last>first);
+  for(const [random,ticks,action] of [[.1,168,'dash'],[.4,30,'jump']]){
+    const {game,world,key}=opening(t,random,ticks);
+    const parked=world.capture(),prior=structuredClone(parked),writes=[];
+    let checkpoint;
+    const context={game,world,choosingEntry:true,sandbox:{},shellActive:()=>true,isHollowSoul:()=>false,
+      raceSpectator:false,savedLocalPlayer:()=>parked,savedSceneHolds:new Set(),toast:assert.fail,
+      demoSave:{start:(_,save)=>{checkpoint=save;},retainPlayer:(next,previous)=>{writes.push({next,previous});}}};
+    runInNewContext(ui.slice(first,last),context);
+    checkpoint();checkpoint(parked);
+    assert.deepEqual(writes,[]);
+    context.choosingEntry=false;
+    checkpoint();
+    assert.deepEqual(writes,[]);
+    game.press('right');game.press(action);game.step(6);
+    const moving=game.getState().actor;
+    if(action==='jump')assert.equal(moving.grounded,false);
+    assert.notEqual(game.playerSavePositionKey(),key);
     const handoff=world.capture();
-    game.setAnalog(0,0);
-    game.press('left',false);
+    world.takeOver();
+    assert.deepEqual(game.getState().actor,moving);
     game.step(600);
     const settled=game.getState().actor;
-    assert.notEqual(settled.x,demo.x);
+    assert.notEqual(settled.x,moving.x);
     assert.equal(settled.grounded,true);
-    assert.equal(game.playerSavePositionKey(),key);
+    assert.notEqual(game.playerSavePositionKey(),key);
+    checkpoint();
+    assert.equal(writes.length,1);
+    assert.deepEqual(parked,prior);
+    assert.equal(JSON.parse(writes[0].next).session.actor.x,world.capture().session.actor.x);
     assert.notEqual(world.capture().session.actor.x,handoff.session.actor.x,
       'manual captures keep the actual live position');
   }
@@ -58,12 +83,12 @@ test('admitted movement, look and explicit travel resume normal autosaves',t=>{
   }
 });
 
-test('the opening heading at a side-facing cabinet stays out of the player autosave',t=>{
+test('a side-facing cabinet preserves the saved heading until an actual turn',t=>{
   const game=createPlateGame(null,{openingActivities:true,demoRandom:()=>.1});
   t.after(()=>game.destroy());
   const start=game.start({deviceId:'subgame-3'}).actor,key=game.playerSavePositionKey();
   game.step(47);
-  assert.notEqual(game.getState().actor.lookX,start.lookX);
+  assert.equal(game.getState().actor.lookX,start.lookX);
   game.takeControl();game.turnAvatar(0,0);game.step(600);
   assert.equal(game.playerSavePositionKey(),key);
   game.turnAvatar(0,1);
@@ -85,13 +110,13 @@ test('a movement recorder branch or blocked step cannot claim title motion as pl
 });
 
 function northboundTurn(deviceId,draw,visit){
-  const game=createPlateGame(null,{openingActivities:true,demoRandom:()=>draw});
+  const {game,step,view}=courtyardInputs(draw);
   try{
     game.start({deviceId});
     let previous=false;
     for(let tick=1;tick<=5000;tick++){
-      game.step(1);
-      const {name,target}=game.getState().openingActivity;
+      step();
+      const {name,target}=view();
       const approaching=name==='Revive slalom' && target.x===290 && target.z===-87;
       if(approaching && !previous && --visit===0)return tick;
       previous=approaching;
@@ -100,7 +125,7 @@ function northboundTurn(deviceId,draw,visit){
   }finally{game.destroy();}
 }
 
-test('Start during the Revive slalom leaves enough court to coast to rest without input',()=>{
+test('releasing admitted Revive slalom inputs leaves enough court to coast to rest',()=>{
   // Keep all reported takeover ticks. Also sample the actual northbound turn,
   // since braking sooner and varying the approach changes the travel time.
   for(const [deviceId,draw,first,last,visit=1] of [
@@ -112,16 +137,15 @@ test('Start during the Revive slalom leaves enough court to coast to rest withou
     const ticks=new Set(),turnStart=turn-Math.floor((last-first)/2);
     for(let i=0;i<=last-first;i++){ticks.add(first+i);ticks.add(turnStart+i);}
     for(const tick of ticks){
-      const game=createPlateGame(null,{openingActivities:true,demoRandom:()=>draw});
+      const {game,step,view}=courtyardInputs(draw);
       try{
-        const world=createWorldPlay(game,()=>null,()=>{});
         game.start({deviceId});
         const key=game.playerSavePositionKey(),label=(deviceId??'default')+' at '+tick;
-        game.step(tick);
+        step(tick);
         const before=game.getState();
-        assert.ok(before.openingActivity,label);
-        if(tick>=turnStart && tick<=turnStart+last-first)assert.equal(before.openingActivity.name,'Revive slalom',label);
-        world.takeOver();
+        assert.equal(before.mode,'play',label);
+        if(tick>=turnStart && tick<=turnStart+last-first)assert.equal(view().name,'Revive slalom',label);
+        game.takeControl();
         assert.deepEqual(game.getState().actor,before.actor,label);
         assert.equal(game.getState().openingActivity,undefined,label);
         for(let n=1;n<=180;n++){
@@ -129,9 +153,10 @@ test('Start during the Revive slalom leaves enough court to coast to rest withou
           assert.equal(game.getState().actor.inVoid,false,label+' + '+n);
         }
         assert.equal(game.getState().actor.grounded,true,label);
-        assert.equal(game.playerSavePositionKey(),key,label);
+        const settled=game.playerSavePositionKey();
+        assert.notEqual(settled,key,label);
         game.press('right');game.step(12);
-        assert.notEqual(game.playerSavePositionKey(),key,label);
+        assert.notEqual(game.playerSavePositionKey(),settled,label);
       }finally{game.destroy();}
     }
   }

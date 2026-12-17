@@ -1,6 +1,6 @@
 import {createTraversal,sampleTraversal} from './vector-traversal.js';
 import {PLATE_SCALE as unit} from './plate-movement.js';
-import {occupiesStartingBlock} from './jungle-lineup.js';
+import {occupiesStartingBlock,jungleSeats} from './jungle-lineup.js';
 import {data} from './jungle-field-data.js';
 
 const invalid=()=>{throw Error('The recorded field does not match the Jungle course.');};
@@ -93,28 +93,9 @@ export function prepareJungleField(map){
   return loading;
 }
 
-// A seat and its driver need not have the same identity. Move a defending
-// titleholder to the first chair without counting the former chair twice.
 export function competingField(runs,ticket,holder,away){
-  const assignments=runs.map(run=>'jungle-'+run.number);
-  if(ticket.number===2){
-    const earlier=assignments.indexOf(holder);
-    if(earlier<0)invalid();
-    assignments[earlier]=assignments[0];
-    assignments[0]=holder;
-  }
-  assignments[ticket.number-1]=ticket.owner;
-  if(new Set(assignments).size!==100)invalid();
-  const rivals=[];
-  for(const r of runs){
-    if(r.number===ticket.number)continue;
-    const owner=assignments[r.number-1];
-    // An absent owner retains the seat. No human attendance or interaction
-    // is inferred from a substitute's synthetic trajectory.
-    const driver=owner===holder && away?'stand-in-'+r.number:owner;
-    rivals.push({run:r,owner,driver});
-  }
-  return playbackField(rivals,ticket.owner,assignments.length);
+  const rivals=jungleSeats(runs,ticket,holder,away);
+  return playbackField(rivals,ticket.owner,runs.length);
 }
 
 export function playbackField(rivals,competitor,entries){

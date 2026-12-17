@@ -124,10 +124,11 @@ test('failure returns to Saved work and unavailable contexts cannot freeze',t=>{
   assert.equal(world.recorder.frozen,false);
   assert.deepEqual(game.getState().actor,original.actor);
   assert.deepEqual(world.recorder.history.save(),history);
-  game.demo();press('recorder');
+  game.setPaused(true);press('recorder');
   assert.ok(f.item('freeze').disabled);
   assert.match(f.page.description,/local courtyard/);
   assert.equal(world.recorder.freeze(),false);
+  game.setPaused(false);assert.equal(world.recorder.available(),true);
 });
 
 test('branch replay returns to the parked editor and releases both sessions on dismissal',async t=>{
