@@ -43,7 +43,9 @@ export function createRunnerDesk({board,readName,saveName,feeds,capture,clock=()
       }
       select.value=selected;select.onchange=()=>{selected=select.value;load();};
       const category=view.categories.find(c=>c.id===selected);
-      if(category?.best)body.append(element('p','Board record · '+category.best.name+' · '+seconds(category.best.microseconds)));
+      if(category?.historicalOnly)body.append(element('p','Historical times on this device. Submissions are not community verified.'));
+      if(category?.best)body.append(element('p',(category.historicalOnly?'Best submitted time':'Board record')+
+        ' · '+category.best.name+' · '+seconds(category.best.microseconds)));
       const current=element('ol');body.append(current);
       for(const run of view.runs.slice(0,20)){
         const source=run.source==='historical'?'submitted time':run.source==='companion'?'stream hub timer':'in-game traversal';
@@ -81,7 +83,7 @@ export function createRunnerDesk({board,readName,saveName,feeds,capture,clock=()
           return run.bonus?'New device record ★ · +1 board credit':'Stream hub time added.';
         });
         action(body,'Cancel stream hub run',()=>{companion=null;return 'Timer cancelled.';});
-      }else if(category && !category.trial && capture){
+      }else if(category && !category.trial && !category.historicalOnly && capture){
         body.append(element('p','Share the native game window with the stream hub. Start and finish the timer from the runner profile.'));
         action(body,'Start stream hub run',async()=>{
           if(!feeds.liveCapture('') && !await feeds.attach('',capture()))throw Error('Window capture did not start.');
