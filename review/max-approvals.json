@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "base": "0daeade9ec4d6bd4c898964f36bae054eddc7180",
+  "base": "e8d1b3c42b38a6f185d0a10fcedc8ebf8152ca0d",
   "verifier": "0d06cd348fc16859801e2a83e00c3fe893f8185e",
   "workflowBlob": "8b7ef8fdf4158f22f0f68ae618d81721b689d8a8",
   "publisher": {
@@ -9,28 +9,211 @@
   },
   "subjects": [
     {
-      "subject": "entryPoints/renderer.world-raster-mode",
+      "subject": "assets/rat-race.level-one.stage-and-green-start",
       "operation": "restore",
       "sources": [
-        "plate/plate-display.js"
+        "plate/rat-course/adaptation.js",
+        "plate/rat-course/film-points.js",
+        "plate/rat-course/stage.js",
+        "plate/rat-course/level-one-stage.js",
+        "plate/rat-course/level-one-lines.js",
+        "plate/rat-course/level-one.js",
+        "plate/rat-course/safe-side.js",
+        "plate/rat-course/undercroft.js",
+        "review/rat-race/level-one.md"
       ],
-      "source": "8077559d034a9f0abb1fbfc12b2baf6d26d7d7e5",
+      "source": "329ecb01856bb42f80bc77744863514917732f15",
       "handoff": {
-        "comment": 7823131591,
-        "sha256": "e6eaad8e64e1aa4ab4e1ef013358ee34c821d7bf4af5cfc3efb57bbba4e990fa"
+        "comment": 7823475291,
+        "sha256": "e0f43354caef3edd39ae5185f71f816f124abbc1777824e5355c1fd48a337df2"
       }
     },
     {
-      "subject": "entryPoints/renderer.rat-race.follow-player-sampling",
+      "subject": "assets/rat-race.level-one.terrain-and-survey",
+      "operation": "change",
+      "sources": [
+        "plate/rat-course/terrain-mesh.js",
+        "plate/survey-glass.js",
+        "plate/survey-paint.js"
+      ],
+      "source": "329ecb01856bb42f80bc77744863514917732f15",
+      "handoff": {
+        "comment": 7823475291,
+        "sha256": "e0f43354caef3edd39ae5185f71f816f124abbc1777824e5355c1fd48a337df2"
+      }
+    },
+    {
+      "subject": "assets/rat-race.level-one.residences",
+      "operation": "change",
+      "sources": [
+        "plate/rat-course/housing.js"
+      ],
+      "source": "329ecb01856bb42f80bc77744863514917732f15",
+      "handoff": {
+        "comment": 7823475291,
+        "sha256": "e0f43354caef3edd39ae5185f71f816f124abbc1777824e5355c1fd48a337df2"
+      }
+    },
+    {
+      "subject": "assets/rat-race.level-one.residences-july-path",
+      "operation": "remove",
+      "sources": [
+        "plate/rat-course/july-housing.js"
+      ],
+      "source": "329ecb01856bb42f80bc77744863514917732f15",
+      "handoff": {
+        "comment": 7823475291,
+        "sha256": "e0f43354caef3edd39ae5185f71f816f124abbc1777824e5355c1fd48a337df2"
+      }
+    },
+    {
+      "subject": "assets/rat-race.cabinet.july-ground",
+      "operation": "remove",
+      "sources": [
+        "plate/rat-course/july.js",
+        "plate/rat-course/july-solids.js",
+        "plate/rat-course/july-start.js"
+      ],
+      "source": "329ecb01856bb42f80bc77744863514917732f15",
+      "handoff": {
+        "comment": 7823475291,
+        "sha256": "e0f43354caef3edd39ae5185f71f816f124abbc1777824e5355c1fd48a337df2"
+      }
+    },
+    {
+      "subject": "assets/rat-race.cabinet.july-walk-recordings",
+      "operation": "remove",
+      "sources": [
+        "plate/rat-course/july-vectors.js"
+      ],
+      "source": "329ecb01856bb42f80bc77744863514917732f15",
+      "handoff": {
+        "comment": 7823475291,
+        "sha256": "e0f43354caef3edd39ae5185f71f816f124abbc1777824e5355c1fd48a337df2"
+      }
+    },
+    {
+      "subject": "assets/rat-race.atlas.connected-terrain",
+      "operation": "change",
+      "sources": [
+        "plate/rat-course/atlas/ground.js",
+        "plate/rat-course/atlas/hall-passages.js",
+        "plate/rat-course/atlas/miniatures.js",
+        "plate/rat-course/atlas/old-hall.js",
+        "plate/rat-course/atlas/progress-geometry.js",
+        "plate/rat-course/atlas/progress.json"
+      ],
+      "source": "329ecb01856bb42f80bc77744863514917732f15",
+      "handoff": {
+        "comment": 7823475291,
+        "sha256": "e0f43354caef3edd39ae5185f71f816f124abbc1777824e5355c1fd48a337df2"
+      }
+    },
+    {
+      "subject": "ui/rat-race.cabinet.course-projection",
+      "operation": "change",
+      "sources": [
+        "plate/rat-course/projection.js",
+        "plate/rat-course/hologram.js"
+      ],
+      "source": "329ecb01856bb42f80bc77744863514917732f15",
+      "handoff": {
+        "comment": 7823475291,
+        "sha256": "e0f43354caef3edd39ae5185f71f816f124abbc1777824e5355c1fd48a337df2"
+      }
+    },
+    {
+      "subject": "entryPoints/rat-race.cabinet.july-mount",
+      "operation": "remove",
+      "sources": [
+        "plate/rat-course/july-ground.js",
+        "plate/rat-course/july-demo.js"
+      ],
+      "source": "329ecb01856bb42f80bc77744863514917732f15",
+      "handoff": {
+        "comment": 7823475291,
+        "sha256": "e0f43354caef3edd39ae5185f71f816f124abbc1777824e5355c1fd48a337df2"
+      }
+    },
+    {
+      "subject": "entryPoints/rat-race.cabinet.level-one-and-walk",
       "operation": "restore",
       "sources": [
-        "plate/plate-render.js",
-        "plate/render-fallback.js"
+        "plate/rat-course/cabinet.js",
+        "plate/rat-course/ground.js"
       ],
-      "source": "8077559d034a9f0abb1fbfc12b2baf6d26d7d7e5",
+      "source": "329ecb01856bb42f80bc77744863514917732f15",
       "handoff": {
-        "comment": 7823131591,
-        "sha256": "e6eaad8e64e1aa4ab4e1ef013358ee34c821d7bf4af5cfc3efb57bbba4e990fa"
+        "comment": 7823475291,
+        "sha256": "e0f43354caef3edd39ae5185f71f816f124abbc1777824e5355c1fd48a337df2"
+      }
+    },
+    {
+      "subject": "entryPoints/rat-race.atlas.connections",
+      "operation": "change",
+      "sources": [
+        "plate/rat-course/atlas/atlas.js",
+        "plate/rat-course/atlas/directions.js"
+      ],
+      "source": "329ecb01856bb42f80bc77744863514917732f15",
+      "handoff": {
+        "comment": 7823475291,
+        "sha256": "e0f43354caef3edd39ae5185f71f816f124abbc1777824e5355c1fd48a337df2"
+      }
+    },
+    {
+      "subject": "entryPoints/rat-race.practice-and-trial-registration",
+      "operation": "change",
+      "sources": [
+        "plate/rat-course/challenges/registration.js",
+        "plate/rat-course/race.js",
+        "tools/rat-level-one-drive.mjs",
+        "tools/rat-trial-drive.mjs"
+      ],
+      "source": "329ecb01856bb42f80bc77744863514917732f15",
+      "handoff": {
+        "comment": 7823475291,
+        "sha256": "e0f43354caef3edd39ae5185f71f816f124abbc1777824e5355c1fd48a337df2"
+      }
+    },
+    {
+      "subject": "entryPoints/rat-race.historical-practice-recordings",
+      "operation": "change",
+      "sources": [
+        "plate/rat-course/field.js",
+        "plate/rat-course/recorded.js",
+        "tools/build-jungle-practice.mjs",
+        "tools/rat-practice-field.mjs"
+      ],
+      "source": "329ecb01856bb42f80bc77744863514917732f15",
+      "handoff": {
+        "comment": 7823475291,
+        "sha256": "e0f43354caef3edd39ae5185f71f816f124abbc1777824e5355c1fd48a337df2"
+      }
+    },
+    {
+      "subject": "entryPoints/website.title-and-plate-imports",
+      "operation": "change",
+      "sources": [
+        "index.html",
+        "plate/index.html"
+      ],
+      "source": "aa7cd5c81c4dbf22232bd066c485d27ad3851add",
+      "handoff": {
+        "comment": 7823676832,
+        "sha256": "1d5742729b4e466f2576d4a52f9346171a28463266326d6bd2fa96684d251706"
+      }
+    },
+    {
+      "subject": "entryPoints/website.map-stream-manifest",
+      "operation": "change",
+      "sources": [
+        "map-stream-manifest.json"
+      ],
+      "source": "aa7cd5c81c4dbf22232bd066c485d27ad3851add",
+      "handoff": {
+        "comment": 7823676832,
+        "sha256": "1d5742729b4e466f2576d4a52f9346171a28463266326d6bd2fa96684d251706"
       }
     }
   ],
