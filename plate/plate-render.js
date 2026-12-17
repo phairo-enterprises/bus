@@ -1737,7 +1737,11 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     }
     releaseScreenMaterials(activeScreens);
     badges.frame(camera);
-    const inWorld=Boolean(localMap && options.projection && options.blindOpacity>0 && !options.compareFrame && !fields.outerComparison());
+    // The running avatar now uses ordinary follow zoom, outside the cabinet pane.
+    const ratFollow=state.ratRaceActive && state.ratLens?.layer==='avatar' &&
+      !state.ratLens.pane && state.demoCamera?.view==='follow';
+    const inWorld=Boolean(localMap && (options.projection || ratFollow) && options.blindOpacity>0 &&
+      !options.compareFrame && !fields.outerComparison());
     const mapPlacement=options.drawMap?.(inWorld);
     if(mapPlacement?.firstFeed){
       anglePortraits(true);
@@ -1833,9 +1837,6 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       if(!drawOuterSphere())paintInward(lens);
     }else{
       const centerProjection=fields.centerProjection();
-      // The running avatar now uses ordinary follow zoom, outside the cabinet pane.
-      const ratFollow=state.ratRaceActive && state.ratLens?.layer==='avatar' &&
-        !state.ratLens.pane && state.demoCamera?.view==='follow';
       if(!scope && !options.scoped && !options.compareFrame && !options.program && !inspecting && !carLens &&
          (!state.ratLens || ratFollow) && hasMarbleShell(map)){
         centerProjection.sampling=playerSampling(canvas.width,canvas.height,camera,centerProjection.primary,

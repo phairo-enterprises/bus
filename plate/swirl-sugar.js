@@ -202,6 +202,20 @@ function place(T,rows,inks,row,span,stamp,batch){
   for(const id of stamp.faces)batch.index[batch.corner++]=offset+id;
 }
 
+// MAX! only. Each closed drop ends at its tip, so walking backwards
+// gives its height before the flank rings. The zero-height rim separates
+// drops. Steepen the crease and lift the flank by at most 3% of that
+// drop's height, without moving its footprint, underside or pulled tip.
+function liftMaxFlanks(points){
+  let peak=0;
+  for(let i=points.length-1;i>=0;i--){
+    const point=points[i],h=point[2];
+    if(h<=0)peak=0;
+    else if(!peak)peak=h;
+    else point[2]+=.12*h*(1-h/peak);
+  }
+}
+
 // Keep only immutable buffers across mounts. Each renderer owns its GPU
 // resources and the caller supplies the existing spin and visibility.
 function sugarBuffers(T,spiral){
@@ -209,7 +223,11 @@ function sugarBuffers(T,spiral){
   const inks=spiral.colors.map(ink=>new T.Color(ink));
   let vertices=0,corners=0;
   for(const [key] of seats){
-    if(!stamps.has(key))stamps.set(key,mould(T,SWIRL_OUTLINES[key]));
+    if(!stamps.has(key)){
+      const stamp=mould(T,SWIRL_OUTLINES[key]);
+      if(key==='max')liftMaxFlanks(stamp.points);
+      stamps.set(key,stamp);
+    }
     vertices+=stamps.get(key).points.length;
     corners+=stamps.get(key).faces.length;
   }
