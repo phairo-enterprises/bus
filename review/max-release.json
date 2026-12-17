@@ -6,9 +6,6 @@
       "operation": "restore",
       "sources": [
         "plate/rat-course/adaptation.js",
-        "plate/rat-course/film-points.js",
-        "plate/rat-course/stage.js",
-        "plate/rat-course/level-one-lines.js",
         "plate/rat-course/level-one.js",
         "plate/rat-course/safe-side.js",
         "plate/rat-course/undercroft.js",
@@ -62,8 +59,7 @@
         "plate/rat-course/atlas/hall-passages.js",
         "plate/rat-course/atlas/miniatures.js",
         "plate/rat-course/atlas/old-hall.js",
-        "plate/rat-course/atlas/progress-geometry.js",
-        "plate/rat-course/atlas/progress.json"
+        "plate/rat-course/atlas/progress-geometry.js"
       ]
     },
     {
@@ -71,6 +67,15 @@
       "operation": "change",
       "sources": [
         "plate/rat-course/level-one-stage.js"
+      ]
+    },
+    {
+      "id": "rat-race.level-one.plank-and-approach",
+      "operation": "restore",
+      "sources": [
+        "plate/rat-course/film-points.js",
+        "plate/rat-course/level-one-lines.js",
+        "plate/rat-course/stage.js"
       ]
     }
   ],
@@ -81,6 +86,13 @@
       "sources": [
         "plate/rat-course/projection.js",
         "plate/rat-course/hologram.js"
+      ]
+    },
+    {
+      "id": "rat-race.atlas.placement-labels",
+      "operation": "change",
+      "sources": [
+        "plate/rat-course/atlas/progress.json"
       ]
     }
   ],
@@ -115,7 +127,6 @@
       "sources": [
         "plate/rat-course/challenges/registration.js",
         "plate/rat-course/race.js",
-        "tools/rat-level-one-drive.mjs",
         "tools/rat-trial-drive.mjs"
       ]
     },
@@ -127,6 +138,14 @@
         "plate/rat-course/recorded.js",
         "tools/build-jungle-practice.mjs",
         "tools/rat-practice-field.mjs"
+      ]
+    },
+    {
+      "id": "rat-race.level-one.recorded-route-inputs",
+      "operation": "restore",
+      "sources": [
+        "tools/rat-atlas-walk.mjs",
+        "tools/rat-level-one-drive.mjs"
       ]
     },
     {
