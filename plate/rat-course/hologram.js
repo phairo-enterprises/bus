@@ -1,7 +1,7 @@
 // Both renderers project from the actual cabinet. The reading face lies
 // between its glass and the player's eye. No HUD-sized input rectangle is
 // assumed. World corners are projected again to get the live picking UV.
-import {projectFrame,activeFaces} from './projection.js';
+import {projectFrame,activeFaces,stage} from './projection.js';
 import {swatchCss} from '../arcade-palette.js';
 import {paints} from './block.js';
 const W=912,H=666,top=82,bottom=93;
@@ -35,7 +35,11 @@ export function relief(model,state){
  const course=model.courses[state.selected-1],{point}=projectFrame(model,state,W,H-top-bottom);
  const {top:high,bottom:low}=course.extent;
  const pieces=[];
- for(const {p,corners} of activeFaces(course,state.movement)){
+ // The July opening is built from the survey, not the old raised road.
+ // Project the same faces as the ink on both cabinet renderers.
+ const plates=activeFaces(course,state.movement);
+ const faces=course.number===1&&(model.passage||model.surveyLine)?stage(model).concat(plates):plates;
+ for(const {p,corners} of faces){
   const pts=corners.map(([x,y,z])=>{
    const [a,b]=point(x,y,z);
    return [a/W,(b+top)/H,.002+.023*clamp((low-y)/Math.max(1,low-high),0,1)];
