@@ -70,7 +70,7 @@ function assign(group,assembly,id){
  }
  if(assembly==='s9-lowturn-05')return id.endsWith('-001')?face(green,green,ambient):rail;
  if(assembly==='s9-lowturn-06'||assembly==='s9-lowturn-07')return rail;
- if(assembly==='s9-coast-17')return face(yellow,orange);
+ if(assembly==='s9-coast-17'||assembly==='s9-coast-34')return face(yellow,orange);
  if(id==='s9-eave-01-002')return face(cave,ambient);
  if(id==='s9-tee-02-009')return screen;
  if(group==='wedge'&&['s9-wedge-02-001','s9-wedge-02-002','s9-wedge-03-001'].includes(id))
