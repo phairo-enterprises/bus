@@ -61,7 +61,7 @@ test('a runner can leave the center and clear the authored shelves and mountain 
   assert(highest<worldToPlate(0,90,0).y);
 });
 
-test('the same world cells supply both sky hemispheres, with quiet colour intervals and square GPU samples',()=>{
+test('the same world cells supply both sky hemispheres, with quiet colour intervals and indexed sky facets',()=>{
   const origin={x:600,y:0,z:320},a=createVoidStars(),b=createVoidStars();
   const quiet=a.sample(origin,50),active=a.sample(origin,8);
   assert(quiet.length>60 && quiet.some(p=>p.y>.5) && quiet.some(p=>p.y<-.5));
@@ -73,8 +73,17 @@ test('the same world cells supply both sky hemispheres, with quiet colour interv
   volume.update(actor,world);
   const sky=createVoidSky(T,x=>x,volume);
   sky.update(actor,8);
-  assert(sky.points.geometry.drawRange.count>20);
-  assert(sky.points.material.sizeAttenuation===false);
+  const {geometry,material}=sky.points;
+  assert(sky.points.isMesh && !sky.points.isPoints && material.isMeshBasicMaterial);
+  assert.equal(material.map,null);
+  assert.equal(material.depthWrite,false);
+  assert.equal(sky.points.renderOrder,-1999);
+  assert.equal(geometry.drawRange.count%6,0);
+  assert(geometry.drawRange.count/6>20);
+  assert.deepEqual([...geometry.index.array.subarray(0,6)],[0,1,2,0,2,3]);
+  const at=i=>new T.Vector3().fromBufferAttribute(geometry.attributes.position,i);
+  assert(new T.Triangle(at(0),at(1),at(2)).getArea()>0);
+  assert(new T.Triangle(at(0),at(2),at(3)).getArea()>0);
 });
 
 test('sky uploads retain each pending prefix through skipped draws, empty skies and cell crossings',()=>{
@@ -95,11 +104,12 @@ test('sky uploads retain each pending prefix through skipped draws, empty skies 
     }
   }
   function sample(x,seconds,count,positions,colors){
-    volume.origin.x=x;seen=0;limit=count;
+    // Only complete quads can land in the upload. The next one is clipped.
+    volume.origin.x=x;seen=0;limit=4*count+3;
     sky.update(actor,seconds);
-    assert.deepEqual(geometry.drawRange,{start:0,count});
-    assert.equal(position.updateRange.count,positions*3);
-    assert.equal(color.updateRange.count,colors*3);
+    assert.deepEqual(geometry.drawRange,{start:0,count:count*6});
+    assert.equal(position.updateRange.count,positions*12);
+    assert.equal(color.updateRange.count,colors*12);
   }
   sample(-1,null,5,5,5);
   upload(position);upload(color); // Initial r128 allocation retains the range.
