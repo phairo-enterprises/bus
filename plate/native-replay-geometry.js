@@ -43,7 +43,12 @@ function box({x,z,halfWidth,halfDepth,top,drifting}){
   return {x,z,halfWidth,halfDepth,top,...(drifting?{drifting:true}:{})};
 }
 function shape(s){
-  return {...box(s),bottom:s.bottom,shape:s.shape,...(s.shape==='triangle'?{vertices:s.vertices}:{})};
+  const copy={...box(s),bottom:s.bottom,shape:s.shape};
+  if(s.shape==='triangle'){
+    copy.vertices=s.vertices;
+    if(s.owner!==undefined)copy.owner=s.owner;
+  }
+  return copy;
 }
 // The retained copy comes from JSON.parse, never from the live object graph.
 // Movement can change a slab in place without changing the courtyard revision.
@@ -86,8 +91,8 @@ function sameSolids(live,saved,round){
     const p=live[i],r=saved[i];
     if(p.x!==r.x || p.z!==r.z || p.halfWidth!==r.halfWidth || p.halfDepth!==r.halfDepth ||
       p.top!==r.top || Boolean(p.drifting)!==Boolean(r.drifting))return false;
-    if(round && (p.bottom!==r.bottom || p.shape!==r.shape || (r.owner!==undefined && p.owner!==r.owner) ||
-      (p.shape==='triangle' && !sameRows(p.vertices,r.vertices))))return false;
+    if(round && (p.bottom!==r.bottom || p.shape!==r.shape ||
+      (p.shape==='triangle' && (p.owner!==r.owner || !sameRows(p.vertices,r.vertices)))))return false;
   }
   return true;
 }
@@ -119,16 +124,19 @@ function measuredBoxes(faces){
     }
     order.push(value);
   }
-  const packed={boxes,order,owners:[...ids.keys()]};
+  // Older packed owners identified compression groups only. Preserve their
+  // original ownerless contacts when reopening those histories.
+  const packed={boxes,order,owners:[...ids.keys()],sharedEdges:true};
   // A modified collider can have bounds different from the vertex extents.
   // Never silently substitute a recomputed shape in that case.
   if(!sameSolids(faces,openBoxes(packed),true))limit();
   return packed;
 }
-function openBoxes(data,compare=false){
+function openBoxes(data){
   const {boxes,order,owners}=data??{};
   const invalid=()=>{throw Error('Invalid native collision geometry.');};
-  if(!Array.isArray(boxes) || !boxes.length || boxes.length>256 ||
+  if((data?.sharedEdges!==undefined && data.sharedEdges!==true) ||
+      !Array.isArray(boxes) || !boxes.length || boxes.length>256 ||
       !Array.isArray(owners) || owners.length!==boxes.length || new Set(owners).size!==boxes.length ||
       !owners.every(s=>typeof s==='string' && s.startsWith('s9-') && s.length<=100) ||
       !Array.isArray(order) || order.length<=256 || order.length>12*boxes.length)invalid();
@@ -143,7 +151,7 @@ function openBoxes(data,compare=false){
     const id=n>>9,vs=boxes[id],a=vs[(n>>6)&7],b=vs[(n>>3)&7],c=vs[n&7];
     if(!a||!b||!c||a===b||b===c||a===c||++counts[id]>12)invalid();
     const face=triangleCollider([a,b,c]);
-    if(compare)face.owner=owners[id];
+    if(data.sharedEdges)face.owner=owners[id];
     faces.push(face);
   }
   if(counts.includes(0))invalid();
@@ -154,7 +162,7 @@ function openBoxes(data,compare=false){
 const retainedFaces=new WeakMap();
 function priorFaces(saved){
   if(!saved || Array.isArray(saved))return saved;
-  if(!retainedFaces.has(saved))retainedFaces.set(saved,openBoxes(saved,true));
+  if(!retainedFaces.has(saved))retainedFaces.set(saved,openBoxes(saved));
   return retainedFaces.get(saved);
 }
 function baseSlab(p){
@@ -268,7 +276,9 @@ function validBox(s){
 }
 function validShape(s){
   if(!validBox(s) || !finite(s.bottom) || s.bottom<s.top)return false;
-  if(s.shape==='triangle')return Array.isArray(s.vertices) && s.vertices.length===3 &&
+  if(s.shape==='triangle')return (s.owner===undefined ||
+    typeof s.owner==='string' && s.owner.startsWith('s9-') && s.owner.length<=100) &&
+    Array.isArray(s.vertices) && s.vertices.length===3 &&
     s.vertices.every(v=>vector(v,3) && v.every(Number.isSafeInteger));
   return s.shape==='column' || s.shape==='sphere';
 }

@@ -3,6 +3,7 @@ import test from 'node:test';
 import {createPlateGame} from '../plate/plate-runtime.js';
 import {sharedJungleWorld} from '../plate/shared-jungle-world.js';
 import {createWorldPlay} from '../plate/world-play.js';
+import {WORLD_ACTIVITY_MAPS} from '../plate/activities-world.js';
 import {createWorldDemo} from '../plate/world-demo.js';
 import {jungleBotKey} from '../plate/attract-bot-state.js';
 import {jungleKey} from '../plate/jungle-device.js';
@@ -13,9 +14,9 @@ function local(){
   const disk=new Map([[oldBot,'preserved bot'],[jungleKey,'preserved ticket']]);
   return {disk,localStorage:{getItem:k=>disk.get(k)??null,setItem:(k,v)=>disk.set(k,v)},performance,clearTimeout};
 }
-function session(t,browser,connected){
+function session(t,browser,connected,maps){
   let world;
-  const game=createPlateGame(null,{sharedJungleGround:sharedJungleWorld,externalDriver:m=>world?.drives(m)});
+  const game=createPlateGame(null,{maps,sharedJungleGround:sharedJungleWorld,externalDriver:m=>world?.drives(m)});
   t.after(()=>game.destroy());
   game.start({mode:'play'});
   if(connected){
@@ -55,40 +56,60 @@ for(const connected of [true,false])test('T descent, Spiral and Rat Race viewing
   assert.equal(browser.disk.get(jungleKey),'preserved ticket');
   assert.equal(JSON.parse(browser.disk.get(jungleBotKey)).course,state.map.sharedJungle.raceRecordId);
 });
-test('an interrupted Demo resumes midjump and takeover keeps the observed position',t=>{
-  const browser=local(),a=session(t,browser,true);
-  const watch=(s,n)=>{s.game.step(n);return s.world.view(s.game.getState());};
-  a.world.beginDemo();
-  for(let i=0;i<12;i++)watch(a,100);
-  const airborne=watch(a,75); // The Gravy descent is in flight at tick 1275.
+// Historical navigation checkpoints are a component test only. They never take the World seat.
+test('the descent component resumes midjump from its own checkpoint',t=>{
+  const browser=local(),{state}=session(t,browser,true);
+  const a=createWorldDemo(browser),b=createWorldDemo(browser);
+  a.start(state);
+  const sample=(driver,tick)=>driver.view({...state,tick:state.tick+tick});
+  for(let i=1;i<=12;i++)sample(a,i*100);
+  const airborne=sample(a,1275); // The Gravy descent is in flight at tick 1275.
   assert.equal(airborne.demoSource,'bot');
   assert.equal(airborne.actor.grounded,false);
-  a.world.takeOver();
-  const position=b=>point(b).slice(0,3);
-  assert.deepEqual(position(a.game.getState().actor),position(airborne.actor));
-  const b=session(t,browser,true);
-  b.world.beginDemo();
-  const resumed=watch(b,0);
+  assert.deepEqual(point(a.stop()),point(airborne.actor));
+  b.start(state);
+  const resumed=sample(b,0);
   assert.deepEqual(point(resumed.actor),point(airborne.actor));
   const reference=createWorldDemo(local());
-  reference.start(a.state);
-  for(let i=1;i<=12;i++)reference.view({...a.state,tick:a.state.tick+i*100});
-  reference.view({...a.state,tick:a.state.tick+1275});
+  reference.start(state);
+  for(let i=1;i<=12;i++)sample(reference,i*100);
+  sample(reference,1275);
   for(let i=1;i<=12;i++){
-    const expected=reference.view({...a.state,tick:a.state.tick+1275+i*100});
-    assert.deepEqual(point(watch(b,100).actor),point(expected.actor));
+    const expected=sample(reference,1275+i*100);
+    assert.deepEqual(point(sample(b,i*100).actor),point(expected.actor));
   }
   assert.equal(browser.disk.get(oldBot),'preserved bot');
   assert.equal(browser.disk.get(jungleKey),'preserved ticket');
 });
 
-// Closing during a tour must keep the last actual play frame. The observed
-// bot still owns the displayed pose until an explicit takeover.
-for(const mode of ['reserved','racing','spectator','retry'])test('Demo keeps the last playable device checkpoint · '+mode,async t=>{
+test('pause and control return preserve the normal player in midjump',t=>{
+  const browser=local(),a=session(t,browser,true),reference=session(t,local(),true);
+  for(const {game} of [a,reference]){
+    game.press('jump');game.step();game.press('jump',false);game.step(24);
+  }
+  const airborne=a.game.getState();
+  assert.equal(airborne.actor.grounded,false);
+  assert.equal(a.world.beginDemo,undefined);
+  a.game.setPaused(true);
+  a.game.step(120);
+  a.game.setPaused(false);
+  a.world.takeOver();
+  assert.equal(a.game.getState().tick,airborne.tick);
+  assert.deepEqual(a.game.getState().actor,airborne.actor);
+  for(let i=0;i<120;i++){
+    a.game.step();reference.game.step();
+    assert.deepEqual(a.game.getState().actor,reference.game.getState().actor);
+  }
+  assert.equal(a.game.getState().actor.grounded,true);
+  assert.equal(browser.disk.get(oldBot),'preserved bot');
+  assert.equal(browser.disk.get(jungleKey),'preserved ticket');
+});
+
+for(const mode of ['reserved','racing','spectator','retry'])test('a house visit keeps the last playable device checkpoint · '+mode,async t=>{
   const browser=local();
   browser.disk.delete(jungleKey);
   const open=async()=>{
-    const s=session(t,browser,true);
+    const s=session(t,browser,true,WORLD_ACTIVITY_MAPS);
     s.world.openJungleDevice(browser.localStorage);
     if(mode!=='spectator')await s.world.jungle.prepare();
     return s;
@@ -121,10 +142,13 @@ for(const mode of ['reserved','racing','spectator','retry'])test('Demo keeps the
     if(key===jungleKey && ++attempts===1 && mode==='retry')throw Error('One interrupted write.');
     write(key,value);
   };
-  a.world.beginDemo();
+  assert.equal(a.world.beginDemo,undefined);
+  assert.ok(a.world.actions.some(([,key])=>key==='enterHouse'));
+  assert.ok(a.world.action('enterHouse'));
+  assert.equal(a.game.mapId,'world-house');
   a.game.step(120);
-  const view=a.world.view(a.game.getState());
-  assert.ok(view.demoSource);
+  assert.equal(j.active(),false);
+  assert.deepEqual(j.status,status);
   assert.ok(j.persist());
   assert.ok(j.persist());
   assert.equal(attempts,mode==='retry'?2:1);
@@ -132,9 +156,10 @@ for(const mode of ['reserved','racing','spectator','retry'])test('Demo keeps the
   assert.deepEqual(JSON.parse(prior).scene.sharedPlate.registeredRace,departure);
   const b=await open(),loaded=b.world.jungle;
   assert.ok(loaded.pendingResume);
-  b.world.beginDemo();
+  assert.equal(b.world.beginDemo,undefined);
   b.game.step(20);
-  b.world.view(b.game.getState());
+  assert.ok(loaded.pendingResume);
+  assert.equal(loaded.request('race'),false);
   assert.ok(loaded.persist());
   b.world.takeOver();
   assert.equal(browser.disk.get(jungleKey),prior);

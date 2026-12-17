@@ -105,7 +105,7 @@ test('the cabinet stick and buttons reproduce both legal routes in first person,
  const keys=['forward','backward','left','right','dash','jump','dive','clutch'];
  const opposite=['backward','forward','right','left','dash','jump','dive','clutch'];
  for(const k of ['forward','reverse']){
-  lens.selectSeat(1);lens.setSize(1);lens.focus();lens.focus();
+  lens.selectSeat(1);lens.focus();lens.focus();
   const r=lens.heat.players.get('You'),body=r.body;
   // Face the finish. The stored directions use World axes. Rotate the actual
   // input by half a turn and leave the body to the regular fixed-step solver.

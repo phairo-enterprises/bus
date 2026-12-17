@@ -25,7 +25,7 @@ test('first run samples remain detached through movement, finish and playback ro
   assert.deepEqual(playbackField([],null,0).view(0),[]);
 });
 
-test('a forfeit clears the reserved field and a restored countdown starts at the recorded positions',async t=>{
+test('a forfeit clears the reserved field and a restored countdown moves the live grid only on fixed steps',async t=>{
   const game=createPlateGame(null,{sharedJungleGround:sharedJungleWorld});
   t.after(()=>game.destroy());
   game.start({mode:'play'});
@@ -37,7 +37,8 @@ test('a forfeit clears the reserved field and a restored countdown starts at the
   const field=session.actors(local),saved=session.save();
   assert.equal(field.length,99);
   assert.equal(new Set(field.map(row=>row.id)).size,99);
-  assert.ok(field.every(row=>row.strawman && row.kind==='strawman'));
+  assert.ok(field.every(row=>row.strawman && row.bot && row.kind==='strawman'));
+  assert.deepEqual(field.map(p=>[p.x,p.y,p.z]),map.sharedJungle.lineup.seats.slice(1).map(p=>[p.x,p.y,p.z]));
   const copy=session.actors(local);
   copy[0].x=Infinity;
   assert.deepEqual(session.actors(local),field);
@@ -46,15 +47,20 @@ test('a forfeit clears the reserved field and a restored countdown starts at the
   const signal=()=>{for(let tick=1;tick<=ticket.remaining;tick++)session.step(map,false,body,tick);};
   signal();
   assert.equal(session.ticket.phase,'forfeit');
-  assert.equal(session.actors(local).length,2);
+  assert.deepEqual(session.actors(local),[]);
   session.read(saved)();
   assert.deepEqual(session.actors(local),field);
   body.grounded=true;
   signal();
   assert.equal(session.ticket.phase,'racing');
-  assert.notDeepEqual(session.actors(local),field);
-  local.race.elapsedTicks=0;
   assert.deepEqual(session.actors(local),field);
+  for(let i=1;i<=40;i++)session.step(map,true,body,ticket.remaining+i);
+  const live=session.actors(local);
+  assert.equal(live.length,99);
+  assert.ok(live.every((p,i)=>p.x!==field[i].x||p.y!==field[i].y||p.z!==field[i].z));
+  // Display time cannot replay the start or advance rivals on a second read.
+  local.race.elapsedTicks=0;
+  assert.deepEqual(session.actors(local),live);
   assert.deepEqual(session.actors({...local,ratRaceActive:false}),[]);
 });
 

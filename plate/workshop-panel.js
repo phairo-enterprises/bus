@@ -20,11 +20,15 @@ export function createWorkshopPanel(workshop,{actor,changed,network,refresh}){
   function action(s,title,run){const b=el('button',title);b.type='button';b.className='panel-option';s.append(b);
     b.onclick=async()=>{b.disabled=true;try{const msg=await run();if(msg)status.textContent=msg;}
       catch(e){status.textContent=e.message||String(e);}finally{b.disabled=false;}};return b;}
-  function button(s,title,run){
+  function button(s,title,run,targets){
     return action(s,title,()=>{
       const plateId=workshop.document.id;
+      const snapshot=()=>targets().map(id=>[id,workshop.document.placements.find(p=>p.id===id)?.item]);
+      const requested=targets && JSON.stringify(snapshot());
       return withWorkshopLock(()=>{
         if(workshop.document.id!==plateId)throw Error('Plate selection changed. Repeat the edit on the intended plate.');
+        if(targets && JSON.stringify(snapshot())!==requested)
+          throw Error('Placement changed. Review the selection and repeat the edit.');
         const result=run();
         if(workshop.alternatives.length)return 'Both versions saved locally. Review the plate revisions.';
         return result;

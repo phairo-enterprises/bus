@@ -5,17 +5,31 @@ import {pathToFileURL} from 'node:url';
 import {PLATE_SCALE as S} from '../plate/plate-movement.js';
 import {pilot as trafficPilot} from '../plate/rat-course/challenges/traffic.js';
 import {trafficLines} from '../plate/rat-course/challenges/neighbors.js';
-import {wingPilot} from '../plate/rat-course/challenges/practice-field.js';
+import {wings,starts,branches} from '../plate/rat-course/challenges/wings.js';
 import {createPlateGame} from '../plate/plate-runtime.js';
 import {sharedJungleWorld} from '../plate/shared-jungle-world.js';
 import {openRatLens} from '../plate/rat-course/cabinet.js';
 import assert from 'node:assert/strict';
 import {eyeHeading} from '../plate/avatar-eye.js';
-import {pilot} from '../plate/rat-course/field.js';
+import {pilot,controlsAt} from '../plate/rat-course/field.js';
 import {stick} from './rat-atlas-circuit.mjs';
 import {command,controls} from './rat-atlas-walk.mjs';
 const {routes,extra}=JSON.parse(readFileSync(new URL('./rat-trial-lines.json',import.meta.url)));
 const n3=n=>'rat-'+String(n).padStart(3,'0');
+// A historical input witness belongs to this offscreen course verifier only.
+function wingPilot(number){
+ const [side,...first]=starts[number-1];
+ const route=[...first,...branches[side]];
+ let ix=0,t=0;
+ return {side,get complete(){return ix>=route.length;},next(){
+  const step=wings[route[ix]];
+  if(!step)return {};
+  const key=controlsAt(step,t++);
+  if(t===step[0]){ix++;t=0;}
+  return key;
+ }};
+}
+
 export async function visit(){
  const id='drive-rat-race';
  const game=createPlateGame(null,{sharedJungleGround:sharedJungleWorld,onDevice:()=>{}});
@@ -53,19 +67,16 @@ export async function visit(){
   if(!lens.heat)return;
   open();key('release');
  }
- function take(n,{crew=false,solo=false,seat=1,full=false}={}){
+ function take(n,{seat=1}={}){
   release();open();
   if(book.closing||book.trying&&book.trying.key!=='crazy')assert.equal(lens.view().selected,n);
   else select(n);
-  if(n===100||n===1){
-   action(n===1?'opening':'duel');key('grid-'+(n===1||solo?1:full?100:5));open();
-  }
-  if(crew&&[92,96].includes(n))action('legs');
   if(seat!==1){action('seat');key('seats-'+Math.floor((seat-1)/10));key('seat-'+seat);}
   open();key('focus');assert.equal(lens.layer,'avatar');align();
  }
- function run(n,{crew=true,trace=false,solo=false,seat=n===100?2:1,full=false,alt=null}={}){
-  take(n,{crew,seat,solo,full});
+ // The original handoff approach was measured from the anchor's seat.
+ function run(n,{trace=false,solo=false,seat=n===100?2:n===92?10:n===96?4:1,alt=null}={}){
+  take(n,{seat});
   const h=lens.heat,r=current();
   if(n===1||n===100&&!solo){
    const moves=n===1?pilot(r.number):wingPilot(r.number);
@@ -78,14 +89,10 @@ export async function visit(){
     support=r.support;grounded=r.body.grounded;
    }
   }else if(n===19){
-   // A fast End of Worlds driver crosses the east cut during this leg.
-   // Release the stick early if the wake is active. Do not edit velocity.
    const next=trafficPilot(trafficLines[19],r);
    let input;
    while(r.phase==='running'&&(input=next()))drive(input);
-   const meetings=lens.trial.visitor.meet.reports;
-   assert.equal(meetings.length,1);
-   assert.equal(meetings[0].boost,120);
+   assert.equal(lens.view().visitors.filter(row=>!row.nonRacer).length,0);
   }else if(n===21){
    open();key('never');pulse('dash');lens.hold('left',true);
    for(let i=0;i<5400&&r.phase==='running';i++)lens.tick();
@@ -163,9 +170,12 @@ async function shadow(){
   pass(100);mission('crazy');
   let total=0;
   for(let n=1;n<=100;n++){
-   const note=pass(n,n===100?{seat:49,full:true}:{});
+   const note=pass(n,n===100?{seat:49}:{});
    assert.equal(note.ball,'Shadow Ball');assert.equal(note.streak,n);
-   if(n===92||n===96)assert.equal(note.team,n===92?10:4);
+   if(n===92||n===96){
+    assert.equal(note.team,0);
+    assert.equal(lens.heat.journal.filter(e=>e.kind==='handoff'&&e.rehearsal).length,n===92?10:4);
+   }
    if(n===25)assert.equal(current().goal.zones.size,10);
    assert.equal(s.active.held.length,n===100?1:0);
    assert.equal(s.awards.length,0);total+=note.ticks;

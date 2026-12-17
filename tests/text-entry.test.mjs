@@ -8,7 +8,7 @@ const bootstrap = title.match(/<script>([\s\S]*?)<\/script>\s*<script src="\/mai
 
 // Run the public entry script. Substitute the document, the fetched plate,
 // and the graphics module so this check needs neither a server nor a browser.
-function createTitle(search = '', origin = 'https://backupstrats.com', beforeLauncher) {
+function createTitle(search = '', origin = 'https://backupstrats.com', beforeLauncher, failedLoads=0) {
   const document = new EventTarget();
   document.readyState = 'loading';
   const classes = new Set();
@@ -41,7 +41,7 @@ function createTitle(search = '', origin = 'https://backupstrats.com', beforeLau
   async function fetch(url) {
     assert.equal(url, '/plate/index.html');
     fetches++;
-    return {ok: true, text: async () => '<div id="plate"></div>'};
+    return {ok: fetches>failedLoads, text: async () => '<div id="plate"></div>'};
   }
   class DOMParser {
     parseFromString() { return {getElementById: id => id === 'plate' ? {} : null}; }
@@ -105,6 +105,39 @@ test('the public text URL opens the text view only after the courtyard has mount
   assert.deepEqual(entry.menus,[]);
 });
 
+test('the normal title mounts one World before input and admits into that same instance',async t=>{
+  const entry=createTitle();
+  entry.ready();
+  await t.waitFor(()=>assert.ok(entry.game));
+  const world=entry.game;
+  assert.equal(entry.fetches,1);
+  assert.equal(world.hidden,true);
+  assert.equal(world.publicEntry,true);
+  assert.equal(entry.playing,false);
+  assert.deepEqual(entry.intents,[]);
+  assert.deepEqual(entry.menus,[]);
+  assert.deepEqual(entry.status.filter(Boolean),[]);
+  entry.click('immersion-prompt');
+  await t.waitFor(()=>assert.ok(entry.playing));
+  assert.equal(entry.game,world);
+  assert.equal(world.hidden,false);
+  assert.equal(entry.fetches,1);
+  assert.deepEqual(entry.menus,[{game:world,inert:false}]);
+});
+
+test('a failed title mount leaves the first deliberate key able to retry',async t=>{
+  const entry=createTitle('',undefined,undefined,1);
+  entry.ready();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(entry.fetches,1);
+  assert.equal(entry.game,undefined);
+  assert.deepEqual(entry.status.filter(Boolean),[]);
+  assert.equal(entry.key('Enter'),false);
+  await t.waitFor(()=>assert.ok(entry.playing));
+  assert.equal(entry.fetches,2);
+  assert.equal(entry.menus.length,1);
+});
+
 test('rapid activation while opening starts exactly one mount and one entry',async t=>{
   const entry=createTitle();
   entry.ready();
@@ -134,7 +167,7 @@ test('the title consumes Space and Enter once and releases both at the mounted s
 test('the cave keeps the original lone prompt, with game lettering and styles only during play', async t => {
   const overlay=title.match(/<div id="shell-overlay">([\s\S]+?)<\/div>/)[1];
   assert.deepEqual(overlay.match(/<button\b.*?<\/button>/gs),
-    ['<button id="immersion-prompt" type="button">// ENTER GAME //</button>']);
+    ['<button id="immersion-prompt" type="button">// INITIATE IMMERSION //</button>']);
   assert.doesNotMatch(overlay,/new-demo|entry-resume|entry-initial|Resume|Demo/);
   assert.doesNotMatch(shell,/entry-resume|new-demo|labelEntry/);
   const rule=entryStyles.match(/\.single-shell:not\(\.playing\) #immersion-prompt,[^{]+\{([^}]+)/)[1];

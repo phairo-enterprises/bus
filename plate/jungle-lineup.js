@@ -33,3 +33,27 @@ export function occupiesStartingBlock(space,seat,actor){
   if(!(Math.abs(lateral)<=seat.width/2 && Math.abs(depth)<=seat.depth/2))return false;
   return standingOn(space,actor.x,actor.z,seat.support)?.[1]===actor.y;
 }
+
+// A seat and its driver need not have the same identity. Move a defending
+// titleholder to the first chair without counting the former chair twice.
+export function jungleSeats(runs,ticket,holder=ticket.defender,away=ticket.absent){
+  const invalid=()=>{throw Error('Invalid Jungle seat assignment.');};
+  const assignments=runs.map(run=>'jungle-'+run.number);
+  if(ticket.number===2){
+    const earlier=assignments.indexOf(holder);
+    if(earlier<0)invalid();
+    assignments[earlier]=assignments[0];
+    assignments[0]=holder;
+  }
+  assignments[ticket.number-1]=ticket.owner;
+  if(new Set(assignments).size!==100)invalid();
+  const rivals=[];
+  for(const r of runs){
+    if(r.number===ticket.number)continue;
+    const owner=assignments[r.number-1];
+    // An absent owner retains the seat. A stand-in drives it once.
+    const driver=owner===holder && away?'stand-in-'+r.number:owner;
+    rivals.push({run:r,owner,driver});
+  }
+  return rivals;
+}

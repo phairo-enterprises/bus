@@ -2,7 +2,7 @@ import {dependencyContent,layoutKey,movementReference,resolveWorkshopReference,
   sceneDigest,sceneMap,workshopSourceKey,pinReferences,resolveScenePins,sceneGeometryRevision} from './scene-dependencies.js';
 import {nativeLayouts,readNativeGeometry} from './native-replay-geometry.js';
 import {sceneEnvironment} from './scene-environment.js';
-import {matchesEnvironment,pairedEnvironment} from './world-drive-history.js';
+import {matchesEnvironment,priorEnvironments} from './world-drive-history.js';
 import {resolvePinSet} from './minimap-pins.js';
 import {MOVEMENT_COMPONENTS,compileMovement} from './plate-movement.js';
 import {nativeRecordingTick} from './native-movement-history.js';
@@ -37,7 +37,7 @@ function recordingReferences(scene,rows){
     rows.push({kind:'historical',id:field+' · '+(ref?.mapId??ref?.id??'native'),
       revision:ref?.revision??(ref?sceneDigest(ref):null),
       detail:'Recorded '+JSON.stringify(ref??null)+' · Supported '+JSON.stringify(actual),
-      error:equal(ref,actual) || (field==='environment' && ref && equal(ref,pairedEnvironment(actual)))?
+      error:equal(ref,actual) || (field==='environment' && ref && priorEnvironments(actual).some(prior=>equal(ref,prior)))?
         undefined:'Unavailable historical '+field});
   }
   const limit=expected.numeric.hz*30;

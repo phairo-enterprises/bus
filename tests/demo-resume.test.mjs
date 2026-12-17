@@ -6,12 +6,14 @@ import {createDemoTraffic} from '../plate/demo-traffic.js';
 import {demoSave,entryDemoSave} from '../plate/demo-save.js';
 import {networkKey,matchesGravyNetwork} from '../plate/demo-vortex.js';
 
-test('only the two measured Gravy tables share an idle or attached Demo checkpoint',()=>{
+test('only the measured Gravy tables preserve the original registered route checkpoints',()=>{
   const prior='bbf2dc0093ee9e3dea119daee9151aad2923bb3cae955c097528b94fa9553b77';
   const attached='3842b563fb4b2769bc6e1c9e4a4c87364dadae50e1f97bf1731454fab0b57675';
-  const reviewed=networkKey===prior||networkKey===attached;
-  assert.equal(matchesGravyNetwork(prior),reviewed);
-  assert.equal(matchesGravyNetwork(attached),reviewed);
+  const restored='d3dc83dc45544d00fc73720a7a00930b8ee7c36018f565719ee214f26dd86826';
+  assert.ok([prior,attached,restored].includes(networkKey));
+  assert.equal(matchesGravyNetwork(prior),true);
+  assert.equal(matchesGravyNetwork(attached),true);
+  assert.equal(matchesGravyNetwork(networkKey),true);
   assert.equal(matchesGravyNetwork('0'.repeat(64)),false);
 });
 

@@ -4,6 +4,7 @@ import {createRequire} from 'node:module';
 import {readFileSync} from 'node:fs';
 import {TERRAIN_CHUNKS} from '../plate/courtyard-catalog.js';
 import {createPlateGame} from '../plate/plate-runtime.js';
+import {courtyardInputs} from './courtyard-inputs.mjs';
 import {BASIS_SCALE} from '../plate/plate-movement.js';
 import {plateFloorAt} from '../plate/tectonic-plates.js';
 import {cameraStations,createCinematicCamera,cinematicFov,clearCameraSight} from '../plate/cinematic-camera.js';
@@ -34,15 +35,16 @@ function assertVisible(camera,{x,y,z}){
   }
 }
 
-test('opening activities hold registered sightlines across cabinet boundaries in portrait and landscape',()=>{
+test('explicit cinematic views hold registered sightlines across cabinet boundaries in portrait and landscape',()=>{
   for(const [deviceId,route] of [[undefined,.3],['subgame-8',.3],['drive-revive',.6],['propeller-ride',.3],['propeller-ride',.96]]){
-    const game=createPlateGame(null,{openingActivities:true,demoRandom:()=>route});
+    const {game,step,view:activity}=courtyardInputs(route);
     try{
       const initial=game.start({deviceId});
       const views=[16/9,390/844].map(aspect=>({...fixture(initial,aspect),seen:new Set()}));
       for(let tick=0;tick<=2800;tick+=8){
-        const state=game.getState();
-        state.actor=pixelPose(state.actor);
+        const live=game.getState();
+        assert.equal(live.mode,'play');assert.equal(live.openingActivity,undefined);
+        const state={...live,actor:pixelPose(live.actor),openingActivity:activity()};
         const {x,y,z}=state.actor;
         for(const view of views){
           const shot=view.draw(state,'subgame-0',true);
@@ -57,7 +59,7 @@ test('opening activities hold registered sightlines across cabinet boundaries in
             view.id=shot.id;view.changed=tick;view.previous=pose.slice();view.seen.add(shot.id);
           }
         }
-        game.step(8);
+        step(8);
       }
       for(const view of views)assert.ok(view.seen.size>=4);
     }finally{game.destroy();}
@@ -65,12 +67,13 @@ test('opening activities hold registered sightlines across cabinet boundaries in
 });
 
 test('the slalom looks back through the arch even when a display frame crosses the next departure',()=>{
-  const game=createPlateGame(null,{openingActivities:true,demoRandom:()=>.96});
+  const {game,step,view}=courtyardInputs(.96);
   try{
     const initial=game.start(),{draw}=fixture(initial);
-    game.step(16);draw(game.getState(),'auto',true);
-    game.step(200);
-    const next=game.getState(),{actor,openingActivity}=next;
+    const frame=()=>({...game.getState(),openingActivity:view()});
+    step(16);draw(frame(),'auto',true);
+    step(200);
+    const next=frame(),{actor,openingActivity}=next;
     assert.equal(openingActivity.last.name,'Revive slalom');
     assert.notEqual(openingActivity.name,openingActivity.last.name);
     const shot=draw(next,'auto',true);

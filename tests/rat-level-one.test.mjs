@@ -13,7 +13,9 @@ import {levelOneMap,levelOneId,levelOneFormation} from '../plate/rat-course/leve
 import {practiceGround} from '../plate/rat-course/ground.js';
 import {connectedGround} from '../plate/rat-course/atlas/ground.js';
 import {createHeat,registration,starter} from '../plate/rat-course/challenges/race.js';
-import {traceHeat} from '../tools/rat-level-one-drive.mjs';
+import {traceHeat,steerLine} from '../tools/rat-level-one-drive.mjs';
+import {BASIS_SCALE,PLATE_SCALE,compileMovement,MOVEMENT_COMPONENTS,stepPlateBody} from '../plate/plate-movement.js';
+import {nativeMovementHistory} from '../plate/native-movement-history.js';
 
 const resident=sharedJungleWorld(createCourtyardMap(null,true)),source=resident.sharedJungle;
 const prior=structuredClone(source.lineup),local=levelOneMap(resident),map=connectedGround(local);
@@ -124,6 +126,37 @@ test('the intended route and the paid western cut finish from the same block',()
  assert.equal(cut.events.filter(e=>e.kind==='dash-fee').length,2);
  assert.ok(cut.flights.some(p=>p.from==='rat-001-cut-lip'&&p.on==='rat-001-cut-land'));
  assert.equal(cut.bank,cut.coins-6);
+});
+
+test('seat 75 walks over the green crest and drops to the bank without a recovery jump',()=>{
+ const [r]=traceHeat(map,[{number:75,variant:'ordinary'}]).riders;
+ const bank=r.flights.find(f=>f.from==='s9-basin-05-004'&&f.on==='s9-basin-03-001');
+ assert.ok(bank);
+ assert.deepEqual([bank.tick,bank.landed],[3313,3379]);
+ assert.deepEqual(r.visits.filter(p=>p.on!==p.expected),[]);
+ assert.deepEqual(r.events.filter(e=>e.kind==='gate').map(e=>[e.number,e.accepted,e.bank]),
+  [[1,true,25],[2,true,50],[3,true,75]]);
+ assert.equal(r.phase,'finished');
+});
+
+test('the same seat 75 step reopens exactly through the registered World collision window',()=>{
+ const race=createHeat(map,{id:'crest',level:1,host:'Safe Side Jungle',practiceOnly:true});
+ const r=race.enroll({number:75,owner:'seat-75',carry:1}),moves=steerLine(map,r,'ordinary',[]);
+ assert.ok(race.begin());
+ const advance=input=>race.advance(new Map([[r.owner,input]]));
+ while(race.clock<3285)advance(moves.next().value);
+ const body=structuredClone(r.body),input=moves.next().value;
+ const plan=compileMovement(MOVEMENT_COMPONENTS.gravy),history=nativeMovementHistory();
+ const skills={groundJump:true,airJump:true,groundDash:true,airDash:true};
+ const basis={rightX:BASIS_SCALE,rightZ:0,invertedPitch:false};
+ const args=[plan,resident,resident.space.width*PLATE_SCALE,skills,basis,race.clock,race.clock+1];
+ const sample=history.prepare(body,...args);
+ stepPlateBody(body,input,...args);
+ history.record(race.clock+1,body,input,sample);
+ advance(input);
+ assert.deepEqual(body,r.body);
+ const opened=nativeMovementHistory(JSON.parse(JSON.stringify(history.save())));
+ assert.deepEqual(opened.replay(race.clock).body,body);
 });
 
 test('physical arrival without the three earlier receipts cannot place',()=>{

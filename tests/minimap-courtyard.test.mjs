@@ -395,8 +395,8 @@ for(const [name,create] of [['WebGL',createPlateRenderer],['Canvas',createFallba
     assert.ok(draw().some(trial));
   });
 
-  test(name+' holds the opening lens in world space, respects manual shots and returns the parked observer',async t=>{
-    const game=createPlateGame(null,{openingActivities:true,demoRandom:()=>.3,async readTerrainTile(id){
+  test(name+' keeps a deliberately selected stationary lens fixed during player movement and restores the manual shot',async t=>{
+    const game=createPlateGame(null,{async readTerrainTile(id){
       return JSON.parse(readFileSync(new URL('..'+TERRAIN_CHUNKS[id].url,import.meta.url)));
     }});
     t.after(()=>game.destroy());
@@ -424,8 +424,9 @@ for(const [name,create] of [['WebGL',createPlateRenderer],['Canvas',createFallba
       assert.equal(first.aspect,w/h);
       eyes.push(first.position.toArray());
       const prior=game.getState().actor;
-      game.step(44);
-      assert.notDeepEqual(game.getState().actor,prior);
+      game.press('forward');game.step(44);game.press('forward',false);
+      const moved=game.getState().actor;
+      assert.notDeepEqual([moved.x,moved.z],[prior.x,prior.z]);
       assert.deepEqual(lens(true).matrixWorld.elements,first.matrixWorld.elements);
     }
     assert.deepEqual(eyes[0],eyes[1]);

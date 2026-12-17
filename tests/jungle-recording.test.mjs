@@ -84,7 +84,16 @@ test('the registered opening retains all surveyed contacts in sweep order and re
     formats.add(packed);
     assert.ok(new TextEncoder().encode(JSON.stringify(data)).length<=65536);
     const replay=nativeGeometry(data,map.id).map.space.roundSolids;
-    assert.deepEqual(replay,original.map(({owner,...shape})=>shape));
+    // Contact identity is physical data for a crest shared by two faces.
+    assert.deepEqual(replay,original);
+    const legacy=structuredClone(data);
+    if(packed)delete legacy.space.roundSolids.sharedEdges;
+    else for(const face of legacy.space.roundSolids)delete face.owner;
+    assert.deepEqual(nativeGeometry(legacy,map.id).map.space.roundSolids,original.map(({owner,...shape})=>shape));
+    const malformed=structuredClone(data);
+    if(packed)malformed.space.roundSolids.sharedEdges='yes';
+    else malformed.space.roundSolids[0].owner=1;
+    assert.throws(()=>nativeGeometry(malformed,map.id),/Invalid native collision/);
     const changed=structuredClone(saved);
     const altered=changed.exact.collisions.find(c=>c.digest===digest).data.space.roundSolids;
     if(packed)altered.boxes[0][0][0]++;

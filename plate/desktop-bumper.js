@@ -36,6 +36,7 @@
   const defaults=()=>({handle:'board.apps',slots:[{id:'back',command:'board.back',edge:'left',label:'Back'}],
     keyboardEdge:'right'});
   const setup=()=>prefs.layouts?.[scope] || defaults();
+  const activeSlot=slot=>!window.MAXKeyboardLayout?.retiredBinding?.(slot.command);
   const rememberLayout=value=>{(prefs.layouts ||= {})[scope]=value;save();render();restore();};
   const savedPosition=()=>prefs.positions?.[orientation()];
   const persistPosition=()=>{if(placement){(prefs.positions ||= {})[orientation()]=placement;save();}};
@@ -50,14 +51,10 @@
     placement=[left/Math.max(1,maxX),top/Math.max(1,maxY)];
     changed();
   }
-  const worldKeyboard=()=>scope==='arcade'||scope==='world-proof-course';
   function restore(){
     if(bar.hidden)return;
-    // Opening the World keyboard first must not strand QWERTY outside
-    // the viewport. An explicit placement, even offscreen, still wins.
-    const center=expanded && worldKeyboard();
     const chosen=(!automatic && placement) || savedPosition();
-    const [x,y]=chosen || [center ? .5 : .035,.84];
+    const [x,y]=chosen || [.035,.84];
     // A loadout owns its saved center. The shared edge position supplies only missing axes.
     const entry=entryOrientation===orientation()?bumperEntry:{};
     const width=barWidth(),height=barHeight();
@@ -70,9 +67,8 @@
     doc.body.classList.add('bumper-awake');
     if(!prefs.locked && Number.isFinite(x)){
       const left=x+bar.offsetWidth+10<=innerWidth?x+7:x-bar.offsetWidth-7;
-      // A camera touch only locates the temporary World handle.
-      // On expansion use the existing saved or centered keyboard anchor.
-      move(left,y-bar.offsetHeight/2,false,lookTouch && worldKeyboard());
+      // A wake tap locates the handle. Only a deliberate move fixes the dock.
+      move(left,y-bar.offsetHeight/2,false,true);
     }else restore();
   }
   function close(){
@@ -88,7 +84,7 @@
   function dock(width,height){
     if(bar.hidden||bar.inert)return null;
     const bounds=bar.getBoundingClientRect();
-    return {autoAbove:automatic && !Number.isFinite(bumperEntry.y) && worldKeyboard() && prefs.side!=='below',
+    return {autoFit:automatic && !Number.isFinite(bumperEntry.x) && !Number.isFinite(bumperEntry.y) && !prefs.side,
       left:bounds.left+(bounds.width-width)/2,
       top:prefs.side==='below'?bounds.bottom:bounds.top-height};
   }
@@ -116,7 +112,7 @@
     fieldAtPress=null;
     const current=board();
     if(window.MAXCommandBoard?.editing || window.MAXCommandBoard?.loadoutBox('keyboard')?.removed){current?.toggleKeys();return;}
-    if(current?.editingField){current.back();return;}
+    if(current?.editingField){current.toggleKeys();return;}
     if(window.MAXTouchDeck?.keyboard && !field?.matches?.('[aria-label="Search commands"]') &&
         field?.matches?.('textarea,input:not([type]),input[type=text],input[type=search],input[type=tel],input[type=url],input[type=email],input[type=password]') &&
         !field.disabled && !field.readOnly && field.isConnected && field.getClientRects().length){
@@ -136,33 +132,15 @@
     board()?.bumperInput(command,'bumper:tap','click');
   }
   let keyboard,pin,settings,up,down;
-  // Demo uses the same bumper and nested Mouse action. Neither the temporary
-  // face nor its position writes the saved World layout or shortcut binding.
-  let tourHidden;
-  function tourMouse(on){
-    if(on){
-      if(tourHidden!==undefined||bar.inert||!doc.getElementById('max-mouse'))return;
-      tourHidden=bar.hidden;
-      bar.hidden=false;
-      bar.dataset.demoMouse='true';
-    }else{
-      if(tourHidden===undefined)return;
-      if(drag?.tour)drag=null;
-      bar.hidden=tourHidden;
-      tourHidden=undefined;
-      delete bar.dataset.demoMouse;
-    }
-    updateButtons();
-  }
   function updateButtons(){
     if(!keyboard)return;
     const conf=setup();
     bar.dataset.locked=String(Boolean(prefs.locked));
     bar.dataset.expanded=String(expanded);
-    handle.title=tourHidden!==undefined?'Mouse':(conf.handleLabel || 'Command menu')+(prefs.locked?'':' · Drag to move');
+    handle.title=(conf.handleLabel || 'Command menu')+(prefs.locked?'':' · Drag to move');
     handle.setAttribute('aria-label',handle.title);
     keyboard.setAttribute('aria-expanded',String(expanded));
-    keyboard.setAttribute('aria-label',expanded?'Hide keyboard':'Open keyboard');
+    keyboard.setAttribute('aria-label',expanded?'Switch keyboard view':'Open keyboard');
     keyboard.title=keyboard.getAttribute('aria-label');
     pin.title=prefs.locked?'Unpin bumper':'Pin bumper';
     pin.setAttribute('aria-label',pin.title);pin.setAttribute('aria-pressed',String(Boolean(prefs.locked)));
@@ -227,7 +205,7 @@
     up.addEventListener('click',()=>placeKeyboard(true));down.addEventListener('click',()=>placeKeyboard(false));
     keyboard.addEventListener('click',toggleKeyboard);
     keyboard.addEventListener('pointerdown',()=>{fieldAtPress=doc.activeElement;});
-    for(const slot of conf.slots)attach(slot);
+    for(const slot of conf.slots)if(activeSlot(slot))attach(slot);
     pin=button('Pin bumper','⚑','bumper-pin',docks.get('top'));pin.addEventListener('click',setPinned);
     settings=button('Configure bumper','⚙','bumper-configure',docks.get('top'));settings.addEventListener('click',configure);
     updateButtons();
@@ -274,7 +252,7 @@
       }
       showSlot();
     }
-    const slots=[['handle','Handle'],['keyboard','Keyboard'],...conf.slots.map(slot=>[slot.id,slot.label]),['new','Add shortcut']];
+    const slots=[['handle','Handle'],['keyboard','Keyboard'],...conf.slots.filter(activeSlot).map(slot=>[slot.id,slot.label]),['new','Add shortcut']];
     current.openPage({id:'bumper-setup',title:'Configure bumper',back:()=>current.openApps(),items:[
       ...slots.map(([id,label])=>({id:'bumper.slot.'+id,label,run:()=>edit(id,label)})),
       {id:'bumper.pin',label:prefs.locked?'Unpin bumper':'Pin bumper',run:()=>{setPinned();configure();}},
@@ -284,12 +262,11 @@
   function sync(context,open){
     const id=context.id==='course'?context.inputContext?.split(':')[0]||context.id:
       context.inputContext?.startsWith('hollow-soul:')?'hollow-soul':context.id;
-    const newProfile=id!==scope,opening=open&&!expanded;
+    const newProfile=id!==scope;
     scope=id;expanded=open;
     if(newProfile)render();else updateButtons();
     if(open && bar.hidden)show();
-    // A collapsed bar at the automatic edge is not a saved keyboard anchor.
-    else if(newProfile || (opening && automatic))restore();
+    else if(newProfile)restore();
   }
   function saveBumperPosition(){
     persistPosition();
@@ -308,21 +285,13 @@
   handle.addEventListener('pointerdown',event=>{
     if(bar.inert || drag || event.button!==0)return;
     suppressedClick=false;
-    if(tourHidden===undefined)beginDrag(event,null);
-    else if(event.pointerType==='touch'&&event.isTrusted&&event.isPrimary!==false){
-      // A captured tap in WebView2 can end without a compatibility click.
-      // Own the direct tap through release. The pad forwards its own click.
-      suppressedClick=true;
-      drag={id:event.pointerId,tour:true,virtual:false,x:event.clientX,y:event.clientY,moved:false};
-      handle.setPointerCapture(event.pointerId);
-    }
+    beginDrag(event,null);
   });
   function moveDrag(event){
-    if(drag?.id!==event.pointerId || drag.virtual!==(event.isTrusted===false) || (!drag.tour && !drag.detached && prefs.locked))return;
+    if(drag?.id!==event.pointerId || drag.virtual!==(event.isTrusted===false) || (!drag.detached && prefs.locked))return;
     const dx=event.clientX-drag.x,dy=event.clientY-drag.y;
     if(!drag.moved && Math.hypot(dx,dy)<4)return;
     drag.moved=true;
-    if(drag.tour)return;
     if(drag.detached){
       const panel=drag.panel,mount=panel.parentElement.getBoundingClientRect();
       panel.style.left=(drag.left+dx-mount.left)+'px';
@@ -331,13 +300,8 @@
   }
   function finishDrag(event){
     if(drag?.id!==event.pointerId || drag.virtual!==(event.isTrusted===false))return;
-    const {panel,detached,moved,tour}=drag;
+    const {panel,detached,moved}=drag;
     drag=null;
-    if(tour){
-      if(!moved && event.type==='pointerup' && tourHidden!==undefined && !bar.hidden && !bar.inert &&
-          doc.elementFromPoint(event.clientX,event.clientY)?.closest('button')===handle)activateHandle();
-      return;
-    }
     if(!panel)suppressedClick=moved || event.type!=='pointerup';
     if(!moved)return;
     if(detached){
@@ -385,14 +349,8 @@
   }
   handle.addEventListener('click',event=>{
     if(suppressedClick && event.detail){suppressedClick=false;return;}
-    activateHandle();
+    run(setup().handle);
   });
-  function activateHandle(){
-    // A discovered page entry only opens Settings at the matching item.
-    // Use the action already dispatched by Settings > Mouse and the trackpad.
-    if(tourHidden!==undefined)window.dispatchEvent(new Event('max:toggle-pointer'));
-    else run(setup().handle);
-  }
   let wakePointer=null;
   doc.addEventListener('pointerdown',event=>{
     wakePointer=null;
@@ -403,15 +361,6 @@
       !!event.target.closest('.plate-world-fallback');
     const lookTouch=lookSurface && event.pointerType==='touch';
     const lookDrag=lookTouch || (lookSurface && event.pointerType==='mouse');
-    // A first touch can also start on Go here or Stand watch. Keep the
-    // press with its owner. Show the existing Mouse handle before aiming.
-    if(event.target.closest('#plate[data-demo],.command-board[data-tour]')){
-      if(event.pointerType==='touch'){
-        if(lookTouch && tourHidden===undefined)wakePointer={id:event.pointerId,lookDrag};
-        tourMouse(true);
-      }
-      return;
-    }
     let panel=event.target.closest('.command-board');
     const control=event.target.closest('button,a,input,textarea,select,label,[contenteditable=true]');
     if(!lookTouch && !panel && !control && !event.target.closest('dialog')){
@@ -482,7 +431,7 @@
     sizeBumper(entry);
     if(switched || rotated || Number.isFinite(entry.x) || Number.isFinite(entry.y))restore();
   }
-  window.MAXBumper={dock,sync,tourMouse,configure,applyLoadout,box,cancelShortcuts:endSlots,get keyboardBelow(){return prefs.side==='below';}};
+  window.MAXBumper={dock,sync,configure,applyLoadout,box,cancelShortcuts:endSlots,get keyboardBelow(){return prefs.side==='below';}};
   render();
   board()?.refresh(true);
   doc.body.classList.add('bumper-shell-ready');

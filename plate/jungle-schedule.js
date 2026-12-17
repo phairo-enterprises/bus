@@ -1,5 +1,5 @@
 import {PLATE_HZ} from './plate-movement.js';
-import {acceptsJungleCheckpoint,occupiesStartingBlock} from './jungle-lineup.js';
+import {acceptsJungleCheckpoint,occupiesStartingBlock,jungleSeats} from './jungle-lineup.js';
 
 // The device clock advances in simulation frames. A reservation fixes the
 // signal frame once, even after saving, switching views or reopening a file.
@@ -8,8 +8,12 @@ export const junglePlayer='Local player';
 const first='rat-001',second='rat-002';
 const whole=n=>Number.isSafeInteger(n)&&n>=0;
 const actorId=id=>id===junglePlayer || (typeof id==='string' && /^jungle-(?:[1-9][0-9]?|100)$/.test(id));
-const vacant=()=>({version:1,globs:1,banked:0,claims:0,issued:0,holder:null,residents:[],away:false,winner:null,ticket:null});
+const starter=1;
+const afterEntry=balance=>balance?balance-1:0;
+const vacant=()=>({version:1,globs:starter,banked:0,claims:0,issued:0,holder:null,residents:[],away:false,winner:null,ticket:null});
 const invalid=()=>{throw Error('Invalid local Jungle race save.');};
+const registered=course=>course.raceRecordId==='rat-001/super-s9-r11-1';
+const owners=(course,ticket)=>jungleSeats(course.lineup.seats,ticket).map(r=>r.owner);
 
 function read(saved,course){
   if(saved===undefined)return vacant();
@@ -40,6 +44,13 @@ function read(saved,course){
         (s.peaks.winner===junglePlayer)!==(t.place===1)))invalid();
     if(t.phase==='finished' && (!whole(t.place) || t.place<1 || t.place>100 || !whole(t.ticks) || !t.ticks))invalid();
   }
+  if(s.rivalGlobs!==undefined){
+    const wallets=s.rivalGlobs;
+    if(!wallets || Object.getPrototypeOf(wallets)!==Object.prototype || Object.keys(wallets).length<99 ||
+        Object.entries(wallets).some(([id,n])=>id===junglePlayer || !actorId(id) || !whole(n)))invalid();
+    if(t?.kind==='race' && registered(course) &&
+        owners(course,t).some(id=>!Object.hasOwn(wallets,id)))invalid();
+  }
   return s;
 }
 
@@ -64,6 +75,13 @@ export function createJungleSchedule(course,saved){
     throw Error('Unregistered Jungle starting grid.');
   const state=read(saved,course);
   const snapshot=()=>structuredClone(state);
+  // The reservation owns the opening amounts until settlement. Legacy fields
+  // started at zero. Reading one must never grant, spend or change the file.
+  function rivalBalances(){
+    const t=state.ticket;
+    if(!registered(course) || t?.kind!=='race' || !['reserved','racing'].includes(t.phase))return new Map();
+    return new Map(owners(course,t).map(id=>[id,state.rivalGlobs?.[id]??0]));
+  }
   function updateHouse({houseOwner,housing}){
     if(!actorId(houseOwner) || !Array.isArray(housing?.residents) || housing.residents[0]!==houseOwner)return;
     state.holder=houseOwner;
@@ -80,7 +98,7 @@ export function createJungleSchedule(course,saved){
       owner=junglePlayer;
       // A spent starter or a banked wallet still allows a new start.
       // Issue a distinct ticket without crediting the wallet or bank.
-      if(!free)state.globs--;
+      state.globs=afterEntry(state.globs);
     }else if(kind==='advance'){
       if(!state.claims)return false;
       state.claims--;
@@ -88,6 +106,10 @@ export function createJungleSchedule(course,saved){
     state.ticket={id:++state.issued,source:course.raceRecordId,kind,number,owner,...(free?{free}:{}),
       ...(kind==='race'?{defender:state.holder,absent:state.away}:{}),
       destination:kind==='race'?first:second,remaining:lineupTicks,phase:'reserved'};
+    if(kind==='race' && registered(course)){
+      const wallets=state.rivalGlobs??={};
+      for(const id of owners(course,state.ticket))wallets[id]=afterEntry(wallets[id]??starter);
+    }
     return {...state.ticket};
   }
   function advance(space,actor){
@@ -107,15 +129,30 @@ export function createJungleSchedule(course,saved){
   }
   // The caller owns native gate and pickup contact, and supplies the actual
   // ordered finishers. A forecast or a server receipt cannot finish a race.
-  function finish({ticks,gateIndex,coins,order,entries}){
+  function finish({ticks,gateIndex,coins,order,entries,balances}){
     const t=state.ticket;
-    if(t?.phase!=='racing' || !whole(ticks) || !ticks || gateIndex!==course.checkpoints.length ||
-       !whole(coins) || coins<course.checkpoints.at(-1).requiredCoins || coins>course.coins.reduce((n,p)=>n+p.value,0) ||
+    if(t?.phase!=='racing')return false;
+    const available=course.coins.reduce((n,p)=>n+p.value,0);
+    if(!whole(ticks) || !ticks || gateIndex!==course.checkpoints.length ||
+       !whole(coins) || state.globs+coins<course.checkpoints.at(-1).requiredCoins || coins>available ||
        !Array.isArray(order) || !order.length || order.at(-1)!==t.owner || !order.every(actorId) ||
        !whole(entries) || entries<order.length || entries>100 || new Set(order).size!==order.length)return false;
     const place=order.length,full=entries===100;
+    // Accept only this grid's owners and actual totals. A pickup cannot also
+    // fund another racer. Preserve an owner who sat this registration out.
+    if(balances!==undefined){
+      if(!registered(course) || !full || !(balances instanceof Map) || balances.size!==99 ||
+          order.slice(0,-1).some(id=>!balances.has(id)))return false;
+      let remaining=available-coins;
+      for(const [id,opening] of rivalBalances()){
+        const amount=balances.get(id);
+        if(!whole(amount) || amount<opening || amount-opening>remaining)return false;
+        remaining-=amount-opening;
+      }
+    }
     const extra=place===1?0:place===2?50:place===3?25:place<=10?18:place<=49?8:0;
     if(!whole(state.globs+coins+extra))invalid();
+    if(balances!==undefined)state.rivalGlobs={...state.rivalGlobs,...Object.fromEntries(balances)};
     state.globs+=coins+extra;
     if(full){
       awardJungleHouse(state,order[0]);
@@ -136,5 +173,5 @@ export function createJungleSchedule(course,saved){
     Object.assign(t,{phase:'finished',place:order.length,ticks,full:true});
     return {...t};
   }
-  return {snapshot,request,advance,finish,finishPeaks,updateHouse,get ticket(){return state.ticket?{...state.ticket}:null;}};
+  return {snapshot,request,rivalBalances,advance,finish,finishPeaks,updateHouse,get ticket(){return state.ticket?{...state.ticket}:null;}};
 }

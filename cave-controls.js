@@ -15,7 +15,8 @@ const isActive = () => (immersionEntry ? !document.body.classList.contains('paus
 function entryActions() {
     const actions = [];
     const entry = immersionEntry && document.getElementById('immersion-prompt');
-    if (entry) actions.push({id:'cave.play',code:'Enter',label:'Enter Game',run:()=>entry.click()});
+    if (entry) actions.push({id:'cave.play',code:'Enter',label:'Initiate Immersion',outerCap:entry,
+        run:()=>{if(entry.enter)entry.enter();else entry.dataset.playRequested='true';}});
     const textWorld = immersionEntry && document.getElementById('enter-text-world');
     if (textWorld) actions.push({id:'cave.text-world',label:'Text world',run:()=>textWorld.click()});
     if (immersionEntry) {

@@ -207,7 +207,7 @@
    a menu key shows the complete action on the existing history strip. */
 @media (max-width: 680px), (max-height: 480px) {
   @container cap (max-width: 36px) {
-    .command-board:not([data-tour]) .cb-row .cb-key-name {
+    .command-board .cb-grid .cb-row .cb-key-name {
       text-overflow: clip;
       min-width: 1ch;
       /* Locus Text uses a fixed advance. Show whole characters only. */
@@ -407,25 +407,17 @@
 /* Detached widgets keep their coordinates while the open board takes focus. */
 .command-board.cb-expanded:not([data-layout-edit]) {z-index:22;}
 .command-board.cb-expanded:not([data-layout-edit]) .cb-grid {pointer-events:auto;touch-action:none;}
+/* Nested commands share the parent's physical slots. Empty slots let
+   touches through to the parent's navigation keys. */
+.command-board.cb-expanded[data-instance] .cb-grid {pointer-events:none;}
+.command-board.cb-expanded[data-instance] .cb-key:enabled {pointer-events:auto;}
 .command-board:not([data-layout-edit]) .cb-key:disabled {pointer-events:none;}
 @media (pointer:coarse) {
   .cave-bumper .bumper-button {width:38px;min-height:30px;}
   .cave-bumper .bumper-arrow {min-height:24px;}
 }
 
-/* Compact and cropped keyboards share the physical cap, colors and typography.
-   The ANSI measurements stay available to the loadout editor and widgets. */
-.command-board .cb-grid[data-compact] { grid-template-rows: repeat(4,minmax(0,1fr)); }
-.command-board .cb-grid[data-compact]:not([data-packed]) > .cb-row:nth-child(-n+2) { display:none; }
-.command-board .cb-grid[data-compact] .cb-field { --cb-x:1.75 !important; --cb-width:6 !important; }
-:root .command-board .cb-grid[data-compact] .cb-row > .cb-key {
-  left:calc(100% * var(--cb-face-x) / var(--cb-units));
-  width:calc(100% * var(--cb-face-width) / var(--cb-units) - var(--cb-gap));
-}
-:root .command-board .cb-grid[data-compact] .cb-row > .cb-key[data-loadout-key] {
-  left:calc(100% * var(--cb-face-x) / var(--cb-units) + var(--cb-dx,0px));
-  width:var(--cb-edited-w,calc(100% * var(--cb-face-width) / var(--cb-units) - var(--cb-gap)));
-}
+/* The compact face retains the full board's row and column geometry. */
 :root .command-board .cb-grid[data-packed] {
   grid-template-columns:repeat(var(--cb-columns,3),minmax(0,1fr));
   grid-template-rows:none;
@@ -456,23 +448,23 @@
 .command-board .cb-inline button:is(:focus-visible,:hover) {border-color:#b3f5e0;background:#39625d;}
 .command-board .cb-inline [data-symbols] {font-size:12px;}
 /* Icon first. Small zoom keys must never collapse to two identical letters. */
-:root .command-board:not([data-tour]) .cb-row .cb-key-name[data-icon]::before {
+:root .command-board .cb-grid .cb-row .cb-key-name[data-icon]::before {
   content:attr(data-icon);display:inline-block;margin-right:.35em;
 }
-:root .command-board:not([data-tour]) .cb-row .cb-key-name[data-icon="⚲"]::before {transform:rotate(-45deg);}
+:root .command-board .cb-grid .cb-row .cb-key-name[data-icon="⚲"]::before {transform:rotate(-45deg);}
 @container cap (width > 78px) {
-  :root .command-board:not([data-tour]) .cb-row .cb-key-name:is([data-icon="Use"],[data-icon="Map"])::before {
+  :root .command-board .cb-grid .cb-row .cb-key-name:is([data-icon="Use"],[data-icon="Map"])::before {
     display:none;
   }
 }
 @container cap (max-width:78px) {
-  :root .command-board:not([data-tour]) .cb-row .cb-key-name[data-icon] {
+  :root .command-board .cb-grid .cb-row .cb-key-name[data-icon] {
     display:block;min-width:0;max-width:100%;font-size:0;overflow:visible;
   }
-  :root .command-board:not([data-tour]) .cb-row .cb-key-name[data-icon]::before {
+  :root .command-board .cb-grid .cb-row .cb-key-name[data-icon]::before {
     margin:0;font:600 clamp(10px,44cqi,16px)/1 var(--immersion-reading,"Locus Text",monospace);
   }
-  :root .command-board:not([data-tour]) .cb-row .cb-key-name:is([data-icon="Use"],[data-icon="Map"])::before {
+  :root .command-board .cb-grid .cb-row .cb-key-name:is([data-icon="Use"],[data-icon="Map"])::before {
     font-size:clamp(8px,31cqi,11px);
   }
 }
@@ -544,77 +536,4 @@ body:has(.cb-placement) :is(.cave-bumper,#live-car-entry) {visibility:hidden;}
   white-space:normal;
   overflow-wrap:anywhere;
   color:#fff;
-}
-
-/* A crop of the existing QWERTY. Keep the physical rows, empty W slot,
-   key faces, press states, keyboard legend and nested history. The crop
-   never changes the saved play layout. */
-#plate .command-board[data-tour] {
-  --tour-height: 64px;
-  --cb-gap: 4px;
-  inset: auto 0 max(12px, env(safe-area-inset-bottom)) !important;
-  margin-inline: auto;
-  width: min(100% - 20px, 1120px) !important;
-  height: auto !important;
-  transform: none !important;
-}
-#plate .command-board[data-tour] :is(.cb-inputs,.cb-grid) {
-  height: auto;
-  pointer-events: none;
-}
-#plate .command-board[data-tour] .cb-grid {
-  grid-template-rows: none;
-  grid-auto-rows: var(--tour-height);
-}
-#plate .command-board[data-tour] .cb-row:not(:has(> .cb-key:not([hidden]))) { display: none; }
-#plate .command-board[data-tour] .cb-row > .cb-key {
-  left: calc((var(--cb-x) - 1.5) * 10%);
-  width: calc(10% - var(--cb-gap));
-  background: var(--shell-case, #07131b);
-  align-items: center;
-  text-align: center;
-  padding: 4px 5px 8px;
-  gap: 1px;
-}
-#plate .command-board[data-tour] .cb-key .cb-key-name {
-  white-space: normal;
-  font-size: clamp(12px, 1.1vw, 14px);
-  line-height: 1.08;
-  overflow-wrap: anywhere;
-}
-#plate .command-board[data-tour] .cb-key .cb-key-name::after { display: none; }
-#plate .command-board[data-tour] .cb-key:is([data-held],[data-physical],[aria-pressed=true],:active) {
-  border-color: var(--shell-accent, #00ffff);
-  background: var(--ts-active, #164b4b);
-  box-shadow: inset 0 -3px 0 var(--shell-accent, #00ffff);
-}
-#plate .command-board[data-tour] .cb-key:is([data-held],[aria-pressed=true]) :is(kbd,.cb-key-name) { color: #cffff3; }
-#plate .command-board[data-tour] .cb-history {
-  inset: auto 0 calc(100% + 5px);
-  margin-inline: auto;
-  width: max-content;
-  max-width: 100%;
-  background: var(--shell-case, #07131b);
-}
-@media (max-width: 899px) {
-  /* Fold the same physical keys in reading order to keep the captions
-     legible at phone width. No additional commands or keyboard. */
-  #plate .command-board[data-tour] {
-    --tour-height: 60px;
-    --cb-gap: 3px;
-    width: min(100% - 12px, 590px) !important;
-    bottom: max(6px, env(safe-area-inset-bottom)) !important;
-  }
-  #plate .command-board[data-tour] .cb-grid { grid-template-columns: repeat(4,minmax(0,1fr)); }
-  #plate .command-board[data-tour] .cb-row { display: contents; }
-  #plate .command-board[data-tour] .cb-row > .cb-key { position: relative; left: auto; width: 100%; padding-inline: 2px; }
-  #plate .command-board[data-tour] .cb-key .cb-key-name { font-size: clamp(11px, 3.3vw, 14px); }
-}
-@media (max-height: 485px) and (min-width: 540px) {
-  #plate .command-board[data-tour] { --tour-height: 49px; width: calc(100% - 12px) !important; }
-  #plate .command-board[data-tour] .cb-grid { grid-template-columns: repeat(8,minmax(0,1fr)); }
-  #plate .command-board[data-tour] .cb-row { display: contents; }
-  #plate .command-board[data-tour] .cb-row > .cb-key { position: relative; left:auto; width:100%; padding:2px 2px 6px; }
-  #plate .command-board[data-tour] .cb-key .cb-key-name { font-size: clamp(9px, 1.76vw, 11px); }
-  #plate .command-board[data-tour] .cb-key kbd { font-size: 11px; }
 }

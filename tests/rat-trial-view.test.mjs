@@ -32,7 +32,7 @@ test('the trial controls draw the selected terrain, active racers, guests and ra
   if(n===87)assert.equal(new Set(view.markers).size,99);
  }
  for(const n of [1,19,21,25,92,99,100]){
-  take(n,{crew:true});const r=a.current();
+  take(n);const r=a.current();
   let view=lens.view();
   assert(view.primed);assert.equal(view.phase,'running');
   assert.equal(view.layer,'avatar');assert(painted(view).follow);
@@ -44,9 +44,12 @@ test('the trial controls draw the selected terrain, active racers, guests and ra
    assert.deepEqual(view.doors.map(q=>q.level),[9,13,35,60,93]);
    assert.equal(view.visitors.filter(q=>!q.nonRacer).length,5);
   }
-  if(n===21||n===99||n===100){
+  if(n===21||n===99){
    assert(view.racers.length>0);
    assert(inner.markers.some(p=>p.kind==='ratRival'));
+  }else{
+   assert.equal(view.racers.length,0);
+   assert.equal(inner.markers.some(p=>p.kind==='ratRival'),false);
   }
   if(n===99){
    drive({forward:true});const bank=r.bank;

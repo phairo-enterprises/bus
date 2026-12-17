@@ -107,7 +107,8 @@ function mount(t,openLATrail){
     return cap;
   }
   function key(id){
-    hit(findKey(id));
+    if(id==='board.back')win.MAXCommandBoard.current(doc).bumperInput(id,'bumper:tap','click');
+    else hit(findKey(id));
     return pending.pop();
   }
   function reading(){

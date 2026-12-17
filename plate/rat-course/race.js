@@ -98,8 +98,7 @@ export function practiceRace(map,id,history=()=>{}){
    const b=r.body,before=xyz(b),input=inputs?.get(r.owner)??{};
    const dir=basis instanceof Map?basis.get(r.owner)??front:basis;
    const at=survey(b);
-   if(r.playback)r.playback.advance(clock);
-   else stepPlateBody(b,{...input,teleport:false},plan,at,map.space.width*S,skills,dir,clock-1,clock);
+   stepPlateBody(b,{...input,teleport:false},plan,at,map.space.width*S,skills,dir,clock-1,clock);
    if(b.warpSequence||bodyInVoid(map,b)){
     r.phase='void';log(r,'void',{point:xyz(b)});continue;
    }

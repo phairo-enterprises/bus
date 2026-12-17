@@ -1,7 +1,7 @@
 import {PLATE_HZ,PLATE_SCALE as scale,BASIS_SCALE,GRAVY_PHYSICS_REVISION,MOVEMENT_COMPONENTS,
   spawnPlateBody,compileMovement,restsOnSurface} from './plate-movement.js?v=void-20261202-1';
 import {sceneEnvironment} from './scene-environment.js';
-import {pairedEnvironment} from './world-drive-history.js';
+import {priorEnvironments} from './world-drive-history.js';
 import {movementReference,sceneDigest} from './scene-dependencies.js';
 import {TERRAIN_CELL_SIZE,TERRAIN_CELLS,TERRAIN_OVERVIEW} from './courtyard-catalog.js';
 import {workshopVerticalSpan} from './workshop-contacts.js';
@@ -149,7 +149,7 @@ export function readRehearsal(row,map){
     typeof row.name!=='string'||!row.name.trim()||row.name.length>80||/[\x00-\x1f]/.test(row.name)||
     !natural(row.revision)||!row.revision)throw Error('Choose a valid rehearsal name and saved revision.');
   const supported=equal(row.environment,environment) ||
-    (row.environment && equal(row.environment,pairedEnvironment(environment)));
+    (row.environment && priorEnvironments(environment).some(prior=>equal(row.environment,prior)));
   if(!supported || typeof row.layout!=='string'||!/^[a-f0-9]{64}$/.test(row.layout))
     throw Error('Rehearsal environment changed. Reopen the original courtyard.');
   if(!matchesLayout(map,row.layout))

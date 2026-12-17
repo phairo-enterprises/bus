@@ -1,10 +1,6 @@
 // These drivers rehearse conditions that cannot complete with one entrant.
 // All directions are inputs to the same Gravy step. They have no target
 // poses, direct finish calls, substitutions for a heat or leaderboard writes.
-import {wings,starts,branches} from './wings.js';
-import {relayField} from './relay.js';
-import {paceField} from './pace.js';
-import {linePractice,controlsAt} from '../field.js';
 import {PLATE_SCALE as S,BASIS_SCALE as K} from '../../plate-movement.js';
 const running=r=>r.phase==='running';
 const distance=(a,b)=>Math.hypot(b.x-a.x,b.y-a.y,b.z-a.z);
@@ -12,15 +8,7 @@ function towards(x,z,strength=1){
  const d=Math.hypot(x,z);
  return d<1?{}:{stick:{x:Math.round(x*K/d),z:Math.round(z*K/d),strength:Math.round(K*strength)}};
 }
-export function practiceField(heat,driver,openingSize=1,opponent=0){
- if(opponent){
-  const field=paceField(heat,driver,opponent);
-  if(field)return field;
- }
- const relay=relayField(heat,driver,!!opponent);
- if(relay)return relay;
- if(heat.level===100)return spiralField(heat,driver,openingSize);
- if(heat.level===1)return linePractice(heat,driver,openingSize);
+export function practiceField(heat,driver){
  const n=heat.level,roster=[],focus=driver.number;
  const add=(number,name)=>{
   const entrant=heat.enroll({owner:name,number});
@@ -67,36 +55,6 @@ export function practiceField(heat,driver,openingSize=1,opponent=0){
   for(const r of roster){
    if(running(r))inputs.set(r.owner,aim(r,t));
    else inputs.delete(r.owner);
-  }
- }};
-}
-
-export function wingPilot(number){
- const [side,...first]=starts[number-1];
- const route=[...first,...branches[side]];
- let ix=0,t=0;
- return {side,get complete(){return ix>=route.length;},next(){
-  const step=wings[route[ix]];
-  if(!step)return {};
-  const key=controlsAt(step,t++);
-  if(t===step[0]){ix++;t=0;}
-  return key;
- }};
-}
-export function spiralField(heat,driver,size){
- if(heat.level!==100||![1,5,100].includes(size))throw RangeError('Unknown duel size');
- const seats=(size===1?[]:size===5?[1,2,26,51,100,74]:Array.from({length:100},(_,i)=>i+1))
-  .filter(k=>k!==driver.number).slice(0,size-1);
- const side=seats.map(n=>{
-  const racer=heat.enroll({number:n,owner:n===1?'Solo':'Wing '+n});
-  if(!racer)throw Error('Occupied duel seat '+n);
-  return {racer,pilot:wingPilot(n)};
- });
- return {roster:side.map(a=>a.racer),fill(inputs){
-  for(const {racer,pilot} of side){
-   if(racer.phase!=='running'){inputs.delete(racer.owner);continue;}
-   if(pilot.complete){heat.retire(racer);inputs.delete(racer.owner);continue;}
-   inputs.set(racer.owner,pilot.next());
   }
  }};
 }

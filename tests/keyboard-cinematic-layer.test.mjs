@@ -18,30 +18,28 @@ const draw=runInNewContext(`({renderer,root,panel,commandsBlocked,lessonOpen,sco
 
 function fixture(){
   const c={root:{dataset:{}},panel:{open:false},commandsBlocked:true,lessonOpen:false,scoped:false,
-    program:false,hollow:{visible:false},openingCamera:true,state:{mode:'demo',mapId:'backup-strats',actor:{}},newsroom:{expanded:false},
+    program:false,hollow:{visible:false},openingCamera:false,state:{mode:'play',mapId:'backup-strats',actor:{}},newsroom:{expanded:false},
     observationMap:{parentElement:{hasAttribute:()=>false}},
     extraViewVisible:true,renderer:{viewState:()=>({view:'director'})},
     ObservationMap:{mode:'second',size:'small',layers:[{normal:1,hologram:.74}],layer:{normal:1,hologram:.32}}};
   return c;
 }
 
-test('the opening keyboard blocks input without removing the full-window director projection',()=>{
+test('the keyboard leaves the configured director projection and its chosen layer intact',()=>{
   const c=fixture();
-  c.ObservationMap.size='off';
-  c.extraViewVisible=false;
   for(const visible of [true,false,true]){
     c.commandsBlocked=visible;
     const r=draw(c);
     assert.equal(r.film,true);
     assert.equal(r.showMap,true);
-    assert.equal(r.hologram,.74);
+    assert.equal(r.hologram,.32);
     assert.equal(r.normal,1);
     assert.equal(c.root.dataset.cinematicProjection,'true');
     assert.equal(c.root.dataset.viewLayout,'projection');
     assert.equal(c.root.dataset.dockOff,'false');
   }
-  c.state.mode='play';
-  c.openingCamera=false;
+  c.ObservationMap.size='off';
+  c.extraViewVisible=false;
   c.renderer.viewState=()=>({view:'follow',zoom:1,sightline:'elevated',cameraHeight:0});
   const start=draw(c);
   assert.equal(start.showMap,false);
@@ -56,6 +54,29 @@ test('the opening keyboard blocks input without removing the full-window directo
   assert.equal(c.root.dataset.dockInside,'true');
   c.commandsBlocked=true;
   assert.equal(draw(c).showMap,false);
+});
+
+test('stale Demo state cannot force a projection or turn an explicitly hidden dock back on',()=>{
+  for(const blocked of [true,false]){
+    const c=fixture();c.commandsBlocked=blocked;
+    assert.equal(draw(c).film,true);
+    c.openingCamera=true;
+    c.state.mode='demo';
+    const stale=draw(c);
+    assert.equal(stale.film,false);assert.equal(stale.showMap,false);
+    assert.equal(stale.lastPinSample,null);assert.equal(stale.loadoutRepaint,true);
+    assert.equal(c.root.dataset.cinematicProjection,'false');
+    c.state.mode='play';
+    for(const [size,visible] of [['off',true],['small',false],['off',false]]){
+      c.ObservationMap.size=size;c.extraViewVisible=visible;
+      const off=draw(c);
+      assert.equal(off.film,false);assert.equal(off.showMap,false);
+      assert.equal(off.layout,'cinematic');
+      assert.equal(c.ObservationMap.size,size);
+    }
+    c.ObservationMap.size='small';c.extraViewVisible=true;
+    assert.equal(draw(c).layout,'projection');
+  }
 });
 
 test('the opening animation keeps the display cadence over the keyboard, leaving menu throttling intact',()=>{

@@ -48,7 +48,7 @@ async function run(t,higher){
   assert.ok(current().mission.rival&&current().mission.neverbrake);
   return lens.heat.clock;
  }
- key('control');key('opening');key('grid-1');open();
+ key('control');key('opening');key('stake-0');open();
  select(21);lens.focus();lens.focus();
  const origin=drag();assert.equal(origin,1248);
  open();key('missions');key('offer-0');key('attempt');

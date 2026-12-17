@@ -94,12 +94,44 @@ test('a slower crossing places once without granting Level Three or a second Jun
   assert.equal(opened.j.request('race').number,1);
 });
 
-test('a Demo handoff can reach the finish but cannot settle a paid ticket or record a best',async t=>{
+test('pause and return keep a paid Peaks run ranked and settle its original ticket once',async t=>{
+  const {game,j,world,enter,files,exits,peers}=fixture(t);
+  const entry=await enter();
+  drive(game,quick.slice(0,2));
+  const frame=game.getState(),field=peers(),saved=files.get(jungleKey),signal=j.peaksStart;
+  assert.equal(world.beginDemo,undefined);
+  assert.equal(frame.race.ranked,true);
+  assert.equal(field.length,99);
+  game.setPaused(true);
+  game.step(120);
+  game.setPaused(false);
+  world.takeOver();
+  assert.equal(game.getState().tick,frame.tick);
+  assert.deepEqual(game.getState().actor,frame.actor);
+  assert.deepEqual(game.getState().race,frame.race);
+  assert.deepEqual(peers(),field);
+  assert.equal(j.peaksStart,signal);
+  assert.equal(files.get(jungleKey),saved);
+  drive(game,quick.slice(2));
+  assert.deepEqual([j.ticket.id,j.ticket.phase,j.ticket.ticks,j.ticket.place],[entry.id,'finished',408,1]);
+  assert.equal(exits.length,1);
+  assert.equal(exits[0].ranked,true);
+  assert.equal(game.mapId,'rat-003');
+});
+
+test('a movement component change can reach the finish but cannot settle a paid ticket or record a best',async t=>{
   const {game,j,world,enter,files,exits,messages}=fixture(t);
   await enter();
   const before=files.get(jungleKey),start=j.peaksStart;
-  world.beginDemo();
+  assert.equal(world.beginDemo,undefined);
+  const paid=j.ticket;
   world.takeOver();
+  assert.equal(game.getState().race.ranked,true);
+  assert.deepEqual(j.ticket,paid);
+  // Use the normal Movement choice, then return to Gravy before the first step.
+  assert.ok(game.setMovement('spring'));
+  assert.equal(game.getState().race.ranked,false);
+  assert.ok(game.setMovement('gravy'));
   assert.equal(game.getState().race.ranked,false);
   drive(game,quick);
   assert.equal(game.mapId,'rat-002');
@@ -215,11 +247,18 @@ test('a spectator finish and an ordinary Peaks visit never share match results',
   assert.equal(game.getState().race,null);
   assert.equal(exits.length,0);
   assert.equal(files.get(jungleKey),original);
-  world.beginDemo();
+  assert.equal(world.beginDemo,undefined);
+  const frame=game.getState();
+  game.setPaused(true);
   game.step(3);
   assert.equal(game.mapId,'rat-002');
+  assert.equal(game.getState().tick,frame.tick);
+  assert.deepEqual(game.getState().actor,frame.actor);
+  game.setPaused(false);
   world.takeOver();
   assert.ok(j.watching);
+  assert.equal(game.getState().race,null);
+  assert.equal(files.get(jungleKey),original);
   game.enterMap(game.courtyardMap.id);
   game.enterMap('rat-002');
   assert.equal(peers().length,0);

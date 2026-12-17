@@ -9,7 +9,7 @@ import {practiceGround} from '../plate/rat-course/ground.js';
 import {practiceRace} from '../plate/rat-course/race.js';
 import {createHash} from 'node:crypto';
 import {prepareField} from '../plate/rat-course/recorded.js';
-import {controlsAt,linePractice,pilot} from '../plate/rat-course/field.js';
+import {controlsAt,pilot} from '../plate/rat-course/field.js';
 import {routes} from './jungle-practice-inputs.mjs';
 
 const hub=sharedJungleWorld(createCourtyardMap(null,true));
@@ -80,16 +80,24 @@ test('the booked T, public gate bearings and R11 receipts survive the practice r
 });
 test('the assigned seat, support and grounded start must all match the same registration',()=>{
  const h=practiceRace(map,'registration'),driver=h.enroll({owner:'D',number:1});
- const field=linePractice(h,driver,100);
- assert.equal(field.roster.length,99);
+ const roster=Array.from({length:99},(_,i)=>h.enroll({owner:'Player '+(i+2),number:i+2}));
+ assert(driver&&roster.every(Boolean));assert.equal(h.players.size,100);
  assert.equal(h.enroll({owner:'D',number:2}),null);
  assert.equal(h.enroll({owner:'Other',number:100}),null);
- const a=field.roster[47],b=field.roster.at(-1);
+ const a=roster[47],b=roster.at(-1);
  a.body.x=b.body.x;a.body.y=b.body.y;a.body.z=b.body.z;
  b.body.grounded=false;
  assert(h.begin());assert(!h.full);assert.equal(a.phase,'forfeit');assert.equal(b.phase,'forfeit');
  assert.equal([...h.players.values()].filter(p=>p.phase==='running').length,98);
  assert(!h.begin());
+});
+test('stale playback on a practice seat cannot bypass the movement component',()=>{
+ const h=practiceRace(map,'solo'),r=h.enroll({owner:'Player',number:1}),body=r.body;
+ r.playback={advance(){assert.fail('A recording took control of the seat');}};
+ assert(h.begin());const z=body.z;
+ const keys=new Map([[r.owner,{forward:true}]]);
+ for(let t=0;t<12;t++)h.advance(keys);
+ assert.equal(h.clock,12);assert.equal(r.body,body);assert.notEqual(body.z,z);
 });
 test('the forward pass and the high cut approach gate two on opposite faces',()=>{
  const forward=run('forward'),back=run('reverse');

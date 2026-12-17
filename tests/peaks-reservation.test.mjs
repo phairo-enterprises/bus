@@ -28,7 +28,7 @@ test('a confirmed spectator reservation reaches the ordinary World view before t
   assert.equal(view().peaksReservation,undefined);
 });
 
-test('a refused reservation, a Level One clock and Demo do not prepare Peaks',async t=>{
+test('a refused reservation and a live or paused Level One clock do not prepare Peaks',async t=>{
   const game=createPlateGame(null,{maps:RAT_MAPS,sharedJungleGround:sharedJungleWorld});
   t.after(()=>game.destroy());
   const world=createWorldPlay(game,()=>null,()=>{});
@@ -42,11 +42,19 @@ test('a refused reservation, a Level One clock and Demo do not prepare Peaks',as
   assert.equal(view().peaksReservation,undefined);
   assert.equal(j.request('spectator'),false);
   assert.equal(view().peaksReservation,undefined);
-  world.beginDemo();
+  const paid=j.ticket;
+  assert.equal(world.beginDemo,undefined);
+  game.setPaused(true);
+  game.step(20);
+  assert.deepEqual(j.ticket,paid);
+  assert.equal(view().peaksReservation,undefined);
+  game.setPaused(false);
+  game.step();
+  assert.deepEqual(j.ticket,{...paid,remaining:paid.remaining-1});
   assert.equal(view().peaksReservation,undefined);
 });
 
-test('only a confirmed local ticket arms the view after restart or Demo takeover',async t=>{
+test('only a confirmed local ticket arms the view after restart and keeps it through pause',async t=>{
   const data=new Map(),storage={getItem:key=>data.get(key)??null,setItem:(key,value)=>data.set(key,String(value))};
   let game,world;
   t.after(()=>game?.destroy());
@@ -74,7 +82,14 @@ test('only a confirmed local ticket arms the view after restart or Demo takeover
   assert.deepEqual(view(),expected);
   view().phase='cancelled';
   assert.deepEqual(resumed.ticket,expected);
-  world.beginDemo();
-  assert.equal(view(),undefined);
+  assert.equal(world.beginDemo,undefined);
+  game.setPaused(true);
+  game.step(20);
+  assert.deepEqual(view(),expected);
   assert.deepEqual(resumed.ticket,expected);
+  game.setPaused(false);
+  world.takeOver();
+  assert.deepEqual(view(),expected);
+  game.step();
+  assert.deepEqual(view(),{...expected,remaining:expected.remaining-1});
 });

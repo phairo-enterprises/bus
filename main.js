@@ -62,7 +62,7 @@ function setShellLaunched(launched) {
         // document, bumper and input focus continue to belong to this shell.
         const game = document.importNode(plate, true);
         // A first visit through View Car opens the resident World directly.
-        // The public shell leaves the private observer slot untouched.
+        // Direct links leave the public destination picker closed.
         if (pendingCarEntry) game.dataset.initialCar = 'true';
         game.directWorld = pendingTextEntry || pendingWorldEntry;
         game.publicEntry = true;
@@ -180,6 +180,7 @@ function setShellLaunched(launched) {
             if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); immersionPrompt.click(); }
         });
         immersionPrompt.addEventListener('click', enter);
+        immersionPrompt.enter = enter;
         // Title Space and Enter belong to Start before the cave can consume
         // either key. Leave focused links, forms and the open keyboard alone.
         window.addEventListener('keydown', event => {
@@ -224,6 +225,22 @@ function setShellLaunched(launched) {
         } else {
             enter();
         }
+    } else if (player && immersionPrompt && !['open','play','preview','view','store'].some(key => route.has(key))) {
+        // Mount the ordinary World once, behind the original title. A tap
+        // during loading awaits the same promise. Only enter() opens the
+        // shell, takes focus, plays the CRT transition or reports a failure.
+        const openWorld = () => {
+            if (gameModule) return;
+            const pending = gameModule = mountGame();
+            pending.catch(() => {
+                if (gameModule !== pending || document.body.classList.contains('loading-game')) return;
+                gameModule = null;
+                player.replaceChildren();
+            });
+        };
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', openWorld, {once:true});
+        } else openWorld();
     }
 
     if (pointerTemp && trackpadArea && !pointerTemp.closest('.cave-bumper')) {

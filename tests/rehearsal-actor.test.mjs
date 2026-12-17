@@ -73,7 +73,7 @@ test('the saved rehearsal meets the cabinet on native ticks without taking over 
   assert.deepEqual(a.r.open(row.id),row);
 });
 
-test('detached steps, spectator time and admission never advance or broadcast a rehearsal body',t=>{
+test('detached steps, a paused visit and admission never advance or broadcast a rehearsal body',t=>{
   const a=session(t),row=a.r.save(a.lane('gravy'));
   a.r.start(row);a.game.step(22);
   const before=a.r.status();
@@ -92,8 +92,10 @@ test('detached steps, spectator time and admission never advance or broadcast a 
   assert.equal(a.r.status().ticks,22);
   a.sandbox.setOnline(false);a.game.step(1);
   assert.equal(a.r.status().ticks,23);
-  a.world.beginDemo();a.game.step(208);a.world.view(a.game.getState());
+  a.game.setPaused(true);a.game.step(208);a.world.view(a.game.getState());
   assert.equal(a.r.status().ticks,23);
+  a.game.setPaused(false);a.game.step(1);
+  assert.equal(a.r.status().ticks,24);
 });
 
 test('a fresh process reopens the saved body and advances from the last admitted tick',t=>{

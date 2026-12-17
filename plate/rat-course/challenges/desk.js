@@ -5,8 +5,7 @@ const pad=n=>String(n).padStart(2,'0');
 // Use the same keyboard page object as the World and cabinet actions.
 // Back returns to the page that opened the current one.
 export function desk(page,at,ctx,session){
- const {show,item,r,heat,book,model,resume,commit,selected,action,release,walk,slot,setSlot,openingSize,stake,setOpening,bites,setBites,canopyStake,setCanopy}=session;
- const {pace,rivalSeat,setPace,branch,relayRace,setRelay}=session;
+ const {show,item,r,heat,book,model,resume,commit,selected,action,release,walk,slot,setSlot,stake,setOpening,bites,setBites,canopyStake,setCanopy}=session;
  const state=book.state,cards=state.active,trying=book.trying;
  const playing=r?.phase==='running',away=!!book.road;
  const open=(name,title,description,items,back=()=>show())=>
@@ -16,8 +15,7 @@ export function desk(page,at,ctx,session){
  const blank=!r||(!playing&&!away);
  if(page==='control'){
   const bits=[],plan=heat?.objectives.plan??goalPlan(model,selected);
-  const note=heat&&r?heat.objectives.view(r).label:plan.description+
-   (selected===92&&relayRace&&slot===10?' Three teammates will jump up the shaft. After the last exchange, choose the forge or leap to the spark.':'');
+  const note=heat&&r?heat.objectives.view(r).label:plan.description;
   if(playing){
    const monkey=r.tree?.view(heat.map.sharedJungle,r.body);
    if(monkey?.canUse&&(monkey.phase!=='owned'||!r.attempt&&r.mission.ball==='Gravy'))
@@ -58,20 +56,10 @@ export function desk(page,at,ctx,session){
    if(r)bits.push(item('again','Release this practice result',()=>{release();show();}));
    else{
     bits.push(item('seat','Starting position   '+slot,()=>show('seat-groups')));
-    if(rivalSeat)bits.push(item('opponent',pace===2?'Rival via '+branch:pace?'Route rival   Seat '+rivalSeat:'Course only   Add a rival',
-     ()=>show('opponent'),{short:pace?'Rival '+rivalSeat:'Rivals',pressed:!!pace}));
-    if(plan.relaySize){
-     const last=slot===plan.relaySize;
-     bits.push(item('legs',last?'Rehearse all legs':'Take the last leg with '+(plan.relaySize-1)+' runners',
-      ()=>{setSlot(last?1:plan.relaySize);show('control');},{short:last?'Solo':'Last leg',pressed:last}));
-     if(last)bits.push(item('teams',relayRace?'Race the other team':'Add a second team of '+plan.relaySize,
-      ()=>{setRelay(!relayRace);show('control');},{short:relayRace?'Two teams':'Teams',pressed:relayRace}));
-    }
     if(selected===23)bits.push(item('canopy','Tree coins   '+canopyStake,()=>show('canopy')));
     if(selected===24)bits.push(item('reserve','Skyway saves   '+state.skyway.available+(state.skyway.active?'   Use':'   Keep'),()=>show('reserve')));
     if(selected===55||selected===60)bits.push(item('snack','Starting bites   '+bites,()=>show('snack')));
-    if(selected===100)bits.push(item('duel','Opponents   '+(openingSize-1)+'    '+(slot===1?'Solo side':'Field side'),()=>show('duel')));
-    if(selected===1)bits.push(item('opening','Field   '+openingSize+'     Carry   '+stake,()=>show('opening')));
+    if(selected===1)bits.push(item('opening','Carry   '+stake,()=>show('opening')));
     bits.push(item('ball','Practice ball   '+book.ball+(book.preview&&book.preview.id?'   Trial':''),()=>show('balls')));
     bits.push(item('enter','Begin practice',()=>commit('entry')));
    }
@@ -102,27 +90,10 @@ export function desk(page,at,ctx,session){
    Array.from({length:limit+1},(_,i)=>item('bites-'+i,i+' now    '+(limit-i)+' left',()=>{setBites(i);show('control');},{pressed:bites===i})),
    ()=>show('control'));
  }
- if(page==='opponent'&&blank&&rivalSeat){
-  const note=selected===8?'Use Actions to take the flag at the court.':selected===53?
-   'Defend the open summit and eliminate the other racer.':'The rival drives with recorded controls and can finish before you.';
-  const choice=(v,title,short)=>item('rival-'+v,title,()=>{setPace(v);show('control');},{short,pressed:pace===v});
-  const choices=[choice(0,'Practice the course alone','Solo'),choice(1,'Race against seat '+rivalSeat,'Race')];
-  if(branch)choices.push(choice(2,'Seat '+rivalSeat+' via '+branch,'Side route'));
-  return open('opponent','Practice opponents',note+
-   ' Your choice stays until you leave. A side route defaults to Race where unavailable.',choices,()=>show('control'));
- }
- if(page==='duel'&&blank&&selected===100){
-  return open('duel','Chaos Spiral','Seat 1 rides alone. All other seats form one team. Pass either high wing and cross back in front of House 100.',
-   [1,5,100].map((count,i)=>item('grid-'+count,['Course only','One against four','One against 99'][i],
-    ()=>{setOpening(count,stake);show('duel');},{pressed:openingSize===count})),()=>show('control'));
- }
  if(page==='opening'&&blank&&selected===1){
-  const sizes=[1,5,100],amounts=[0,25,50,75];
-  const pick=(size,amount)=>{setOpening(size,amount);show('opening');};
-  return open('opening','Jungle practice','The full grid runs 100 native bodies locally. Some rivals carry 75 practice coins. Your wallet stays unchanged.',
-   sizes.map((count,i)=>item('grid-'+count,['Solo','Four rivals','All 100 starters'][i],
-    ()=>pick(count,stake),{pressed:openingSize===count})).concat(amounts.map(v=>item('stake-'+v,'Bring '+v+' coins',
-    ()=>pick(openingSize,v),{pressed:stake===v}))),()=>show('control'));
+  return open('opening','Jungle practice','Your wallet stays unchanged.',
+   [0,25,50,75].map(v=>item('stake-'+v,'Bring '+v+' coins',
+    ()=>{setOpening(v);show('opening');},{pressed:stake===v})),()=>show('control'));
  }
  if(page==='seat-groups')return open('seat-groups','Starting positions','The selected seat is checked at the signal.',
   Array.from({length:10},(_,i)=>item('seats-'+i,(10*i+1)+'–'+(10*i+10),()=>show('seats',10*i))),()=>show('control'));

@@ -57,6 +57,10 @@ function mount(t,indexedDB=new IDBFactory()){
   const show=board.openPage;
   board.openPage=page=>show({...page,back:track(page.back),items:page.items.map(item=>({...item,run:track(item.run)}))});
   function key(id){
+    if(id==='board.back'){
+      win.MAXCommandBoard.current(doc).bumperInput(id,'bumper:tap','click');
+      return pending.pop();
+    }
     const cap=f.command(id);
     assert.ok(cap&&!cap.disabled&&!cap.hidden&&!cap.hasAttribute('data-concealed'),id+' on '+board.pageId+' '+notices);
     const event={code:cap.dataset.code,target:doc.activeElement??f.canvas};
@@ -118,7 +122,7 @@ function mount(t,indexedDB=new IDBFactory()){
         assert.ok(symbols&&!symbols.hidden);
         symbols.emit('click');
       }
-      const target=code==='Enter'?grid.querySelector('[data-edit=Enter]'):f.cap(code);
+      const target=f.cap(code);
       assert.ok(target?.dataset.qkey&&!target.hidden&&!target.disabled&&!target.hasAttribute('data-concealed'),code);
       const pointerId=++pointer;
       grid.emit('pointerdown',{target,pointerId});grid.emit('pointerup',{target,pointerId});
