@@ -332,7 +332,7 @@ const rendererOptions = {
     read:()=>ratLens?.zoom??scopeControls.read(),
     set(value){
       if(ratLens){
-        ratLens.scroll(Math.sign(value-ratLens.zoom));
+        ratLens.scroll(Math.sign(value-ratLens.zoom),value);
         touchDeck?.refresh();loadoutRepaint=true;
         return;
       }
