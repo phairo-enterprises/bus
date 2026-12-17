@@ -232,6 +232,12 @@
       // A play binding is a hint about the action, not a Search position.
       // Honor explicit remaps first, then fill ranked matches across QWERTY.
       if(scope!=='search')for(const item of items)reserve(item,item.code);
+      // If a swap displaced T, keep its alternate on the same saved key.
+      // Explicit bindings and a still-available default take precedence.
+      if(scope.startsWith('play.'))for(const item of items){
+        const sibling=sharedActions.get(item.id);
+        if(sibling&&!choices[item.id]&&!used.has(sibling))reserve(item,choices[sibling]);
+      }
       const order=scope==='apps'?rootSlots:scope==='reformat'?systemSlots:
         scope==='search'||scope.startsWith('play.')?slots:menuSlots;
       let i=0;
@@ -531,11 +537,12 @@
       for(const t of externalTasks())live.set(t.id,t);
       return [...live.values()];
     }
-    function navigation() {
-      return [tool('apps','Menu',toggleMenu,'Backquote'),tool('search','Search',openSearch,'KeyR')];
+    function navigation(menu=toggleMenu) {
+      return [tool('apps','Menu',menu,'Backquote'),tool('search','Search',openSearch,'KeyR')];
     }
     function bumperCommands(context=gameContext()) {
-      const commands=[...navigation(),tool('back','Back',back),tool('keyboard','Keyboard',openFull),
+      // A saved Menu shortcut opens the root. Only the Tilde key toggles it.
+      const commands=[...navigation(openApps),tool('back','Back',back),tool('keyboard','Keyboard',openFull),
         tool('reformat','System',openSystem,'KeyS'),tool('tasks','Task manager',openTasks),
         ...movement(context),...applicationItems(true)];
       return [...new Map(commands.map(item=>[item.id,item])).values()];
@@ -558,7 +565,7 @@
         enteringSource=token;
         try{item.down(token);}finally{enteringSource=null;}
       }else if(phase==='click'){
-        if(id==='board.reformat')keepGridOrigin();
+        if(id==='board.apps'||id==='board.reformat')keepGridOrigin();
         item.run?.();
       }
     }
@@ -1061,7 +1068,7 @@
     function arrange(){
       if(!frames.length||panel.hidden||hud.editing||!expanded()||!isActive())return;
       if(gridOrigin&&!restoreGridOrigin())return;
-      menuReturn=null;
+      // Grid from play returns to System. Keep the original keyboard for Tilde.
       clearPhysical();fieldEditor?.releaseInputs?.();
       hud.arrange(currentProfile(),frames,drawFrames);
     }
