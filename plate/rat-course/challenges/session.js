@@ -149,7 +149,14 @@ export function openChallenges(world,host,bots=null){
   }else if(r.raiding)heat.travel(r,input,basis);
   else{
    inputs.set(driver,input);bases.set(driver,basis);field.fill(inputs,ticks,bases);
+   // The Level 1 driver steers in world space. Its neutral movement basis
+   // must not replace the named player's view between turns.
+   const keepLook=bots&&r.level===1&&!bases.has(driver);
+   const {lookX,lookZ}=r.body;
    heat.advance(inputs,bases);
+   if(keepLook&&r.body.lookX===0&&r.body.lookZ===-K){
+    r.body.lookX=lookX;r.body.lookZ=lookZ;
+   }
   }
   ticks++;return true;
  }
