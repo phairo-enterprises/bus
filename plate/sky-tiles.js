@@ -56,6 +56,8 @@ function paint(family){
 // The six axis and eight diagonal tangent planes enclose the whole middle
 // sphere and meet at most sqrt(1+(sqrt(3)-1)^2) radii out, inside the shell.
 const shellScale=1.25;
+// Keep a live edge on long surfaces across one ordinary capture interval.
+const captureShift=.055;
 const tangents=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
 for(const x of [-1,1])for(const y of [-1,1])for(const z of [-1,1])
   tangents.push([x/Math.sqrt(3),y/Math.sqrt(3),z/Math.sqrt(3)]);
@@ -400,7 +402,7 @@ export function createTileField(T,stage,roots,nearLayer,makeBackend){
   for(const prop of props.values())prop.root.traverse(o=>members.set(o,prop));
   const anchor=new T.Vector3(),lastRangeCheck=new T.Vector3();
   const live=[],display=[],casts=[],maps=[],ids=[],bounds=new T.Box3();
-  let local=[],cuts={},pending=null;
+  let local=[],cuts={},pending=null,coverage;
   for(const group of groups){
     if(group.kind!=='prop'){
       group.near=liveBatch(T,group,nearLayer,stage);group.middle=liveBatch(T,group,0,stage);
@@ -420,6 +422,16 @@ export function createTileField(T,stage,roots,nearLayer,makeBackend){
   let active=false,failed=false,reuses=0,farTriangles=0,nearTriangles=0,middleTriangles=0,reason,cachedMedium=0;
   let counts=[0,0,0,0];
   function invalidate(){invalid=true;failed=false;reason=undefined;pending=null;}
+  // The cube eye can move independently of the body. Measure live coverage
+  // from the body at capture, including clear sheets omitted from the bake.
+  // Never use the next capture's mutable part.live as the displayed set.
+  function needsLive(origin){
+    if(!coverage)return false;
+    const shift=coverage.origin.distanceToSquared(origin);
+    if(shift>coverage.edge**2)return true;
+    return shift>coverage.clearance**2 &&
+      coverage.outside.some(p=>sceneryRangeSq(p,origin)<outerRadius**2);
+  }
   function advance(immediate){
     if(pending.steps){
       while(!pending.steps.next().done)if(!immediate)return;
@@ -427,6 +439,7 @@ export function createTileField(T,stage,roots,nearLayer,makeBackend){
     const next=pending;
     pending=null;
     local=next.local;cuts=next.cuts;counts=next.counts;cachedMedium=counts[1];farTriangles=next.triangles;
+    coverage=next.coverage;
     for(const prop of props.values())prop.cached=prop.far;
     generation++;lastCapture=frame;invalid=false;
     side=next.size;outerRadius=next.outer;anchor.copy(next.eye);
@@ -460,21 +473,24 @@ export function createTileField(T,stage,roots,nearLayer,makeBackend){
     // Publish coherent generations. Hold the previous live set and its
     // matching backdrop together between captures. Camera motion never
     // enters this decision. A teleport or an edit bypasses the cooldown.
-    const moved=shift>(outer*.055)**2;
+    const moved=shift>(outer*captureShift)**2;
     const due=frame-lastCapture>=6 || shift>(outer*.35)**2;
     if(must || pending && pending.eye.distanceToSquared(eye)>(outer*.65)**2)pending=null;
-    let refresh=!pending && (must || (drift || moved) && due);
+    const previous=coverage,entering=!must && needsLive(origin);
+    let refresh=!pending && (must || entering || (drift || moved) && due);
     if(!pending && !refresh && due && !origin.equals(lastRangeCheck)){
       lastRangeCheck.copy(origin);
-      for(const p of parts)if(!p.source.owner && p.source.shown && p.source.family.far &&
+      for(const p of parts)if(!p.source.owner && p.source.shown &&
           p.live!==(sceneryRangeSq(p,origin)<outer*outer)){refresh=true;break;}
     }
     if(refresh){
-      pending={eye:eye.clone(),size,outer,local:[],cuts:{},counts:[0,0,0,0],triangles:0};
+      const range={origin:origin.clone(),outside:[],clearance:Infinity,edge:Infinity};
+      const liveEdge=outer*(1+captureShift);
+      pending={eye:eye.clone(),size,outer,local:[],cuts:{},counts:[0,0,0,0],triangles:0,coverage:range};
       if(backend.affine){
         // One texel for bilinear filtering and one for the affine chart.
         // Even at a grazing angle keep the extra paint out of the Center.
-        const extent=outer+Math.max(Math.abs(eye.x-origin.x),Math.abs(eye.y-origin.y),Math.abs(eye.z-origin.z));
+        const extent=liveEdge+Math.max(Math.abs(eye.x-origin.x),Math.abs(eye.y-origin.y),Math.abs(eye.z-origin.z));
         pending.affineFootprint=4*extent/size;
         pending.maxOverlap=outer-center;
       }
@@ -489,8 +505,12 @@ export function createTileField(T,stage,roots,nearLayer,makeBackend){
         part.live=!source.owner && distance<outer;
         if(part.live){
           pending.local.push(part);
-          splitSkin(part,origin,eye,outer,pending);
+          splitSkin(part,origin,eye,liveEdge,pending);
           continue;
+        }
+        if(!source.owner){
+          range.outside.push(part);
+          range.clearance=Math.min(range.clearance,distance-outer);
         }
         const batch=source.family.far;
         if(!batch)continue; // Walk glass is applied only to live surfaces.
@@ -505,6 +525,7 @@ export function createTileField(T,stage,roots,nearLayer,makeBackend){
         bounds.min.set(part.x0,part.y0,part.z0);bounds.max.set(part.x1,part.y1,part.z1);
         batch.store(cubeFaces(bounds,eye),ids);
       }
+      if(pending.cuts.stone || pending.cuts.glass)range.edge=outer*captureShift;
       for(const b of casts)b.update();
     }
     if(pending){
@@ -518,6 +539,10 @@ export function createTileField(T,stage,roots,nearLayer,makeBackend){
         pending=null;failed=true;reason=String(error);return;
       }
     }else reuses++;
+    // A software capture can span six frames. Return to the mounted meshes
+    // while the old cube contains a surface that has entered live range.
+    // Keep the capture in progress and publish its six faces together.
+    if(coverage===previous?entering:needsLive(origin))return;
     screen.position.copy(eye);screen.scale.setScalar(outer*shellScale);
     screen.updateMatrixWorld(true);
     for(const batch of live)batch.input.length=0;
@@ -558,7 +583,7 @@ export function createTileField(T,stage,roots,nearLayer,makeBackend){
     for(const o of members.keys())tileSources.delete(o);
     backend.dispose();
     for(const b of [...casts,...live,...maps])b.dispose();
-    display.length=0;local.length=0;pending=null;
+    display.length=0;local.length=0;pending=null;coverage=null;
   }
   return {prepare,drawRoots,dispose,invalidate,
     joins:()=>active?cuts.joins:undefined,
