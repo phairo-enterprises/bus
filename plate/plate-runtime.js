@@ -1499,10 +1499,11 @@ export function createPlateGame(canvas, options={}) {
       if(!climbing && (!spy || !stepSpyWeb(actor,input,activeHeld,skills,plan,map,scale,frame))){
         const sharedInput=spy && !actor.grounded && input.dash?{...stepInput,dash:false}:stepInput;
         const wasGrounded=actor.grounded;
-        const sample=localRider && prepareMovement?.(actor,plan,map,limitX,skills,basis,frame,tick);
+        const observe=localRider || (movementSample!==null && options.observeMovementMap?.(map)===true);
+        const sample=observe && prepareMovement?.(actor,plan,map,limitX,skills,basis,frame,tick);
         stepPlateBody(actor,sharedInput,plan,map,limitX,skills,basis,frame,tick,playbackScript?turnOutcome:null);
         if(playbackScript)turnOutcome.landing ||= !wasGrounded && actor.grounded;
-        if(localRider)movementSample?.(tick,actor,sharedInput,sample);
+        if(observe)movementSample?.(tick,actor,sharedInput,sample);
         if(spy)catchSpySurface(actor,map,scale,[x,y,z]);
       }
     }
