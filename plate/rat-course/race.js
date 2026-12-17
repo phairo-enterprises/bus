@@ -7,7 +7,7 @@ import {workshopVerticalSpan} from '../workshop-contacts.js';
 import {occupiesStartingBlock} from '../jungle-lineup.js';
 import {surveyWindow} from './survey-window.js';
 import {openingId} from './stage.js';
-import {julyId} from './july.js';
+import {levelOneId} from './level-one-stage.js';
 
 const plan=compileMovement(MOVEMENT_COMPONENTS.gravy);
 const skills={groundJump:true,airJump:true,groundDash:true,airDash:true};
@@ -50,7 +50,7 @@ export function coinCells(coins){
 }
 export function practiceRace(map,id,history=()=>{}){
  const registration=map?.sharedJungle?.raceRecordId;
- if(!id||![openingId,julyId].includes(registration)||!map.ratWorld)throw Error('Missing practice registration');
+ if(!id||![openingId,levelOneId].includes(registration)||!map.ratWorld)throw Error('Missing practice registration');
  const {coins,checkpoints,exit:[x,y,z],lineup}=map.sharedJungle;
  const host='Safe Side Jungle',level=1,exit={x,y,z},seats=lineup.seats;
  const cells=coinCells(coins),players=new Map(),taken=new Map(),order=[],journal=[];

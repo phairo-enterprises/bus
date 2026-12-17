@@ -17,8 +17,7 @@ export function progressGround(id,mountHall,park){
  const plates=ground(source.space.plates);
  const space={...source.space,plates,solids:ground(source.space.solids),roundSolids:ground(source.space.roundSolids),
   residentSupport:new Map(plates.map(p=>[p.id,p])),populationSites:plates};
- const model={...source.ratWorld};
- if(mountHall)model.gallery=mountHall;
+ const model={...source.ratWorld,gallery:mountHall};
  if(park){
   const approachPiece=p=>p.id.startsWith('rat-001-park-');
   const installed=model.pieces.filter(approachPiece);

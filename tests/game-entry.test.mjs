@@ -438,7 +438,7 @@ test('named free spawn reaches all four arrival doors on foot and leaves the sam
     assert.equal(lens.world.worldLayout.places.length,0);
     assert.equal(lens.world.jungleGround.exterior.plates.length,0);
     assert.equal(lens.world.ratWorld.courses.length,100);
-    assert.equal(lens.world.space.terrainRevision,'rat-001/safe-side-1/atlas-1');
+    assert.equal(lens.world.space.terrainRevision,'rat-001/safe-side-2/atlas-1');
     lens.refresh(0);assert(lens.image());
     menu.map();assert.equal(board.pageId,'rat-walk');
     assert(!c.touchDeck.editingField);

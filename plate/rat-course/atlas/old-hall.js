@@ -4,7 +4,7 @@
 import {PLATE_SCALE as S} from '../../plate-movement.js';
 const halls=new WeakMap();
 export function recordsHall(model){
- if(!(model?.raceLine||model?.surveyLine)||!model.atlas)return null;
+ if(!(model?.raceLine||model?.passages)||!model.atlas)return null;
  if(halls.has(model))return halls.get(model);
  const fixtures=new Map(model.courses[10].plates.map(p=>[p.id,p]));
  const floor=fixtures.get('rat-011-records');

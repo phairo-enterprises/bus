@@ -45,13 +45,11 @@ export function activeFaces(b,motion){
 }
 export function stage(model){
  if(register.has(model))return register.get(model);
- const fronts=['tee','plank','basin','looking-glass-start','looking-glass-course','wood','cup','wrap','skip'];
- if(model.geometry.registration)fronts.push('turnback','undertail','eave','home');
- if(model.gallery)fronts.push('gallery');
+ const fronts=['tee','plank','basin','turnback','undertail','roof','wood','cup','wrap','skip','home'];
  const table=model.geometry.parts.filter(p=>fronts.includes(p.group)).map(part=>{
   const {box,points,ink}=part;
-  const color=Array.isArray(ink)?ink[0]:ink;
-  const rim=model.geometry.registration&&part.id==='s9-tee-02-007'?[1,2,6,5]:[3,7,6,2];
+  const color=Array.isArray(ink)?ink[part.walkFace??0]:ink;
+  const rim=part.walkFace===8?[1,2,6,5]:[3,7,6,2];
   return {p:{...box,id:part.id,floor:box.top,color},corners:rim.map(i=>points[i]),
    color:swatchCss(color),kind:part.group};
  }).sort((a,b)=>b.p.floor-a.p.floor);

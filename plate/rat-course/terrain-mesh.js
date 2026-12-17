@@ -18,10 +18,9 @@ export function mountRatTerrain(T,stage,own,model){
  if(!model)return;
  const bins=new Map(),inks=new Map(),riding=[];
  const motion=model.movement;
- // Both surveys reuse Block.add pieces. July's separate Hall passages
- // also enter ctx.pieces, but have no authored block role.
+ // Keep Hall passages outside the authored Block palette.
  const courseRoles=new Map();
- if(model.geometry?.groups?.has('looking-glass-course')||model.passage||model.surveyLine){
+ if(model.geometry?.registration){
   for(const block of model.ctx?.blocks?.values()??[])courseRoles.set(block.id,block.roles);
  }
  const indexed=!!model.atlas,vertices=indexed?[0,1,2,3,4,5,6,7]:faces;

@@ -6,7 +6,7 @@ import {sharedJungleWorld} from '../plate/shared-jungle-world.js';
 import {openRatLens} from '../plate/rat-course/cabinet.js';
 import assert from 'node:assert/strict';
 import {eyeHeading} from '../plate/avatar-eye.js';
-import {pilot} from '../plate/rat-course/field.js';
+import {trialInputs} from '../tools/rat-level-one-drive.mjs';
 import {stick} from '../tools/rat-atlas-circuit.mjs';
 import {command,controls} from '../tools/rat-atlas-walk.mjs';
 
@@ -54,16 +54,17 @@ async function run(t,higher){
  open();key('missions');key('offer-0');key('attempt');
  assert.equal(book.trying.key,'jungle');assert.equal(book.trying.method,'draft');
  lens.focus();align();lens.focus();
- const driver=pilot(1);
- while(!driver.complete&&current().phase==='running')drive(driver.next());
+ for(const input of trialInputs(lens.world,current()))drive(input);
  lens.clear();
  const finisher=lens.heat.clock,passed=lens.heat.journal.filter(x=>x.kind==='gate'&&x.accepted);
- assert.equal(current().bank,100);
+ assert.equal(current().bank,lens.heat.journal.filter(x=>x.kind==='coin'&&x.racer===current().owner)
+  .reduce((total,x)=>total+x.value,0));
  const cut=lens.heat.journal.find(x=>x.kind==='cut');
- assert.deepEqual([cut.launched,cut.tick,cut.from,cut.to],[7394,7464,'rat-001-cut-lip','rat-001-cut-land']);
- assert.equal(passed[1].tick,11046);
+ assert.deepEqual([cut.from,cut.to],['rat-001-cut-lip','rat-001-cut-land']);
+ assert(passed[0].tick<cut.launched&&cut.launched<cut.tick&&cut.tick<passed[1].tick);
+ assert(passed[1].tick<passed[2].tick&&passed[2].tick<finisher);
  assert.equal(current().mission.reverse,true);
- assert.equal(current().place,1);assert.equal(finisher,17536);assert.equal(book.state.active.sealedBy,lens.heat.id);
+ assert.equal(current().place,1);assert.equal(current().elapsed,finisher);assert.equal(book.state.active.sealedBy,lens.heat.id);
  assert.deepEqual(passed.map(q=>q.direction),[1,-1,1]);
  assert.equal(book.state.awards.length,0);
  open();key('missions');

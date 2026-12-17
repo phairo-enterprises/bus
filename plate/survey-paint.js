@@ -29,11 +29,3 @@ export function coursePaint(value,glass){
   const finish=inks.get(value);
   return finish?(glass?finish.ink:finish.enamel):value;
 }
-
-export function insertPaint(part,value,glass){
-  // The split divider inherits the original tee faces, even in practice.
-  const id=part.assembly;
-  if(id==='s9-gallery' || (id?.startsWith('s9-lg-') && id!=='s9-lg-divider'))
-    return coursePaint(value,glass);
-  return value;
-}
