@@ -8,7 +8,6 @@
         "plate/rat-course/adaptation.js",
         "plate/rat-course/film-points.js",
         "plate/rat-course/stage.js",
-        "plate/rat-course/level-one-stage.js",
         "plate/rat-course/level-one-lines.js",
         "plate/rat-course/level-one.js",
         "plate/rat-course/safe-side.js",
@@ -65,6 +64,13 @@
         "plate/rat-course/atlas/old-hall.js",
         "plate/rat-course/atlas/progress-geometry.js",
         "plate/rat-course/atlas/progress.json"
+      ]
+    },
+    {
+      "id": "rat-race.level-one.gallery-lineup",
+      "operation": "change",
+      "sources": [
+        "plate/rat-course/level-one-stage.js"
       ]
     }
   ],
