@@ -18,7 +18,7 @@ if (location.protocol === 'http:' && !globalThis.isSecureContext &&
   }});
 }
 
-globalThis.mapStreamReady=(async()=>{
+globalThis.mapStreamReady=(async function verifyMapStream(){
   // Native shells use the same release check and content-addressed cache as the site.
   const denied=error=>['SecurityError','NotAllowedError','NotSupportedError'].includes(error?.name);
   let service,registration;
@@ -318,8 +318,18 @@ globalThis.mapStreamReady=(async()=>{
     if(registration.active && registration.active!==previous)return await reloadOnControl(registration.active);
     if(!previous && !registration.active)throw Error('No verified game release is available.');
     if(previous)sessionStorage.removeItem('map-stream:recover-control');
+  }catch(error){
+    // Only explicit Play may restart an exhausted first installation.
+    // Keep the original promise rejected until then, including for preloads.
+    if(!previous && !registration?.active && !service.controller){
+      globalThis.retryFailedMapStream=()=>{
+        delete globalThis.retryFailedMapStream;
+        globalThis.mapStreamReady=verifyMapStream();
+      };
+    }
+    throw error;
   }finally{
     service.controller?.postMessage('map-stream:prepare-offline');
-    void followPublications().catch(()=>{});
+    if(!globalThis.retryFailedMapStream)void followPublications().catch(()=>{});
   }
 })();

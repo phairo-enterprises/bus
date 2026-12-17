@@ -31,7 +31,7 @@
 .race-spectator canvas { display:block; width:100%; height:auto; aspect-ratio:100/53; border:1px solid #61867a; }
 .race-spectator .transaction-nav { margin-bottom:10px; }
 .race-spectator button[aria-pressed="true"] { border-color:#93dfc1; color:#b1ead8; }
-.race-spectator ol { max-height:22dvh; overflow:auto; }
+.race-spectator ol,.race-spectator ul { max-height:22dvh; overflow:auto; }
 .transaction-nav { display:flex; flex-wrap:wrap; gap:.6rem; }
 .transaction-panel ol { list-style:none; margin:.7rem 0; padding:0; }
 .transaction-panel li { display:grid; gap:.25rem; padding:.65rem 0; border-bottom:1px solid #67647c; }

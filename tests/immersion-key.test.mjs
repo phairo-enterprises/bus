@@ -29,7 +29,7 @@ function events(target){
 
 // Mount the real title click/keyboard handlers and the real entrance commands.
 // The launch request pauses at the unresolved map, outside this input test.
-function title(memory=new Map(),wait=false){
+function title(memory=new Map(),wait=false,prepare){
   const win=events(new Events()),doc=new Events(),make=tag=>new Element(tag,doc);
   const body=make('body'),canvas=make('canvas'),root=make('div'),prompt=events(make('button'));
   const caption=read('index.html').match(/<button id="immersion-prompt"[^>]*>([^<]*)<\/button>/)[1];
@@ -55,6 +55,7 @@ function title(memory=new Map(),wait=false){
   prompt.addEventListener=(type,fn,capture)=>type==='click'&&!capture?
     listen(type,e=>{calls.native++;fn(e);},capture):listen(type,fn,capture);
   doc.addEventListener('shellstatechange',()=>{if(classes.has('loading-game'))calls.launch++;});
+  prepare?.(context);
   runInNewContext(read('main.js'),context);
   const enter=prompt.enter;
   if(enter)prompt.enter=()=>{calls.command++;return enter();};
@@ -183,4 +184,50 @@ test('the authored CRT borrows and restores the registered key itself',async t=>
   assert.equal(prompt.dataset.command,'cave.play');
   prompt.click();assert.deepEqual(f.calls,{native:0,command:1,launch:1});
   t.diagnostic(JSON.stringify({channels:poses.length,ms:poses[0].options.duration,caption:prompt.textContent}));
+});
+
+for(const pressed of [true,false])test('explicit Play verifies again after a failed '+(pressed?'launch':'preload'),async()=>{
+  const attempts=[],plates=[],errors=[],first='a'.repeat(64),second='b'.repeat(64);
+  const pending=Promise.withResolvers();
+  const service={controller:null,getRegistration:async()=>null,async register(url){
+    attempts.push(new URL(url));
+    if(attempts.length<=4)return {installing:{state:'redundant'}};
+    await pending.promise;
+    this.controller={state:'activated',scriptURL:url,postMessage(){}};
+    return {active:this.controller};
+  }};
+  const f=title(new Map(),false,context=>{
+    Object.assign(context,{navigator:{serviceWorker:service},isSecureContext:true,
+      AbortController,setTimeout,clearTimeout,crypto:{randomUUID:()=>'probe'},
+      console:{error:(_,error)=>errors.push(error.message)},
+      fetch:async url=>{
+        if(url.pathname==='/map-stream-version.js')
+          return {ok:true,text:async()=> 'export const version="'+(attempts.length<4?first:second)+'";'};
+        plates.push(String(url));
+        return new Promise(()=>{});
+      }});
+    runInNewContext(read('map-bootstrap.js'),context);
+  });
+  f.doc.emit('DOMContentLoaded');
+  if(pressed)f.prompt.click();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(errors,pressed?['The game release could not be verified.']:[]);
+  assert.equal(attempts.length,2);
+  assert.equal(plates.length,0);
+  assert.equal(f.prompt.dataset.command,'cave.play');
+  f.prompt.click();f.prompt.click();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(attempts.length,4);
+  assert.equal(plates.length,0);
+  f.hit('Enter');f.prompt.click();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(plates.length,0);
+  assert.deepEqual(attempts.map(u=>u.searchParams.get('release')),[first,first,first,first,second]);
+  assert.deepEqual(attempts.map(u=>u.searchParams.has('retry')),[false,true,false,true,false]);
+  pending.resolve();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(f.calls.launch,pressed?3:2);
+  assert.equal(errors.length,pressed?2:1);
+  assert.equal(plates.length,1);
+  assert.match(plates[0],/^\/plate\/index\.html\?/);
 });

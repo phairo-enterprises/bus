@@ -5,11 +5,10 @@ import {landmarkSolids,unitsPerMetre} from '../community-geometry.js';
 import {standingOn} from '../survey-support.js';
 import {arcadeColors as ink} from '../arcade-palette.js';
 
-const audience='s9-tee-02-001',clearing='s9-basin-03-001';
-// Two small apartments share one entry off the audience. These interior
-// dimensions and side location are design placements. Leave the projecting
-// T, both photographed openings and the curtain plane free.
-const cx=2112,cz=-7064;
+const clearing='s9-basin-03-001';
+// Shared Jungle housing is a design placement on the existing clearing.
+// Keep the complete audience deck and both filmed openings clear.
+const cx=-5120,cz=-1590;
 const homePlan=[
  ['steps',0,218],['shared-door',0,140],['lobby',0,72],
  ['west-entry',-104,72],['west-door',-104,0],['west-room',-104,-88],
@@ -17,15 +16,12 @@ const homePlan=[
 ];
 export function apartmentParts(space,anchor){
  const rows=[],surface=new Map();
- // Roof and long panels interpolate independently rounded endpoint heights.
- // Set each wall, divider and header two units into the 6/8-unit roof.
- // R01 crosses immediately behind the shared rooms before reaching
- // the T. Keep the trailing wall inside that turn.
+ // The walls, divider and headers meet inside the 6/8-unit roof.
  const wallTop=90,back=-160;
  function bottom(x,z){
   const key=x+'/'+z;
   if(!surface.has(key)){
-   const at=standingOn(space,x,z,audience,108,0);
+   const at=standingOn(space,x,z,clearing,108,0);
    if(!at)throw Error('Absent apartment floor '+key);
    surface.set(key,Math.round(at[1]));
   }
@@ -129,8 +125,8 @@ export function housingLandings(level,scene){
   if(!p)throw Error('Unoccupied housing approach '+name);
   return level.site(name,{x,y:p[1],z},support,role,{placement:'housing-on-survey'});
  };
- for(const [key,x,z] of homePlan)at('homes-'+key,cx+x,cz+z,audience,'apartment');
- const door=['deck','homes-steps','homes-shared-door','homes-lobby'];
+ for(const [key,x,z] of homePlan)at('homes-'+key,cx+x,cz+z,clearing,'apartment');
+ const door=['sprint-foot','homes-steps','homes-shared-door','homes-lobby'];
  level.path('shared-apartments',door,{role:'housing',step:'shared'});
  for(const side of ['west','east'])level.path('apartment-'+side,
   ['homes-lobby',...['entry','door','room'].map(k=>'homes-'+side+'-'+k)],{role:'interior',step:'shared'});

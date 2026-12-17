@@ -3482,6 +3482,49 @@ test('one bumper press changes the face without moving any slot, dropping a hold
   }
 });
 
+test('Grid tools retain Full positions, complete labels and actions even when the edited keyboard leaves the screen',()=>{
+  const slots=[['KeyR','Reset'],['KeyX','Cancel'],['Backspace','Done']];
+  for(const [w,h] of [[320,568],[390,844],[780,360],[844,390],[1280,720]]){
+    const f=bumperFixture();
+    f.win.navigator={userAgentData:{mobile:w<1000}};
+    sizeBoard(f,w,h);f.wake(88,226,'touch');f.find('keyboard').emit('click');
+    const bumper=()=>[f.bar.style.left,f.bar.style.top],pose=bumper();
+    const before=frameValues(f.panel);
+    const geometry=grid=>{
+      const rows=grid.querySelectorAll('.cb-row');
+      return [grid.hasAttribute('data-packed'),grid.style['--cb-units'],rows.length,...slots.map(([code])=>{
+        const cap=grid.querySelector('[data-code="'+code+'"]');
+        return [rows.indexOf(cap.parentElement),cap.style['--cb-x'],cap.style['--cb-width'],
+          cap.dataset.profile,cap.className,!!cap.querySelector('.wire-cap')];
+      })];
+    };
+    const full=geometry(f.panel.querySelector('.cb-grid'));
+    function grid(){
+      const editor=placeKeyboard(f),tools=editor.querySelector('.command-board');
+      assert.deepEqual(geometry(tools.querySelector('.cb-grid')),full);
+      assert.deepEqual(frameValues(tools).slice(2),before.slice(2));
+      assert.equal(tools.querySelectorAll('.cb-key').length,3);
+      for(const [code,label] of slots){
+        const cap=tools.querySelector('[data-code="'+code+'"]');
+        assert.equal(caption(cap),label);
+        assert.equal(cap.getAttribute('aria-label'),label);
+        assert.ok(!cap.hidden&&!cap.disabled);
+        assert.equal(!!cap.querySelector('kbd').hidden,code==='Backspace');
+      }
+      return editor;
+    }
+    const cancel=grid();dragFrame(cancel,0,0,-72);pressEditor(cancel,'KeyX');
+    assert.deepEqual(frameValues(f.panel),before);
+    const move=grid();dragFrame(move,0,2*w,2*h,true);dragFrame(move,0,-5*w,-5*h);
+    pressEditor(move,'Backspace');
+    const [x,y,width,height]=frameValues(f.panel);
+    assert.ok(width>w&&height>h&&x+width<0&&y+height<0);
+    const reset=grid();pressEditor(reset,'KeyR');pressEditor(reset,'Backspace');
+    assert.deepEqual(frameValues(f.panel),before);
+    assert.deepEqual(bumper(),pose);
+  }
+});
+
 test('Grid on a field preserves the draft, cursor, editor, submission and page lifetime',()=>{
   const f=sizeBoard(fieldFixture()),field=f.field('riXa');
   let closes=0,submits=0;

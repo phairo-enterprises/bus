@@ -1,7 +1,11 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
-import {indexStartingFaces,orderStartingFaces} from '../plate/canvas-starting-order.js';
+import {indexStartingFaces,localStartingFaces,orderStartingFaces} from '../plate/canvas-starting-order.js';
+import {createTileField} from '../plate/sky-tiles.js';
+import {mountRegisteredSurvey} from '../plate/survey-stage.js';
+import {recoveredJungle} from '../plate/recovered-jungle.js';
+import {jungleRace} from '../plate/shared-jungle.js';
 import {mountStartingBlocks} from '../plate/starting-blocks.js';
 import {mountSurvey,surveyedTerrain} from '../plate/recovered-terrain.js';
 import {survey} from '../plate/recovered-blocks.js';
@@ -270,4 +274,96 @@ test('a mark stopped by a portrait remains a blocker for another mark at tick 85
   assert.equal(order(crowd),crowd);
   assert.deepEqual(order([first,blocked,sheet]),[sheet,first,blocked]);
   assert.equal(order(crowd),crowd);
+});
+
+test('the packed first numeral keeps its own support through near and middle changes',()=>{
+  const stage=new T.Group(),course=recoveredJungle(jungleRace);
+  assert.ok(mountRegisteredSurvey(T,stage,x=>x,course,false,true));
+  stage.updateMatrixWorld(true);
+  const basin=indexed(stage.children.find(m=>m.name==='Super S9 / basin'));
+  const marks=indexed(stage.children.find(m=>m.userData.startingEnds));
+  const glass=indexed(stage.children.find(m=>m.userData.surveyWalkGlass));
+  const items=[marks,basin,glass];
+  indexStartingFaces(T,items,course);
+  const lookup=localStartingFaces(items);
+  const tiles=createTileField(T,stage,new Set(items.map(item=>item.object)),3,()=>({
+    screen:new T.Object3D(),limit:512,capture(){},dispose(){}
+  }));
+  const end=marks.object.userData.startingEnds[0],key=marks.startingFaces[16];
+  const top=basin.startingFaces.indexOf(-key),faces=basin.object.geometry.surveyStride/3;
+  assert.equal(top%faces,0);
+  // Only the two top faces. No wall or underside may inherit the key.
+  assert.deepEqual([...basin.startingFaces.slice(top,top+faces)],[-key,-key,...Array(faces-2).fill(0)]);
+  try{
+    for(const z of [-4768,-4000,-4768]){
+      const eye=new T.Vector3(208,-242,z),near=z===-4768;
+      tiles.prepare(eye,eye,180,1600,256);
+      let digits=0,floors=0,sheets=0;
+      const shapes=[];
+      tiles.forEachLocal((mesh,ids,{records,kind})=>{
+        const geometry=mesh.userData.mapGeometry??mesh.geometry;
+        shapes.push(geometry);
+        assert.equal(geometry.attributes.position.count,ids.length);
+        const keys=lookup(ids,records);
+        for(let i=0;i<ids.length;i+=3){
+          const source=ids[i]/3,face=keys?.[i/3]??0;
+          if(kind==='marks'){
+            assert.equal(face,source>=16 && source<end?key:0);
+            if(face){digits++;assert.equal(mesh.layers.mask!==1,near);}
+          }else{
+            const original=kind==='glass'?glass:basin;
+            assert.equal(face,original.startingFaces[source]);
+            if(face===-key){
+              if(kind==='glass')sheets++;
+              else floors++;
+            }
+          }
+        }
+      });
+      assert.equal(digits,end-16);
+      assert.equal(floors,2);assert.equal(sheets,2);
+      const before=tiles.inspect();
+      tiles.prepare(eye,eye,180,1600,256);
+      assert.equal(tiles.inspect().generation,before.generation);
+      tiles.forEachLocal(mesh=>assert.equal(mesh.userData.mapGeometry??mesh.geometry,shapes.shift()));
+      assert.equal(shapes.length,0);
+    }
+  }finally{tiles.dispose();}
+});
+
+test('packed digits only clear map ink behind both views and disjoint survey paint',()=>{
+  const eye={x:0,y:0,z:2},lens={x:0,y:0,z:4};
+  const local={local:true},point=(x,y,z=1)=>({...projected(x,y),wx:x,wy:y,wz:z});
+  const digit={startingFace:1,item:local,surfacePitch:2,p:point(40,40),q:point(44,40),r:point(40,44)};
+  const floor=triangle(-1,5,5,130);
+  const ink={...triangle(undefined,30,30,60),item:{},groundPlanes:[0,0,1,0],groundIndex:0};
+  const far={...ink,startingFace:0,p:{x:30,y:130},q:{x:130,y:30},r:{x:130,y:130},
+    item:local,surfaceBands:[{pitch:2},{pitch:1}],masks:[{}]};
+  const paint=q=>orderStartingFaces(q,1280,720,eye,lens);
+  // At (+210,+140) the wall's shadow box reaches the number, while
+  // the projected sliver misses the strokes. Its infinite plane crosses
+  // the sightline, so only a full raster gap can admit this move.
+  const sliver={...ink,groundPlanes:[0,0,1,-1.5],p:{x:30,y:120},q:{x:120,y:30},r:{x:120,y:31}};
+  assert.deepEqual(paint([digit,sliver,floor]),[sliver,floor,digit]);
+  const ready=[digit,ink,far,floor];
+  assert.deepEqual(paint(ready),[ink,far,floor,digit]);
+  assert.deepEqual(ready,[digit,ink,far,floor]);
+  const remote=triangle(-1,800,600),racer=portrait(43,41);
+  const behind=[...ready,racer,remote];
+  assert.deepEqual(paint(behind),[ink,far,floor,digit,racer,remote]);
+  const noContact=[digit,ink,remote];
+  assert.equal(paint(noContact),noContact);
+  const keep=(f=ink,d=digit)=>{const q=[d,f,floor];assert.equal(paint(q),q);};
+  // The separating plane can lie between the number and either viewpoint,
+  // touch a stroke or cross just one vertex. None permits reordering.
+  for(const z of [1,1.5,3])keep({...ink,groundPlanes:[0,0,1,-z]});
+  for(const z of [0,-1])keep(ink,{...digit,r:point(40,44,z)});
+  keep({...ink,groundPlanes:undefined});
+  keep({...ink,item:local});
+  keep({...ink,startingFace:-2});
+  keep({...far,p:{x:30,y:67},q:{x:67,y:30}});
+  keep(ink,{...digit,masks:[{}]});
+  keep(ink,{...digit,p:{...digit.p,inside:false}});
+  keep(ink,{...digit,item:{}});
+  keep(portrait(42,42));
 });

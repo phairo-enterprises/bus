@@ -82,6 +82,7 @@ function displayFixture(){
     }
   };
   const runtime={
+    dismissClosedRatPage:null,
     traversalScene:createTraversalScene(()=>scene),effectiveRenderingLabel,withArrivalBank,
     graphicsEdition:()=>'5.0',root:{dataset:{},querySelector:()=>null},renderer,panel,performance,advanceCabinetTurn:idle,showTurnForecast:idle,isOpeningWalk:off,
     createTurnRendering:()=>({prepare:()=>({hold,paint:false}),painted:idle,reset:idle}),

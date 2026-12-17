@@ -1,6 +1,6 @@
 import {renderingResources} from './rendering-resources.js';
 import {indexSurveyGroups,selectSurveyGroups} from './canvas-survey-groups.js';
-import {indexStartingFaces,orderStartingFaces} from './canvas-starting-order.js';
+import {indexStartingFaces,localStartingFaces,orderStartingFaces} from './canvas-starting-order.js';
 import {createAvatarHud} from './avatar-hud.js';
 import {createEnvironmentProxies} from './environment-proxy.js';
 import {createDistantActorView} from './distant-actor-view.js';
@@ -21,7 +21,7 @@ import {buildTeleportPads} from './zero-pad-mesh.js';
 import {pixelPose,applyCameraFraction,defaultFollowLift,cameraModes,createCameraViewState,createFollowCameraHeight,applyNearEndpoint,shoulderZoomPivot,stabilizeFollowFrame,setSecondViewEye,secondViewZoom,hasFollowHeight,atAvatarEye,avatarCrownHeight,avatarRadius,projectSpeechPoint,setAvatarClip,zoomAbout,avatarScreenAnchor,avatarScreenFootprint,cameraBasis as opticalBasis} from './plate-camera.js';
 import {buildCourseTerrain} from './course-terrain.js';
 import {checkpointFaces} from './course-sign.js';
-import {paintMarbleShell} from './marble-surface.js';
+import {paintMarbleShell,createShellDisplay,paintCharacterShell,shellWorld,shellPeer} from './marble-surface.js';
 import {avatarArt,avatarFrameRatio,drawGravyAvatar,drawGravyPickup,avatarEyeOpacity,avatarDisplayScale,avatarShellTint,peerTint,pickupLook} from './gravy-avatar.js';
 import {createHollowSoulTraveler} from './hollow-soul-traveler.js';
 import {buildBonusScene,buildBonusEntrance,createBonusTraveler} from './bonus-scene.js';
@@ -239,6 +239,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   let worldStage,courtyardStage,priorResidency;
   const panorama=createCanvasPanorama(T,canvas.ownerDocument,unit*4);
   const localMeshes=new WeakMap(),tileEye=new T.Vector3(),tileOrigin=new T.Vector3();
+  let localFaces;
   let tiles,mapInk;
   const mapItem={centerField:false};
   const sphereComparison=createCanvasSphereComparison(T);
@@ -297,6 +298,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   let mapScope=null, counts={near:0,middle:0,far:0,hidden:0};
   const distantActors=createDistantActorView();
   const marbleMotion=createMarbleMotion();
+  let shellDisplay;
   let insetAnchor=null,physicalFootprint=null, cameraBasis=null;
   let yaw=0,pitch=.33,arrival=null,body=null,overviewProgress;
   let observer=createObservationCamera();
@@ -357,6 +359,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   function setSightline(value){followHeight.setSightline(value);dirty=true;}
   function setNearEndpoint(value){followHeight.setNearEndpoint(value);dirty=true;}
   function disposeMap() {
+    shellDisplay=null;
     tiles?.dispose();tiles=null;
     for(const ride of transports.values())travelerParts.delete(ride);
     transports.clear();fleet=null;
@@ -579,7 +582,11 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       environmentProxies.removeTerrain(key);
     }
     stage.traverse(indexObject);
-    if(mountedJungle?.lineup?.seats?.length)indexStartingFaces(T,all,mountedJungle);
+    localFaces=null;
+    if(mountedJungle?.lineup?.seats?.length){
+      indexStartingFaces(T,all,mountedJungle);
+      if(tiles)localFaces=localStartingFaces(all);
+    }
     courtyardStage?.sync(paving,space);
     drawHousing=world(state) && !state.map.waitRoom ? createHousingScene(T,stage,own,mesh=>{
       borders.add(mesh);indexObject(mesh);
@@ -606,7 +613,8 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   function queueBillboard(entry,project,focal,w,h,queue){
     const {point,d}=entry;
     if(!point.volume){queue.push(entry);return;} // Unrestricted far-face capture.
-    const halfW=entry.border?.halfW??entry.r*1.125,halfH=entry.border?.halfH??halfW;
+    const reach=entry.item.fins && entry.item.centerField?1.5:1.125;
+    const halfW=entry.border?.halfW??entry.r*reach,halfH=entry.border?.halfH??halfW;
     const {right,up,forward,eye}=cameraBasis;
     const corners=[[-halfW,-halfH],[halfW,-halfH],[halfW,halfH],[-halfW,halfH]].map(([dx,dy])=>{
       const x=(point.x+dx-w/2)*d/focal,y=(h/2-point.y-dy)*d/focal;
@@ -629,7 +637,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     if(mask){entry.clip=mask;queue.push(entry);}
   }
   let drawContours=false;
-  function localMesh(object){
+  function localMesh(object,ids,{records,planes,kind}){
     const g=object.userData.mapGeometry??object.geometry;
     let item=localMeshes.get(g);
     if(item)return item;
@@ -638,9 +646,18 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     const indices=points.map((_,i)=>i);
     const shape=g===object.geometry?object:{geometry:g,material:object.material};
     item={local:true,key:object,object,points,indices,facePaint:facePaint(shape,indices),
-      center:g.boundingSphere.center,bounds:g.boundingBox,mirrored:false};
+      center:g.boundingSphere.center,bounds:g.boundingBox,mirrored:false,tileJoins:g.userData?.tileJoins};
+    if(localFaces){
+      item.startingFaces=localFaces(ids,records);
+      if(kind==='stone' || kind==='glass'){
+        item.groundPlanes=planes;item.groundIds=ids;
+      }
+    }
     localMeshes.set(g,item);
     return item;
+  }
+  function projectedArea({p,q,r}){
+    return Math.abs((q.x-p.x)*(r.y-p.y)-(q.y-p.y)*(r.x-p.x));
   }
   function enqueue(item,project,focal,w,h,queue,panoramaFace=false) {
     const {object,surveyProjection:survey}=item;
@@ -698,7 +715,8 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         const projectedRadius=Math.sqrt(item.radius*item.radius-cut*cut)*focal/point.d;
         const dot=item.peer && !item.ghost && !cut && projectedRadius<1;
         const r=dot?1:projectedRadius;
-        if(point.x+r>=0 && point.x-r<=w && point.y+r>=0 && point.y-r<=h)
+        const bound=item.fins && item.centerField?1.5*r:r;
+        if(point.x+bound>=0 && point.x-bound<=w && point.y+bound>=0 && point.y-bound<=h)
           queueBillboard({d:point.d,point,r,color:dot?swatchCss(item.color):item.color,
             sphere:!dot && item.sphere,kind:item.kind,item},project,focal,w,h,queue);
         return;
@@ -763,17 +781,46 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     const marks=body && object.userData?.startingEnds && material.transparent && !material.depthWrite && opacity>0 &&
       startingContours(object.userData.startingEnds);
     const outline=marks || (body && material.depthWrite && !material.transparent && opacity===1);
+    // Local tiles use unindexed triangle triples. A mask on the far end
+    // of one triangle must not turn its whole shared side into a gap.
+    const joined=outline && item.tileJoins && opacity===1 && !material.transparent?[]:null;
     let next,i;
+    const ground=item.groundPlanes;
+    function contact(face){
+      if(ground){
+        face.groundPlanes=ground;
+        face.groundIndex=item.groundIds[i]/3*4;
+      }
+    }
     const emit=(p,q,r,masks)=>{
       if(r && !volume && material.side!==T.DoubleSide){
         const area=(q.x-p.x)*(r.y-p.y)-(q.y-p.y)*(r.x-p.x);
         if(material.side===T.BackSide?area<=0:area>=0)return;
       }
-      const edges=outline?outlineEdges(next??=outlineNeighbors(points,indices),indices,verts,i,p,q,r,!!marks):0;
+      const edges=outline?outlineEdges(next??=outlineNeighbors(points,indices),indices,verts,i,p,q,r,
+        !!marks,item.tileJoins?.[i/3]):0;
       const face={d:r?(p.d+q.d+r.d)/3:(p.d+q.d)/2,p,q,r,color,opacity,item,masks,edges};
+      if(joined && p===verts[i] && q===verts[i+1] && r===verts[i+2]){
+        const faceId=i/3;
+        joined[faceId]=face;
+        for(let side=0;side<3;side++){
+          const opposite=next[i+side],other=Math.floor(opposite/3);
+          if(opposite<0 || (edges&(1<<side)) || next.shared?.has(i+side) ||
+             !(item.tileJoins[faceId] || item.tileJoins[other]))continue;
+          const neighbor=joined[other],back=(opposite+1)%3;
+          if(!neighbor || neighbor.color!==color || (neighbor.edges&(1<<back)) || (masks && neighbor.masks))continue;
+          // Extend only into an unmasked neighbor. The emitting triangle
+          // keeps all its own clips. When both are clear use the wider
+          // receiver so an acute sliver cannot pinch the overlap away.
+          if(neighbor.masks || (!masks && projectedArea(face)>projectedArea(neighbor))){
+            (neighbor.sharedPaint??=[])[back]=verts[i+(side+2)%3];
+          }else (face.sharedPaint??=[])[side]=verts[opposite];
+        }
+      }
       if(material.userData.vehicleGlass)face.vehicleGlass=true;
       if(marks)marks(i,face);
       if(item.startingFaces)face.startingFace=item.startingFaces[i/3];
+      contact(face);
       queue.push(face);
     };
     const map=mapInk && !panoramaFace && volume && !line && !item.vehicle && object.isMesh &&
@@ -782,7 +829,8 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     function shadow(p,q,r){
       const paint=parseInt(color.slice(1),16);
       const tint='rgb('+Math.round(25+.57*(paint>>16))+','+Math.round(64+.69*((paint>>8)&255))+','+Math.round(65+.67*(paint&255))+')';
-      queue.push({d:(p.d+q.d+r.d)/3,p,q,r,color:tint,opacity:mapInk.opacity,item:mapItem});
+      const face={d:(p.d+q.d+r.d)/3,p,q,r,color:tint,opacity:mapInk.opacity,item:mapItem};
+      contact(face);queue.push(face);
     }
     for(let j=0;j<(groups?groups.count:2);j+=2){
       const stop=groups?groups.ranges[j+1]:end;
@@ -795,6 +843,20 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         visiblePrimitive(verts[indices[i]],verts[indices[i+1]],line?null:verts[indices[i+2]],w,h,emit,true);
       }
     }
+  }
+
+  // Keep the fill inside the union of the two matching triangles. Extend
+  // one side at most a single sample into its neighbour before filling.
+  function sharedSide(context,a,b,opposite,sample){
+    if(opposite){
+      const dx=b.x-a.x,dy=b.y-a.y,x=opposite.x-a.x,y=opposite.y-a.y;
+      const area=Math.abs(dx*y-dy*x);
+      if(area>0){
+        const t=Math.min(1,sample*Math.hypot(dx,dy)/area);
+        context.lineTo(a.x+t*x,a.y+t*y);context.lineTo(b.x+t*(x-dx),b.y+t*(y-dy));
+      }
+    }
+    context.lineTo(b.x,b.y);
   }
 
   function paintPrimitive(context,f,padding=2,after,pitch=1) {
@@ -814,11 +876,14 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     }
     if(f.vehicleRuns){
       context.fillStyle=f.color;context.fill(f.vehicleRuns);
+    }else if(f.detail?.id){
+      paintCharacterShell(context,f.detail,p,f.border?.halfW??f.r,f.border?.halfH??f.r,
+        f.opacity??1,camera.matrixWorld.elements);
     }else if(f.shell){
       context.save();context.globalAlpha*=f.opacity;context.fillStyle=f.color;
       context.beginPath();context.moveTo(...f.shell[0]);
       for(let i=1;i<f.shell.length;i++)context.lineTo(...f.shell[i]);
-      context.closePath();paintMarbleShell(context,f.actor,f.point,f.border,camera.matrixWorld.elements);context.restore();
+      context.closePath();paintMarbleShell(context,f.actor,f.point,f.border,camera.matrixWorld.elements,f.detail);context.restore();
     }else if(f.tile) {
       textureTriangle(context,f.tile,f.p,f.q,f.r,f.seal);
     } else if(f.picture) {
@@ -838,9 +903,17 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     } else if(p) {
         context.fillStyle=f.color;context.beginPath();context.arc(p.x,p.y,f.r,0,Math.PI*2);context.fill();
     } else {
-      context.globalAlpha=f.opacity;context.beginPath();context.moveTo(f.p.x,f.p.y);context.lineTo(f.q.x,f.q.y);
+      context.globalAlpha=f.opacity;context.beginPath();context.moveTo(f.p.x,f.p.y);
+      if(f.r && f.sharedPaint && pitch===1 && !f.surfaceBands){
+        sharedSide(context,f.p,f.q,f.sharedPaint[0],padding*.5);
+        sharedSide(context,f.q,f.r,f.sharedPaint[1],padding*.5);
+        sharedSide(context,f.r,f.p,f.sharedPaint[2],padding*.5);
+      }else{
+        context.lineTo(f.q.x,f.q.y);
+        if(f.r)context.lineTo(f.r.x,f.r.y);
+      }
       if(f.r) {
-        context.lineTo(f.r.x,f.r.y);context.closePath();context.fillStyle=f.color;context.fill();
+        context.closePath();context.fillStyle=f.color;context.fill();
       }
       else {context.strokeStyle=f.color;context.stroke();}
       context.globalAlpha=1;
@@ -993,7 +1066,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       batch.outlined ||= !f.markContour && Boolean(outlined(f));
       batch.items.push({f,area});
     }
-    const paintOrder=mountedJungle?.lineup?.seats?.length?orderStartingFaces(queue,w,h):queue;
+    const paintOrder=mountedJungle?.lineup?.seats?.length?orderStartingFaces(queue,w,h,volume.origin,camera.position):queue;
     let painted=0;
     for(const target of queue){
       // A mixed-resolution face still has exactly one position in picking
@@ -1309,13 +1382,17 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     // Canvas paints the pigment across a clipped 2D footprint. Fit that
     // width instead of projecting a second curved surface over the first.
     const playerOutline=eyeOpacity>0 && !carLens ? physicalFootprint??avatarScreenFootprint(camera,zoomAnchor,w,h):null;
-    let profile;
+    let profile,detail;
     if(!optic && !mapScope && !options.scoped && !sphereOnly && !capturePair && !options.program && !inspecting &&
        !carLens && !state.ratLens && hasMarbleShell(state.map)){
       const x=playerOutline?.map(p=>p[0]);
       profile=playerSampling(w*referenceRatio,h*referenceRatio,camera,origins[0],centerDistance*unit,avatarRadius,
         x?.length?(Math.max(...x)-Math.min(...x))*referenceRatio:0);
       if(profile)corePitches[0]=profile.core;
+      if(!subject && shellWorld(state,options)){
+        detail=shellDisplay??=createShellDisplay(T,own,true);
+        detail.begin(camera,centerDistance*unit);
+      }
     }
     let eyeShell=null;
     function collectWorld(){
@@ -1339,7 +1416,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       if(opticalEye)tileEye.copy(opticalEye);else tileEye.set(a.x,avatarCrownHeight-a.y,a.z??0);
       tiles?.prepare(tileOrigin,tileEye,centerDistance*unit,middle*unit,panorama.farResolution(),
         !optic && !usingSource && !capturePair && !mapScope && (!shared || exteriorVisible));
-      tiles?.forEachLocal(mesh=>live.push(localMesh(mesh)));
+      tiles?.forEachLocal((mesh,ids,group)=>live.push(localMesh(mesh,ids,group)));
       for(const item of live.length?[...all,...live]:all) {
         const {object,id}=item;
         // Reject hidden layers before occlusion, picking, minimap and panorama collection.
@@ -1438,8 +1515,12 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         const finish=marble?peerFinish(actor):undefined;
         const item={ball:true,key,center,bounds,radius,color,sphere,kind,finish,peer:peer && !usingSource && !optic,
           scopedMarble:Boolean(optic && marble),ghost:Boolean(actor.ghost),revision:center.toArray().join(',')+color+(kind??'')};
+        const start=queue.length,resident=detail && item.peer && shellPeer(actor);
+        if(resident && actor.character==='tangy')item.fins=true;
         if(!key)enqueue(item,project,focal,w,h,queue);
         else classify(item);
+        if(resident && item.centerField && queue[start]?.sphere)
+          queue[start].detail=detail.resident(actor,color,finish);
       }
       if(eyeOpacity>0){
         const riding=state.drivingBodies?.mounted && state.drivingBodies.car && !atAvatarEye(view,zoom) && !optic;
@@ -1457,6 +1538,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
             border:{halfW:(right-left)/2,halfH:(bottom-top)/2},shell:outline,
             actor:usingSource?a:shell,
             color:'#'+avatarShellTint(state.actor).toString(16).padStart(6,'0'),opacity:eyeOpacity,item:{centerField:false}};
+          if(detail)eyeShell.detail=detail.player(state,shell,anchor,avatarShellTint(state.actor),eyeOpacity);
           queue.push(eyeShell);
         }
       }

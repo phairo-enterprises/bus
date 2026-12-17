@@ -125,6 +125,37 @@ test('the normal title mounts one World before input and admits into that same i
   assert.deepEqual(entry.menus,[{game:world,inert:false}]);
 });
 
+test('retired Demo addresses keep the ordinary title, destination choice and the same World',async t=>{
+  const source=await readFile(new URL('../plate/plate-ui.js',import.meta.url),'utf8');
+  const rule=source.slice(source.indexOf('const stageEntry='),source.indexOf('if(stageEntry)renderer.prelinkOpening'));
+  const chooser=new Function('params','integrated','game','root','publicEntry','invitedWorldHost','isCommaLocalOrigin','location',
+    'let choosingEntry;'+rule+';return choosingEntry;');
+  const offered=q=>chooser(new URLSearchParams(q),true,{courtyardMap:{worldFoundation:true}},
+    {dataset:{}},true,()=>false,()=>false,new URL('https://backupstrats.com/'+q));
+  for(const query of ['?open=demo','?play=demo','?view=demo','?preview=demo','?open=%64emo',
+     '?open=demo&open=demo','?open=demo&view=demo','?preview=demo&other=1']){
+    const page=createTitle(query);page.ready();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(page.fetches,1,query);assert.equal(page.playing,false,query);assert.equal(offered(query),true,query);
+    const world=page.game;
+    assert.ok(world);assert.equal(world.hidden,true);
+    page.click('immersion-prompt');await t.waitFor(()=>assert.ok(page.playing));
+    assert.equal(page.game,world);assert.equal(page.fetches,1);
+    assert.deepEqual(page.intents,[]);assert.deepEqual(page.menus,[{game:world,inert:false}]);
+  }
+  for(const q of ['?open=demo&play=online','?preview=demo&open=car','?store=demo','?play=online&play=demo']){
+    assert.equal(offered(q),false,q);
+    const page=createTitle(q);page.ready();
+    await t.waitFor(()=>assert.ok(page.playing));
+    assert.equal(page.intents.length,1,q);assert.equal(page.menus.length,0,q);
+  }
+  for(const q of ['?open=Demo','?play=unknown','?play=demo&play=online','?open=demo&open=car']){
+    const page=createTitle(q);page.ready();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(page.fetches,0,q);assert.equal(offered(q),false,q);
+  }
+});
+
 test('a failed title mount leaves the first deliberate key able to retry',async t=>{
   const entry=createTitle('',undefined,undefined,1);
   entry.ready();

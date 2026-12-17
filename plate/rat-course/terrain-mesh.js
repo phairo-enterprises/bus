@@ -1,6 +1,7 @@
 // The collision quadrilateral, including its signed grade, is also the visible
 // polygon. MAX owns the light, palette, materials, pools and view frustum.
 import {plateFloorAt} from '../tectonic-plates.js';
+import {coursePaint} from '../survey-paint.js';
 export function quadrilateral(p){
  const corners=p.corners??[[p.minX,p.minZ],[p.maxX,p.minZ],[p.maxX,p.maxZ],[p.minX,p.maxZ]];
  const points=corners.map(([x,z])=>[x,plateFloorAt(p,x,z),z]);
@@ -17,6 +18,12 @@ export function mountRatTerrain(T,stage,own,model){
  if(!model)return;
  const bins=new Map(),inks=new Map(),riding=[];
  const motion=model.movement;
+ // Both surveys reuse Block.add pieces. July's separate Hall passages
+ // also enter ctx.pieces, but have no authored block role.
+ const courseRoles=new Map();
+ if(model.geometry?.groups?.has('looking-glass-course')||model.passage||model.surveyLine){
+  for(const block of model.ctx?.blocks?.values()??[])courseRoles.set(block.id,block.roles);
+ }
  const indexed=!!model.atlas,vertices=indexed?[0,1,2,3,4,5,6,7]:faces;
  const opaque=own(new T.MeshStandardMaterial({vertexColors:true,flatShading:true,side:T.DoubleSide}));
  const glass=own(new T.MeshStandardMaterial({vertexColors:true,flatShading:true,side:T.DoubleSide,
@@ -37,10 +44,13 @@ export function mountRatTerrain(T,stage,own,model){
   const positions=new T.Float32BufferAttribute(length,3),colors=new T.Float32BufferAttribute(length,3);
   let i=0;
   for(const p of parts){
-   if(!inks.has(p.color))inks.set(p.color,new T.Color(p.color));
    const plaque=model.gallery&&p.id.startsWith('rat-011-bay-');
-   if(plaque&&!inks.has(0x041429))inks.set(0x041429,new T.Color(0x041429));
-   const color=inks.get(plaque?0x041429:p.color),top=quadrilateral(p);
+   const role=courseRoles.get(p.region)?.[p.id];
+   const adapted=role&&role!=='gold-window'&&model.ctx.pieces.get(p.id)===p&&
+     !p.workshop&&!p.id.startsWith('rat-001-park-');
+   const paint=plaque?0x041429:adapted?coursePaint(p.color,transparent):p.color;
+   if(!inks.has(paint))inks.set(paint,new T.Color(paint));
+   const color=inks.get(paint),top=quadrilateral(p);
    // Reuse the eight vertices of a plate across its twelve faces.
    // This also keeps the software renderer's transformed point list small.
    if(indexed)for(const k of faces)indices.push(i+k);

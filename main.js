@@ -127,6 +127,7 @@ function setShellLaunched(launched) {
                     if (opening) transition = module?.playImmersion(immersionPrompt);
                 });
             }
+            if (!gameModule) globalThis.retryFailedMapStream?.();
             gameModule ??= mountGame();
             await gameModule;
             opening = false;
@@ -225,7 +226,8 @@ function setShellLaunched(launched) {
         } else {
             enter();
         }
-    } else if (player && immersionPrompt && !['open','play','preview','view','store'].some(key => route.has(key))) {
+    } else if (player && immersionPrompt && ![...route].some(([key, value]) =>
+        key === 'store' || (value !== 'demo' && ['open','play','preview','view'].includes(key)))) {
         // Mount the ordinary World once, behind the original title. A tap
         // during loading awaits the same promise. Only enter() opens the
         // shell, takes focus, plays the CRT transition or reports a failure.

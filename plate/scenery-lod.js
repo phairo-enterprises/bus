@@ -82,7 +82,10 @@ export function indexScenery(T,roots,stage){
       family={kind,material:m,count:0,parts:[],records:[]};
       groups.push(family);families.set(kind,family);
     }
-    const record={object,g,m,stride,start:family.count,count,position:g.attributes.position,owner,
+    // Keep the registered pane identities for each post at all distance levels.
+    const panes=owner && object.userData.startingPosts && object.glassLod?.includes(m)
+      ? object.glassLod.slice() : null;
+    const record={object,g,m,stride,start:family.count,count,position:g.attributes.position,owner,panes,
       color:g.attributes.color,index:g.index,revision:g.attributes.position.version,
       tint:m.color.getHex(),paint:g.attributes.color?.version,indices:g.index?.version,
       world:object.matrixWorld.clone(),family};
@@ -138,10 +141,8 @@ export function indexScenery(T,roots,stage){
   return {parts,groups,sources,props};
 }
 
-// A medium solid retains its entire eye-facing skin. At low detail, omit
-// faces below a fraction of a captured texel. Very small distant pieces
-// retain the strongest original facet and the other half of that quad.
-// The face pairs, paint and winding all come from this particular object.
+// A medium solid retains its entire eye-facing skin. At low detail, measured
+// solids can omit subpixel faces and fall back to the strongest original quad.
 export function appendScenery(indices,part,eye,tier,resolution=0,distance=0){
   const {first,end,source}=part,{planes,kind}=source.family;
   if(kind==='marks'){
@@ -155,6 +156,9 @@ export function appendScenery(indices,part,eye,tier,resolution=0,distance=0){
     for(let k=first;k<end;k++)indices.push(k);
     return;
   }
+  // One prop mesh can contain several bodies with no guaranteed quad pairs.
+  // Bake the full eye-facing skin and let the distant texture reduce it.
+  if(kind==='prop' && tier>1)tier=1;
   const start=indices.length,limit=tier===2 ? .7*distance*distance*distance/(resolution*resolution) : 0;
   let best=0,dominant=-1;
   for(let k=first;k<end;k+=3){
@@ -171,8 +175,16 @@ export function appendScenery(indices,part,eye,tier,resolution=0,distance=0){
 }
 
 export function sameScenerySource(s){
-  const {object:o,g,m}=s;
-  return o.geometry===g && o.material===m && (s.owner?.moving || o.matrixWorld.equals(s.world)) &&
+  const {object:o,g,m,panes}=s;
+  // WebGL selects the opaque distance level before tile capture. The pane
+  // must share depth with its post and the terrain, even on that first frame.
+  if(o.material!==m){
+    const pane=o.material;
+    if(!panes?.includes(pane) || !o.glassLod?.includes(pane) || !pane?.visible ||
+       !pane.isMeshBasicMaterial || pane.side!==m.side || pane.vertexColors!==m.vertexColors ||
+       pane.color.getHex()!==s.tint || pane.map || pane.alphaMap || pane.alphaTest || pane.wireframe)return false;
+  }
+  return o.geometry===g && (s.owner?.moving || o.matrixWorld.equals(s.world)) &&
     g.attributes.position===s.position && s.position.version===s.revision &&
     g.index===s.index && g.index?.version===s.indices && g.attributes.color===s.color &&
     s.color?.version===s.paint && m.color.getHex()===s.tint && m.visible && (Boolean(s.owner) || sceneryKind(o)===s.family.kind);

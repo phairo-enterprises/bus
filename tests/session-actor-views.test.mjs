@@ -8,8 +8,8 @@ const frame={tick:100,app:{room:'world'},actor:{x:10,y:20,z:30}};
 const seat=(id,x)=>({id,x:10+x,y:20,z:30});
 const group=(n,bot=false)=>Array.from({length:n},(_,i)=>({...seat((bot?'b':'p')+i,n-i),bot}));
 
-test('a full 99 + 1000 world roster preserves receipt order after filtering and autopilot admission',()=>{
-  const humans=group(98),bots=group(999,true),straw={...seat('band',8),kind:'bot',strawman:true,rank:3,band:'A'};
+test('a full 99 + 1000 world roster preserves receipt order despite a stale patrol position',()=>{
+  const humans=group(98),bots=group(1000,true),straw={...seat('band',8),kind:'bot',strawman:true,rank:3,band:'A'};
   const rejected={...seat('skip',1),skip:true};
   const roster=[...bots.slice(0,20),straw,...humans,rejected,...bots.slice(20)];
   const bot={...seat('pilot',1),color:0,character:'dicey'},calls=[];
@@ -17,13 +17,13 @@ test('a full 99 + 1000 world roster preserves receipt order after filtering and 
     calls.push(p);
     return p.skip?null:xyz(room,p);
   });
-  assert.deepEqual(calls,[...roster,bot,frame.actor]);
-  assert.deepEqual(out.map(p=>p.id),[...roster.filter(p=>!p.skip).map(p=>p.id),'world:autopilot']);
+  assert.deepEqual(calls,[...roster,frame.actor]);
+  assert.deepEqual(out.map(p=>p.id),roster.filter(p=>!p.skip).map(p=>p.id));
   assert.equal(out[20].kind,'strawman');
   assert.equal(out[20].rank,3);
   assert.equal(out[20].band,'A');
-  assert.ok(out.slice(0,-1).every(p=>p.liveSeat));
-  assert.deepEqual(out.at(-1),{x:11,y:20,z:30,id:'world:autopilot',name:'Strawman bot',kind:'bot',color:0,character:'dicey'});
+  assert.ok(out.every(p=>p.liveSeat));
+  assert.equal(out.at(-1).kind,'bot');
 });
 
 test('human overflow sorts both groups by 3D distance and keeps locale and stable ID ties at the cutoff',()=>{
@@ -39,15 +39,27 @@ test('human overflow sorts both groups by 3D distance and keeps locale and stabl
   assert.deepEqual(out.slice(-2).map(p=>p.id),['b1','b0']);
 });
 
-test('one extra bot reranks people and keeps only the nearest thousand bots including a finite autopilot',()=>{
+test('only an extra roster bot reranks people and keeps the nearest thousand bots',()=>{
   const bots=group(1000,true),humans=group(2),roster=[...bots,...humans];
-  const pilot=seat('pilot',0);
-  const over=sessionActorViews({...frame,bot:pilot},roster,xyz);
+  const peer={...seat('extra',0),kind:'bot',color:0,character:'dicey'};
+  const over=sessionActorViews(frame,[...roster,peer],xyz);
   assert.equal(over.length,1002);
-  assert.deepEqual(over.slice(0,3).map(p=>p.id),['p1','p0','world:autopilot']);
+  assert.deepEqual(over.slice(0,3).map(p=>p.id),['p1','p0','extra']);
+  assert.equal(over[2].color,0);
+  assert.equal(over[2].character,'dicey');
   assert.equal(over.at(-1).id,'b1');
-  const invalid=sessionActorViews({...frame,bot:{...pilot,z:NaN}},roster,xyz);
-  assert.deepEqual(invalid.map(p=>p.id),roster.map(p=>p.id));
+  for(const bot of [peer,{...peer,z:NaN}])
+    assert.deepEqual(sessionActorViews({...frame,bot},roster,xyz).map(p=>p.id),roster.map(p=>p.id));
+});
+
+test('an older World frame cannot turn a patrol sample into a peer',()=>{
+  const stale={...frame,bot:{x:2880,y:0,z:800,vy:0,steps:30,tick:120}};
+  assert.deepEqual(sessionActorViews(stale,[],xyz),[]);
+  const roster=[{...seat('anon',2),strawman:true},{...seat('bot',1),bot:true,name:'Strawman bot'}];
+  const shown=sessionActorViews(stale,roster,xyz);
+  assert.deepEqual(shown.map(p=>[p.id,p.kind]),[['anon','strawman'],['bot','bot']]);
+  assert.equal(shown[0].name,undefined);
+  assert.equal(shown[1].name,roster[1].name);
 });
 
 test('sector projection preserves wire timing, walking endpoints, pose extensions and callback order',()=>{

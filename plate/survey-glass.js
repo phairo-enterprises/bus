@@ -1,4 +1,5 @@
 import {walkingPaneTint,tesseractLook} from './arcade-palette.js';
+import {insertPaint} from './survey-paint.js';
 import {deckGlints} from './course-slope.js';
 
 function walkingSupports(survey,space,seats){
@@ -69,7 +70,7 @@ export function mountSurveyGlass(T,stage,own,course,{survey,terrain}){
       const face=survey.faces[f];
       if(!upward(part,face))continue;
       const hex=Array.isArray(part.ink)?part.ink[f]:part.ink;
-      color.setHex(walkingPaneTint(hex));
+      color.setHex(walkingPaneTint(insertPaint(part,hex,true)));
       for(let i=0;i<3;i++){
         const [x,y,z]=part.points[face[i]];
         const light=deckGlints[corners[f][i]];

@@ -51,6 +51,119 @@ function paint(family){
   return m;
 }
 
+// One corner of a long deck can be local while its far end passes behind
+// other scenery on the tiles. Split the display skin only, at capture time.
+// The six axis and eight diagonal tangent planes enclose the whole middle
+// sphere and meet at most sqrt(1+(sqrt(3)-1)^2) radii out, inside the shell.
+const shellScale=1.25;
+const tangents=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
+for(const x of [-1,1])for(const y of [-1,1])for(const z of [-1,1])
+  tangents.push([x/Math.sqrt(3),y/Math.sqrt(3),z/Math.sqrt(3)]);
+
+function fan(target,poly){
+  for(let j=2;j<poly.length;j++)target.push(poly[0],poly[j-1],poly[j]);
+}
+
+function splitSkin(part,origin,eye,outer,next){
+  const family=part.source.family,{kind,positions,colors,normals,planes,far}=family;
+  if(kind!=='stone' && kind!=='glass')return;
+  const dx=Math.max(part.x1-origin.x,origin.x-part.x0),dy=Math.max(part.y1-origin.y,origin.y-part.y0);
+  const dz=Math.max(part.z1-origin.z,origin.z-part.z0);
+  if(dx*dx+dy*dy+dz*dz<=(shellScale*outer)**2)return;
+  const spill=[],whole=[];
+  for(let k=part.first;k<part.end;k+=3){
+    const at=k/3*4;
+    const facing=planes[at]*eye.x+planes[at+1]*eye.y+planes[at+2]*eye.z+planes[at+3];
+    const bake=far && facing>0;
+    // A walk sheet has just its cap pair. Base the cut on the triangle
+    // itself so the stone and sheet get the same edge, even on a tall wall.
+    let crosses=false;
+    for(let j=3*k;j<3*k+9;j+=3){
+      const x=positions[j]-origin.x,y=positions[j+1]-origin.y,z=positions[j+2]-origin.z;
+      if(x*x+y*y+z*z>(shellScale*outer)**2){crosses=true;break;}
+    }
+    if(!crosses)continue;
+    let poly=[];
+    for(let j=3*k;j<3*k+9;j+=3){
+      const p=[positions[j],positions[j+1],positions[j+2],colors[j],colors[j+1],colors[j+2]];
+      if(normals)p.push(normals[j],normals[j+1],normals[j+2]);
+      poly.push(p);
+    }
+    const original=poly;
+    // A shared bit identifies a cut segment. An original outside edge or
+    // the diagonal of a clipped polygon is never a handoff.
+    const texel=2*outer/next.size;
+    for(let axis=0;axis<tangents.length;axis++){
+      const [x,y,z]=tangents[axis],bit=1<<axis;
+      const limit=outer+x*origin.x+y*origin.y+z*origin.z;
+      const distance=p=>x*p[0]+y*p[1]+z*p[2]-limit;
+      if(poly.every(p=>distance(p)<=0))continue;
+      if(poly===original && poly.every(p=>distance(p)>=0)){
+        if(bake)whole.push(k,k+1,k+2);
+        poly=[];break;
+      }
+      let margin=texel;
+      if(bake && next.affineFootprint){
+        // On this face, the signed cut distance equals (axis + t*normal)
+        // dotted with the ray from the eye to the point. A cube sample
+        // varies in two coordinates. Use the widest pair across seams.
+        const t=(limit-x*eye.x-y*eye.y-z*eye.z)/facing;
+        const u=Math.abs(x+t*planes[at]),v=Math.abs(y+t*planes[at+1]),w=Math.abs(z+t*planes[at+2]);
+        const reach=next.affineFootprint*(u+v+w-Math.min(u,v,w));
+        margin=Math.max(texel,Math.min(reach,next.maxOverlap));
+      }
+      const keep=[],cut=[];
+      let a=poly.at(-1),da=distance(a);
+      for(const b of poly){
+        const db=distance(b);
+        if(da*db<0){
+          const t=da/(da-db),p=a.map((v,i)=>v+t*(b[i]-v));
+          p.cutMask=(a.cutMask&b.cutMask)|bit;
+          keep.push(p);
+        }
+        if(db===0)b.cutMask|=bit;
+        if(db<=0)keep.push(b);
+        // Bake the filter support on the original face. Keep the live
+        // vertices, collision and physical tile radius unchanged.
+        if(bake){
+          if((da+margin)*(db+margin)<0){
+            const t=(da+margin)/(da-db);
+            cut.push(a.map((v,i)=>v+t*(b[i]-v)));
+          }
+          if(db>=-margin)cut.push(b);
+        }
+        a=b;da=db;
+      }
+      if(bake)fan(spill,cut);
+      poly=keep;
+      if(poly.length<3)break;
+    }
+    if(poly===original)continue;
+    const inside=[];
+    fan(inside,poly);
+    if(bake)for(let j=0;j<inside.length;j+=3){
+      for(let edge=0;edge<3;edge++){
+        const a=inside[j+edge],b=inside[j+(edge+1)%3];
+        if(!(a.cutMask&b.cutMask))continue;
+        (inside.joins??=[])[j/3]|=1<<edge;
+        (next.cuts.joins??=[]).push(a,b,inside[j+(edge+2)%3]);
+      }
+    }
+    (next.cuts[kind]??=new Map()).set(k,inside);
+  }
+  if(spill.length || whole.length){
+    far.spill(part,eye,whole,spill);
+    next.triangles+=(spill.length+whole.length)/3;
+  }
+}
+
+function writeSkin(values,start,vertices,channel){
+  let j=3*start;
+  for(const p of vertices){
+    values[j++]=p[channel];values[j++]=p[channel+1];values[j++]=p[channel+2];
+  }
+}
+
 // Keep compact live buffers. The eye-depth writer takes bounds from the
 // position attribute itself. A full map buffer with a tiny draw range would
 // still make every live piece overlap all six eye faces.
@@ -61,23 +174,42 @@ function liveBatch(T,family,layer,stage){
   mesh.userData.staticGround=true;mesh.userData.surveySurface=true;
   if(family.kind==='glass')mesh.userData.surveyWalkGlass=true;
   mesh.parent=stage;mesh.matrixAutoUpdate=false;
-  let previous=[];
+  let previous=[],packed=[],previousCuts;
   const ids=[];
-  function update(){
-    if(previous.length===ids.length && ids.every((v,i)=>v===previous[i]))return;
-    previous=ids.slice();
-    if(!ids.length)return;
+  function update(cuts){
+    const faces=cuts[family.kind];
+    if(faces===previousCuts && previous.length===ids.length && ids.every((v,i)=>v===previous[i]))return;
+    previousCuts=faces;previous=ids.slice();
+    // Keep the original face indices for Canvas contact and plane lookups.
+    const pieces=[];
+    packed=previous;
+    if(faces){
+      packed=[];
+      for(let i=0;i<ids.length;i+=3){
+        const k=ids[i],fragment=faces.get(k);
+        if(!fragment){packed.push(k,k+1,k+2);continue;}
+        if(!fragment.length)continue;
+        pieces.push([packed.length,fragment]);
+        for(let j=0;j<fragment.length;j+=3)packed.push(k,k+1,k+2);
+      }
+    }
+    if(!packed.length)return;
     const geometry=new T.BufferGeometry();
-    function write(name,source){
+    for(const [start,fragment] of pieces)if(fragment.joins){
+      const joins=geometry.userData.tileJoins??=new Uint8Array(packed.length/3);
+      joins.set(fragment.joins,start/3);
+    }
+    function write(name,source,channel){
       if(!source)return;
-      const values=new Float32Array(ids.length*3);
-      for(let i=0;i<ids.length;i++){
-        const src=ids[i]*3;
+      const values=new Float32Array(packed.length*3);
+      for(let i=0;i<packed.length;i++){
+        const src=packed[i]*3;
         values[i*3]=source[src];values[i*3+1]=source[src+1];values[i*3+2]=source[src+2];
       }
+      for(const [start,fragment] of pieces)writeSkin(values,start,fragment,channel);
       geometry.setAttribute(name,new T.BufferAttribute(values,3));
     }
-    write('position',family.positions);write('color',family.colors);write('normal',family.normals);
+    write('position',family.positions,0);write('color',family.colors,3);write('normal',family.normals,6);
     if(marks){
       const {g}=family.records[0];
       for(const key of ['markLocal','markX','markY']){
@@ -94,7 +226,7 @@ function liveBatch(T,family,layer,stage){
     geometry.computeBoundingBox();geometry.computeBoundingSphere();
     mesh.geometry.dispose();mesh.geometry=geometry;
   }
-  return {ids,mesh,update,dispose(){mesh.parent=null;mesh.geometry.dispose();if(!marks)material.dispose();}};
+  return {input:ids,get ids(){return packed;},mesh,update,dispose(){mesh.parent=null;mesh.geometry.dispose();if(!marks)material.dispose();}};
 }
 
 function distantBatch(T,family){
@@ -102,7 +234,7 @@ function distantBatch(T,family){
   g.setAttribute('position',new T.BufferAttribute(family.positions,3));
   g.setAttribute('color',new T.BufferAttribute(family.colors,3));
   if(family.normals)g.setAttribute('normal',new T.BufferAttribute(family.normals,3));
-  const Index=family.count>65535?Uint32Array:Uint16Array;
+  const Index=family.kind==='stone' || family.count>65535?Uint32Array:Uint16Array;
   const mesh=new T.Mesh(g,family.kind==='prop'?new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide}):paint(family));
   mesh.frustumCulled=false;mesh.matrixAutoUpdate=false;
   // Reuse the six index lists. Clearing and regrowing ordinary arrays for
@@ -110,11 +242,30 @@ function distantBatch(T,family){
   const starts=new Uint32Array(6),lengths=new Uint32Array(6);
   const capacity=Math.min(family.count,Math.max(128,Math.ceil(family.count/8)));
   const buffers=Array.from({length:6},()=>new Index(capacity)),faces=[];
-  return {family,faces,mesh,reset(){lengths.fill(0);},store(mask,ids){
+  // The fixed prefix always holds the original survey. A reusable tail
+  // holds only the clipped outer faces for the pending cube capture.
+  const tail=[],box=new T.Box3();
+  function writeTail(name,key,channel,capacity){
+    let attr=g.attributes[name];
+    if(capacity>attr.count){
+      const values=new Float32Array(capacity*3);
+      values.set(family[key].subarray(0,3*family.count));
+      family[key]=values;
+      g.setAttribute(name,attr=new T.BufferAttribute(values,3).setUsage(T.DynamicDrawUsage));
+    }
+    writeSkin(attr.array,family.count,tail,channel);
+    attr.updateRange.offset=family.count*3;attr.updateRange.count=tail.length*3;
+    attr.needsUpdate=true;
+  }
+  return {family,faces,mesh,reset(){lengths.fill(0);tail.length=0;},spill(part,eye,extra,vertices){
+    for(const p of vertices){extra.push(family.count+tail.length);tail.push(p);}
+    box.min.set(part.x0,part.y0,part.z0);box.max.set(part.x1,part.y1,part.z1);
+    this.store(cubeFaces(box,eye),extra);
+  },store(mask,ids){
     for(let i=0;i<6;i++)if(mask & (1<<i)){
       const offset=lengths[i],end=offset+ids.length;
       if(end>buffers[i].length){
-        const grown=new Index(Math.min(family.count,Math.max(end,buffers[i].length*2)));
+        const grown=new Index(Math.min(family.count+tail.length,Math.max(end,buffers[i].length*2)));
         grown.set(buffers[i]);buffers[i]=grown;
       }
       const target=buffers[i];
@@ -125,6 +276,14 @@ function distantBatch(T,family){
     mesh.visible=faces[face].length>0;
     g.setDrawRange(starts[face],faces[face].length);
   },update(){
+    if(tail.length){
+      const count=g.attributes.position.count,needed=family.count+tail.length;
+      const capacity=needed>count?family.count+2*tail.length:count;
+      if(capacity>count)g.dispose();
+      writeTail('position','positions',0,capacity);
+      writeTail('color','colors',3,capacity);
+      writeTail('normal','normals',6,capacity);
+    }
     if(family.moved){g.attributes.position.needsUpdate=true;family.moved=false;}
     let count=0;
     for(let i=0;i<6;i++){
@@ -209,6 +368,11 @@ export function withSkyTiles(T,renderer,stage,fields,lights,submit,nearLayer,uni
       tiles.prepare(origin,eye,fields.centerProjection().radius,fields.farStartMetres()*unit,
         fields.farResolution(),Boolean(camera && !reference && !scope));
     },
+    centerProjection(){
+      const projection=fields.centerProjection();
+      projection.tileJoins=tiles?.joins();
+      return projection;
+    },
     hasVisibleNear:()=>tiles?.hasNear() || fields.hasVisibleNear(),
     drawRoots:roots=>tiles?.drawRoots(roots)??roots,
     onSky:object=>Boolean(tiles?.owns(object)),
@@ -236,7 +400,7 @@ export function createTileField(T,stage,roots,nearLayer,makeBackend){
   for(const prop of props.values())prop.root.traverse(o=>members.set(o,prop));
   const anchor=new T.Vector3(),lastRangeCheck=new T.Vector3();
   const live=[],display=[],casts=[],maps=[],ids=[],bounds=new T.Box3();
-  let local=[],pending=null;
+  let local=[],cuts={},pending=null;
   for(const group of groups){
     if(group.kind!=='prop'){
       group.near=liveBatch(T,group,nearLayer,stage);group.middle=liveBatch(T,group,0,stage);
@@ -262,7 +426,7 @@ export function createTileField(T,stage,roots,nearLayer,makeBackend){
     }
     const next=pending;
     pending=null;
-    local=next.local;counts=next.counts;cachedMedium=counts[1];farTriangles=next.triangles;
+    local=next.local;cuts=next.cuts;counts=next.counts;cachedMedium=counts[1];farTriangles=next.triangles;
     for(const prop of props.values())prop.cached=prop.far;
     generation++;lastCapture=frame;invalid=false;
     side=next.size;outerRadius=next.outer;anchor.copy(next.eye);
@@ -306,7 +470,14 @@ export function createTileField(T,stage,roots,nearLayer,makeBackend){
           p.live!==(sceneryRangeSq(p,origin)<outer*outer)){refresh=true;break;}
     }
     if(refresh){
-      pending={eye:eye.clone(),size,outer,local:[],counts:[0,0,0,0],triangles:0};
+      pending={eye:eye.clone(),size,outer,local:[],cuts:{},counts:[0,0,0,0],triangles:0};
+      if(backend.affine){
+        // One texel for bilinear filtering and one for the affine chart.
+        // Even at a grazing angle keep the extra paint out of the Center.
+        const extent=outer+Math.max(Math.abs(eye.x-origin.x),Math.abs(eye.y-origin.y),Math.abs(eye.z-origin.z));
+        pending.affineFootprint=4*extent/size;
+        pending.maxOverlap=outer-center;
+      }
       for(const prop of props.values())if(prop.far && propMotion(prop))moveProp(prop);
       lastRangeCheck.copy(origin);
       for(const b of casts)b.reset();
@@ -316,7 +487,11 @@ export function createTileField(T,stage,roots,nearLayer,makeBackend){
         if(source.owner?.root.userData.walkGlass)continue;
         const distance=Math.sqrt(sceneryRangeSq(part,origin));
         part.live=!source.owner && distance<outer;
-        if(part.live){pending.local.push(part);continue;}
+        if(part.live){
+          pending.local.push(part);
+          splitSkin(part,origin,eye,outer,pending);
+          continue;
+        }
         const batch=source.family.far;
         if(!batch)continue; // Walk glass is applied only to live surfaces.
         const detail=sceneryDetail(distance,part.span,center,outer,size);
@@ -343,26 +518,26 @@ export function createTileField(T,stage,roots,nearLayer,makeBackend){
         pending=null;failed=true;reason=String(error);return;
       }
     }else reuses++;
-    screen.position.copy(eye);screen.scale.setScalar(outer*1.25);
+    screen.position.copy(eye);screen.scale.setScalar(outer*shellScale);
     screen.updateMatrixWorld(true);
-    for(const batch of live)batch.ids.length=0;
-    for(const batch of maps)batch.ids.length=0;
+    for(const batch of live)batch.input.length=0;
+    for(const batch of maps)batch.input.length=0;
     nearTriangles=middleTriangles=0;
     let nearPieces=0;
     for(const part of local){
       const family=part.source.family,near=sceneryRangeSq(part,origin)<center*center;
       if(near)nearPieces++;
-      appendScenery((near?family.near:family.middle).ids,part,origin,near?0:1);
-      if(!near && family.map)appendScenery(family.map.ids,part,origin,0);
+      appendScenery((near?family.near:family.middle).input,part,origin,near?0:1);
+      if(!near && family.map)appendScenery(family.map.input,part,origin,0);
     }
     counts[1]=cachedMedium+local.length-nearPieces;
     counts[0]=nearPieces;
     for(const group of groups)if(group.map){
-      group.map.update();
+      group.map.update(cuts);
       group.middle.mesh.userData.mapGeometry=group.map.mesh.geometry;
     }
     for(const batch of live){
-      batch.update();
+      batch.update(cuts);
       if(!batch.ids.length)continue;
       display.push(batch.mesh);
       if(batch.mesh.layers.mask===1)middleTriangles+=batch.ids.length/3;
@@ -386,7 +561,17 @@ export function createTileField(T,stage,roots,nearLayer,makeBackend){
     display.length=0;local.length=0;pending=null;
   }
   return {prepare,drawRoots,dispose,invalidate,
-    forEachLocal(visit){if(active)for(const mesh of display)if(mesh!==screen)visit(mesh);},
+    joins:()=>active?cuts.joins:undefined,
+    forEachLocal(visit){
+      if(!active)return;
+      // Canvas uses the full map geometry for middle stone. Pass the matching
+      // packed vertex indices so it can retain the original face order keys.
+      for(const group of groups){
+        const {near,middle,map}=group;
+        if(near?.ids.length)visit(near.mesh,near.ids,group);
+        if(middle?.ids.length)visit(middle.mesh,(map??middle).ids,group);
+      }
+    },
     drawSky(...args){if(active && farTriangles)backend.draw(...args);},
     contains:object=>sources.has(object) || members.has(object),
     owns:object=>active && (sources.has(object) || members.get(object)?.cached),hasNear:()=>active && nearTriangles>0,

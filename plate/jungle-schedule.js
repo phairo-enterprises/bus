@@ -150,9 +150,20 @@ export function createJungleSchedule(course,saved){
         remaining-=amount-opening;
       }
     }
-    const extra=place===1?0:place===2?50:place===3?25:place<=10?18:place<=49?8:0;
+    const prize=n=>n===1?0:n===2?50:n===3?25:n<=10?18:n<=49?8:0;
+    const extra=prize(place);
     if(!whole(state.globs+coins+extra))invalid();
-    if(balances!==undefined)state.rivalGlobs={...state.rivalGlobs,...Object.fromEntries(balances)};
+    if(balances!==undefined){
+      // Check the shared pickups first. Only the owners ahead of the ticket
+      // holder have finished. Keep the field's raw balances unchanged.
+      const wallets={...state.rivalGlobs,...Object.fromEntries(balances)};
+      for(let i=0;i<place-1;i++){
+        const id=order[i];
+        wallets[id]+=prize(i+1);
+        if(!whole(wallets[id]))invalid();
+      }
+      state.rivalGlobs=wallets;
+    }
     state.globs+=coins+extra;
     if(full){
       awardJungleHouse(state,order[0]);

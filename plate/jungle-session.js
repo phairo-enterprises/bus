@@ -311,6 +311,7 @@ export function localJungleSession(game,available,notify,onResult,house,sceneTic
     };
   }
   return {step,request,hold,finish,finishPeaks,read,active,actors,prepare,openDevice,persist,resume,resumePlayer,
+    get canSavePlayer(){return !device || device.currentPair;},
     get pendingResume(){return Boolean(held);},
     get fieldReady(){return Boolean(profile);},
     taken(index){return field?.has(index)??false;},
