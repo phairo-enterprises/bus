@@ -58,7 +58,7 @@ import {cameraStations,createCinematicCamera,cinematicFov} from './cinematic-cam
 import {createCameraAim} from './camera-aim.js';
 import {createObservationCamera,createProofCourseCamera,pullBackToOverview} from './observation-camera.js';
 import {createVisionVolume,visionWallRadius} from './vision-volume.js';
-import {createVoidStars,dataVoid,voidTints} from './world-stars.js';
+import {createSkyFacets,dataVoid,voidTints} from './world-stars.js';
 import {addHollowSoulFloor} from './hollow-soul-floor.js';
 import {createCanvasPanorama,screenPoint,shadowPrimitive,textureTriangle,visiblePrimitive} from './canvas-panorama.js?v=void-20261202-1';
 import {createCanvasSkyTiles} from './canvas-sky-tiles.js';
@@ -237,7 +237,8 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
   const deckShadow=createDeckShadow(T,volume);
   const environmentProxies=createEnvironmentProxies(T);
   const eyeOcclusion=createCanvasEyeOcclusion();
-  const starField=createVoidStars(),starColors=voidTints.map(swatchCss);
+  const starColors=voidTints.map(swatchCss),starVertex=new T.Vector3();
+  let starField;
   const centerImage=canvas.ownerDocument.createElement('canvas'),centerContext=centerImage.getContext('2d');
   let coverageImage,coverageContext,integratedImage,integratedContext;
   surface.style.imageRendering='auto';
@@ -1669,11 +1670,25 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
         const starWall=volume.starShadows.length===volume.floorShadows.length?wall:
           skyPath({planes:volume.planes,floorShadows:volume.starShadows});
         ctx.save();ctx.clip(starWall);
-        const samples=starField.sample(volume.origin,options.reducedMotion?null:Date.now()/1000);
-        for(const star of samples){
-          const position=volume.skyPoint(star);if(!position)continue;
-          const p=project(position);if(p.d<=camera.near || p.x<0 || p.y<0 || p.x>w || p.y>h)continue;
-          ctx.fillStyle=starColors[star.ink];ctx.fillRect(Math.round(p.x),Math.round(p.y),2,2);
+        starField??=createSkyFacets(T,volume);
+        starField.update(a,options.reducedMotion?null:Date.now()/1000);
+        const {attributes,index,drawRange}=starField.geometry;
+        const corner=i=>projectAt(starVertex.fromBufferAttribute(attributes.position,index.getX(i)),camera.near);
+        let visible=false;
+        const piece=(p,q,r)=>{
+          if(!visible)ctx.beginPath();
+          visible=true;
+          ctx.moveTo(p.x,p.y);ctx.lineTo(q.x,q.y);ctx.lineTo(r.x,r.y);ctx.closePath();
+        };
+        for(let i=0;i<drawRange.count;i+=6){
+          visible=false;
+          const p=corner(i),q=corner(i+1),r=corner(i+2),s=corner(i+5);
+          visiblePrimitive(p,q,r,w,h,piece);
+          visiblePrimitive(p,r,s,w,h,piece);
+          if(visible){
+            ctx.fillStyle=starColors[starField.inks[i/6]];
+            ctx.fill();
+          }
         }
         ctx.restore();
       }

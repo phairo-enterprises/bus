@@ -50,7 +50,7 @@ export function createVoidStars(){
       directions.push({x:a,y:b,z:c,ink});
       if(!active)continue;
       // Each shooting star follows its own world-space tangent for a short
-      // interval, leaving six square samples across its trail.
+      // interval, leaving six samples across its trail.
       const start=event*(burstSeconds-1),age=phase-start;
       if(age<0 || age>.85 || star.ink<.88)continue;
       for(let tail=0;tail<6;tail++){
@@ -66,39 +66,72 @@ export function createVoidStars(){
   return {sample};
 }
 
-export function createVoidSky(T,own,volume){
-  const field=createVoidStars(),geometry=own(new T.BufferGeometry());
-  const capacity=4096,positions=new T.BufferAttribute(new Float32Array(capacity*3),3),
-    colors=new T.BufferAttribute(new Float32Array(capacity*3),3);
+// The original four-corner sky marks, at the 540-row reference lens.
+// Only the silhouette changes. Positions, inks and shower timing stay shared.
+const square=[[-1,-1],[1,-1],[1,1],[-1,1]],diamond=[[-1,0],[0,-1],[1,0],[0,1]];
+export const starOutline=ink=>ink===2?square:diamond;
+const halfAngle=Math.tan(23*Math.PI/180)/540;
+
+export function createSkyFacets(T,volume){
+  const field=createVoidStars(),geometry=new T.BufferGeometry();
+  const capacity=4096,positions=new T.BufferAttribute(new Float32Array(capacity*12),3),
+    colors=new T.BufferAttribute(new Float32Array(capacity*12),3);
+  const indices=new Uint16Array(capacity*6),inks=new Uint8Array(capacity);
+  for(let q=0;q<capacity;q++){
+    const i=q*4;
+    indices.set([i,i+1,i+2,i,i+2,i+3],q*6);
+  }
+  geometry.setIndex(new T.BufferAttribute(indices,1));
   geometry.setAttribute('position',positions);geometry.setAttribute('color',colors);geometry.setDrawRange(0,0);
-  const material=own(new T.PointsMaterial({size:2,sizeAttenuation:false,vertexColors:true,depthTest:false,depthWrite:false,toneMapped:false}));
-  material.userData.voidStars=true;
-  const points=new T.Points(geometry,material),tints=voidTints.map(color=>new T.Color(color));
-  points.frustumCulled=false;points.renderOrder=-1999;
+  const tints=voidTints.map(color=>new T.Color(color)),corners=Array.from({length:4},()=>new T.Vector3());
+  const h=new T.Vector3(),v=new T.Vector3(),ray=new T.Vector3();
+  const vertical=new T.Vector3(0,1,0),other=new T.Vector3(1,0,0);
   let last='',sample;
   function update(actor,seconds){
     const origin=volume.origin;
     const directions=field.sample(origin,seconds);
-    const pose=[origin.x,origin.y,origin.z,actor.lookX,actor.lookZ,actor.facing,volume.radiusMetres()].join('/');
+    const pose=[origin.x,origin.y,origin.z,actor.lookX,actor.lookZ,actor.lookPitch,actor.lookRoll,actor.facing,volume.radiusMetres()].join('/');
     if(sample===directions && last===pose)return;
     last=pose;sample=directions;
     let n=0;
-    for(const direction of directions){
-      // A moving floor can uncover stars while reduced motion holds this
-      // vertex buffer stationary. The display pass clips their current shadow.
-      const pos=volume.skyPoint(direction,false);
-      if(!pos)continue;
+    stars:for(const direction of directions){
+      h.crossVectors(Math.abs(direction.y)>.999?other:vertical,direction).normalize();
+      v.crossVectors(direction,h).normalize();
+      const outline=starOutline(direction.ink);
+      const r=halfAngle*(direction.ink===2?1.35:direction.ink===1?3.15:1.95);
+      // skyPoint reuses one vector. Stage all four corners before changing
+      // the batch, and leave moving floor shadows to each display pass.
+      for(let j=0;j<4;j++){
+        const [x,y]=outline[j];
+        ray.copy(direction).addScaledVector(h,x*r).addScaledVector(v,y*r);
+        const pos=volume.skyPoint(ray,false);
+        if(!pos)continue stars;
+        corners[j].copy(pos);
+      }
       const color=tints[direction.ink];
-      positions.setXYZ(n,pos.x,pos.y,pos.z);colors.setXYZ(n,color.r,color.g,color.b);
+      inks[n]=direction.ink;
+      for(let j=0;j<4;j++){
+        const i=n*4+j,p=corners[j];
+        positions.setXYZ(i,p.x,p.y,p.z);colors.setXYZ(i,color.r,color.g,color.b);
+      }
       if(++n===capacity)break;
     }
     // The visible samples always fill a prefix. Keep larger writes pending
     // until r128 consumes each attribute, including after skipped draws.
     if(n){
-      positions.updateRange.count=Math.max(positions.updateRange.count,3*n);
-      colors.updateRange.count=Math.max(colors.updateRange.count,3*n);
+      positions.updateRange.count=Math.max(positions.updateRange.count,12*n);
+      colors.updateRange.count=Math.max(colors.updateRange.count,12*n);
     }
-    positions.needsUpdate=true;colors.needsUpdate=true;geometry.setDrawRange(0,n);
+    positions.needsUpdate=true;colors.needsUpdate=true;geometry.setDrawRange(0,n*6);
   }
+  return {geometry,inks,update};
+}
+
+export function createVoidSky(T,own,volume){
+  const {geometry,update}=createSkyFacets(T,volume);
+  const material=own(new T.MeshBasicMaterial({side:T.DoubleSide,vertexColors:true,depthTest:false,depthWrite:false,toneMapped:false}));
+  material.userData.voidStars=true;
+  const points=new T.Mesh(own(geometry),material);
+  points.frustumCulled=false;points.renderOrder=-1999;
   return {points,update};
 }

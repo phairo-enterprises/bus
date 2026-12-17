@@ -163,7 +163,7 @@ test('the authored CRT borrows and restores the registered key itself',async t=>
   const f=title(),{prompt}=f,poses=[];
   const box=left=>({getBoundingClientRect:()=>({left,width:16,top:396,height:24}),
     animate(steps,options){poses.push({steps,options});return {finished:Promise.resolve(),cancel(){}};}});
-  const sky={...box(0),getContext:()=>({fillRect(){}})},signal={hidden:true};
+  const sky={...box(0),getContext:()=>({fillRect(){},beginPath(){},moveTo(){},lineTo(){},closePath(){},fill(){}})},signal={hidden:true};
   const nodes={'entry-sky':sky,'entry-signal':signal};
   const original=prompt.querySelectorAll.bind(prompt);
   prompt.querySelectorAll=selector=>selector==='.entry-initial'?[box(280),box(412)]:

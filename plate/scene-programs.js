@@ -50,7 +50,7 @@ function describe(T,scene,kind,{sky,stars,outline,depth,precision}={}){
       const mark=add(new T.Mesh(empty,new T.MeshBasicMaterial({vertexColors:true,transparent:true,depthWrite:false})));
       outline.bindMarks(mark);
       add(new T.Mesh(empty,sky.material.clone()),false,samples);
-      add(new T.Points(empty,stars.material.clone()),false,samples);
+      add(new T.Mesh(empty,stars.material.clone()),false,samples);
     }
     if(kind==='opening' || kind==='peaks'){
       add(new T.Sprite(new T.SpriteMaterial({map,transparent:false,alphaTest:.25,toneMapped:false})));
