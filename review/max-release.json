@@ -1,85 +1,22 @@
 {
   "schema": 2,
-  "assets": [
+  "assets": [],
+  "ui": [],
+  "entryPoints": [
     {
-      "id": "vehicles.car",
-      "operation": "change",
-      "sources": [
-        "plate/comma-vehicles.js"
-      ]
-    },
-    {
-      "id": "vehicles.compact",
-      "operation": "change",
-      "sources": [
-        "plate/comma-vehicles.js"
-      ]
-    },
-    {
-      "id": "vehicles.tourer",
-      "operation": "change",
-      "sources": [
-        "plate/comma-vehicles.js"
-      ]
-    },
-    {
-      "id": "vehicles.coupe",
-      "operation": "change",
-      "sources": [
-        "plate/comma-vehicles.js"
-      ]
-    },
-    {
-      "id": "vehicles.van",
-      "operation": "change",
-      "sources": [
-        "plate/comma-vehicles.js"
-      ]
-    },
-    {
-      "id": "vehicles.cockpit",
-      "operation": "change",
-      "sources": [
-        "plate/comma-vehicles.js"
-      ]
-    },
-    {
-      "id": "vehicles.lift",
-      "operation": "change",
-      "sources": [
-        "plate/comma-vehicles.js"
-      ]
-    },
-    {
-      "id": "vehicles.runabout",
-      "operation": "change",
-      "sources": [
-        "plate/comma-vehicles.js"
-      ]
-    },
-    {
-      "id": "vehicles.launch",
-      "operation": "change",
-      "sources": [
-        "plate/comma-vehicles.js"
-      ]
-    },
-    {
-      "id": "vehicles.glass",
-      "operation": "change",
-      "sources": [
-        "plate/vehicle-finish.js",
-        "plate/render-fallback.js"
-      ]
-    },
-    {
-      "id": "scenery.live-geometry-and-distance-tiles",
+      "id": "renderer.world-raster-mode",
       "operation": "restore",
       "sources": [
-        "plate/sky-tiles.js"
+        "plate/plate-display.js"
+      ]
+    },
+    {
+      "id": "renderer.rat-race.follow-player-sampling",
+      "operation": "restore",
+      "sources": [
+        "plate/plate-render.js",
+        "plate/render-fallback.js"
       ]
     }
-  ],
-  "ui": [],
-  "entryPoints": []
+  ]
 }
