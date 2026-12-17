@@ -65,5 +65,5 @@ export function junglePilot(profile,taken){
     }
     return control;
   }
-  return {input,release};
+  return {input,release,choose};
 }

@@ -100,7 +100,7 @@ export function jungleApproach(map,basin){
     }
     return chosen;
   }
-  return function approach(racer,p){
+  function approach(racer,p){
     if(!racer.down&&p.z>=z0-r&&Math.abs(p.x-x0)<=2*d)racer.down=true;
     if(racer.down&&p.grounded&&p.y===basin.floor&&p.z>=basin.minZ)return null;
     const goal=racer.down?'descent':'line',from=nearest(p,goal);
@@ -111,5 +111,31 @@ export function jungleApproach(map,basin){
       if(racer.down&&!aim[goal].next&&p.z>=aim.z-d)aim={x:p.x,z:p.z+d};
     }
     return {aim,jump:from&&Math.abs(from.y-p.y)<r&&aim.y<p.y-d*1.12};
+  }
+
+  // Read the same reverse searches from the live player's feet. Keep the
+  // graph private. A route is a set of aims, never a list of body poses.
+  approach.route=(p,seat)=>{
+    const points=[];
+    let goal=(seat||p.z<z0-r)?'line':'descent';
+    let node=nearest(p,goal);
+    if(seat&&Math.hypot(p.x-seat.x,p.y-seat.y,p.z-seat.z)<=3*d)return [seat];
+    if(!node)return [];
+    for(;;){
+      if(seat&&Math.hypot(node.x-seat.x,node.y-seat.y,node.z-seat.z)<=2*d){
+        points.push(seat);
+        return points;
+      }
+      const next=node[goal].next;
+      points.push({x:node.x,y:node.y,z:node.z,jump:!!next&&
+        (Math.hypot(node.x-next.x,node.z-next.z)>=2*d||next.y<node.y-d*1.12)});
+      if(next)node=next;
+      else if(goal==='line'&&!seat&&node.descent?.next){
+        goal='descent';
+        node=node.descent.next;
+      }
+      else return seat?[]:points;
+    }
   };
+  return approach;
 }
