@@ -34,6 +34,21 @@ function assign(group,assembly,id){
   return inks;
  }
  if(id==='s9-tee-02-001')return face(wire,neutral);
+ // The thin green shelves expose both sides when seen from the lower turn.
+ // Keep the adjacent stone and the tower's wooden return on their own inks.
+ if(assembly==='s9-shelves-02'){
+  if(id.endsWith('-002')||id.endsWith('-003')||id.endsWith('-004')){
+   const inks=face(green,ambient,green);
+   if(id.endsWith('-002'))inks[4]=inks[5]=green;
+   if(id.endsWith('-003'))inks[6]=inks[7]=green;
+   return inks;
+  }
+  if(id.endsWith('-005'))return face(green,ambient);
+ }
+ if(id==='s9-truss-05-009'||id==='s9-truss-05-013')return face(green,blue);
+ if(id==='s9-wood-01-005'||(assembly==='s9-roof-01'&&['005','006','007'].includes(id.slice(-3))))
+  return face(green,ambient);
+ if(id==='s9-summit-04-003'||id==='s9-summit-04-004')return face(wire,ambient);
  if(assembly==='s9-lowturn-02'){
   // The elbow, overhanging white block and the two steps are cut from the
   // same palette as the stage. Keep the exposed ends distinct below.
