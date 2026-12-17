@@ -458,7 +458,7 @@ function spriteLibrary(three,own){
   return Object.create(three,{Sprite:{value:Sprite}});
 }
 
-export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, canControl=()=>true, mouseTurn=()=>1,cameraSmoothing=()=>false,inspectHologram,turnAvatar,orbitCar,eyeBasis,zoomControl,onFrameVertices,transientView,lookStrip,hudRoot}={}) {
+export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, canControl=()=>true, mouseTurn=()=>1,cameraSmoothing=()=>false,inspectHologram,turnAvatar,controlsRacer,orbitCar,eyeBasis,zoomControl,onFrameVertices,transientView,lookStrip,hudRoot}={}) {
   const three = globalThis.THREE;
   if (!three) return null;
   const preference=gpuPreference();
@@ -1285,6 +1285,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
     if(!dx && !dy && !bank)return;
     if(inspectHologram?.(dx,dy))return;
     cameraInputRevision++;
+    // The cabinet borrows the racer's view without changing the saved exterior camera.
+    if(controlsRacer?.())body=true;
     if(!body && orbitCar?.(dx,dy))return;
     if((body || avatarCameraModes.has(lensState.view)) && turnAvatar?.(dx,dy,bank))return;
     if(lensState.view==='director'){cinema.orbit(dx,dy);return;}
@@ -1370,10 +1372,10 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       if (Math.hypot(dx,dy)<6) return;
       contact.dragged=true;
     }
-    if (lensState.view==='free' && event.shiftKey && !contact.body) {
-      if(dx || dy){observer.pan(dx,dy);cameraInputRevision++;}
-    } else if(event.shiftKey && (contact.body || avatarCameraModes.has(lensState.view))){
+    if(event.shiftKey && (contact.body || controlsRacer?.() || avatarCameraModes.has(lensState.view))){
       orbit(0,0,true,bankFromDrag(canvas,insetAnchor,event.clientX,event.clientY,dx,dy));
+    } else if(event.shiftKey && lensState.view==='free'){
+      if(dx || dy){observer.pan(dx,dy);cameraInputRevision++;}
     } else orbit(event.pointerType==='mouse'?dx*mouseTurn():dx,dy,contact.body);
   }
   function release(event) {

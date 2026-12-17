@@ -201,7 +201,7 @@ function landmarkLabelKey(sprite,landmark) {
 
 // The simulation and command surfaces remain the plate's. Only the final projection
 // changes when WebGL context creation fails. Static map vertices are transformed once.
-export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,canControl=()=>true,mouseTurn=()=>1,cameraSmoothing=()=>false,inspectHologram,turnAvatar,orbitCar,eyeBasis,zoomControl,onFrameVertices,transientView,lookStrip,hudRoot}={}) {
+export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,canControl=()=>true,mouseTurn=()=>1,cameraSmoothing=()=>false,inspectHologram,turnAvatar,controlsRacer,orbitCar,eyeBasis,zoomControl,onFrameVertices,transientView,lookStrip,hudRoot}={}) {
   const T=globalThis.THREE;
   let frameVertices=0,opaqueFaces=0,transparentFaces=0,texturedFaces=0;
   const bounceLighting=createBounceLighting(T);
@@ -342,6 +342,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     if(!dx && !dy && !bank)return;
     if(inspectHologram?.(dx,dy)){dirty=true;return;}
     cameraInputRevision++;
+    if(controlsRacer?.())body=true;
     if(!body && orbitCar?.(dx,dy)){dirty=true;return;}
     if((body || !['director','free'].includes(lensState.view)) && turnAvatar?.(dx,dy,bank)){dirty=true;return;}
     if(lensState.view==='director'){cinema.orbit(dx,dy);dirty=true;return;}
@@ -1852,11 +1853,10 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     if(pinch){inputZoom.set(pinch.zoom*span()/pinch.span);return;}
     if(Math.hypot(e.clientX-dragging.ox,e.clientY-dragging.oy)>5)dragging.moved=true;
     if(dragging.moved){
-      if(e.shiftKey && lensState.view==='free' && !dragging.body){
-        if(dx || dy){observer.pan(dx,dy);cameraInputRevision++;dirty=true;}
-      }
-      else if(e.shiftKey && (dragging.body || !['director','free'].includes(lensState.view))){
+      if(e.shiftKey && (dragging.body || controlsRacer?.() || !['director','free'].includes(lensState.view))){
         orbit(0,0,true,bankFromDrag(canvas,insetAnchor,e.clientX,e.clientY,dx,dy));
+      }else if(e.shiftKey && lensState.view==='free'){
+        if(dx || dy){observer.pan(dx,dy);cameraInputRevision++;dirty=true;}
       }else orbit(e.pointerType==='mouse'?dx*mouseTurn():dx,dy,dragging.body);
     }
   }

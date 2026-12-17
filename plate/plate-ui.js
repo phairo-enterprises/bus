@@ -340,6 +340,7 @@ const rendererOptions = {
     }
   },
   orbitCar:(dx,dy)=>game.driving.orbitCamera(dx,dy),
+  controlsRacer:activeRatPlayer,
   cameraSmoothing:()=>preferences.cameraSmoothing===true,
   mouseTurn:()=>[2,3].includes(preferences.mouseTurn)?preferences.mouseTurn:1,
   eyeBasis:()=>game.eyeBasis(),
@@ -3029,14 +3030,14 @@ function zoomAction(label,ratio){
   },up};
 }
 // The arrival exhibits share the lens layers but keep their own cabinet menu.
-function activeRatMinimap(){return ratLens?.active && ratDevice(ratLens.id);}
+function activeRatPlayer(){return ratLens?.active && ratDevice(ratLens.id);}
 function openMapSettings(){
-  if(ratLens&&!activeRatMinimap())return openRatMapCommands();
+  if(ratLens&&!activeRatPlayer())return openRatMapCommands();
   return buildMapSettingsPage(openDialog);
 }
 function minimapState(){
   const outer=world.view(game.getState());
-  return activeRatMinimap()?ratLens.display(outer):outer;
+  return activeRatPlayer()?ratLens.display(outer):outer;
 }
 function openPinControls(back=openMapSettings,present){
   if(!extraViewVisible)return;
@@ -4338,7 +4339,7 @@ if (commandBoard) {
     {id:'housing',label:'Housing & furniture',run:openHousing},
     {id:'engine-tutorial',label:'Engine tutorial',keywords:'lessons training movement guide',run:openTutorial}
   ];
-  const hasMinimap=()=>extraViewVisible && (!ratLens||activeRatMinimap()) && !isHollowSoul();
+  const hasMinimap=()=>extraViewVisible && (!ratLens||activeRatPlayer()) && !isHollowSoul();
   const mapTurns=minimapRotationCommands(minimapPins,()=>minimapState().mapId)
     .map(({id,label,run})=>({id:'page.minimap-pins.'+id,label,keywords:'lower minimap rotation macro',
       searchOnly:true,inPlace:true,run:()=>{
