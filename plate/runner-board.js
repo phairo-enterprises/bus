@@ -4,6 +4,9 @@ import {MOVEMENT_COMPONENTS} from './plate-movement.js';
 
 export const trialCategory=(course,component)=>course+'/'+component;
 const titleOf=(route,id)=>route.name+' · '+MOVEMENT_COMPONENTS[id].name+' · spawn to finish';
+// Super Jump Ball: Rat Race Level One, the top category without ball or route restrictions.
+const levelOneAllBalls=Object.freeze({id:'rat-race/level-1/no-rules-all-balls',
+  title:'Rat Race Level One · NO RULES-ALL BALLS',owner:'World’s Fastest',historicalOnly:true});
 const get=request=>new Promise((resolve,reject)=>{
   request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);
 });
@@ -41,10 +44,13 @@ export function createRunnerBoard(indexedDB){
   }
   function profile(profiles,name){return get(profiles.get(name)).then(row=>row??{name,credits:0});}
   async function view(name,category){
-    return transaction('readonly',async(categories,profiles,runs)=>({
-      profile:await profile(profiles,nameOf(name)),categories:await get(categories.getAll()),
-      runs:category?(await get(runs.index('category').getAll(category))).sort((a,b)=>a.microseconds-b.microseconds):[]
-    }));
+    return transaction('readonly',async(categories,profiles,runs)=>{
+      const runner=await profile(profiles,nameOf(name)),listed=await get(categories.getAll());
+      // Existing devices see the published category without a database upgrade.
+      if(!listed.some(row=>row.id===levelOneAllBalls.id))listed.push(levelOneAllBalls);
+      return {profile:runner,categories:listed,
+        runs:category?(await get(runs.index('category').getAll(category))).sort((a,b)=>a.microseconds-b.microseconds):[]};
+    });
   }
   async function postCategory(name,title){
     name=nameOf(name);title=String(title).normalize('NFKC').trim();
@@ -67,8 +73,10 @@ export function createRunnerBoard(indexedDB){
           throw Error('A different run already uses the receipt.');
         return prior;
       }
-      const row=await get(categories.get(category));
+      const row=(await get(categories.get(category)))??
+        (category===levelOneAllBalls.id?levelOneAllBalls:null);
       if(!row)throw Error('Choose a published category.');
+      if(row.historicalOnly && source!=='historical')throw Error('This category currently accepts only historical times.');
       if(row.trial && source==='companion' || !row.trial && source==='traversal')throw Error('The run source does not match the category.');
       const record=!row.best || microseconds<row.best.microseconds;
       const bonus=record && source!=='historical';
