@@ -1,7 +1,9 @@
 import {wardrobe} from './wardrobe.js';
-import {isExhibition} from './missions.js';
+import {isExhibition,missionSource} from './missions.js';
 import {goalPlan} from './goals.js';
 const pad=n=>String(n).padStart(2,'0');
+// Rewards retain the mission key even when they no longer carry the offer.
+export const isMissionDraft=mission=>missionSource[mission?.key]?.status==='draft';
 // Use the same keyboard page object as the World and cabinet actions.
 // Back returns to the page that opened the current one.
 export function desk(page,at,ctx,session){
@@ -67,7 +69,7 @@ export function desk(page,at,ctx,session){
   bits.push(item('opportunities','Missions and prizes',()=>show('missions')));
   bits.push(item('home','Houses and standings',()=>show('houses')));
   bits.push(item('archive','Practice history',()=>show('history')));
-  return open('entry',number(r?.level??selected),[note,r?.attempt?.text,plan.notes,book.last].filter(Boolean).join('   '),bits);
+  return open('entry',number(r?.level??selected),[note,r?.attempt&&(isMissionDraft(r.attempt)?'Draft · ':'')+r.attempt.text,plan.notes,book.last].filter(Boolean).join('   '),bits);
  }
  if(page==='dial'&&r?.goal?.dial&&heat.objectives.scene.near(r)){
   return open('dial','Clock of Doom',r.goal.dial.question+' Choose the hour to open the face.',
@@ -110,8 +112,10 @@ export function desk(page,at,ctx,session){
      neverbrake:'Rival',crazy:'Crazy',camera:'Film'}[c.key]??c.key;
     const flag=state==='Finisher'?'★':state==='Held'?'✓':'';
     const target=c.target===String(c.level)?'':'   '+c.target;
-    const short=(i+1)+flag+' '+pad(c.level)+' '+title;
-    offers.push(item('offer-'+i,state+'   '+pad(c.level)+'   '+c.reward+target,()=>show('offer',i),{short}));
+    const draft=isMissionDraft(c);
+    const short=draft?(i+1)+flag+' Draft L'+c.level:(i+1)+flag+' '+pad(c.level)+' '+title;
+    offers.push(item('offer-'+i,(draft?'Draft · ':'')+state+'   '+pad(c.level)+'   '+c.reward+target,
+     ()=>show('offer',i),{short}));
    }
    if(cards.sealedBy&&blank){
     offers.push(item('pay','Cash out at '+number(cards.origin),()=>commit('origin')));
@@ -151,7 +155,7 @@ export function desk(page,at,ctx,session){
   const recent=state.awards.flatMap(v=>v.items).slice(-10);
   return open('rewards','Local collection','Shadow wins '+state.streak.length+' / 100    Film '+book.film.count+
    ' / 30    Camera '+(state.cameraUnlocked?'unlocked':state.cameraFound?'found':'hidden')+'    Cash-outs '+state.awards.length,
-   recent.length?recent.map((c,i)=>item('reward-'+i,c.reward+'   '+c.target,()=>show('missions'))):
+   recent.length?recent.map((c,i)=>item('reward-'+i,(isMissionDraft(c)?'Draft · ':'')+c.reward+'   '+c.target,()=>show('missions'))):
     [item('unpaid','No paid prizes yet',()=>show('missions'))],()=>show('missions'));
  }
  if(page==='houses'){
