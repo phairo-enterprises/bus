@@ -357,7 +357,8 @@
 .bumper-left,.bumper-right {flex-direction:column; max-height:40dvh; overflow:auto; pointer-events:auto;}
 .bumper-top,.bumper-bottom {max-width:min(92vw,280px); max-height:27dvh; overflow:auto; justify-content:safe center; pointer-events:auto;}
 .cave-bumper :is(.bumper-handle,.bumper-button),
-#plate #panel .cave-bumper :is(.bumper-handle,.bumper-button) {
+#plate #panel .cave-bumper :is(.bumper-handle,.bumper-button),
+.command-board .bumper-arrow {
   box-sizing:border-box; position:relative; min-height:0; min-width:0; max-width:none;
   border:0; padding:0; margin:0; background:transparent; box-shadow:none;
   pointer-events:auto; touch-action:none; color:inherit; cursor:pointer; flex:none;
@@ -373,21 +374,29 @@
 .cave-bumper .bumper-handle::before {width:min(100px,100%);height:20px;}
 .cave-bumper .bumper-handle::after {width:28px;height:28px;border-radius:50%;background:#256776;}
 .cave-bumper[data-locked=true] .bumper-handle::after {background:#3a7572;}
-.cave-bumper .bumper-button {display:grid;place-items:center;width:32px;height:28px;font:600 14px/1 var(--immersion-reading, "Locus Text", monospace);}
-.cave-bumper .bumper-mark {
+.cave-bumper .bumper-button, .command-board .bumper-arrow {display:grid;place-items:center;width:32px;height:28px;font:600 14px/1 var(--immersion-reading, "Locus Text", monospace);}
+.cave-bumper .bumper-mark, .command-board .bumper-arrow .bumper-mark {
   display:grid;place-items:center;box-sizing:border-box;min-width:19px;height:18px;padding:0 2px;
   border:1px solid #74adb7;border-radius:4px;color:#d9ffff;background:#102531f2;
   white-space:nowrap;pointer-events:none;line-height:1;
 }
-.bumper-keyboard-group {display:grid;justify-items:center;pointer-events:none;}
+/* Keep the original dock footprint when the arrows move to the keyboard. */
+.bumper-keyboard-group {display:grid;justify-items:center;pointer-events:none;padding-block:17px;}
 .cave-bumper .bumper-keyboard {height:29px;}
 .cave-bumper .bumper-keyboard .bumper-mark {width:25px;font:18px/1 var(--locus-display, "Locus Bitmap", "Locus Text", monospace);}
 .cave-bumper .bumper-keyboard[aria-expanded=false] .bumper-mark::after {
   content:"";position:absolute;width:24px;height:2px;background:#ceeff2;transform:rotate(-33deg);box-shadow:0 1px #132930;
 }
-.cave-bumper .bumper-arrow {height:17px;}
-.cave-bumper .bumper-arrow .bumper-mark {min-width:17px;height:13px;font-size:12px;}
-.cave-bumper .bumper-arrow[data-current=true]:not(:hover,:focus-visible) .bumper-mark {visibility:hidden;}
+/* The three empty units beside Enter sit directly above the cursor keys. */
+.command-board .cb-row > .bumper-arrow {
+  position:absolute;top:50%;right:calc(150% / var(--cb-units));transform:translateY(-50%);
+  max-width:calc(150% / var(--cb-units));height:min(17px,100%);
+}
+.command-board .cb-row > .bumper-arrow + .bumper-arrow {transform:translate(100%,-50%);}
+.command-board .bumper-arrow .bumper-mark {min-width:17px;height:13px;font-size:12px;}
+.command-board .bumper-arrow[data-current=true]:not(:hover,:focus-visible) .bumper-mark {visibility:hidden;}
+.command-board[data-layout-edit] .bumper-arrow,
+body:has(.cave-bumper[hidden],.cave-bumper[inert],.cb-placement) .command-board .bumper-arrow {display:none;}
 .cave-bumper [data-command="board.search"] .bumper-mark {font-size:0;}
 .cave-bumper [data-command="board.search"] .bumper-mark::before {
   content:"";width:7px;height:7px;border:2px solid currentColor;border-radius:50%;margin:-2px 2px 0 0;
@@ -395,7 +404,7 @@
 .cave-bumper [data-command="board.search"] .bumper-mark::after {
   content:"";position:absolute;width:6px;height:2px;background:currentColor;transform:translate(4px,4px) rotate(48deg);
 }
-.cave-bumper button:focus-visible {outline:2px solid #ffea92;outline-offset:-2px;}
+.cave-bumper button:focus-visible, .command-board .bumper-arrow:focus-visible {outline:2px solid #ffea92;outline-offset:-2px;}
 .cave-bumper .bumper-pin .bumper-mark {font-size:0;}
 .cave-bumper .bumper-pin .bumper-mark::before {
   content:"";width:9px;height:13px;background:currentColor;transform:rotate(30deg);
@@ -414,7 +423,8 @@
 .command-board:not([data-layout-edit]) .cb-key:disabled {pointer-events:none;}
 @media (pointer:coarse) {
   .cave-bumper .bumper-button {width:38px;min-height:30px;}
-  .cave-bumper .bumper-arrow {min-height:24px;}
+  .bumper-keyboard-group {padding-block:24px;}
+  .command-board .cb-row > .bumper-arrow {width:38px;height:min(24px,100%);}
 }
 
 /* The compact face retains the full board's row and column geometry. */

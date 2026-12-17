@@ -643,7 +643,7 @@ test('touch and mouse summon the same movable bumper; keyboard docks on either s
   f.find('keyboard').emit('click');
   assert.equal(f.board.visible,true);
   assert.equal(f.find('keyboard').getAttribute('aria-expanded'),'true');
-  const [up,down]=f.bar.querySelectorAll('.bumper-arrow');
+  const [up,down]=f.panel.querySelectorAll('.bumper-arrow');
   up.emit('click');assert.equal(parseFloat(f.panel.style.top)+parseFloat(f.panel.style.height),parseFloat(f.bar.style.top));
   down.emit('click');
   assert.equal(f.panel.style.top,Number.parseFloat(f.bar.style.top)+70+'px');
@@ -663,7 +663,7 @@ test('dragging the bumper carries the whole keyboard past the screen edge on the
   f.wake(16,135,'mouse');
   f.board.openFull();
   f.win.MAXCommandBoard.changeLoadout('keyboard',{x:.3,y:.8});
-  const handle=f.find('handle'),[up,down]=f.bar.querySelectorAll('.bumper-arrow');
+  const handle=f.find('handle'),[up,down]=f.panel.querySelectorAll('.bumper-arrow');
   const size=()=>[parseFloat(f.panel.style.width),parseFloat(f.panel.style.height)];
   const [width,height]=size();
   const initial=f.bar.getBoundingClientRect();

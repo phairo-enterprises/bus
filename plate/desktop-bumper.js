@@ -131,7 +131,14 @@
     if(command==='board.apps' && modalKeyboard())return;
     board()?.bumperInput(command,'bumper:tap','click');
   }
-  let keyboard,pin,settings,up,down;
+  // One pair follows the shared keyboard, including when a field owns its grid.
+  const up=button('Keyboard above bumper','▴','bumper-arrow');
+  const down=button('Keyboard below bumper','▾','bumper-arrow');
+  for(const arrow of [up,down]){
+    arrow.addEventListener('pointerdown',event=>event.preventDefault());
+    arrow.addEventListener('click',()=>placeKeyboard(arrow===up));
+  }
+  let keyboard,pin,settings;
   function updateButtons(){
     if(!keyboard)return;
     const conf=setup();
@@ -199,10 +206,7 @@
     const conf=setup();
     for(const edge of docks.values())edge.replaceChildren();
     const column=make('div','bumper-keyboard-group',docks.get(conf.keyboardEdge)||docks.get('right'));
-    up=button('Keyboard above bumper','▴','bumper-arrow',column);
     keyboard=button('Open keyboard','⌨','bumper-keyboard',column);
-    down=button('Keyboard below bumper','▾','bumper-arrow',column);
-    up.addEventListener('click',()=>placeKeyboard(true));down.addEventListener('click',()=>placeKeyboard(false));
     keyboard.addEventListener('click',toggleKeyboard);
     keyboard.addEventListener('pointerdown',()=>{fieldAtPress=doc.activeElement;});
     for(const slot of conf.slots)if(activeSlot(slot))attach(slot);
@@ -259,7 +263,8 @@
       {id:'bumper.close',label:'Close bumper',run:close}
     ]});
   }
-  function sync(context,open){
+  function sync(context,open,placementRow){
+    if(placementRow && up.parentElement!==placementRow)placementRow.append(up,down);
     const id=context.id==='course'?context.inputContext?.split(':')[0]||context.id:
       context.inputContext?.startsWith('hollow-soul:')?'hollow-soul':context.id;
     const newProfile=id!==scope;

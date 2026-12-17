@@ -1220,7 +1220,7 @@
       // Keyup may arrive while the removed keyboard ignores hardware events.
       if(entries.keyboard?.removed){widgets.replaceChildren();clearPhysical();onKeyboardChange?.(false);return;}
       const isExpanded=expanded();
-      win.MAXBumper?.sync(context,isExpanded);
+      win.MAXBumper?.sync(context,isExpanded,caps.get('Enter').cap.parentElement);
       onKeyboardChange?.(isExpanded);
       const returningFromLayout=panel.dataset.view==='edit';
       panel.dataset.view=view;
