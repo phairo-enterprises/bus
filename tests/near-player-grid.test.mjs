@@ -1,4 +1,5 @@
-// The close scene matches the marble. The Donut keeps its existing native sampling.
+// The main view uses projected Center sampling. Exercise the optional
+// marble grid explicitly at its authored Standard settings.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
@@ -11,7 +12,13 @@ const min=348,max=630.75;
 const subject=d=>new T.Vector3(0,-24,-d);
 const draw=(depth=95+1/3,w=960,h=540,span,camera=lamp())=>playerSampling(w,h,camera,subject(depth),min,16,span);
 const eq=(a,b)=>assert(Math.abs(a-b)<1e-10,a+' versus '+b);
-test('Projection uses the facing 64-cell grid and the real view matrix',()=>{
+function useStandardGrid(t){
+  const center=centerRasterMode(),world=worldRasterMode();
+  t.after(()=>{setCenterRaster(center,false);setWorldRaster(world,false);});
+  setCenterRaster('standard',false);setWorldRaster('standard',false);
+}
+test('Projection uses the facing 64-cell grid and the real view matrix',t=>{
+  useStandardGrid(t);
   const c=lamp(),a=subject(95+1/3);
   const q=draw();
   eq(q.core,4.008908437641264);eq(q.floor,2.5);
@@ -22,13 +29,20 @@ test('Projection uses the facing 64-cell grid and the real view matrix',()=>{
   eq(draw(95+1/3,960,540,192).core,3);
   assert.equal(draw(95+1/3,960,540,0).core,q.floor);
 });
-test('Matching follows the actual backing store, including CSS 1920 by 1080',()=>{
+test('Fresh desktop and explicit Standard use their own backing stores at CSS 1920 by 1080',t=>{
+  assert.equal(worldRasterMode(),'display');
+  eq(worldPixelRatio(1920,1080,1),1);
+  assert.equal(draw(),null);
+  const core=centerPixelPitch(1920,1080,lamp().projectionMatrix.elements[5],95+1/3,min);
+  eq(core,5);eq(centerPitchAt(core,.75),1.25);eq(centerPitchAt(core,1),1);
+  useStandardGrid(t);
   const k=worldPixelRatio(1920,1080,1);eq(k,2/3);
   const p=draw(95+1/3,1920*k,1080*k);
   eq(p.core,5.345211250188336);eq(p.floor,10/3);
   assert.deepEqual(centerBufferSize(1280,720),{width:384,height:216});
 });
-test('The inner three quarters keep the projected pitch and the boundary is continuous',()=>{
+test('The inner three quarters keep the projected pitch and the boundary is continuous',t=>{
+  useStandardGrid(t);
   for(const [a,b] of [[min,max],[91,148],[600,1200]]){
     const p=playerSampling(960,540,lamp(),subject(95+1/3),a,16);
     const pitch=r=>centerPitchAt(p.core,r,p);
@@ -47,7 +61,8 @@ test('The inner three quarters keep the projected pitch and the boundary is cont
     eq(last,1);eq(snap,1);
   }
 });
-test('The camera can cross the crown and withdraw without a singular grid',()=>{
+test('The camera can cross the crown and withdraw without a singular grid',t=>{
+  useStandardGrid(t);
   for(let d=-16;d<=330;d+=.25){
     const p=draw(d);assert(p.core>=p.floor&&p.core<=540/64);
   }
@@ -58,8 +73,7 @@ test('The camera can cross the crown and withdraw without a singular grid',()=>{
   eq(centerPixelPitch(960,540,lamp().projectionMatrix.elements[5],312,min),2.5);
 });
 test('Existing user choices never acquire a second reduction or a write',t=>{
-  const a=centerRasterMode(),b=worldRasterMode();
-  t.after(()=>{setCenterRaster(a,false);setWorldRaster(b,false);});
+  useStandardGrid(t);
   for(const id of ['coarser','blob','low','coarse','high','native']){
     setCenterRaster(id,false);assert.equal(draw(),null);
   }
@@ -98,7 +112,8 @@ function scene(){
     assert(renderer.autoClear && !target && camera.layers.mask===1);
   }};
 }
-test('A Donut-only view does not gain a close crop or a second submission',()=>{
+test('A Donut-only view does not gain a close crop or a second submission',t=>{
+  useStandardGrid(t);
   const s=scene();
   s.add('world',545);s.add('far',845);
   s.add('glass',545,s.stage,true);
@@ -110,7 +125,8 @@ test('A Donut-only view does not gain a close crop or a second submission',()=>{
   assert(s.stage.children.every(o=>o.layers.mask===1));
   s.pass.dispose();
 });
-test('A resident group keeps stock cell addresses without a second color pass and clears on departure',()=>{
+test('A resident group keeps stock cell addresses without a second color pass and clears on departure',t=>{
+  useStandardGrid(t);
   const s=scene();
   s.add('floor',220).layers.set(NEAR_FIELD_LAYER);
   const peers=[];
