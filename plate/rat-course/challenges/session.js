@@ -8,7 +8,7 @@ import {createObjectives} from './objectives.js';
 import {practiceField} from './practice-field.js';
 import {practiceBook} from './practice.js';
 import {ballView} from './programs.js';
-import {desk} from './desk.js';
+import {desk,isMissionDraft} from './desk.js';
 import {goalPlan} from './goals.js';
 import {portrait} from './portrait.js';
 import {profile} from './specimens.js';
@@ -253,8 +253,9 @@ export function openChallenges(world,host,bots=null){
   const status=r?book.road?'On foot to '+name(book.road.level):r.phase==='running'?heat.objectives.view(r).label:
    book.last||r.phase:book.trying?.text??course.description;
   const order=heat?.order.length?'First   '+heat.order[0]+'   •   ':'';
+  const draft=isMissionDraft(r?.attempt??book.trying)?'Draft mission   •   ':'';
   return ctx.show({id:'rat-trials',title:'Trials  •  '+caption(),
-   description:order+status+'   •   '+(r?'Practice for this visit':course.notes),items,back:rootBack});
+   description:order+draft+status+'   •   '+(r?'Practice for this visit':course.notes),items,back:rootBack});
  }
  return {choose,advance,start,close,panel,display,view,caption,release,book,bots,
   toggleNeverbrake(){
