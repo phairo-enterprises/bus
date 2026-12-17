@@ -269,3 +269,22 @@ export function exhibitGate(map,actor) {
   }
   return null;
 }
+
+// Local chamber recovery only: an admitted step must cross the lateral rim.
+// The full cap around either exit is excluded, even outside the arch itself.
+function withinExhibitCap(e,pose) {
+  return Math.abs(pose.z-e.z)>=gateOffset-52;
+}
+function outsideExhibitRim(e,pose) {
+  return Math.hypot(pose.x-e.x,Math.max(0,Math.abs(pose.z-e.z)-straight))>roomRadius;
+}
+export function beyondExhibitSide(map,pose) {
+  const e=map.cabinetExhibit;
+  return Boolean(e && Number.isFinite(pose.x) && Number.isFinite(pose.z) &&
+    !withinExhibitCap(e,pose) && outsideExhibitRim(e,pose));
+}
+export function crossedExhibitSide(map,before,after) {
+  const e=map.cabinetExhibit;
+  return Boolean(beyondExhibitSide(map,after) && [before.x,before.y,before.z].every(Number.isFinite) &&
+    Math.abs(before.y-(e.y+52))<=300 && !withinExhibitCap(e,before) && !outsideExhibitRim(e,before));
+}
