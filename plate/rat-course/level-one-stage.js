@@ -17,7 +17,9 @@ const behind=[
 ];
 const across=[
  [753,-5580,1,-1],[622,-5443,.8,-1],[561,-5315,.14,-1],
- [660,-5222,.9,-1],[522,-5222,.9,-1]
+ // Pass inside the upright at the east edge of the audience before
+ // turning across the lip. The next pair stays on the same sloping face.
+ [592,-5214,.9,-1],[522,-5222,.9,-1]
 ];
 export function galleryGrid(lineup,space){
  const seats=lineup.seats.slice();
