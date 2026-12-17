@@ -173,8 +173,9 @@ export function trialBots(rawName,admitted,local=null){
     if(!allowed()||!allows(n)||n===heat.level||!Number.isFinite(urgency))return false;
     const canWalk=connected(n)&&!walk?.lost&&['running','finished'].includes(driver.phase);
     if((!canWalk&&urgency<=brain.status(false).commitment)||!brain.request(n,urgency))return false;
-    // Keep the pilot in control until the explicit handback.
-    if(heat.level!==1)brain.release();
+    // Queued travel keeps Pilot. For immediate travel, decide() still
+    // honors a held movement input until the player lets go.
+    if(heat.level!==1||urgency>brain.status(false).commitment)brain.release();
     return true;
   }
   return {name,level:supported[0],seatFor:n=>n===1?7:n===23?1:2,rival:'Bot #1',lineUp,bind,advance,status,request,allowed,
