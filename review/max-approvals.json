@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "base": "acefa7132a7803758108d195bd4a4ed36fa4ca46",
+  "base": "f031df872f23dd84eda6bb3bce383cabc9c26075",
   "verifier": "0d06cd348fc16859801e2a83e00c3fe893f8185e",
   "workflowBlob": "8b7ef8fdf4158f22f0f68ae618d81721b689d8a8",
   "publisher": {
@@ -9,48 +9,136 @@
   },
   "subjects": [
     {
-      "subject": "ui/bumper.pin-and-nested-configuration",
+      "subject": "assets/vehicles.car",
       "operation": "change",
       "sources": [
-        "plate/desktop-bumper.js",
-        "command-board.js",
-        "command-board.css"
+        "plate/comma-vehicles.js"
       ],
-      "source": "8e3f5fa6eb8f794aafaed2deb7e1ef25b9ead873",
+      "source": "71c68104332c5af6a3b26468bc1f6e739f593dc6",
       "handoff": {
-        "comment": 7820360430,
-        "sha256": "d5061d9435bf2b2420b22da275557ff80a564f852cff140621ed3449467d023d"
+        "comment": 7822318532,
+        "sha256": "90f286573ec7c578097b6fd2321e35c876a6e3951f68f5163a322eec2a17442c"
       }
     },
     {
-      "subject": "ui/keyboard.legends-and-five-row-board",
+      "subject": "assets/vehicles.compact",
       "operation": "change",
       "sources": [
-        "qwerty-presentation.js",
-        "plate/locus/keycaps.css",
-        "command-board.css",
-        "command-layout.js",
-        "command-board.js",
-        "plate/plate-touch.js"
+        "plate/comma-vehicles.js"
       ],
-      "source": "8e3f5fa6eb8f794aafaed2deb7e1ef25b9ead873",
+      "source": "71c68104332c5af6a3b26468bc1f6e739f593dc6",
       "handoff": {
-        "comment": 7820360430,
-        "sha256": "d5061d9435bf2b2420b22da275557ff80a564f852cff140621ed3449467d023d"
+        "comment": 7822318532,
+        "sha256": "90f286573ec7c578097b6fd2321e35c876a6e3951f68f5163a322eec2a17442c"
       }
     },
     {
-      "subject": "entryPoints/keyboard.menu-and-system",
+      "subject": "assets/vehicles.tourer",
       "operation": "change",
       "sources": [
-        "command-board.js",
-        "command-layout.js",
-        "plate/desktop-bumper.js"
+        "plate/comma-vehicles.js"
       ],
-      "source": "8e3f5fa6eb8f794aafaed2deb7e1ef25b9ead873",
+      "source": "71c68104332c5af6a3b26468bc1f6e739f593dc6",
       "handoff": {
-        "comment": 7820360430,
-        "sha256": "d5061d9435bf2b2420b22da275557ff80a564f852cff140621ed3449467d023d"
+        "comment": 7822318532,
+        "sha256": "90f286573ec7c578097b6fd2321e35c876a6e3951f68f5163a322eec2a17442c"
+      }
+    },
+    {
+      "subject": "assets/vehicles.coupe",
+      "operation": "change",
+      "sources": [
+        "plate/comma-vehicles.js"
+      ],
+      "source": "71c68104332c5af6a3b26468bc1f6e739f593dc6",
+      "handoff": {
+        "comment": 7822318532,
+        "sha256": "90f286573ec7c578097b6fd2321e35c876a6e3951f68f5163a322eec2a17442c"
+      }
+    },
+    {
+      "subject": "assets/vehicles.van",
+      "operation": "change",
+      "sources": [
+        "plate/comma-vehicles.js"
+      ],
+      "source": "71c68104332c5af6a3b26468bc1f6e739f593dc6",
+      "handoff": {
+        "comment": 7822318532,
+        "sha256": "90f286573ec7c578097b6fd2321e35c876a6e3951f68f5163a322eec2a17442c"
+      }
+    },
+    {
+      "subject": "assets/vehicles.cockpit",
+      "operation": "change",
+      "sources": [
+        "plate/comma-vehicles.js"
+      ],
+      "source": "71c68104332c5af6a3b26468bc1f6e739f593dc6",
+      "handoff": {
+        "comment": 7822318532,
+        "sha256": "90f286573ec7c578097b6fd2321e35c876a6e3951f68f5163a322eec2a17442c"
+      }
+    },
+    {
+      "subject": "assets/vehicles.lift",
+      "operation": "change",
+      "sources": [
+        "plate/comma-vehicles.js"
+      ],
+      "source": "71c68104332c5af6a3b26468bc1f6e739f593dc6",
+      "handoff": {
+        "comment": 7822318532,
+        "sha256": "90f286573ec7c578097b6fd2321e35c876a6e3951f68f5163a322eec2a17442c"
+      }
+    },
+    {
+      "subject": "assets/vehicles.runabout",
+      "operation": "change",
+      "sources": [
+        "plate/comma-vehicles.js"
+      ],
+      "source": "71c68104332c5af6a3b26468bc1f6e739f593dc6",
+      "handoff": {
+        "comment": 7822318532,
+        "sha256": "90f286573ec7c578097b6fd2321e35c876a6e3951f68f5163a322eec2a17442c"
+      }
+    },
+    {
+      "subject": "assets/vehicles.launch",
+      "operation": "change",
+      "sources": [
+        "plate/comma-vehicles.js"
+      ],
+      "source": "71c68104332c5af6a3b26468bc1f6e739f593dc6",
+      "handoff": {
+        "comment": 7822318532,
+        "sha256": "90f286573ec7c578097b6fd2321e35c876a6e3951f68f5163a322eec2a17442c"
+      }
+    },
+    {
+      "subject": "assets/vehicles.glass",
+      "operation": "change",
+      "sources": [
+        "plate/vehicle-finish.js",
+        "plate/render-fallback.js"
+      ],
+      "source": "71c68104332c5af6a3b26468bc1f6e739f593dc6",
+      "handoff": {
+        "comment": 7822318532,
+        "sha256": "90f286573ec7c578097b6fd2321e35c876a6e3951f68f5163a322eec2a17442c"
+      }
+    },
+    {
+      "subject": "assets/scenery.live-geometry-and-distance-tiles",
+      "operation": "restore",
+      "sources": [
+        "plate/sky-tiles.js"
+      ],
+      "source": "71c68104332c5af6a3b26468bc1f6e739f593dc6",
+      "handoff": {
+        "comment": 7822318532,
+        "sha256": "90f286573ec7c578097b6fd2321e35c876a6e3951f68f5163a322eec2a17442c"
       }
     }
   ],
