@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "base": "cbaf94b99cf9a0dee23849002992468b5ad9b500",
+  "base": "acefa7132a7803758108d195bd4a4ed36fa4ca46",
   "verifier": "0d06cd348fc16859801e2a83e00c3fe893f8185e",
   "workflowBlob": "8b7ef8fdf4158f22f0f68ae618d81721b689d8a8",
   "publisher": {
@@ -9,72 +9,50 @@
   },
   "subjects": [
     {
-      "subject": "assets/spiral.max-wordmark.relief",
+      "subject": "ui/bumper.pin-and-nested-configuration",
       "operation": "change",
       "sources": [
-        "plate/swirl-sugar.js"
+        "plate/desktop-bumper.js",
+        "command-board.js",
+        "command-board.css"
       ],
-      "source": "53d66138a4ad970f8264718fbe60c5481a7c7851",
+      "source": "8e3f5fa6eb8f794aafaed2deb7e1ef25b9ead873",
       "handoff": {
-        "comment": 7819506172,
-        "sha256": "b95e6696cb3d6cd01ab07281ce216efeb807a1010677ef9ad80151a20753d8bd"
+        "comment": 7820360430,
+        "sha256": "d5061d9435bf2b2420b22da275557ff80a564f852cff140621ed3449467d023d"
       }
     },
     {
-      "subject": "ui/rat-race.follow.hidden-forward-surfaces",
-      "operation": "restore",
+      "subject": "ui/keyboard.legends-and-five-row-board",
+      "operation": "change",
       "sources": [
-        "plate/plate-render.js",
-        "plate/render-fallback.js",
-        "plate/plate-ui.js"
+        "qwerty-presentation.js",
+        "plate/locus/keycaps.css",
+        "command-board.css",
+        "command-layout.js",
+        "command-board.js",
+        "plate/plate-touch.js"
       ],
-      "source": "bb0889a44a37c9392d79fa57b76854ec440af0a0",
+      "source": "8e3f5fa6eb8f794aafaed2deb7e1ef25b9ead873",
       "handoff": {
-        "comment": 7819809836,
-        "sha256": "53ca581dbba26beb4f932d2accafad94e8d456e35de08b7f642ae6e56c276246"
+        "comment": 7820360430,
+        "sha256": "d5061d9435bf2b2420b22da275557ff80a564f852cff140621ed3449467d023d"
       }
     },
     {
-      "subject": "assets/vehicles.coupe",
-      "operation": "add",
+      "subject": "entryPoints/keyboard.menu-and-system",
+      "operation": "change",
       "sources": [
-        "plate/comma-vehicles.js"
+        "command-board.js",
+        "command-layout.js",
+        "plate/desktop-bumper.js"
       ],
-      "source": "fa5ee097cb7353c9869559c642ac4c9436a4b091",
+      "source": "8e3f5fa6eb8f794aafaed2deb7e1ef25b9ead873",
       "handoff": {
-        "comment": 7819939299,
-        "sha256": "74ab69f0dfc4722a8ab05b0a99fb10c839c7c219a8d261b0e963ba6c965cdc38"
-      }
-    },
-    {
-      "subject": "assets/vehicles.van",
-      "operation": "add",
-      "sources": [
-        "plate/comma-vehicles.js"
-      ],
-      "source": "fa5ee097cb7353c9869559c642ac4c9436a4b091",
-      "handoff": {
-        "comment": 7819939299,
-        "sha256": "74ab69f0dfc4722a8ab05b0a99fb10c839c7c219a8d261b0e963ba6c965cdc38"
+        "comment": 7820360430,
+        "sha256": "d5061d9435bf2b2420b22da275557ff80a564f852cff140621ed3449467d023d"
       }
     }
   ],
-  "additions": [
-    {
-      "subject": "assets/vehicles.coupe",
-      "source": "fa5ee097cb7353c9869559c642ac4c9436a4b091",
-      "decision": {
-        "comment": 7820032467,
-        "sha256": "3b8a775606595de9846ab8131eea233e62b389b57d40897a3d2b836d5a967cc1"
-      }
-    },
-    {
-      "subject": "assets/vehicles.van",
-      "source": "fa5ee097cb7353c9869559c642ac4c9436a4b091",
-      "decision": {
-        "comment": 7820032467,
-        "sha256": "3b8a775606595de9846ab8131eea233e62b389b57d40897a3d2b836d5a967cc1"
-      }
-    }
-  ]
+  "additions": []
 }
