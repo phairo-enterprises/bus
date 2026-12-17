@@ -1,19 +1,59 @@
 {
   "schema": 2,
   "assets": [],
-  "ui": [],
-  "entryPoints": [
+  "ui": [
     {
-      "id": "renderer.world-raster-mode",
+      "id": "rat-race.active.zoom.player-view",
       "operation": "restore",
       "sources": [
-        "plate/plate-display.js"
+        "plate/plate-ui.js"
       ]
     },
     {
-      "id": "renderer.rat-race.follow-player-sampling",
+      "id": "observation-map.pane-layout",
+      "operation": "change",
+      "sources": [
+        "plate/observation-map.css"
+      ]
+    },
+    {
+      "id": "observation-map.size-and-pin-menu",
+      "operation": "change",
+      "sources": [
+        "plate/plate-ui.js",
+        "plate/observation-map.js"
+      ]
+    },
+    {
+      "id": "keyboard.menu-and-system",
       "operation": "restore",
       "sources": [
+        "command-board.js"
+      ]
+    }
+  ],
+  "entryPoints": [
+    {
+      "id": "renderer.observation-map.optical-frame",
+      "operation": "restore",
+      "sources": [
+        "plate/plate-render.js",
+        "plate/render-fallback.js",
+        "plate/observation-map.js"
+      ]
+    },
+    {
+      "id": "observation-map.rotation-commands",
+      "operation": "restore",
+      "sources": [
+        "plate/minimap-pin-controls.js"
+      ]
+    },
+    {
+      "id": "renderer.rat-race.player-look",
+      "operation": "restore",
+      "sources": [
+        "plate/plate-ui.js",
         "plate/plate-render.js",
         "plate/render-fallback.js"
       ]

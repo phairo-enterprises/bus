@@ -29,9 +29,24 @@ export function acceptPinSet({store,mapId,packet,show,back,currentMap,done,isAct
   apply();
 }
 
+const turn=Math.PI/12;
+
+// Pin editing and deliberately bound shortcuts rotate only the display angle.
+export function minimapRotationCommands(store,currentMap,changed){
+  function rotate(delta){
+    const mapId=currentMap();
+    store.setAngle(mapId,store.angle(mapId)+delta);
+    changed?.();
+  }
+  return [
+    {id:'rotate-left',label:'Rotate map left',run:()=>rotate(-turn)},
+    {id:'rotate-right',label:'Rotate map right',run:()=>rotate(turn)}
+  ];
+}
+
 // All pages use the existing command keyboard. Source headings and display angle are independent.
 export function openMinimapPinControls({store,pose,show,back,onError,isActive=()=>true,readOnly=false}){
-  const start=pose(),mapId=start.mapId,turn=Math.PI/12,pageSize=8;
+  const start=pose(),mapId=start.mapId,pageSize=8;
   const layout=start.map?.worldLayout?.signature,room=start.map?.room?.signature;
   let offset=0,visit=0,request=0,note='';
   function importFile(){
@@ -131,8 +146,7 @@ export function openMinimapPinControls({store,pose,show,back,onError,isActive=()
         items.push(item('place-'+type,label,()=>{const pin=store.create(mapId,{...location(),type});offset=Math.floor((store.forMap(mapId).length-1)/pageSize)*pageSize;open(pin.id);}));
       }
       items.push(item('edit','Edit pins',()=>open(null,true),{disabled:!pins.length}));
-      items.push(item('rotate-left','Rotate map left',()=>{store.setAngle(mapId,store.angle(mapId)-turn);open();}),
-        item('rotate-right','Rotate map right',()=>{store.setAngle(mapId,store.angle(mapId)+turn);open();}));
+      items.push(...minimapRotationCommands(store,()=>mapId,open));
       items.push(item('export-set','Export map pins',()=>{
         location();
         downloadScene(JSON.stringify(store.exportSet(mapId)),'max-pins-'+mapId+'.json');

@@ -20,24 +20,32 @@ test('a dock fits only behind the cutoff with all four corners masked, independe
   cameraBasis.eye.x=0;cameraBasis.eye.z=0;
   assert.equal(fitsRearDeck(snapshot,1280,720,645),false);
 });
-test('old scales, mixed view slots, removals and size survive a restart',()=>{
-  const saved=new Map([['max.plate.minimaps.v1','[1,0.55]']]);
+test('old scales and mixed feeds keep their count and shared size until individual sizes are saved',()=>{
+  const legacy='[1,0.55,"first","regular"]';
+  const saved=new Map([['max.plate.minimaps.v1',legacy],['max.minimap-display-size','medium']]);
   function open(){
     const context={localStorage:{getItem:k=>saved.get(k),setItem:(k,v)=>saved.set(k,v)}};
     runInNewContext(code,context);return context.ObservationMap;
   }
   const map=open();
-  assert.deepEqual([...map.panes],[1,.55]);
-  for(const source of ['first','regular']){
-    assert.ok(map.addPane());
-    assert.ok(map.setPaneScale(map.panes.length-1,source));
-  }
-  assert.equal(map.setPaneScale(0,'other'),false);
-  map.setSize('medium');
-  assert.deepEqual([...open().panes],[1,.55,'first','regular']);
-  assert.equal(open().size,'medium');
-  assert.ok(map.removePane(1));
-  assert.deepEqual([...open().panes],[1,'first','regular']);
+  assert.deepEqual([...map.panes],[1,1,1,1]);
+  assert.deepEqual([...map.paneSizes],['medium','medium','medium','medium']);
+  assert.equal(map.setPaneSize(0,'other'),false);
+  assert.equal(saved.has('max.plate.minimaps.v2'),false);
+  assert.ok(map.addPane());
+  map.setSize('small');
+  assert.ok(map.setPaneSize(1,'large'));
+  assert.ok(map.setPaneSize(4,'off'));
+  const resumed=open();
+  assert.deepEqual([...resumed.paneSizes],['small','large','medium','medium','off']);
+  assert.equal(resumed.size,'large');
+  assert.ok(resumed.removePane(1));
+  const remaining=open();
+  assert.deepEqual([...remaining.panes],[1,1,1,1]);
+  assert.deepEqual([...remaining.paneSizes],['small','medium','medium','off']);
+  assert.equal(remaining.size,'medium');
+  assert.equal(saved.get('max.plate.minimaps.v1'),legacy);
+  assert.equal(saved.get('max.minimap-display-size'),'medium');
 });
 
 test('the inset looks from the crown and follows pitch and roll independent of a detached display',()=>{
