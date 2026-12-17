@@ -139,14 +139,25 @@ test('July cabinet inputs move the same first-person body and Walk retains every
  const stage=new T.Group(),owned=[];
  assert(mountRegisteredSurvey(T,stage,o=>{owned.push(o);return o;},lens.world.sharedJungle,false,true));
  const meshes=stage.children.filter(m=>m.userData.surveySurface);
- assert(meshes.length>0);
- for(const m of meshes)for(const a of ['position','color','normal'])
-  assert(m.geometry.getAttribute(a).array.every(Number.isFinite));
+ assert.equal(meshes.filter(m=>!m.userData.surveyWalkGlass).length,geometry.groups.size);
+ for(const m of meshes){
+  // The unlit walking pane carries vertex color and position only.
+  // The opaque survey groups use the standard material and computed normals.
+  const pane=m.userData.surveyWalkGlass;
+  assert(pane?m.material.isMeshBasicMaterial:m.material.isMeshStandardMaterial);
+  const count=m.geometry.getAttribute('position').count;
+  assert(count>0);
+  for(const key of pane?['position','color']:['position','color','normal']){
+   const attr=m.geometry.getAttribute(key);
+   assert.equal(attr.count,count);
+   assert(attr.array.every(Number.isFinite));
+  }
+ }
  for(const o of owned)o.dispose?.();
  for(const stick of [false,true]){
   assert(lens.selectSeat(1));assert(lens.focus());assert(lens.focus());
   const r=lens.heat.players.get('You'),body=r.body,start=[body.x,body.z];
-  if(stick)lens.analog(0,1);else lens.hold('forward',true);
+  if(stick)lens.analog(0,-1);else lens.hold('forward',true);
   for(let i=0;i<36;i++)lens.tick();
   const end=lens.display(game.getState());
   assert.equal(r.phase,'running');assert.equal(r.body,body);assert.equal(lens.layer,'inside');
