@@ -9,7 +9,8 @@ const audience='s9-tee-02-001',clearing='s9-basin-03-001';
 // Two small apartments share one entry off the audience. These interior
 // dimensions and side location are design placements. Leave the projecting
 // T, both photographed openings and the curtain plane free.
-const cx=2112,cz=-7064;
+// Keep the rail and the middle of the sloping audience visible from the rear.
+const cx=2240,cz=-7064;
 const homePlan=[
  ['steps',0,218],['shared-door',0,140],['lobby',0,72],
  ['west-entry',-104,72],['west-door',-104,0],['west-room',-104,-88],
