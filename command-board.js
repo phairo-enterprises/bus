@@ -12,8 +12,8 @@
   const slotSet = new Set([...originalSlots,...physical.map(key=>key.code).filter(code=>!reserved.has(code))]);
   const slots = [...slotSet].filter(code=>layout.visible.has(code));
   const menuSlots = [...alphaRows.flatMap(row=>row.slice(0,5)),...alphaRows.flatMap(row=>row.slice(5)),...slots.slice(alphaRows.flat().length)];
-  // The System branch has two approved destinations. Keep the unresolved
-  // positions out of automatic placement, never out of an explicit layout.
+  // Root 3 belongs to World’s Fastest. Keep W and the unresolved positions
+  // out of automatic placement, never out of an explicit layout.
   const systemKeys=new Map([['screens','KeyW'],['settings','KeyE']]);
   const rootSlots=menuSlots.filter(code=>!['Digit3','KeyW','Backslash'].includes(code));
   const systemSlots=menuSlots.filter(code=>!['Minus','Equal'].includes(code));
@@ -238,7 +238,13 @@
       for(const item of items) {
         if(used.has(item.id))continue;
         while(i<order.length && (assigned.has(order[i])||skip.has(order[i])))i++;
-        if(i<order.length)reserve(item,order[i++]);
+        if(i<order.length){
+          // Consume the old slot so later commands, including Return to
+          // plate, keep their positions. Explicit player bindings won above.
+          const slot=order[i++];
+          const world=scope==='apps'&&item.id==='app.world'&&!assigned.has('Digit3')&&!skip.has('Digit3');
+          reserve(item,world?'Digit3':slot);
+        }
       }
       return assigned;
     }
