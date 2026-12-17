@@ -35,51 +35,6 @@
       }
     },
     {
-      "subject": "ui/bumper.pin-and-nested-configuration",
-      "operation": "change",
-      "sources": [
-        "plate/desktop-bumper.js",
-        "command-board.js",
-        "command-board.css"
-      ],
-      "source": "f6e0f27e29b5f5f7bac08d158a600451da7ad0ea",
-      "handoff": {
-        "comment": 7819795415,
-        "sha256": "a1ddcd699cdd4025d757e8b6a9855287d0d3dd7bdcfe6a2a3c7208f8fd7dbcad"
-      }
-    },
-    {
-      "subject": "ui/keyboard.legends-and-five-row-board",
-      "operation": "change",
-      "sources": [
-        "qwerty-presentation.js",
-        "plate/locus/keycaps.css",
-        "command-board.css",
-        "command-layout.js",
-        "command-board.js",
-        "plate/plate-touch.js"
-      ],
-      "source": "f6e0f27e29b5f5f7bac08d158a600451da7ad0ea",
-      "handoff": {
-        "comment": 7819795415,
-        "sha256": "a1ddcd699cdd4025d757e8b6a9855287d0d3dd7bdcfe6a2a3c7208f8fd7dbcad"
-      }
-    },
-    {
-      "subject": "entryPoints/keyboard.menu-and-system",
-      "operation": "change",
-      "sources": [
-        "command-board.js",
-        "command-layout.js",
-        "plate/desktop-bumper.js"
-      ],
-      "source": "f6e0f27e29b5f5f7bac08d158a600451da7ad0ea",
-      "handoff": {
-        "comment": 7819795415,
-        "sha256": "a1ddcd699cdd4025d757e8b6a9855287d0d3dd7bdcfe6a2a3c7208f8fd7dbcad"
-      }
-    },
-    {
       "subject": "assets/vehicles.coupe",
       "operation": "add",
       "sources": [
