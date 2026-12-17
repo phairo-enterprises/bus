@@ -14,8 +14,8 @@ import {practiceGround} from '../plate/rat-course/ground.js';
 import {practiceRace} from '../plate/rat-course/race.js';
 import {julyId} from '../plate/rat-course/july.js';
 import {julyDemo} from '../plate/rat-course/july-demo.js';
-import {julyVectors} from '../plate/rat-course/july-vectors.js';
-import {PLATE_HZ} from '../plate/plate-movement.js';
+import {julyVectors,staggerVectors} from '../plate/rat-course/july-vectors.js';
+import {PLATE_HZ,PLATE_SCALE} from '../plate/plate-movement.js';
 import {routes} from './jungle-practice-inputs.mjs';
 import {controlsAt} from '../plate/rat-course/field.js';
 import {drawProjection} from '../plate/rat-course/projection.js';
@@ -172,21 +172,43 @@ test('July cabinet inputs move the same first-person body and Walk retains every
  assert.equal(lens.world.ratWorld.geometry,geometry);
  assert.equal(lens.display(game.getState()).race,null);
  const sample=julyDemo(lens.world.ratWorld);
- let previous=null;
- for(const span of julyVectors){
-  let tick=0;
-  for(let i=0;i<span.length;i+=4){
-   tick+=span[i]*PLATE_HZ/60;
-   if(!i&&previous!==null){
-    assert(tick>previous);
-    assert.deepEqual(sample((previous+tick)/2),[]);
+ const july7='local:jungle-july-7',july5='local:jungle-july-5-stagger';
+ // A gap in one observation can coincide with a visible actor in the other.
+ function checkRecording(rows,id,plateId){
+  const poses=tick=>sample(tick).filter(actor=>actor.id===id);
+  const intervals=[];
+  let previous=null;
+  for(const span of rows){
+   let tick=0,x=0,y=0,z=0;
+   for(let i=0;i<span.length;i+=4){
+    tick+=span[i]*PLATE_HZ/60;
+    x+=span[i+1];y+=span[i+2];z+=span[i+3];
+    if(!i){
+     assert.deepEqual(poses(tick-1),[]);
+     if(previous!==null){
+      assert(tick>previous);
+      assert.deepEqual(poses((previous+tick)/2),[]);
+     }
+    }
+    const pose=poses(tick);
+    assert.equal(pose.length,1);assert(pose[0].ghost);
+    assert.equal(pose[0].plateId,plateId);
+    const position=[pose[0].x,pose[0].y,pose[0].z];
+    assert(position.every(Number.isFinite));
+    assert.deepEqual(position,[x/PLATE_SCALE,y/PLATE_SCALE,z/PLATE_SCALE]);
    }
-   const pose=sample(tick);
-   assert.equal(pose.length,1);assert(pose[0].ghost);
-   assert([pose[0].x,pose[0].y,pose[0].z].every(Number.isFinite));
+   assert.deepEqual(poses(tick+1),[]);
+   intervals.push([span[0],tick*60/PLATE_HZ]);
+   previous=tick;
   }
-  previous=tick;
+  return intervals;
  }
+ checkRecording(julyVectors,july7,'s9-basin-03-001');
+ assert.deepEqual(checkRecording(staggerVectors,july5,'s9-basin-01-001'),
+  [[47905,48499],[48562,48679],[56679,58337]]);
+ const actorsAt=frame=>sample(frame*PLATE_HZ/60).map(actor=>actor.id).sort();
+ assert.deepEqual(actorsAt(47906),[july5,july7]);
+ assert.deepEqual(actorsAt(48218),[july5]);
 });
 test('all start labels and gate tabs fit the cabinet face without overlapping one another',()=>{
  const {game,lens}=prepare('drive-rat-race');
