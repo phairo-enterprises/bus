@@ -115,13 +115,6 @@ function lamp(hull,near,rim,n,color,accent){
 // foot and cap turn into a stepped reveal. A white spine sits *behind*
 // the tinted pane. Leave the rest of the opening clear through the shell.
 function insetPanel(hull,cover,outer,n,accent){
-  if(!cover){
-    // At range keep the colored centre between two solid enamel rails.
-    hull.face(cut(outer,0,0,1,.16),ink.wire,n);
-    hull.face(cut(outer,0,.16,1,.86),accent,n);
-    hull.face(cut(outer,0,.86,1,1),ink.wire,n);
-    return;
-  }
   const rim=step(outer,n,-.08,.075,.116);
   const pane=step(rim,n,-.42,.049,.064);
   band(hull,outer,rim,n,[accent,ink.wire,accent,ink.wire]);
@@ -140,17 +133,13 @@ function doors(hull,cover,s,span,y0,y1,z0,z1,accent,single=false,seamAt=[.463,.5
   const n=side(s),point=(y,z)=>[s*span(y,z),y,z];
   const frame=[point(y0,z0),point(y0,z1),point(y1,z1),point(y1,z0)];
   const sill=cut(frame,0,0,1,.16),bay=cut(frame,0,.16,1,1);
+  if(!cover){
+    hull.face(sill,ink.cave,n);hull.face(bay,ink.wire,n);
+    return;
+  }
   const seam=[sample(bay,seamAt[0],0),sample(bay,seamAt[1],1)];
   const leaves=single?[bay]:[[bay[0],seam[0],seam[1],bay[3]],[seam[0],bay[1],bay[2],seam[1]]];
   const split=single?.7:.575;
-  if(!cover){
-    hull.face(sill,ink.cave,n);
-    for(const panel of leaves){
-      insetPanel(hull,null,cut(panel,0,0,split,1),n,accent);
-      hull.face(cut(panel,split,0,1,1),ink.wire,n);
-    }
-    return;
-  }
   // Anchor the outside fold on the original flank station so the lower
   // sill keeps exactly the previous maximum beam and wheel clearance.
   const chine=cut(frame,.024,.042,.976,.128).map(p=>shift(p,n,.53));
@@ -542,8 +531,8 @@ function boat(hull,cover,accent,enclosed){
           sample(plank,.83,.9),sample(plank,.05,.82)];
         band(hull,plank,rim,n,ink.ambient);
         lamp(hull,true,rim,n,ink.wire,accent);
-      }else if(j>=3)insetPanel(hull,cover,plank,n,accent);
-      else hull.face(plank,ink.ambient,n);
+      }else if(near && j>=3)insetPanel(hull,cover,plank,n,accent);
+      else hull.face(plank,j<3?ink.ambient:ink.wire,n);
       hull.face([a[2],b[2],b[3],a[3]],edge,n);
     }
     const [keel,rail,lip,top]=stations[0].map(p);

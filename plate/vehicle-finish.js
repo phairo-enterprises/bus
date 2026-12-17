@@ -83,10 +83,10 @@ export function resolveDepthFace(f,buffer,owner){
 }
 
 // Clip each transparent triangle against the nearest opaque surface at
-// every sample. Keep the original paint slot so actors and other vehicles
-// can stand between panes. A shared diagonal belongs to just one triangle.
-function paneRuns(f,buffer){
-  const {left,top,w,h,sx,sy,depths}=buffer;
+// every sample. Use opposite coefficients for opposite traversals of an
+// edge so a diagonal through pixel centres belongs to exactly one triangle.
+export function resolveVehiclePane(f,buffer,queue,first){
+  const {left,top,w,h,sx,sy,depths,owners}=buffer;
   const {p,q,r}=f;
   const ax=(q.x-p.x)*sx,ay=(q.y-p.y)*sy,bx=(r.x-p.x)*sx,by=(r.y-p.y)*sy;
   const det=ax*by-ay*bx;
@@ -96,17 +96,27 @@ function paneRuns(f,buffer){
   if(end<=x0)return;
   const y0=Math.max(top,Math.ceil(Math.min(p.y,q.y,r.y)*sy-.5));
   const y1=Math.min(top+h-1,Math.max(p.y,q.y,r.y)*sy-.5);
-  const d=1/p.d,da=1/q.d-d,db=1/r.d-d;
-  const owns=(dx,dy)=>det>0?(dy<0||dy===0&&dx>0):(dy>0||dy===0&&dx<0);
-  const a=owns(-bx,-by),b=owns(ax,ay),c=owns(bx-ax,by-ay);
+  const sign=Math.sign(det);
+  function edge(a,b){
+    const x0=a.x*sx-left,y0=a.y*sy-top,x1=b.x*sx-left,y1=b.y*sy-top;
+    const dx=(x1-x0)*sign,dy=(y1-y0)*sign;
+    return {x:-dy,y:dx,c:(x0*y1-y0*x1)*sign,owns:dy<0||dy===0&&dx>0};
+  }
+  const a=edge(q,r),b=edge(r,p),c=edge(p,q);
+  const scale=1/Math.abs(det),pa=scale/p.d,pb=scale/q.d,pc=scale/r.d;
   for(let y=y0;y<=y1;y++){
     let start=-1;
-    const dy=y+.5-p.y*sy;
+    const dy=y-top+.5;
+    const ya=a.y*dy+a.c,yb=b.y*dy+b.c,yc=c.y*dy+c.c;
     for(let x=x0;x<=end;x++){
       if(x<end){
-        const dx=x+.5-p.x*sx,u=(dx*by-dy*bx)/det,v=(dy*ax-dx*ay)/det;
-        if((u>0||u===0&&a)&&(v>0||v===0&&b)&&(u+v<1||u+v===1&&c)&&
-           d+u*da+v*db>=depths[x-left+(y-top)*w]){
+        const dx=x-left+.5,u=a.x*dx+ya,v=b.x*dx+yb,t=c.x*dx+yc;
+        const index=x-left+(y-top)*w;
+        if((u>0||u===0&&a.owns)&&(v>0||v===0&&b.owns)&&(t>0||t===0&&c.owns)&&
+           pa*u+pb*v+pc*t>=depths[index]){
+          // The spine can be closer at its centroid but behind the pane
+          // here. Keep the transparent face after its visible backing.
+          if(owners?.[index])f.d=Math.min(f.d,queue[first+owners[index]-1].d);
           if(start<0)start=x;
           continue;
         }
@@ -144,7 +154,7 @@ export function createVehicleRaster(){
       Object.assign(buffer,{left,top,w,h,sx,sy,height:endY});
       owners.fill(0,0,w*h);depths.fill(0,0,w*h);
       for(let i=first;i<queue.length;i++)if(!queue[i].vehicleGlass)resolveDepthFace(queue[i],buffer,i-first+1);
-      for(let i=first;i<queue.length;i++)if(queue[i].vehicleGlass)paneRuns(queue[i],buffer);
+      for(let i=first;i<queue.length;i++)if(queue[i].vehicleGlass)resolveVehiclePane(queue[i],buffer,queue,first);
       for(let y=0;y<h;y++)for(let x=0;x<w;){
         const index=x+y*w,owner=owners[index];
         if(!owner){x++;continue;}

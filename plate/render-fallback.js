@@ -44,7 +44,7 @@ import {cabinetArtwork} from './court-signage.js';
 import {cabinetBodies,cabinetGlass,mountCabinetBody,cabinetScreenAspect,cabinetScreenFrame} from './cabinet-shell.js';
 import {buildArcadeDistrict,cockpitBody} from './arcade-district.js';
 import {createVehicleFleet,seatedShell,focusedCar,passengerScale} from './comma-vehicles.js';
-import {createVehicleRaster,resolveDepthFace,positionSeat} from './vehicle-finish.js';
+import {createVehicleRaster,resolveDepthFace,resolveVehiclePane,positionSeat} from './vehicle-finish.js';
 import {arcadeColors,courtyardFinish,originalCourtyard,courseColors,sceneColors,swatchCss,tesseractLook} from './arcade-palette.js';
 import {createPlateMaterials,createCabinetGlassFinish,finishWorldMarkers,selectGlass} from './plate-materials.js';
 import {actorInks} from './actor-inks.js';
@@ -101,6 +101,11 @@ function createDockRaster(doc,w,h){
     // Clip against the resolved depth only where their rectangle is occluded.
     overlays.sort((a,b)=>b.d-a.d);
     for(const f of overlays){
+      if(f.vehicleGlass){
+        resolveVehiclePane(f,buffer);
+        if(f.vehicleRuns)paintPrimitive(context,f);
+        continue;
+      }
       const {p,q,point}=f,r=p?f.r:null;
       const hw=f.border?.halfW??f.r*avatarFrameRatio,hh=f.border?.halfH??hw;
       const left=Math.max(0,Math.floor(point?point.x-hw:Math.min(p.x,q.x,r?.x??q.x)-1));

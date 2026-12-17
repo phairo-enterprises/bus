@@ -10,9 +10,9 @@ import {selectGlass} from '../plate/plate-materials.js';
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
 // Total visible triangles, including the two independently moving rotors.
 // Each door adds 28 near triangles. A marine opening replaces two existing
-// triangles. Distant panes collapse to three strips without another draw.
-const budgets={car:[1044,278],compact:[920,262],tourer:[1044,278],coupe:[920,262],van:[1060,278],
-  cockpit:[572,234],lift:[572,234],runabout:[404,172],launch:[400,180]};
+// triangles. Preserve the original solid distant hulls.
+const budgets={car:[1044,250],compact:[920,250],tourer:[1044,250],coupe:[920,250],van:[1060,250],
+  cockpit:[572,206],lift:[572,206],runabout:[404,148],launch:[400,156]};
 const forms=Object.keys(budgets);
 const legal=new Set(Object.values(ink));
 function setup(t){
@@ -270,6 +270,13 @@ test('Canvas retains both glass layers, clips at solid depth and blends each sha
     return [[a,b,c],[a,e,c]].map(([p,q,r])=>({p,q,r,d,vehicleGlass:opacity<1,opacity}));
   };
   for(const reverse of [false,true]){
+    // A square puts sample centres exactly on the shared diagonal.
+    const sheet=quad(0,4,3,.52);
+    if(reverse)sheet.reverse();
+    raster.resolve(sheet,0,4,4,1,1);
+    const cells=sheet.flatMap(face=>face.vehicleRuns.cells);
+    assert.equal(cells.length,16);
+    assert.equal(new Set(cells).size,16);
     // Both panes span the 192 pixel tile boundary. The middle rib hides
     // only the rear pane. The front post occludes both.
     const queue=[...quad(0,200,9),...quad(0,200,7,.52),...quad(190,194,5),...quad(0,200,3,.52),...quad(199,200,2)];
