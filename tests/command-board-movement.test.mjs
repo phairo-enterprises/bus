@@ -4,6 +4,8 @@ import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import {bindDialogBack,createDialogCommandSearch} from '../plate/dialog-command-search.js';
 import {bindLookPointers} from '../plate/look-lock.js';
+import {jungleDriver} from '../plate/jungle-driver.js';
+import {junglePilotMenu} from '../plate/jungle-pilot-menu.js';
 
 // A small event/DOM fixture exercises the shared keyboard without a renderer.
 class Events {
@@ -1689,9 +1691,11 @@ function ticketBoard(kind,modal=false){
   };
   panelBody.contains=node=>panelBody.querySelectorAll('button').includes(node);
   const env={panelBody,document:f.doc,touchDeck:modal?null:f.board,panel:{open:modal},
+    junglePilotMenu,openDialog:assert.fail,makeSelect:assert.fail,
     game:{getState:()=>state},world:{jungle},hubId:state.mapId,currentDialog:'jungle-tickets',
     openWorld:()=>calls.push('world'),closeDialog:()=>calls.push('play'),$:id=>id==='toast'?toast:title,
     integrated:!modal,commandBoard:!modal,statusVisible:true,toast:text=>{notices.push(text);toast.textContent=text;}};
+  env.levelOneDriver=jungleDriver(env.game,jungle,assert.fail,()=>true);
   const tick=runInNewContext([
     section('const tex =','function makeSelect('),section('const labelOf =','function focusDialogCommand('),
     section('function showDialogKeys(', 'let drivingSession='),section('function canBookJungle(', 'function openLinkPlates('),
