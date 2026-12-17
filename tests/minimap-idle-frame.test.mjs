@@ -180,7 +180,36 @@ test('a stale Demo reference cannot park World frames or bypass a hold or hidden
   assert.deepEqual(ticks,[0,20,40]);
 });
 
-test('holographic view coasts at courtyard cadence, survives first person and pauses behind menus',()=>{
+test('holographic view coasts at courtyard cadence, survives first person and pauses behind menus',async()=>{
+  // Exercise the real selector before checking the explicitly opened dock.
+  {
+    const {frame,runtime,renderer,mapCanvas}=displayFixture(),context={};
+    runInNewContext(await readFile(new URL('../plate/observation-map.js',import.meta.url),'utf8'),context);
+    const map=runtime.ObservationMap=context.ObservationMap;
+    const draws=[];
+    renderer.draw=(_,options)=>draws.push(options);
+    frame(0);
+    assert.equal(map.moved(),true);
+    frame(400);
+    assert.equal(draws.length,2);
+    for(const draw of draws){
+      assert.equal(draw.projection,true);
+      assert.equal(draw.blindOpacity,map.layer.hologram);
+      assert.equal(draw.drawMap,null);
+      assert.equal(typeof draw.drawBackdrop,'function');
+    }
+    assert.equal(runtime.root.dataset.viewLayout,'cinematic');
+    assert.equal(runtime.root.dataset.dockOff,'false');
+    assert.equal(mapCanvas.hidden,true);
+    map.select('cinematic');frame(800);
+    assert.equal(draws.at(-1).blindOpacity,0);
+    assert.equal(draws.at(-1).projection,false);
+    assert.equal(draws.at(-1).drawBackdrop,null);
+    map.reset();map.setSize('off');frame(1200);
+    assert.equal(draws.at(-1).blindOpacity,0);
+    assert.equal(draws.at(-1).drawMap,null);
+    assert.equal(draws.at(-1).drawBackdrop,null);
+  }
   const f=displayFixture(),{frame,sync,runtime,lens,mapCanvas,panel,panes,allowed,toast,submissions,ticks,activePaints}=f;
   frame(0);
   frame(400);

@@ -4749,8 +4749,12 @@ function frame(time) {
   // Keep the pin strip and actor vision independent. World only, regular
   // only, hologram only, scope and disabled docks retain the chosen layer.
   const forwardLayer=normal>0 && !scoped && !lessonOpen && !newsroom.expanded;
-  // Rat Race already supplies its forward fragments through the avatar pass.
-  const behindDock=layout==='second' && forwardLayer && !ratDock;
+  // Keep the upper fill through first movement until an explicit view selection.
+  const defaultFill=ObservationMap.viewChosen===false && activeMode==='cinematic' &&
+    worldView && forwardLayer && extraViewVisible && !obscured && hologram>0 &&
+    ObservationMap.size!=='off' && !pendingFrameComparison && !raceSpectator && !courtyardTour?.active && !transfer;
+  // Rat Race supplies its forward fragments through the avatar pass.
+  const behindDock=(layout==='second' && forwardLayer && !ratDock) || (defaultFill && mapAvailable);
   if(root.dataset.viewLayout!==layout){
     // Preserve the full title viewport for the first ordinary follow sample.
     // Both renderers read the scene aspect before drawMap measures the rear deck.
@@ -4812,6 +4816,7 @@ function frame(time) {
       if(behindDock){
         const surface=root.querySelector('.plate-world-fallback:not([hidden])')??canvas;
         ObservationMap.drawBackdrop(canvas,surface,snapshot,projection,hologram,arcadeColors);
+        if(!showMap)return {visionOpacity:normal};
       }else{
         const result=paintObservationPanes(snapshot,projection,false,hologram);
         mapWork={candidates,drawn:result.drawn,coverageSkipped:result.coverageSkipped,
@@ -4898,7 +4903,8 @@ function frame(time) {
     // The lower pane reads the same live map and avatar as the main lens.
     const mapDraw=ratDock?inWorld=>drawMap(inWorld,cameraState):drawMap;
     const ratInk=cameraState.ratLens?.layer==='avatar' && worldView && forwardLayer && !obscured &&
-      extraViewVisible && activeMode==='second' && ObservationMap.size!=='off';
+      extraViewVisible && ObservationMap.size!=='off' &&
+      (activeMode==='second' || (defaultFill && game.ratLens?.active && ratDevice(game.ratLens.id)));
     const compare=pendingFrameComparison;
     pendingFrameComparison=false;
     const paintStart=performance.now();
@@ -4921,6 +4927,7 @@ function frame(time) {
         demoMenu:(currentDialog==='world' && panel.open) || touchDeck?.pageId==='plate-world',
         openingCamera,scoped,wakeMap:loadoutRepaint || showMap && paintedPinRevision!==minimapPins.revision,
         blindOpacity:!compare && (film || behindDock || ratInk)?hologram:0,
+        drawBackdrop:!showMap && behindDock?drawMap:null,
         drawMap:showMap?mapDraw:null,projection:behindDock || showMap && viewMode==='projection'};
     if(compare)drawFrameComparison(compare,cameraState,drawOptions);
     else renderer.draw(program||newsroom.expanded?cameraState:withArrivalBank(cameraState),drawOptions);

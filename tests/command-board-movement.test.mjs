@@ -1036,6 +1036,9 @@ test('automatic movement keeps its source through a handoff unless the new layou
     runInNewContext(readFileSync(new URL('../plate/observation-map.js',import.meta.url),'utf8'),f.win);
     const {ObservationMap}=f.win;
     assert.equal(ObservationMap.automatic,true);
+    assert.equal(ObservationMap.mode,'cinematic');
+    f.board.refresh(true);
+    assert.equal(f.panel.dataset.loadout,'arcade.cinematic');
     f.win.MAXCommandBoard.changeLoadout('play.up',{visible:false,removed});
     let flight=true;
     const controls=runInNewContext([
@@ -1051,7 +1054,8 @@ test('automatic movement keeps its source through a handoff unless the new layou
     });
     f.actions.up=controls.directions.up;f.context({inputContext:'free-camera'});
     f.win.emit('keydown',{code:'KeyW',target:f.canvas});
-    assert.equal(f.panel.dataset.loadout,'arcade.second');
+    assert.equal(f.panel.dataset.loadout,'arcade.cinematic');
+    assert.equal(ObservationMap.mode,'cinematic');
     assert.deepEqual(calls,removed?[]:[['forward',true]]);
     f.win.emit('keyup',{code:'KeyW',target:f.canvas});
     assert.equal(controls.heldSources.get('forward')?.size||0,0);
