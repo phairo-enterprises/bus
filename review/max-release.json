@@ -1,50 +1,18 @@
 {
   "schema": 2,
-  "assets": [
-    {
-      "id": "spiral.max-wordmark.relief",
-      "operation": "change",
-      "sources": [
-        "plate/swirl-sugar.js"
-      ]
-    },
-    {
-      "id": "vehicles.coupe",
-      "operation": "add",
-      "sources": [
-        "plate/comma-vehicles.js"
-      ]
-    },
-    {
-      "id": "vehicles.van",
-      "operation": "add",
-      "sources": [
-        "plate/comma-vehicles.js"
-      ]
-    }
-  ],
+  "assets": [],
   "ui": [
     {
-      "id": "rat-race.follow.hidden-forward-surfaces",
-      "operation": "restore",
-      "sources": [
-        "plate/plate-render.js",
-        "plate/render-fallback.js",
-        "plate/plate-ui.js"
-      ]
-    },
-    {
       "id": "bumper.pin-and-nested-configuration",
-      "operation": "change",
       "sources": [
         "plate/desktop-bumper.js",
         "command-board.js",
         "command-board.css"
-      ]
+      ],
+      "operation": "change"
     },
     {
       "id": "keyboard.legends-and-five-row-board",
-      "operation": "change",
       "sources": [
         "qwerty-presentation.js",
         "plate/locus/keycaps.css",
@@ -52,18 +20,19 @@
         "command-layout.js",
         "command-board.js",
         "plate/plate-touch.js"
-      ]
+      ],
+      "operation": "change"
     }
   ],
   "entryPoints": [
     {
       "id": "keyboard.menu-and-system",
-      "operation": "change",
       "sources": [
         "command-board.js",
         "command-layout.js",
         "plate/desktop-bumper.js"
-      ]
+      ],
+      "operation": "change"
     }
   ]
 }
