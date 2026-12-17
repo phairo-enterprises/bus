@@ -1025,19 +1025,23 @@ test('the first blocked frame keeps a new command contact and still clears gamep
   }
 });
 
-test('automatic movement keeps its source through a handoff unless the new layout removes it',()=>{
+test('first movement keeps the selected camera and the held source unless the new layout removes it',()=>{
   const ui=readFileSync(new URL('../plate/plate-ui.js',import.meta.url),'utf8').replace(/\r\n/g,'\n');
   const section=(from,to)=>{
     const a=ui.indexOf(from),b=ui.indexOf(to,a+1);
     assert.ok(a>=0 && b>a,from);return ui.slice(a,b);
   };
-  for(const removed of [false,true]){
+  // The previous layout can still be on screen as input returns to the
+  // courtyard. When Free camera is still selected, W moves only that lens.
+  for(const [flight,removed] of [[false,false],[false,true],[true,false]]){
     const f=fixture(customHud()),calls=[];
     runInNewContext(readFileSync(new URL('../plate/observation-map.js',import.meta.url),'utf8'),f.win);
     const {ObservationMap}=f.win;
     assert.equal(ObservationMap.automatic,true);
+    assert.equal(ObservationMap.mode,'cinematic');
+    f.board.refresh(true);
+    assert.equal(f.panel.dataset.loadout,'arcade.cinematic');
     f.win.MAXCommandBoard.changeLoadout('play.up',{visible:false,removed});
-    let flight=true;
     const controls=runInNewContext([
       section('const bindings = new Map(', 'function clearMovementInputs('),
       section('function movement(label,short,action)', 'const textNavigation=createTextNavigation('),
@@ -1046,16 +1050,19 @@ test('automatic movement keeps its source through a handoff unless the new layou
     ].join('\n'),{
       game:{getState:()=>({mode:'play'}),mapId:'game',press:(action,down)=>calls.push([action,down])},
       hubId:'hub',world:{input(){}},isHollowSoul:()=>false,reviveActive:()=>false,extraViewVisible:true,
-      freeFlight:()=>flight,renderer:{setView(mode){flight=mode==='free';}},ObservationMap,
-      refreshMapPresentation(){f.context({inputContext:'courtyard'});}
+      freeFlight:()=>flight,renderer:{setView(){assert.fail('first movement changed the camera');}},ObservationMap,
+      refreshMapPresentation(){f.context({inputContext:flight?'free-camera':'courtyard'});}
     });
     f.actions.up=controls.directions.up;f.context({inputContext:'free-camera'});
     f.win.emit('keydown',{code:'KeyW',target:f.canvas});
-    assert.equal(f.panel.dataset.loadout,'arcade.second');
-    assert.deepEqual(calls,removed?[]:[['forward',true]]);
+    assert.equal(f.panel.dataset.loadout,flight?'flight.cinematic':'arcade.cinematic');
+    assert.equal(ObservationMap.mode,'cinematic');
+    assert.equal(ObservationMap.automatic,false);
+    assert.equal(controls.heldSources.get('forward')?.size||0,removed?0:1);
+    assert.deepEqual(calls,removed||flight?[]:[['forward',true]]);
     f.win.emit('keyup',{code:'KeyW',target:f.canvas});
     assert.equal(controls.heldSources.get('forward')?.size||0,0);
-    assert.deepEqual(calls,removed?[]:[['forward',true],['forward',false]]);
+    assert.deepEqual(calls,removed||flight?[]:[['forward',true],['forward',false]]);
   }
 });
 
