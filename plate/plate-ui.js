@@ -2780,6 +2780,7 @@ async function openArrivalInspection(id){
     if(current()){resumeRatMap();toast('Map unavailable. Use the cabinet to retry.');}
   }
 }
+let dismissClosedRatPage=null;
 function openRatMapCommands(){
   if(!ratLens){
     const start=game.getState();
@@ -2807,7 +2808,21 @@ function openRatMapCommands(){
   };
   const ctx=startFeature('Rat Race','rat-race');
   if(lens.trial?.bots)return openBotMenu(ctx,lens,controls,root.ownerDocument.defaultView);
-  return lens.panel(ctx,controls);
+  return lens.panel({...ctx,show(page){
+    let current;
+    const dismiss=()=>{
+      if(lens.closed && !panel.open && !commandBoard?.editing && current())touchDeck.close();
+    };
+    const result=ctx.show({...page,onClose(){
+      if(dismissClosedRatPage===dismiss)dismissClosedRatPage=null;
+      page.onClose?.();
+    }});
+    if(ctx.isPage(page.id)){
+      current=ctx.currentVisit();
+      dismissClosedRatPage=dismiss;
+    }
+    return result;
+  }},controls);
 }
 function openDevice(device,present=openDialog) {
   if (!device || program) return;
@@ -4045,6 +4060,7 @@ function keyboard(event, down) {
   if (flying || game.getState().mode === 'play') {
     event.preventDefault();
     if (down && !event.repeat) {
+      if (game.ratLens?.active===false && alternateCodes.has(event.code)) return;
       pressedKeys.set(event.code,action);
       hold(action,event.code,true);
     }
@@ -4291,7 +4307,7 @@ if (commandBoard) {
     pushMuseum:{label:'Push museum plate',down:pushNearbyMuseum},
     camera:{label:'Camera',down:nextPlateCamera},
     zoomIn:zoomAction('Zoom in',1.25),zoomOut:zoomAction('Zoom out',.8),
-    mapFocus:{label:'Cycle holographic view',get boardLabel(){return game.ratLens?'Map':null;},down:cycleMapView},
+    mapFocus:{get label(){return game.ratLens?'Open cabinet commands':'Cycle holographic view';},get boardLabel(){return game.ratLens?'Map':null;},down:cycleMapView},
     mapVisibility:{label:'Cycle visible layers',down:cycleMapVisibility}
   };
   const apps = [
@@ -4614,9 +4630,10 @@ function frame(time) {
   if(game.ratLens){
     if(!game.ratLens.mounted(outer) || !ratPracticeAvailable(outer)){
       ratLens.close();ratLens=null;releaseInputs();loadoutRepaint=true;
+      dismissClosedRatPage?.();
       touchDeck?.refresh();previousHud='';syncShell();return;
     }else game.ratLens.refresh(time,commandsBlocked || panel.open || document.hidden);
-  }
+  }else dismissClosedRatPage?.(); // Search or Remap can uncover the same visit later.
   if(spiralPortals.active && (outer.mapId!==hubId || outer.mode!=='play' || !localCourtyard(outer,world.status())))spiralPortals.cancel();
   if(transfer){
     if(!outer.map.cabinetExhibit){transfer.still?.remove();transfer=null;chamberActions.hidden=true;}

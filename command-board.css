@@ -499,10 +499,14 @@ body:has(.cb-placement) :is(.cave-bumper,#live-car-entry) {visibility:hidden;}
 .cb-placement .cb-frame .cb-widget-grip {width:28px;height:28px;right:0;bottom:0;}
 .cb-placement .cb-layout-readout {top:auto;bottom:5px;z-index:2;}
 .cb-placement .command-board[data-view=placement] {
-  width:min(296px,94%);height:46px;top:6px;left:50%;transform:translateX(-50%);
+  top:6px;left:50%;transform:translateX(-50%);
 }
 .cb-placement .command-board[data-view=placement][data-bottom] {top:auto;bottom:39px;}
-.cb-placement .command-board .cb-key {pointer-events:auto;}
+.cb-placement .command-board .cb-key {pointer-events:auto;overflow:visible;}
+/* Empty neighboring slots give each label room without enlarging its hit box. */
+.cb-placement .command-board[data-view=placement] .cb-key-name {
+  align-self:center;width:max-content;max-width:none;white-space:nowrap;overflow:visible;pointer-events:none;
+}
 
 /* The history travels with the keyboard. A long branch scrolls
    horizontally without changing any key's hit box or custom position. */

@@ -179,7 +179,10 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
     editor.setAttribute('aria-label','Move or resize keyboard');
     const stage=make('div','cb-layout-stage'),readout=make('output','cb-layout-readout');
     readout.setAttribute('aria-live','polite');
-    const tools=win.MAXKeyboardLayout.surface(doc,['KeyR','KeyX','Backspace']);
+    // Keep the tools on Full's grid even when the edited frame is offscreen.
+    const tools=win.MAXKeyboardLayout.surface(doc,['KeyR','KeyX','Backspace'],true);
+    const {w,h}=defaults(p,'keyboard',undefined,bounds);
+    Object.assign(tools.panel.style,{width:w*bounds.w+'px',height:h*bounds.h+'px'});
     tools.panel.dataset.view='placement';tools.panel.setAttribute('aria-label','Keyboard position');
     editor.append(stage,readout,tools.panel);mount().append(editor);
     const snap=n=>Math.round(n*50)/50;
