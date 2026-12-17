@@ -1581,7 +1581,6 @@ function chooseDestination(){
         else{ratLens=ready.lens;resumeRatMap();}
       }
       syncShell();
-      if(!panel.open)touchDeck.openFull({scene:true});
     }});
 }
 function editDisplayCase(){

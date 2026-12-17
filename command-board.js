@@ -428,12 +428,7 @@
       setView('play',{page:null,full:false});
       canvas.focus({preventScroll:true});
     }
-    function openFull({scene=false}={}){
-      if(!scene)return setView('play',{full:true,page:null});
-      // Admission keeps the current play bindings. Respect a hidden board or a newer page.
-      if(view!=='play'||full||panel.hidden||hud.editing)return;
-      full=true;revealKeys=true;refresh(true);
-    }
+    function openFull(){setView('play',{full:true,page:null});}
     function toggleKeys(){
       if(hud.editing){hud.toggleKeys();return;}
       if(hud.entries(currentProfile()).keyboard?.removed){openLayout(undefined,'keyboard');return;}
