@@ -35,10 +35,11 @@ export async function compilePlanetoidJoins(candidates,{replay}) {
         rejected.push({id,band:window.id,reason:'unmarked-precision'});
         continue;
       }
-      const samples=await Promise.all(window.samples.map(arrival=>
-        replay({candidate,arrival,fluidAtCrossing})
-      ));
-      const handoffs=samples.flatMap(result=>result?.ambiguousHandoffs??[]);
+      const samples=[];
+      for(const arrival of window.samples)
+        samples.push(await replay({candidate,arrival,fluidAtCrossing}));
+      const handoffs=samples.flatMap(result=>result?.kind==='ambiguous'?
+        [result,...(result.ambiguousHandoffs??[])]:result?.ambiguousHandoffs??[]);
       if(handoffs.length||samples.some(result=>result?.kind==='ambiguous')) {
         unresolved.push({id,band:window.id,handoffs});
         continue;
@@ -52,9 +53,12 @@ export async function compilePlanetoidJoins(candidates,{replay}) {
         rejected.push({id,band:window.id,reason:'window-does-not-carry-to-next-exit'});
         continue;
       }
-      if(window.kind==='usable' && new Set(window.samples.map(sample=>
-        JSON.stringify([sample.speed,sample.heading]))).size<2) {
-        rejected.push({id,band:window.id,reason:'only-one-observed-speed-and-heading'});
+      if(window.kind==='usable' && (
+        !window.samples.every(sample=>Number.isFinite(sample.speed)&&Number.isFinite(sample.heading)) ||
+        new Set(window.samples.map(sample=>sample.speed)).size<2 ||
+        new Set(window.samples.map(sample=>sample.heading)).size<2
+      )) {
+        rejected.push({id,band:window.id,reason:'no-observed-range-in-speed-and-heading'});
         continue;
       }
       links.push({id,fromPort,inPort,fromBand:window.id,toPort:first.exitId,
@@ -80,4 +84,26 @@ export function planetoidRoutes(links) {
         return canExecute?.(npc,link)===true;
       return true;
     });
+}
+
+// A seed exposes traversable links, not settlements. NPCs only record a link
+// after a completed traversal. The economy/plate simulation can read visits
+// and discoveries without relying on untraveled candidate geometry.
+export function createPlanetoidDiscovery(links,canExecute) {
+  const choicesFor=planetoidRoutes(links),discovered=new Map(),visits=new Map();
+  function options(npc,arrival) { return choicesFor(npc,arrival,canExecute); }
+  function complete(npc,arrival,chosen,actualExit) {
+    if(!options(npc,arrival).includes(chosen) ||
+      actualExit?.port!==chosen.toPort || actualExit?.band!==chosen.toBand) return false;
+    const id=key(chosen.toPort,chosen.toBand);
+    if(!discovered.has(npc.id))discovered.set(npc.id,new Set());
+    discovered.get(npc.id).add(id);
+    visits.set(id,(visits.get(id)??0)+1);
+    return true;
+  }
+  return {
+    options,complete,
+    discoveries:npcId=>[...(discovered.get(npcId)??[])].map(id=>JSON.parse(id)),
+    visitsAt:(port,band)=>visits.get(key(port,band))??0
+  };
 }
