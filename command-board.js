@@ -211,6 +211,19 @@
     function bindingsFor(scope) {
       return activeCopy(scope)?.bindings ?? prefs.layouts?.[scope] ?? {};
     }
+    // #200 renamed Remove minimap N without changing its action. Resolve the
+    // ID on the active layout, leaving both saved layouts and copies intact.
+    function paneCommandId(scope,id) {
+      const match=/^(app\.page\.minimap\.)?remove-(?:minimap|view-slot)-([1-8])$/.exec(id);
+      if(!match || (!match[1]&&scope!=='page.plate-minimap'))return id;
+      const prefix=match[1]||'',saved=bindingsFor(scope);
+      const current=prefix+'remove-view-slot-'+match[2],original=prefix+'remove-minimap-'+match[2];
+      return Object.hasOwn(saved,original)&&!Object.hasOwn(saved,current)?original:current;
+    }
+    function pageItems(){
+      if(page.id!=='plate-minimap')return page.items;
+      return page.items.map(item=>({...item,id:paneCommandId('page.plate-minimap',item.id)}));
+    }
     function storeBindings(scope,bindings) {
       const copy=activeCopy(scope);
       if(copy)copy.bindings=bindings;
@@ -512,6 +525,8 @@
     }
     function openPage(next) {
       if(!next?.id||!Array.isArray(next.items))return;
+      // Add and Remove rebuild the page within the same play context.
+      if(next.id==='plate-minimap')discovered=null;
       // A live repaint can keep a press only while the same command occupies the same key.
       if(view==='page' && next.refreshKey!=null && next.id===page.id && next.refreshKey===page.refreshKey){
         if(hud.arranging)hud.cancelGesture();
@@ -554,7 +569,8 @@
         return;
       }
       const context=gameContext();
-      const item=bumperCommands(context).find(action=>action.id===id);
+      const command=paneCommandId('apps',id);
+      const item=bumperCommands(context).find(action=>action.id===command);
       if(!item || item.disabled)return;
       if(phase==='press' && item.down) {
         // Shortcuts stay on screen over command pages. Only play owns game actions.
@@ -601,7 +617,7 @@
       }
       if(win.ObservationMap?.setSize)items.push({id:'map-size',label:'Map size',keywords:'minimap mini-map radar small medium large',run:()=>openMapSize(openApps)});
       // A display command has no page to launch. Keep the board and held inputs.
-      return items.map(app=>({...app,id:'app.'+app.id,run:app.inPlace?app.run:()=>launchApp(app)}))
+      return items.map(app=>({...app,id:paneCommandId(scope,'app.'+app.id),run:app.inPlace?app.run:()=>launchApp(app)}))
         .filter(item=>includeSearchOnly||!item.searchOnly||bindingsFor(scope)[item.id]);
     }
     function openSystem(){setView('reformat',{page:null});}
@@ -693,7 +709,7 @@
         commands.set(item.id,{...item,label,disabled:!code,keywords:item.title,
           run:()=>{if(code){openFull();announce(glyph(code)+' · '+(item.title||item.label));}}});
       }
-      if(page)for(const item of page.items){
+      if(page)for(const item of pageItems()){
         const destination=page;
         const id='page.'+page.id+'.'+item.id;
         if(commands.get('app.'+id)?.inPlace)continue;
@@ -717,7 +733,7 @@
       if(view==='play')return playFace(context);
       if(view==='apps')return {scope:'apps',title:'Menu',items:menuItems(context)};
       if(view==='reformat')return {scope:'reformat',title:'System',items:reformatItems()};
-      if(view==='page')return {scope:'page.'+page.id,title:page.title,description:page.description,field:page.field,items:page.items};
+      if(view==='page')return {scope:'page.'+page.id,title:page.title,description:page.description,field:page.field,items:pageItems()};
       if(view==='layouts')return layoutFace();
       if(view==='tasks') {
         const running=taskItems();
@@ -754,7 +770,7 @@
       table.delete('Backquote');
       const play=scope.startsWith('play.');
       const available=play&&!rawActions?movement({keys:Object.keys(actions)}):[];
-      const pool=[...available,...items,...(play||scope==='apps'?applicationItems(true):[])];
+      const pool=[...available,...items,...(play||scope==='apps'?applicationItems(true,scope):[])];
       const commands=[...new Map(pool.filter(item=>item.id!=='board.apps').map(item=>[item.id,item])).values()];
       remap={previous:view,scope,table,commands,selected:null,destination:null};
       setView('remap');
@@ -1661,6 +1677,7 @@
     const pageShowing=()=>view==='page'&&(!hud.editing||hud.arranging);
     function locateCommand(pageId,id){
       if(!pageShowing()||page.id!==pageId)return false;
+      if(pageId==='plate-minimap')id=paneCommandId('page.plate-minimap',id);
       if(pageCount>1){
         const index=currentItems.filter(item=>!item.disabled).findIndex(item=>item.id===id);
         if(index>=0 && Math.floor(index/pageCapacity)!==pageIndex){pageIndex=Math.floor(index/pageCapacity);refresh(true);}

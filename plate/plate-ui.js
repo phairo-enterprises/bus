@@ -3067,7 +3067,8 @@ function buildMapSettingsPage(present){
     const name='View slot '+(index+1);
     const label=panes.length===1?'Hologram size':'Minimap '+(index+1)+' size';
     const [field,size]=makeSelect(label,ObservationMap.sizes.map(choice=>[choice,choice]),value);
-    size.dataset.bindingLabel=index?name:'Hologram size';
+    // Keep Hologram size on the original pane. A saved View slot chose a feed.
+    if(!index)size.dataset.bindingLabel='Hologram size';
     size.onchange=()=>{if(ObservationMap.setPaneSize(index,size.value))refreshMapPresentation();};
     return panes.length===1?[field]:[field,button('Remove '+name.toLowerCase(),()=>{
       ObservationMap.removePane(index);refreshMapPresentation();openMapSettings();
