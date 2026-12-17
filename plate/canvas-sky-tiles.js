@@ -141,7 +141,7 @@ export function createCanvasSkyTiles(T,doc,stage,roots){
         }
       }
     }
-    return {screen,limit:512,capture,draw,
+    return {screen,limit:512,affine:true,capture,draw,
       allocations(visit){
         for(const f of faces){visit.image('panoramas',f.image);visit.image('panoramas',f.back);}
         if(depth){visit.buffer('panoramas',depth);visit.buffer('panoramas',pixels.data);}

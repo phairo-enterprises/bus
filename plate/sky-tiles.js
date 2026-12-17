@@ -73,7 +73,8 @@ function splitSkin(part,origin,eye,outer,next){
   const spill=[],whole=[];
   for(let k=part.first;k<part.end;k+=3){
     const at=k/3*4;
-    const bake=far && planes[at]*eye.x+planes[at+1]*eye.y+planes[at+2]*eye.z+planes[at+3]>0;
+    const facing=planes[at]*eye.x+planes[at+1]*eye.y+planes[at+2]*eye.z+planes[at+3];
+    const bake=far && facing>0;
     // A walk sheet has just its cap pair. Base the cut on the triangle
     // itself so the stone and sheet get the same edge, even on a tall wall.
     let crosses=false;
@@ -91,7 +92,7 @@ function splitSkin(part,origin,eye,outer,next){
     const original=poly;
     // A shared bit identifies a cut segment. An original outside edge or
     // the diagonal of a clipped polygon is never a handoff.
-    const margin=2*outer/next.size;
+    const texel=2*outer/next.size;
     for(let axis=0;axis<tangents.length;axis++){
       const [x,y,z]=tangents[axis],bit=1<<axis;
       const limit=outer+x*origin.x+y*origin.y+z*origin.z;
@@ -100,6 +101,16 @@ function splitSkin(part,origin,eye,outer,next){
       if(poly===original && poly.every(p=>distance(p)>=0)){
         if(bake)whole.push(k,k+1,k+2);
         poly=[];break;
+      }
+      let margin=texel;
+      if(bake && next.affineFootprint){
+        // On this face, the signed cut distance equals (axis + t*normal)
+        // dotted with the ray from the eye to the point. A cube sample
+        // varies in two coordinates. Use the widest pair across seams.
+        const t=(limit-x*eye.x-y*eye.y-z*eye.z)/facing;
+        const u=Math.abs(x+t*planes[at]),v=Math.abs(y+t*planes[at+1]),w=Math.abs(z+t*planes[at+2]);
+        const reach=next.affineFootprint*(u+v+w-Math.min(u,v,w));
+        margin=Math.max(texel,Math.min(reach,next.maxOverlap));
       }
       const keep=[],cut=[];
       let a=poly.at(-1),da=distance(a);
@@ -112,9 +123,8 @@ function splitSkin(part,origin,eye,outer,next){
         }
         if(db===0)b.cutMask|=bit;
         if(db<=0)keep.push(b);
-        // The filter footprint at the cut needs the original paint on
-        // both sides. Extend the bake one texel along the authored face.
-        // Live vertices, collision and the physical tile radius stay put.
+        // Bake the filter support on the original face. Keep the live
+        // vertices, collision and physical tile radius unchanged.
         if(bake){
           if((da+margin)*(db+margin)<0){
             const t=(da+margin)/(da-db);
@@ -461,6 +471,13 @@ export function createTileField(T,stage,roots,nearLayer,makeBackend){
     }
     if(refresh){
       pending={eye:eye.clone(),size,outer,local:[],cuts:{},counts:[0,0,0,0],triangles:0};
+      if(backend.affine){
+        // One texel for bilinear filtering and one for the affine chart.
+        // Even at a grazing angle keep the extra paint out of the Center.
+        const extent=outer+Math.max(Math.abs(eye.x-origin.x),Math.abs(eye.y-origin.y),Math.abs(eye.z-origin.z));
+        pending.affineFootprint=4*extent/size;
+        pending.maxOverlap=outer-center;
+      }
       for(const prop of props.values())if(prop.far && propMotion(prop))moveProp(prop);
       lastRangeCheck.copy(origin);
       for(const b of casts)b.reset();
