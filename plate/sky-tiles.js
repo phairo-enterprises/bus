@@ -370,12 +370,12 @@ export function withSkyTiles(T,renderer,stage,fields,lights,submit,nearLayer,uni
       tiles.prepare(origin,eye,fields.centerProjection().radius,fields.farStartMetres()*unit,
         fields.farResolution(),Boolean(camera && !reference && !scope));
     },
-    centerProjection(){
+    centerProjection(useSource=false){
       const projection=fields.centerProjection();
-      projection.tileJoins=tiles?.joins();
+      if(!useSource)projection.tileJoins=tiles?.joins();
       return projection;
     },
-    hasVisibleNear:()=>tiles?.hasNear() || fields.hasVisibleNear(),
+    hasVisibleNear:(useSource=false)=>(!useSource && tiles?.hasNear()) || fields.hasVisibleNear(),
     drawRoots:roots=>tiles?.drawRoots(roots)??roots,
     onSky:object=>Boolean(tiles?.owns(object)),
     allocations(visit){fields.allocations(visit);tiles?.allocations(visit);},
