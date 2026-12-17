@@ -195,3 +195,24 @@ test('cabinet inputs and Walk use the same green start without a recorded driver
   lens.tick();
   assert.deepEqual(lens.display(game.getState()).peers,[]);
  }
+});
+test('all start labels and gate tabs fit the cabinet face without overlapping one another',()=>{
+ const {game,lens}=prepare('drive-rat-race');
+ const original=practiceGround(game.getState().map).ratWorld;
+ for(const model of [original,lens.world.ratWorld])for(let n=1;n<=100;n++){
+  lens.selectSeat(n);const state=lens.view(),c=context();
+  const tabs=[],labels=[];
+  c.strokeRect=(x,y,w,h)=>tabs.push({x,y,w,h});
+  c.fillText=(label,x,y)=>labels.push([label,x,y]);
+  drawProjection(c,model,state,912,666);
+  assert(labels.some(([text])=>text==='Start '+n));assert(labels.some(([text])=>text==='YOU'));
+  assert(labels.some(([text])=>text==='High cut'));
+  assert(labels.some(([text])=>text==='Finish'));
+  assert.equal(tabs.length,6);
+  for(const [i,a]of tabs.entries()){
+   assert(a.x>=0&&a.y>=0&&a.x+a.w<=912&&a.y+a.h<=491);
+   for(const b of tabs.slice(i+1))assert(a.x+a.w+5<b.x||a.y+a.h+5<b.y||a.x>b.x+b.w+5||a.y>b.y+b.h+5);
+  }
+ }
+ lens.close();game.destroy();
+});
