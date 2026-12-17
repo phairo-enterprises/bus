@@ -13,6 +13,14 @@ export function steer(dx,dz,strength=1){
   return {stick:{x:Math.round(dx*n),z:Math.round(dz*n),strength:Math.round(strength*K)}};
 }
 
+// Resolve the aim in the same axes that stickHeading will use. The view
+// belongs to the player even when the next input comes from the bot.
+function aim(dx,dz,basis){
+  if(!basis)return steer(dx,dz);
+  const {rightX=K,rightZ=0,invertedPitch}=basis;
+  return steer(dx*rightX+dz*rightZ,(dz*rightX-dx*rightZ)*(invertedPitch?-1:1));
+}
+
 export function raceDriver(map,windowAt){
   const course=map.sharedJungle;
   const move=(r,input,tick)=>stepPlateBody(r.body,input,plan,windowAt(r.body),map.space.width*S,skill,base,tick-1,tick);
@@ -52,10 +60,10 @@ export function raceDriver(map,windowAt){
     targets.push([course.exit[0],course.exit[2]+88]);
     return {targets,lip,turn,low,rise,step,board,first,cut};
   }
-  function intent(state,path,tick){
+  function intent(state,path,tick,basis){
     const {targets,lip,turn,low,rise,step}=path;
     const p=feet(state.body),target=targets[state.stage]??targets.at(-1);
-    const [x,z]=target,dx=x-p.x,dz=z-p.z,input=steer(dx,dz);
+    const [x,z]=target,dx=x-p.x,dz=z-p.z,input=aim(dx,dz,basis);
     // Leave the board aims soon enough to carry the full arc over the step.
     // The narrower finish and coin approaches need a closer aim.
     const tolerance=state.stage>=path.first?8:state.stage>=path.board?18:15;

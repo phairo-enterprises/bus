@@ -88,12 +88,9 @@ export function liveField(heat,driver,size,control){
         }
         inputs.set(r.owner,act?.input??{});continue;
       }
-      const input=navigation.intent(q,path,ticks+1);
+      const input=navigation.intent(q,path,ticks+1,bases?.get(r.owner));
       if(q.hunting&&q.air===ticks+1)input.jump=true;
-      if(controlled){
-        if(act?.input)Object.assign(input,act.input);
-        bases.delete(r.owner);
-      }
+      if(act?.input)Object.assign(input,act.input);
       inputs.set(r.owner,input);
     }
   }
