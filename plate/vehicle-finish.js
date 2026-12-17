@@ -41,31 +41,14 @@ export function vehicleSurface(T,own){
   return {face,finish};
 }
 
-// Coverage instead of source-over blending. Both mouths of a window consult
-// the same 4x4 raster. Open cells keep the original world sample unchanged.
-// The other cells write one named ink with full alpha, even over another ride.
-function rank(x,y){return 2*x+3*y-4*x*y;}
-export function glassCell(x,y,opacity){
-  return 4*rank(x&1,y&1)+rank((x>>1)&1,(y>>1)&1)+.5<16*opacity;
-}
-function glassProgram(shader){
-  shader.fragmentShader=shader.fragmentShader.replace('#include <alphatest_fragment>',`
-    #include <alphatest_fragment>
-    vec2 pixel=floor(gl_FragCoord.xy);
-    vec2 lo=mod(pixel,2.);
-    vec2 hi=mod(floor(pixel*.5),2.);
-    float rank=4.*(2.*lo.x+3.*lo.y-4.*lo.x*lo.y)+2.*hi.x+3.*hi.y-4.*hi.x*hi.y;
-    if(rank+.5>=opacity*16.)discard;
-    diffuseColor.a=1.;
-  `);
-}
+// Match the Ultimate Pylon. Blend the named ink over the visible scene,
+// preserving the depth of the enamel and everything behind the opening.
 export function vehicleFinish(T,own){
   const base=own(new T.MeshBasicMaterial({vertexColors:true,toneMapped:false,
     fog:false,blending:T.NoBlending}));
   const glass=distanceGlass(base,.52,own);
   for(const pane of glass.slice(0,-1)){
-    pane.onBeforeCompile=glassProgram;
-    pane.customProgramCacheKey=()=>'comma-window-coverage';
+    pane.blending=T.NormalBlending;
     pane.userData.vehicleGlass=true;
   }
   return {base,glass};
@@ -89,12 +72,50 @@ export function resolveDepthFace(f,buffer,owner){
     const dx=x+.5-p.x*sx,dy=y+.5-p.y*sy,u=(dx*by-dy*bx)/det,v=(dy*ax-dx*ay)/det;
     if(u<0 || v<0 || u+v>1)continue;
     const index=x-left+(y-top)*w,depth=d+u*da+v*db;
-    if(depth<depths[index] || f.vehicleGlass && !glassCell(x,buffer.height-y-1,f.opacity))continue;
+    if(depth<depths[index])continue;
     depths[index]=depth;
     if(owners)owners[index]=owner;
     if(data){
       const i=index*4;
       data[i]=color>>16;data[i+1]=(color>>8)&255;data[i+2]=color&255;data[i+3]=255;
+    }
+  }
+}
+
+// Clip each transparent triangle against the nearest opaque surface at
+// every sample. Keep the original paint slot so actors and other vehicles
+// can stand between panes. A shared diagonal belongs to just one triangle.
+function paneRuns(f,buffer){
+  const {left,top,w,h,sx,sy,depths}=buffer;
+  const {p,q,r}=f;
+  const ax=(q.x-p.x)*sx,ay=(q.y-p.y)*sy,bx=(r.x-p.x)*sx,by=(r.y-p.y)*sy;
+  const det=ax*by-ay*bx;
+  if(!det)return;
+  const x0=Math.max(left,Math.ceil(Math.min(p.x,q.x,r.x)*sx-.5));
+  const end=Math.min(left+w,Math.floor(Math.max(p.x,q.x,r.x)*sx-.5)+1);
+  if(end<=x0)return;
+  const y0=Math.max(top,Math.ceil(Math.min(p.y,q.y,r.y)*sy-.5));
+  const y1=Math.min(top+h-1,Math.max(p.y,q.y,r.y)*sy-.5);
+  const d=1/p.d,da=1/q.d-d,db=1/r.d-d;
+  const owns=(dx,dy)=>det>0?(dy<0||dy===0&&dx>0):(dy>0||dy===0&&dx<0);
+  const a=owns(-bx,-by),b=owns(ax,ay),c=owns(bx-ax,by-ay);
+  for(let y=y0;y<=y1;y++){
+    let start=-1;
+    const dy=y+.5-p.y*sy;
+    for(let x=x0;x<=end;x++){
+      if(x<end){
+        const dx=x+.5-p.x*sx,u=(dx*by-dy*bx)/det,v=(dy*ax-dx*ay)/det;
+        if((u>0||u===0&&a)&&(v>0||v===0&&b)&&(u+v<1||u+v===1&&c)&&
+           d+u*da+v*db>=depths[x-left+(y-top)*w]){
+          if(start<0)start=x;
+          continue;
+        }
+      }
+      if(start>=0){
+        const path=f.vehicleRuns??=new Path2D();
+        path.rect(start/sx,y/sy,(x-start)/sx,1/sy);
+        start=-1;
+      }
     }
   }
 }
@@ -122,7 +143,8 @@ export function createVehicleRaster(){
       const w=Math.min(size,x1-left),h=Math.min(size,y1-top);
       Object.assign(buffer,{left,top,w,h,sx,sy,height:endY});
       owners.fill(0,0,w*h);depths.fill(0,0,w*h);
-      for(let i=first;i<queue.length;i++)resolveDepthFace(queue[i],buffer,i-first+1);
+      for(let i=first;i<queue.length;i++)if(!queue[i].vehicleGlass)resolveDepthFace(queue[i],buffer,i-first+1);
+      for(let i=first;i<queue.length;i++)if(queue[i].vehicleGlass)paneRuns(queue[i],buffer);
       for(let y=0;y<h;y++)for(let x=0;x<w;){
         const index=x+y*w,owner=owners[index];
         if(!owner){x++;continue;}

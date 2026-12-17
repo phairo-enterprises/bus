@@ -111,14 +111,44 @@ function lamp(hull,near,rim,n,color,accent){
   hull.face(lens,color,n);
 }
 
-// Each door has an open V-joint, a slightly proud skin and a recessed
-// finger pull. A folded sill runs the full length below the door leaves.
-function doors(hull,near,s,span,y0,y1,z0,z1,accent,single=false,seamAt=[.463,.506]){
+// Use the Pylon's construction at the actual body stations. The enamel
+// foot and cap turn into a stepped reveal. A white spine sits *behind*
+// the tinted pane. Leave the rest of the opening clear through the shell.
+function insetPanel(hull,cover,outer,n,accent){
+  if(!cover){
+    // At range keep the colored centre between two solid enamel rails.
+    hull.face(cut(outer,0,0,1,.16),ink.wire,n);
+    hull.face(cut(outer,0,.16,1,.86),accent,n);
+    hull.face(cut(outer,0,.86,1,1),ink.wire,n);
+    return;
+  }
+  const rim=step(outer,n,-.08,.075,.116);
+  const pane=step(rim,n,-.42,.049,.064);
+  band(hull,outer,rim,n,[accent,ink.wire,accent,ink.wire]);
+  band(hull,rim,pane,n,[ink.cave,ink.ambient,ink.wire,ink.cave]);
+  // Fold the wire back into the foot and cap at the edges of the opening.
+  const roots=cut(pane,.25,0,.41,1);
+  const spine=step(roots,n,-.22,.12,.06);
+  band(hull,roots,spine,n,[accent,ink.ambient,ink.wire,ink.ambient]);
+  hull.face(spine,ink.wire,n);
+  cover.face(pane,accent,n);
+}
+
+// The trailing stile carries the pull. Split the skin at the stile so
+// neither the door skin nor the pocket fills the new glass opening.
+function doors(hull,cover,s,span,y0,y1,z0,z1,accent,single=false,seamAt=[.463,.506]){
   const n=side(s),point=(y,z)=>[s*span(y,z),y,z];
   const frame=[point(y0,z0),point(y0,z1),point(y1,z1),point(y1,z0)];
   const sill=cut(frame,0,0,1,.16),bay=cut(frame,0,.16,1,1);
-  if(!near){
-    hull.face(sill,ink.cave,n);hull.face(bay,ink.wire,n);
+  const seam=[sample(bay,seamAt[0],0),sample(bay,seamAt[1],1)];
+  const leaves=single?[bay]:[[bay[0],seam[0],seam[1],bay[3]],[seam[0],bay[1],bay[2],seam[1]]];
+  const split=single?.7:.575;
+  if(!cover){
+    hull.face(sill,ink.cave,n);
+    for(const panel of leaves){
+      insetPanel(hull,null,cut(panel,0,0,split,1),n,accent);
+      hull.face(cut(panel,split,0,1,1),ink.wire,n);
+    }
     return;
   }
   // Anchor the outside fold on the original flank station so the lower
@@ -134,8 +164,6 @@ function doors(hull,near,s,span,y0,y1,z0,z1,accent,single=false,seamAt=[.463,.50
   hull.face([c,slot[1],slot[2],d],ink.green,n);
   hull.face([slot[0],slot[1],c,a],ink.cave,n);
   hull.face([slot[3],slot[2],d,b],ink.cave,n);
-  const seam=[sample(bay,seamAt[0],0),sample(bay,seamAt[1],1)];
-  const leaves=single?[bay]:[[bay[0],seam[0],seam[1],bay[3]],[seam[0],bay[1],bay[2],seam[1]]];
   for(const panel of leaves){
     const joint=step(panel,n,-.49,single?.007:.014,.016);
     const skin=step(joint,n,.68,single?.005:.01,.012);
@@ -143,7 +171,8 @@ function doors(hull,near,s,span,y0,y1,z0,z1,accent,single=false,seamAt=[.463,.50
     band(hull,joint,skin,n,[ink.ambient,ink.ambient,accent,ink.ambient]);
     const grip=cut(skin,single?.764:.647,.681,single?.873:.841,.789);
     const pocket=step(grip,n,-.87,.075,.16);
-    band(hull,skin,grip,n,ink.wire);
+    insetPanel(hull,cover,cut(skin,0,0,split,1),n,accent);
+    band(hull,cut(skin,split,0,1,1),grip,n,ink.wire);
     band(hull,grip,pocket,n,[accent,ink.ambient,ink.cave,ink.ambient]);
     hull.face(pocket,ink.cave,n);
   }
@@ -408,7 +437,7 @@ function road(hull,cover,accent,single,body){
         hull.face([p,well[i],well[i+1],q],ink.cave,i===0?back:i===4?front:down);
       }
     }
-    doors(hull,near,s,flankWidth,4,17,-22,13,accent,single,body?.seam);
+    doors(hull,cover,s,flankWidth,4,17,-22,13,accent,single,body?.seam);
     if(near)strut(hull,[s*7,11,8],[s*7,20,11],[5,3],[4.5,2.6],ink.ambient,ink.cave,2);
   }
   tailPanel(hull,near);wheels(hull,near);
@@ -451,7 +480,7 @@ function air(hull,cover,accent,form){
     hull.face([a,point(waist),point(heel),b],edge,normal);
     hull.face([b,point(heel),point(stern),c],ink.wire,normal);
     hull.face([d,c,point(stern),point(bow)],edge,down);
-    doors(hull,!!cover,s,()=>w,-1,12,-16,14,accent);
+    doors(hull,cover,s,()=>w,-1,12,-16,14,accent);
     const leg=s*(lift?16:18),skid=lift?-15:-13;
     for(const z of [-11,10])strut(hull,[leg,skid,z],[s*12,0,z],[1.1,1.3],[1.7,2.3],accent,ink.cave);
     strut(hull,[leg,skid,-20],[leg,skid,20],[1.5,1.3],[1.2,1.05],ink.wire,ink.cave,2);
@@ -513,7 +542,8 @@ function boat(hull,cover,accent,enclosed){
           sample(plank,.83,.9),sample(plank,.05,.82)];
         band(hull,plank,rim,n,ink.ambient);
         lamp(hull,true,rim,n,ink.wire,accent);
-      }else hull.face(plank,j<3?ink.ambient:ink.wire,n);
+      }else if(j>=3)insetPanel(hull,cover,plank,n,accent);
+      else hull.face(plank,ink.ambient,n);
       hull.face([a[2],b[2],b[3],a[3]],edge,n);
     }
     const [keel,rail,lip,top]=stations[0].map(p);

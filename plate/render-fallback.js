@@ -90,7 +90,7 @@ function createDockRaster(doc,w,h){
     const overlays=[];
     for(const f of faces){
       const {p,q,r}=f;
-      if(!r || !p || f.tile || (!f.vehicleGlass && (f.opacity!==1 || f.item?.object?.material?.transparent))){
+      if(!r || !p || f.tile || f.opacity!==1 || f.item?.object?.material?.transparent){
         overlays.push(f);continue;
       }
       resolveDepthFace(f,buffer);
@@ -875,7 +875,10 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       }
     }
     if(f.vehicleRuns){
+      const alpha=context.globalAlpha;
+      if(f.vehicleGlass)context.globalAlpha=alpha*f.opacity;
       context.fillStyle=f.color;context.fill(f.vehicleRuns);
+      if(f.vehicleGlass)context.globalAlpha=alpha;
     }else if(f.detail?.id){
       paintCharacterShell(context,f.detail,p,f.border?.halfW??f.r,f.border?.halfH??f.r,
         f.opacity??1,camera.matrixWorld.elements);
