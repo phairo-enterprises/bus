@@ -171,22 +171,73 @@ export function openStudioFlight(ctx,io,back,browser=window){
     const info=row?.identity?row.identity+' · XZ distance '+amount(flight.measure(row).value):'No visible mesh at this selection.';
     page('-inspect','Inspect the map',position()+'\nSphere rise '+amount(flight.measure(null).value)+'\n'+info,items,()=>home());
   }
+  // Store the authored branch separately from its three source flight macros.
+  // A later edit of any source is not silently substituted for the saved one.
+  const procedureKey=id=>'max.studio.flight-procedure.v1/'+id;
+  function savedProcedureRaw(id){
+    try{return browser.localStorage.getItem(procedureKey(id));}
+    catch{return null;}
+  }
+  function exactFlight(ref){
+    if(typeof ref?.id!=='string' || !/^[a-f0-9-]{32,36}$/.test(ref.id) ||
+       typeof ref.revision!=='string' || !/^[a-f0-9]{64}$/.test(ref.revision))
+      throw Error('Invalid saved flight reference.');
+    const row=book().open(ref.id);
+    if(!row || macroReference(row).revision!==ref.revision)
+      throw Error('A source flight changed or is missing. Set up the procedure again.');
+    return flight.validate(row);
+  }
+  function openSavedProcedure(){
+    const first=current(),raw=savedProcedureRaw(first.id);
+    if(!raw || raw.length>4096)throw Error('No readable procedure is saved for this flight.');
+    const row=JSON.parse(raw);
+    if(row?.version!==1 || row.metric!=='sphere-rise' || row.first?.id!==first.id ||
+       !Number.isFinite(row.threshold) || Math.abs(row.threshold)>1e7)
+      throw Error('Invalid saved procedure. Set it up again.');
+    reviewProcedure({first:exactFlight(row.first),then:exactFlight(row.then),
+      otherwise:exactFlight(row.otherwise),target:null,threshold:row.threshold});
+  }
+  function reviewProcedure(plan,editable=false){
+    const {first,then,otherwise,target,threshold}=plan;
+    const metric=flight.measure(target),canSave=editable&&target===null;
+    const prior=canSave?savedProcedureRaw(first.id):null;
+    const check=()=>{
+      if(current().id!==first.id)throw Error('The starting flight changed. Open the procedure again.');
+      [first,then,otherwise].forEach(row=>flight.validate(sameSaved(row)));
+      flight.measure(target);
+    };
+    const items=[key('run','Run procedure',()=>{
+      check();
+      return run('Procedure · '+first.name,here=>flight.procedure(plan,here));
+    })];
+    if(canSave)items.push(key('save-procedure',prior===null?'Save procedure':'Replace saved procedure',()=>{
+      check();
+      const storage=browser.localStorage,slot=procedureKey(first.id);
+      if(storage.getItem(slot)!==prior)throw Error('The saved procedure changed. Open it again before replacing it.');
+      const row={version:1,metric:'sphere-rise',first:macroReference(first),then:macroReference(then),
+        otherwise:macroReference(otherwise),threshold};
+      const raw=JSON.stringify(row);
+      if(raw.length>4096)throw Error('This procedure is too large to save.');
+      storage.setItem(slot,raw);
+      if(storage.getItem(slot)!==raw)throw Error('The procedure could not be retained.');
+      home('Procedure saved locally. It has not run.');
+    }));
+    page('-procedure','Review procedure',[
+      'Play '+label(first), 'If '+metric.label+' < '+threshold,
+      'Then '+label(then),'Otherwise '+label(otherwise),
+      'Only the first call rewinds. The second continues from that sphere.',
+      target?'Object selections last for this visit. Choose sphere rise to save a procedure.':''
+    ].filter(Boolean).join('\n'),items,()=>home());
+  }
   function procedure(){
-    const first=current(),metric=flight.measure(target);
+    const first=current(),chosenTarget=target,metric=flight.measure(chosenTarget);
     edit('After '+first.name+' · if '+metric.label+' <','80',text=>{
       const threshold=Number(text);
       if(!/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(text.trim()) || !Number.isFinite(threshold) || Math.abs(threshold)>1e7)
         throw Error('Enter a finite distance up to 10,000,000 plate units.');
       const cancel=()=>home();
       choose('Then play',then=>choose('Otherwise play',otherwise=>{
-        page('-procedure','Review procedure',[
-          'Play '+label(first), 'If '+metric.label+' < '+threshold,
-          'Then '+label(then),'Otherwise '+label(otherwise),
-          'Only the first call rewinds. The second continues from that sphere.'
-        ].join('\n'),[key('run','Run procedure',()=>{
-          current();sameSaved(then);sameSaved(otherwise);flight.measure(target);
-          return run('Procedure · '+first.name,here=>flight.procedure({first,then,otherwise,target,threshold},here));
-        })],cancel);
+        reviewProcedure({first,then,otherwise,target:chosenTarget,threshold},true);
       },cancel),cancel);
     },()=>home());
   }
@@ -214,7 +265,10 @@ export function openStudioFlight(ctx,io,back,browser=window){
       if(selected){
         if(!saved)items.push(key('save','Save flight',()=>select(book().save(current()),'Saved locally.')));
         items.push(key('replay','Replay',replay));
-        if(saved)items.push(key('procedure','Procedure',procedure),key('fork','Edit a fork',fork));
+        if(saved){
+          items.push(key('procedure','Procedure',procedure),key('fork','Edit a fork',fork));
+          if(savedProcedureRaw(selected.id)!==null)items.push(key('open-procedure','Open saved procedure',openSavedProcedure));
+        }
       }
       items.push(key('open','Open flight',()=>choose('Open a flight',row=>discard(()=>select(sameSaved(row))),()=>home())),
         key('exchange','Exchange',exchange));
