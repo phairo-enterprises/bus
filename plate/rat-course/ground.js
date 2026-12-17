@@ -23,7 +23,7 @@ export function jungleModel(original,geometry,lineup,extend){
  if(extend)extend(jungle,race);
  cliffHomes(ctx);
  housingLandings(jungle,geometry);
- const chamber=undercroft(ctx);
+ const chamber=undercroft(ctx,geometry);
  chamber.push(...geometry.depth);
  // The 87 crossing shares the upper lip of the recovery road. Its incline
  // materially changes a westbound landing. Keep the actual junction and the

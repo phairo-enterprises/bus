@@ -67,7 +67,7 @@ export function registration(map,level){
  if(level===1){
   const race=map.ratWorld.race;
   const paid=c.raceRecordId===levelOneId&&c.lineup.formation===levelOneFormation&&
-   [levelOneId,levelOneId+'/atlas-1'].includes(map.space.terrainRevision)&&race.entryFee===1;
+   [levelOneId,levelOneId+'/atlas-2'].includes(map.space.terrainRevision)&&race.entryFee===1;
   if(!paid&&(c.raceRecordId!==openingId||race.entryFee!==undefined))throw Error('Incompatible native registration');
   if(c.coins!==race.coins||c.exit!==race.exit||c.checkpoints!==race.checkpoints||
      c.lineup.seats.length!==100||c.lineup!==map.ratWorld.lineup||

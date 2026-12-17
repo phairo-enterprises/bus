@@ -28,7 +28,7 @@ test('a single Jungle registration survives the world expansion and preserves th
  assert.equal(levelOneMap(local),local);
  assert.equal(connectedGround(map),map);
  assert.equal(course.raceRecordId,levelOneId);
- assert.equal(map.space.terrainRevision,levelOneId+'/atlas-1');
+ assert.equal(map.space.terrainRevision,levelOneId+'/atlas-2');
  assert.equal(course.lineup.formation,levelOneFormation);
  assert.equal(model.courses.length,100);
  assert.equal(model.stops.length,99);
