@@ -9,7 +9,7 @@ globalThis.ObservationMap=(()=>{
     {label:'Regular view only',normal:1,hologram:0}
   ];
   // World only at entry. A stored pane size describes the dock when opened.
-  let mode='cinematic',automatic=true,visibility=0;
+  let mode='cinematic',automatic=true,viewChosen=false,visibility=0;
   const sizes=['off','small','medium','large'];
   const maxPanes=8,paneKey='max.plate.minimaps.v2';
   const validList=(values,allowed)=>Array.isArray(values) && values.length>0 &&
@@ -56,7 +56,7 @@ globalThis.ObservationMap=(()=>{
   }
   function select(value){
     if(!modes.includes(value))return;
-    mode=value;automatic=false;
+    mode=value;automatic=false;viewChosen=true;
   }
   function moved(){
     if(!automatic)return false;
@@ -888,6 +888,7 @@ globalThis.ObservationMap=(()=>{
     cycle(){select(modes[(modes.indexOf(mode)+1)%modes.length]);},
     setVisibility(value){if(Number.isInteger(value) && layers[value])visibility=value;},
     cycleVisibility(){visibility=(visibility+1)%layers.length;},
-    reset(){mode='cinematic';automatic=true;},
+    reset(){mode='cinematic';automatic=true;viewChosen=false;},
+    get viewChosen(){return viewChosen;},
     get mode(){return mode;},get automatic(){return automatic;},get visibility(){return visibility;},get layer(){return layers[visibility];}});
 })();
