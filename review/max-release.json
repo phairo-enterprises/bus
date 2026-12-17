@@ -1,15 +1,38 @@
 {
   "schema": 2,
-  "assets": [],
-  "ui": [],
-  "entryPoints": [
+  "assets": [
     {
-      "id": "renderer.rat-race.follow-player-sampling",
+      "id": "spiral.max-wordmark.relief",
+      "operation": "change",
+      "sources": [
+        "plate/swirl-sugar.js"
+      ]
+    },
+    {
+      "id": "vehicles.coupe",
+      "operation": "add",
+      "sources": [
+        "plate/comma-vehicles.js"
+      ]
+    },
+    {
+      "id": "vehicles.van",
+      "operation": "add",
+      "sources": [
+        "plate/comma-vehicles.js"
+      ]
+    }
+  ],
+  "ui": [
+    {
+      "id": "rat-race.follow.hidden-forward-surfaces",
       "operation": "restore",
       "sources": [
         "plate/plate-render.js",
-        "plate/render-fallback.js"
+        "plate/render-fallback.js",
+        "plate/plate-ui.js"
       ]
     }
-  ]
+  ],
+  "entryPoints": []
 }
