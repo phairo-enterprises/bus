@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "base": "da2225f7c80323552bf362c1cf3cc83c800a55db",
+  "base": "7204892a19b5ede1a19c4dc8b9123752dac22b50",
   "verifier": "0d06cd348fc16859801e2a83e00c3fe893f8185e",
   "workflowBlob": "8b7ef8fdf4158f22f0f68ae618d81721b689d8a8",
   "publisher": {
@@ -9,55 +9,16 @@
   },
   "subjects": [
     {
-      "subject": "ui/rat-race.active.cabinet-projection-and-chrome",
-      "operation": "remove",
-      "sources": [
-        "plate/rat-course/cabinet.js"
-      ],
-      "source": "82e2238ce0e85ee626fbe8a6cf74e6da62900d97",
-      "handoff": {
-        "comment": 7818810341,
-        "sha256": "0054b4c0f2e0ebdc5dc3826062e345b35263fce5d403fa4d9806118b4db1c785"
-      }
-    },
-    {
-      "subject": "ui/rat-race.active.zoom.player-view",
+      "subject": "entryPoints/renderer.rat-race.follow-player-sampling",
       "operation": "restore",
       "sources": [
-        "plate/plate-ui.js",
-        "plate/rat-course/cabinet.js"
+        "plate/plate-render.js",
+        "plate/render-fallback.js"
       ],
-      "source": "82e2238ce0e85ee626fbe8a6cf74e6da62900d97",
+      "source": "65bcf4db86c39b860e12989152b46e07201eba36",
       "handoff": {
-        "comment": 7818810341,
-        "sha256": "0054b4c0f2e0ebdc5dc3826062e345b35263fce5d403fa4d9806118b4db1c785"
-      }
-    },
-    {
-      "subject": "entryPoints/rat-race.named-local.live-field",
-      "operation": "change",
-      "sources": [
-        "plate/rat-course/live-field.js",
-        "plate/rat-race-steering.js"
-      ],
-      "source": "85378b57ddbbef77d3d18cdf3cebdb37b70a5227",
-      "handoff": {
-        "comment": 7818871857,
-        "sha256": "ac7ea83eee65df3388cbc27b4541fb47065b63e7fb472d58e43683045c4c71ef"
-      }
-    },
-    {
-      "subject": "entryPoints/rat-race.named-local.pilot-handback",
-      "operation": "restore",
-      "sources": [
-        "plate/rat-course/challenges/trial-bots.js",
-        "plate/rat-course/live-field.js",
-        "plate/rat-race-steering.js"
-      ],
-      "source": "85378b57ddbbef77d3d18cdf3cebdb37b70a5227",
-      "handoff": {
-        "comment": 7818871857,
-        "sha256": "ac7ea83eee65df3388cbc27b4541fb47065b63e7fb472d58e43683045c4c71ef"
+        "comment": 7819513104,
+        "sha256": "508721e4ab838d3060bd7fc29b649fc99e77add64315a4d6bd35dc0bd3c04a25"
       }
     }
   ],
