@@ -10,10 +10,10 @@ window.MAXKeyboardLayout = (() => {
   }
   const letters = text => Array.from(text, letter => ['Key'+letter, letter]);
   const functions = first => Array.from({length:4}, (_, i) => ['F'+(first+i), 'F'+(first+i)]);
-  const rows = [
+  const hardwareRows = [
     [...group(0, [['Escape','Esc']]), ...group(2, functions(1)), ...group(6.5, functions(5)),
       ...group(11, functions(9)), ...group(15.5, [['PrintScreen','PrtSc'],['ScrollLock','ScrLk'],['Pause','Pause']])],
-    [...group(0, [['Backquote','`'], ...Array.from('1234567890', digit => ['Digit'+digit, digit]),
+    [...group(0, [['Backquote','~'], ...Array.from('1234567890', digit => ['Digit'+digit, digit]),
       ['Minus','-'],['Equal','='],['Backspace','Backspace',2]]),
       ...group(15.5, [['Insert','Ins'],['Home','Home'],['PageUp','PgUp']])],
     [...group(0, [['Tab','Tab',1.5], ...letters('QWERTYUIOP'), ['BracketLeft','['],['BracketRight',']'],['Backslash','\\',1.5]]),
@@ -34,6 +34,20 @@ window.MAXKeyboardLayout = (() => {
   const shortGlyph = {Escape:'⎋',Space:'␣',ShiftLeft:'⇧',ShiftRight:'⇧',Enter:'↵',Backspace:'⌫',Tab:'⇥',
     CapsLock:'⇪',MetaLeft:'◆',MetaRight:'◆',ContextMenu:'☰',ControlLeft:'Ctl',ControlRight:'Ctl',
     PageUp:'⇞',PageDown:'⇟',Home:'↖',End:'↘',Delete:'Del',Insert:'Ins'};
+  // Shared by the board, child pages, the layout editor and cropped widgets.
+  function keyLegend(doc,{code,label}){
+    const legend=doc.createElement('kbd');
+    if(code==='Space'||code==='ShiftLeft'||code==='ShiftRight'){
+      legend.dataset.symbol=code==='Space'?'space':'shift';
+      legend.textContent=shortGlyph[code];
+      legend.setAttribute('aria-label',label);
+    }else{
+      legend.textContent=label;
+      if(label.length>1)legend.dataset.word='';
+      if(shortGlyph[code])legend.dataset.short=shortGlyph[code];
+    }
+    return legend;
+  }
   const punctuation={Backquote:['`','~'],Minus:['-','_'],Equal:['=','+'],BracketLeft:['[','{'],BracketRight:[']','}'],Backslash:['\\','|'],Semicolon:[';',':'],Quote:["'",'"'],Comma:[',','<'],Period:['.','>'],Slash:['/','?']};
   function fieldKey(code){
     if(code==='Backspace')return 'Erase';
@@ -44,7 +58,12 @@ window.MAXKeyboardLayout = (() => {
     if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','Delete','Space','Enter','Tab','CapsLock'].includes(code))return code;
   }
 
-  const width = 18.5;
+  // Preserve the source codes of hardware bindings and saved layouts. The
+  // five-row keyboard ends at the main block. Every surviving cap keeps x/w.
+  const width=15;
+  const rows=hardwareRows.slice(1).map(row=>row.filter(key=>
+    key.x<width&&!['MetaLeft','AltRight','MetaRight','ContextMenu','ControlRight'].includes(key.code)));
+  const visible=new Set(rows.flat().map(key=>key.code));
   const alphabet=rows.flat().filter(key=>/^Key[A-Z]$/.test(key.code)).map(key=>key.code);
   const essentials=new Set([...alphabet,'Space','Backspace']);
   // Earlier saved layouts retain these exact menu IDs. Keep their records
@@ -53,18 +72,18 @@ window.MAXKeyboardLayout = (() => {
     'app.page.session.demo-mode','app.page.world.demo-mode','app.page.menu.return-to-title-demo']);
   const retiredBinding=id=>retiredBindings.has(id);
   const icons={
-    'board.apps':'▦','board.search':'⚲','board.back':'↶','board.remap':'⇄','board.tasks':'☰',
+    'board.apps':'Menu','board.search':'⚲','board.back':'↶','board.remap':'⇄','board.tasks':'☰',
     'board.reformat':'⇅','board.layout':'▤','board.grid':'▦','board.keyboard':'⌨','board.typing':'✓',
     'board.bumper':'▬','board.menu-remap':'⇆','board.play-remap':'↔','board.menu-layouts':'▥',
     'board.play-layouts':'▧','board.movement-keys':'⇧','board.movement-stick':'⊙',
     'board.movement-both':'⊕','board.sort-name':'AZ','board.sort-type':'≡',
     'board.prev-page':'◀','board.next-page':'▶','board.extended':'⌨','board.key-layouts':'▤',
-    'play.up':'↑','play.left':'←','play.down':'↓','play.right':'→','play.jump':'⇧','play.warp':'↗',
+    'play.up':'↑','play.left':'←','play.down':'↓','play.right':'→','play.jump':'Jump','play.warp':'↗',
     'play.zoomIn':'+','play.zoomOut':'−','play.camera':'◉','play.mapFocus':'Map','play.mapVisibility':'◫',
     'play.use':'Use','play.recall':'↙','play.previous':'◀','play.next':'▶','play.switchMode':'⇋',
     'play.grab':'∩','play.fire':'✦','play.shoot':'◎',
     'app.camera':'◉','app.minimap':'◇','app.settings':'⚙','app.car':'▰','app.comma':'≋',
-    'play.dash':'»','play.dive':'⇩','play.launch':'▷','play.crawl':'⇣','play.clutch':'⏸',
+    'play.dash':'Dash','play.dive':'Dive','play.launch':'▷','play.crawl':'⇣','play.clutch':'⏸',
     'app.car.visit':'▰','app.online':'◎','app.cabinets':'▥','app.screens':'▣',
     'app.text-world':'Aa','app.spatial-chat':'…','app.world':'⊕','app.game-museum':'▥',
     'app.spiral-boards':'↻','app.portal-network':'⇌','app.plate-editor':'✎',
@@ -108,14 +127,10 @@ window.MAXKeyboardLayout = (() => {
         const cap=createElement('button','cb-key');
         cap.type='button';
         cap.dataset.code=code;
-        if(code==='Escape'){cap.disabled=true;cap.hidden=true;}
         if(width>1)cap.dataset.profile='wide';
         cap.style.setProperty('--cb-x',first&&!keepSlots?0:x);
         cap.style.setProperty('--cb-width',width);
-        const legend=doc.createElement('kbd');
-        legend.textContent=label;
-        if(label.length>1)legend.dataset.word='';
-        if(shortGlyph[code])legend.dataset.short=shortGlyph[code];
+        const legend=keyLegend(doc,physicalKey);
         const name=createElement('span','cb-key-name');
         cap.append(legend,name,keycapFace(doc));
         row.append(cap);
@@ -171,5 +186,5 @@ window.MAXKeyboardLayout = (() => {
     const width=Math.min(800,available)*scale, height=Math.min(250,h-clearance-12)*scale;
     return {width,height,left:(w-width)*(old.x??.5),top:(h-height-clearance)*(old.y??1)};
   }
-  return {rows,width,keycapFace,buildGrid,surface,compactGrid,essentials,icons,controls,punctuation,fieldKey,phone,defaultBox,retiredBinding};
+  return {rows,hardwareRows,visible,width,keycapFace,keyLegend,buildGrid,surface,compactGrid,essentials,icons,controls,punctuation,fieldKey,phone,defaultBox,retiredBinding};
 })();

@@ -1,5 +1,5 @@
 /* The HUD edits presentation only. Every physical binding stays on the shared command board. */
-window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKeys,keyFor,ownerFor,editBoard,changed,keySize}) {
+window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKeys,keyFor,ownerFor,slotFor,editBoard,changed,keySize}) {
   const win=doc.defaultView;
   const directions=['up','left','down','right'];
   const common=[...directions,'jump','dash','use','warp','recall','dive','clutch','crawl','camera','zoomIn','zoomOut','mapFocus','mapVisibility','pushMuseum','launch'];
@@ -24,7 +24,7 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
       const commands=['keyboard','bumper','status',...keys.map(key=>'play.'+key)];
       if(view)commands.push('extraView');
       if(group==='entrance')commands.push('cave.play','cave.text-world','cave.mouse','cave.bar');
-      if(group!=='entrance')commands.push('board.apps','board.search','board.remap');
+      if(group!=='entrance')commands.push('board.apps','board.search');
       if(!['entrance','hollow','loaded','retry'].includes(group))commands.push('stick');
       profiles.set([group,view].filter(Boolean).join('.'),{commands,group,view,
         label:name+(view?' · '+({cinematic:'Cinematic',second:'Second view',projection:'Projection'})[view]:'')});
@@ -48,6 +48,7 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
     return (((prefs.hud ||= {})[orientation()] ||= {})[p] ||= {});
   };
   const geometry=new Map(win.MAXKeyboardLayout.rows.flatMap((row,index)=>row.map(key=>[key.code,{...key,row:index}])));
+  const geometryFor=(p,code)=>geometry.get(code)??geometry.get(slotFor?.(p,code));
   const widget=id=>/^widget-[1-9]\d*$/.test(id);
   function widgets(p){
     return Object.keys(controls(p)).filter(id=>widget(id)&&Array.isArray(controls(p)[id]?.keys));
@@ -58,10 +59,10 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
     const slots=new Map();
     for(const command of controls(p)[id]?.keys??[]){
       if(typeof command!=='string'||!isKey(command))continue;
-      const code=keyFor(p,command),key=geometry.get(code);
+      const code=keyFor(p,command),key=geometryFor(p,code);
       // Warp and Recall share T. Keep the slot in the crop even while
       // unavailable, and prefer the live key when both commands are members.
-      if(key&&(!slots.has(code)||owner?.(code)===command))slots.set(code,{...key,command});
+      if(key&&(!slots.has(code)||owner?.(code)===command))slots.set(code,{...key,command,...(code===key.code?{}:{source:code})});
     }
     const keys=[...slots.values()];
     const x=Math.min(...keys.map(k=>k.x)),y=Math.min(...keys.map(k=>k.row));
@@ -99,7 +100,7 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
       const height=mapHeight();
       return {x:.5,y:1-height/2-3/h,w:1,h:height,visible:true};
     }else{
-      const keyboard=box(p,'keyboard',undefined,bounds),key=geometry.get(code||keyFor(p,id));
+      const keyboard=box(p,'keyboard',undefined,bounds),key=geometryFor(p,code||keyFor(p,id));
       if(key){
         const natural=keySize?.(p,id);
         return {x:keyboard.x+keyboard.w*((key.x+key.width/2)/win.MAXKeyboardLayout.width-.5),
@@ -180,7 +181,7 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
     const stage=make('div','cb-layout-stage'),readout=make('output','cb-layout-readout');
     readout.setAttribute('aria-live','polite');
     // Keep the tools on Full's grid even when the edited frame is offscreen.
-    const tools=win.MAXKeyboardLayout.surface(doc,['KeyR','KeyX','Backspace'],true);
+    const tools=win.MAXKeyboardLayout.surface(doc,['KeyR','KeyX','Enter'],true);
     const {w,h}=defaults(p,'keyboard',undefined,bounds);
     Object.assign(tools.panel.style,{width:w*bounds.w+'px',height:h*bounds.h+'px'});
     tools.panel.dataset.view='placement';tools.panel.setAttribute('aria-label','Keyboard position');
@@ -254,11 +255,10 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
     redraw=()=>exit(false);
     toggleBlank=()=>exit(true);
     editCommands=new Map([
-      ['KeyR',['Reset',reset]],['KeyX',['Cancel',()=>exit(false)]],['Backspace',['Done',()=>exit(true)]]
+      ['KeyR',['Reset',reset]],['KeyX',['Cancel',()=>exit(false)]],['Enter',['Done',()=>exit(true)]]
     ]);
     for(const [code,{cap,name}] of tools.caps){
       const [label,run]=editCommands.get(code);
-      if(code==='Backspace')cap.querySelector('kbd').hidden=true;
       name.textContent=label;cap.setAttribute('aria-label',label);
       cap.addEventListener('click',run);
     }
@@ -266,7 +266,7 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
       ['F5','w',-.02],['F6','w',.02],['F7','h',-.02],['F8','h',.02]]){
       editCommands.set(code,[code,()=>{if(!gesture)update({...selected.box,[axis]:selected.box[axis]+delta});}]);
     }
-    drawFrames();tools.caps.get('Backspace').cap.focus({preventScroll:true});
+    drawFrames();tools.caps.get('Enter').cap.focus({preventScroll:true});
   }
   function close(returnFocus=true){
     if(!editor)return;
@@ -287,7 +287,7 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
     let activeWidget;
     const widgetTitle=id=>'Widget '+id.slice(7);
     function addWidget(){
-      if(!isKey(chosenControl)||!geometry.has(keyFor(chosenProfile,chosenControl)))return;
+      if(!isKey(chosenControl)||!geometryFor(chosenProfile,keyFor(chosenProfile,chosenControl)))return;
       let n=1;
       while(controls(chosenProfile)['widget-'+n])n++;
       activeWidget='widget-'+n;
@@ -296,7 +296,7 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
       chosenControl=activeWidget;draw();
     }
     function toggleMember(){
-      if(!activeWidget||!isKey(chosenControl)||!geometry.has(keyFor(chosenProfile,chosenControl)))return;
+      if(!activeWidget||!isKey(chosenControl)||!geometryFor(chosenProfile,keyFor(chosenProfile,chosenControl)))return;
       const members=controls(chosenProfile)[activeWidget]?.keys;
       if(!Array.isArray(members))return;
       const keys=new Set(members);
@@ -373,7 +373,7 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
     }
     editCommands=new Map([
       ['F1',['◀ Loadout',()=>load(-1)]],['F2',['Loadout ▶',()=>load(1)]],
-      ['F3',['◀ Control',()=>choose(next(ids,chosenControl,-1))]],['F4',['Control ▶',()=>choose(next(ids,chosenControl,1))]],
+      ['F3',['Prior key',()=>choose(next(ids,chosenControl,-1))]],['F4',['Next key',()=>choose(next(ids,chosenControl,1))]],
       ['F5',['Width −',()=>resize('w',-.005)]],['F6',['Width +',()=>resize('w',.005)]],
       ['F7',['Height −',()=>resize('h',-.005)]],['F8',['Height +',()=>resize('h',.005)]],
       ['F9',['Show',()=>update({visible:!box(chosenProfile,chosenControl).visible})]],
@@ -384,7 +384,7 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
         else delete entries[chosenControl];save();changed?.(chosenProfile);sync();}]],
       ['ArrowLeft',['Move left',()=>nudge('x',-.005)]],['ArrowRight',['Move right',()=>nudge('x',.005)]],
       ['ArrowUp',['Move up',()=>nudge('y',-.005)]],['ArrowDown',['Move down',()=>nudge('y',.005)]],
-      ['Backspace',['Done',()=>close()]]
+      ['Enter',['Done',()=>close()]]
     ]);
     function sync(){
       const b=box(chosenProfile,chosenControl);
@@ -425,7 +425,9 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
           el.className+=' cb-widget';el.setAttribute('aria-label',widgetTitle(id));
           for(const key of widgetKeys(chosenProfile,id)){
             const face=make('span','cb-widget-face');
-            placeWidgetKey(face,key);face.append(make('kbd','',key.label),make('span','cb-key-name',label(key.command)));
+            const legend=win.MAXKeyboardLayout.keyLegend(doc,key);
+            legend.hidden=!!key.source;
+            placeWidgetKey(face,key);face.append(legend,make('span','cb-key-name',label(key.command)));
             el.append(face);
           }
           const grip=make('span','cb-widget-grip');grip.title='Resize '+widgetTitle(id);el.append(grip);
@@ -434,7 +436,7 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
         el.addEventListener('pointerdown',e=>{
           if(e.button!==0||drag)return;
           const cap=e.target.closest?.('[data-code]');
-          if(cap && editCommands.has(cap.dataset.code))return;
+          if(cap?.dataset.editCommand)return;
           const target=cap?.dataset.layoutId||id;
           e.preventDefault();choose(target);el.setPointerCapture(e.pointerId);
           const control=moveTarget(target);
@@ -460,7 +462,7 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
         const release=e=>{if(drag?.id===e.pointerId)finishDrag();};
         for(const event of ['pointerup','pointercancel','lostpointercapture'])el.addEventListener(event,release);
         el.addEventListener('click',e=>{
-          const cap=e.target.closest?.('[data-code]'),cmd=editCommands?.get(cap?.dataset.code);
+          const cap=e.target.closest?.('[data-code]'),cmd=editCommands?.get(cap?.dataset.editCommand);
           if(cmd){cmd[1]();return;}
           if(e.detail===0)choose(cap?.dataset.layoutId||id);
         });
@@ -469,7 +471,7 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
       sync();
       focus?.focus({preventScroll:true});
     }
-    redraw=draw;draw();editor.querySelector('[data-code=F1]')?.focus({preventScroll:true});
+    redraw=draw;draw();editor.querySelector('[data-command="edit.F1"]')?.focus({preventScroll:true});
   }
   function keyEvent(e){
     const command=editCommands?.get(e.code==='Unidentified'||!e.code?e.key:e.code);

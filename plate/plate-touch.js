@@ -26,10 +26,10 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose, onSubmit, k
       const small=compact&&!expanded;
       layout.compactGrid(grid,caps,small);
       for(const [code,{cap}] of caps){
-        cap.hidden=cap.disabled=code==='Escape'||small&&!layout.essentials.has(code)&&!(editing&&code==='Enter');
+        cap.hidden=cap.disabled=(!editing&&['CapsLock','Backspace'].includes(code))||
+          small&&!layout.essentials.has(code)&&!(editing&&code==='Enter');
         if(cap.hidden){delete cap.dataset.qkey;continue;}
         cap.dataset.qkey=layout.fieldKey(code)||(/^Meta(Left|Right)$/.test(code)?'Meta':code);
-        if(code==='Backspace'&&!editing)delete cap.dataset.qkey;
       }
       display(editing&&compact,small);
     }

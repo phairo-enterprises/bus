@@ -1,4 +1,4 @@
-@import url('./plate/locus/keycaps.css?asset=3a3c678e5b72eebbfa5da9c5cc9a30eb877d6f8f6028b46688236c9291897520');
+@import url('./plate/locus/keycaps.css?asset=0b9297eabd5c6d171a0885cabcbd444cab1915a3c73cea6c987ce1a766decc04');
 .plate-feature-content {
   position: absolute;
   z-index: 10;
@@ -50,7 +50,7 @@
 /* A keyboard always occupies the full layout rectangle. Unbound keys may
    disappear, but row tracks and the space between keys stay fixed. */
 .command-board {
-  --cb-units: 18.5;
+  --cb-units: 15;
   --cb-gap: 3px;
   --cb-stick-size: 100px;
   position: absolute;
@@ -133,9 +133,8 @@
   clip-path: inset(50%); white-space: nowrap;
 }
 /* Both faces use the same coordinate system, even when only a few keys are visible. */
-.command-board .cb-grid { display: grid; grid-template-rows: repeat(6,minmax(0,1fr)); gap: var(--cb-gap); min-width: 0; }
+.command-board .cb-grid { display: grid; grid-template-rows: repeat(5,minmax(0,1fr)); gap: var(--cb-gap); min-width: 0; }
 .command-board .cb-row { position: relative; min-height: 0; }
-.command-board .cb-row:first-child { margin-bottom: calc(1.5 * var(--cb-gap)); }
 .command-board .cb-row > .cb-key {
   container: cap / inline-size;
   position: absolute;
@@ -169,9 +168,10 @@
 }
 .command-board .cb-key kbd {
   color: #b8f0df;
-  font: 600 13px/1.05 var(--locus-display, "Locus Bitmap", "Locus Text", monospace);
+  font: 400 16px/1 var(--locus-display, "Locus Bitmap", "Locus Text", monospace);
   white-space: nowrap;
 }
+.command-board .cb-key kbd[data-word] { font-size: 12px; }
 .command-board .cb-key-name {
   display: block;
   max-width: 100%;
@@ -199,7 +199,7 @@
     --cb-gap: 1px;
   }
   .command-board .cb-key { padding: 2px 1px; border-radius: 3px; }
-  .command-board .cb-key kbd { font-size: clamp(9px, 2.5vw, 12px); }
+  .command-board .cb-key kbd[data-word] { font-size: clamp(9px, 2.5vw, 12px); }
   .command-board .cb-row kbd[data-short] { font-size: 0; }
   .command-board .cb-row kbd[data-short]::after { content: attr(data-short); font: 600 12px/1 var(--locus-display, "Locus Bitmap", "Locus Text", monospace); }
 }
@@ -220,19 +220,6 @@
   .cb-row .cb-key-name {
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     font-size: 10px; line-height: 1;
-  }
-  .cb-key[data-code=PrintScreen] kbd { --cb-short-glyph: "⎙"; }
-  .cb-key[data-code=ScrollLock] kbd { --cb-short-glyph: "⇳"; }
-  .cb-key[data-code=Pause] kbd { --cb-short-glyph: "Ⅱ"; }
-  .cb-key[data-code=Home] kbd { --cb-short-glyph: "↖"; }
-  .cb-key[data-code=PageUp] kbd { --cb-short-glyph: "⇞"; }
-  .cb-key[data-code=PageDown] kbd { --cb-short-glyph: "⇟"; }
-  .cb-key:is([data-code=PrintScreen],[data-code=ScrollLock],[data-code=Pause],[data-code=Home],[data-code=PageUp],[data-code=PageDown]) kbd {
-    font-size: 0;
-  }
-  .cb-key:is([data-code=PrintScreen],[data-code=ScrollLock],[data-code=Pause],[data-code=Home],[data-code=PageUp],[data-code=PageDown]) kbd::after {
-    content: var(--cb-short-glyph);
-    font: 600 11px/1 var(--locus-display, "Locus Bitmap", "Locus Text", monospace);
   }
 }
 @media (max-height: 480px) {
@@ -396,11 +383,6 @@
   content:"";position:absolute;width:6px;height:2px;background:currentColor;transform:translate(4px,4px) rotate(48deg);
 }
 .cave-bumper button:focus-visible {outline:2px solid #ffea92;outline-offset:-2px;}
-.cave-bumper .bumper-pin .bumper-mark {font-size:0;}
-.cave-bumper .bumper-pin .bumper-mark::before {
-  content:"";width:9px;height:13px;background:currentColor;transform:rotate(30deg);
-  clip-path:polygon(12% 0,88% 0,74% 15%,74% 44%,100% 56%,100% 64%,56% 64%,47% 100%,40% 64%,0 64%,0 56%,26% 44%,26% 15%);
-}
 .bumper-editor {display:flex;flex-wrap:wrap;align-items:end;gap:4px 8px;}
 .bumper-editor label {display:grid;gap:2px;font-size:12px;}
 .bumper-editor select {width:auto;max-width:min(100%,240px);}
@@ -453,7 +435,7 @@
 }
 :root .command-board .cb-grid .cb-row .cb-key-name[data-icon="⚲"]::before {transform:rotate(-45deg);}
 @container cap (width > 78px) {
-  :root .command-board .cb-grid .cb-row .cb-key-name:is([data-icon="Use"],[data-icon="Map"])::before {
+  :root .command-board .cb-grid .cb-row .cb-key-name:is([data-icon="Use"],[data-icon="Map"],[data-icon="Dive"],[data-icon="Web zip"],[data-icon="Jump"],[data-icon="Dash"],[data-icon="Menu"])::before {
     display:none;
   }
 }
@@ -464,8 +446,25 @@
   :root .command-board .cb-grid .cb-row .cb-key-name[data-icon]::before {
     margin:0;font:600 clamp(10px,44cqi,16px)/1 var(--immersion-reading,"Locus Text",monospace);
   }
-  :root .command-board .cb-grid .cb-row .cb-key-name:is([data-icon="Use"],[data-icon="Map"])::before {
-    font-size:clamp(8px,31cqi,11px);
+  :root .command-board .cb-grid .cb-row .cb-key-name:is([data-icon="Use"],[data-icon="Map"],[data-icon="Dive"],[data-icon="Web zip"],[data-icon="Jump"],[data-icon="Dash"],[data-icon="Menu"])::before {
+    font:400 clamp(8px,31cqi,11px)/1 var(--immersion-reading,"Locus Text",monospace);
+  }
+}
+/* Four Locus letters at 8px need 24px. Use the actual Dive mark below
+   that width, without a missing-font glyph or changing the physical letter. */
+@container cap (width < 58px) {
+  :root .command-board .cb-grid .cb-row .cb-key-name[data-icon="Web zip"]::before { content:"Zip"; }
+}
+@container cap (width < 24px) {
+  :root .command-board .cb-grid .cb-row .cb-key-name[data-icon="Dive"]::before {
+    content:""; width:12px; height:12px; background:currentColor;
+    clip-path:polygon(25% 0,75% 0,75% 42%,100% 42%,50% 100%,0 42%,25% 42%,
+      25% 0,37.5% 12.5%,37.5% 55%,28% 55%,50% 80%,72% 55%,62.5% 55%,62.5% 12.5%,37.5% 12.5%);
+  }
+  :root .command-board .cb-grid .cb-row .cb-key-name[data-icon="Menu"]::before {
+    content:""; box-sizing:border-box; width:12px; height:12px; border:2px solid currentColor;
+    background:linear-gradient(currentColor 0 0) center/2px 100% no-repeat,
+      linear-gradient(currentColor 0 0) center/100% 2px no-repeat;
   }
 }
 @container cap (max-height:27px) {
