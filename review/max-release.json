@@ -1,38 +1,85 @@
 {
   "schema": 2,
-  "assets": [],
-  "ui": [
+  "assets": [
     {
-      "id": "bumper.pin-and-nested-configuration",
+      "id": "vehicles.car",
+      "operation": "change",
       "sources": [
-        "plate/desktop-bumper.js",
-        "command-board.js",
-        "command-board.css"
-      ],
-      "operation": "change"
+        "plate/comma-vehicles.js"
+      ]
     },
     {
-      "id": "keyboard.legends-and-five-row-board",
+      "id": "vehicles.compact",
+      "operation": "change",
       "sources": [
-        "qwerty-presentation.js",
-        "plate/locus/keycaps.css",
-        "command-board.css",
-        "command-layout.js",
-        "command-board.js",
-        "plate/plate-touch.js"
-      ],
-      "operation": "change"
+        "plate/comma-vehicles.js"
+      ]
+    },
+    {
+      "id": "vehicles.tourer",
+      "operation": "change",
+      "sources": [
+        "plate/comma-vehicles.js"
+      ]
+    },
+    {
+      "id": "vehicles.coupe",
+      "operation": "change",
+      "sources": [
+        "plate/comma-vehicles.js"
+      ]
+    },
+    {
+      "id": "vehicles.van",
+      "operation": "change",
+      "sources": [
+        "plate/comma-vehicles.js"
+      ]
+    },
+    {
+      "id": "vehicles.cockpit",
+      "operation": "change",
+      "sources": [
+        "plate/comma-vehicles.js"
+      ]
+    },
+    {
+      "id": "vehicles.lift",
+      "operation": "change",
+      "sources": [
+        "plate/comma-vehicles.js"
+      ]
+    },
+    {
+      "id": "vehicles.runabout",
+      "operation": "change",
+      "sources": [
+        "plate/comma-vehicles.js"
+      ]
+    },
+    {
+      "id": "vehicles.launch",
+      "operation": "change",
+      "sources": [
+        "plate/comma-vehicles.js"
+      ]
+    },
+    {
+      "id": "vehicles.glass",
+      "operation": "change",
+      "sources": [
+        "plate/vehicle-finish.js",
+        "plate/render-fallback.js"
+      ]
+    },
+    {
+      "id": "scenery.live-geometry-and-distance-tiles",
+      "operation": "restore",
+      "sources": [
+        "plate/sky-tiles.js"
+      ]
     }
   ],
-  "entryPoints": [
-    {
-      "id": "keyboard.menu-and-system",
-      "sources": [
-        "command-board.js",
-        "command-layout.js",
-        "plate/desktop-bumper.js"
-      ],
-      "operation": "change"
-    }
-  ]
+  "ui": [],
+  "entryPoints": []
 }
