@@ -27,10 +27,11 @@ export const commaMarker=Object.freeze({
 // Fit only the displayed resident inside the close car. The actual eye,
 // collision radius and survey retain their normal world coordinates.
 export const seatedShell=Object.freeze({lower:6,scale:.5});
+const seatedForms=new Set(['compact','tourer','runabout','launch','coupe','van']);
 // The smaller passenger cells use the local car's seated portrait size.
 // Never scale the actual occupant, its locator, or the two existing pilots.
 export function passengerScale(form){
-  return form==='compact' || form==='tourer' || form==='runabout' || form==='launch'?seatedShell.scale:1;
+  return seatedForms.has(form)?seatedShell.scale:1;
 }
 const m=commaMarker,sine=.455,cosine=Math.sqrt(1-sine*sine),offset=13.4;
 const atDepth=([x,v],z)=>[x,(offset+z*sine-v)/cosine,z];
@@ -112,7 +113,7 @@ function lamp(hull,near,rim,n,color,accent){
 
 // Each door has an open V-joint, a slightly proud skin and a recessed
 // finger pull. A folded sill runs the full length below the door leaves.
-function doors(hull,near,s,span,y0,y1,z0,z1,accent,single=false){
+function doors(hull,near,s,span,y0,y1,z0,z1,accent,single=false,seamAt=[.463,.506]){
   const n=side(s),point=(y,z)=>[s*span(y,z),y,z];
   const frame=[point(y0,z0),point(y0,z1),point(y1,z1),point(y1,z0)];
   const sill=cut(frame,0,0,1,.16),bay=cut(frame,0,.16,1,1);
@@ -133,7 +134,7 @@ function doors(hull,near,s,span,y0,y1,z0,z1,accent,single=false){
   hull.face([c,slot[1],slot[2],d],ink.green,n);
   hull.face([slot[0],slot[1],c,a],ink.cave,n);
   hull.face([slot[3],slot[2],d,b],ink.cave,n);
-  const seam=[sample(bay,.463,0),sample(bay,.506,1)];
+  const seam=[sample(bay,seamAt[0],0),sample(bay,seamAt[1],1)];
   const leaves=single?[bay]:[[bay[0],seam[0],seam[1],bay[3]],[seam[0],bay[1],bay[2],seam[1]]];
   for(const panel of leaves){
     const joint=step(panel,n,-.49,single?.007:.014,.016);
@@ -189,15 +190,70 @@ function nosePanel(hull,near,heel,cap,accent){
   return [chin,lip,cheek,cap];
 }
 
-// One cabin pattern for road and air. A single open wall per window:
-// opaque pillars are cut into the profile and never lie behind a glass face.
-function canopy(hull,cover,accent,fly){
-  const glass=cover??hull,roof=m.roof.map(p=>atHeight(p,top));
+function markerCabin(){
+  const roof=m.roof.map(p=>atHeight(p,top));
   const [bl,br,fr,fl]=m.backlight;
   const backPlane=p=>atDepth(p,rear+(p[1]-bl[1])*(rear-roof[0][2])/(bl[1]-fl[1]));
   const aft=[bl,br,fr,fl].map(backPlane),shine=m.reflection.map(p=>atDepth(p,backPlane(p)[2]-.36));
   const forward=m.windshield.map((p,i)=>atDepth(p,i<2?roof[3][2]:hood));
+  return {roof,aft,shine,forward};
+}
+
+// The parked MAX coupé (bonus-gran-turismo.js) and Workshop van
+// (brief-preview.js) supply the body types. Use the Comma stations and inks.
+// Axles move out by halfStretch on each end, in unscaled road coordinates.
+const coupe={halfStretch:-4.5,beam:.94,height:25.5,header:-14,hatch:13,roofHalf:12,
+  post:[.57,.65],sill:[.33,.39]};
+const van={halfStretch:13.5,beam:1.08,height:40,header:-25,hatch:26,roofHalf:15,
+  // The top of the door joint and the middle of the pillar both land at z=1.03.
+  post:[.38,.42],sill:[.04,.10],seam:[.615,.658]};
+
+function axleStation(z,halfStretch){
+  const stretch=Math.min(1,Math.max(-1,(z+4.5)/17.5));
+  return z+halfStretch*stretch;
+}
+
+// The shoulder spans the end of the stretched section. Interpolate its
+// width and height at the final station so the window meets the fender.
+function sillPoint(a,b,t,body){
+  if(!body)return along(a,b,t);
+  const {halfStretch}=body;
+  const z=a[2]+(b[2]-a[2])*t,start=axleStation(a[2],halfStretch);
+  const fraction=(axleStation(z,halfStretch)-start)/(axleStation(b[2],halfStretch)-start);
+  const [x,y]=along(a,b,fraction);
+  return [x,y,z];
+}
+
+function roadCabin({height,header,hatch,roofHalf}){
+  // Retain the marker's six roof corners. Rake both panes from their
+  // original lower edges to the new roof rails.
+  const [backX,backV]=m.roof[1],frontV=m.roof[3][1],taper=roofHalf/backX;
+  const roof=m.roof.map(([x,v])=>[x*taper,height,hatch+(header-hatch)*(backV-v)/(backV-frontV)]);
+  const forward=m.windshield.map((p,i)=>i<2?[p[0]*taper,height-1.2,header]:atDepth(p,hood));
+  const aft=m.backlight.map((p,i)=>i<2?atDepth(p,rear):[p[0]*taper,height,hatch]);
+  // Transfer the marker's diagonal reflection to the new rear pane.
+  const shine=m.reflection.map(([x,v])=>{
+    const t=(m.backlight[0][1]-v)/(m.backlight[0][1]-m.backlight[3][1]);
+    const half=m.backlight[1][0]*(1-t)+m.backlight[2][0]*t;
+    return shift(sample(aft,(1+x/half)/2,t),front,.36);
+  });
+  return {roof,aft,shine,forward};
+}
+
+function cargoPanel(hull,near,wall,n,accent){
+  if(!near){hull.face(wall,ink.wire,n);return;}
+  const fold=step(wall,n,-.7,.055,.085);
+  band(hull,wall,fold,n,[accent,ink.ambient,ink.cave,ink.ambient]);
+  hull.face(fold,ink.wire,n);
+}
+
+// One open wall per window. Opaque pillars meet the edges of the glass.
+function canopy(hull,cover,accent,fly,body){
+  const glass=cover??hull;
+  const {roof,aft,shine,forward}=body?roadCabin(body):markerCabin();
   const noseL=roof[4];
+  const [postA,postB]=body?.post??[.27,.37];
+  const [lowA,lowB]=body?.sill??[.29,.35];
   hull.face(roof,ink.wire,up);
   glass.face(forward,ink.cave,front);
   hull.face([noseL,roof[3],forward[1],forward[0]],accent,front);
@@ -213,14 +269,18 @@ function canopy(hull,cover,accent,fly){
     const c=roof[s>0?1:0],b=roof[s>0?2:5],a=roof[s>0?3:4];
     const wp=forward[s>0?1:0],foot=forward[s>0?2:3];
     const low=aft[s>0?1:0],high=aft[s>0?2:3];
-    const frontPost=along(frontEdge,waist,.14),backPost=along(waist,rearEdge,.80);
-    const left=along(b,c,.27),right=along(b,c,.37);
-    const sillA=along(waist,rearEdge,.29),sillB=along(waist,rearEdge,.35);
+    const frontPost=sillPoint(frontEdge,waist,.14,body),backPost=sillPoint(waist,rearEdge,.80,body);
+    const left=along(b,c,postA),right=along(b,c,postB);
+    const sillA=sillPoint(waist,rearEdge,lowA,body),sillB=sillPoint(waist,rearEdge,lowB,body);
     hull.face([foot,frontEdge,frontPost,b,wp],bright,side(s));
     hull.face([a,wp,b],bright,side(s));
-    glass.face([frontPost,waist,sillA,left,b],fly?ink.blue:ink.ambient,side(s));
+    // Fan the new side glazing from the roof, clear of the bend at the waist.
+    const sideGlass=body?[b,frontPost,waist,sillA,left]:[frontPost,waist,sillA,left,b];
+    glass.face(sideGlass,fly?ink.blue:ink.ambient,side(s));
     hull.face([sillA,sillB,right,left],ink.cave,side(s));
-    glass.face([sillB,backPost,c,right],ink.cave,side(s));
+    const quarter=[sillB,backPost,c,right];
+    if(body===van)cargoPanel(hull,!!cover,quarter,side(s),accent);
+    else glass.face(quarter,ink.cave,side(s));
     hull.face([backPost,rearEdge,low,high],bright,side(s));
     hull.face([backPost,high,c],bright,back);
   }
@@ -276,9 +336,9 @@ function tailPanel(hull,near){
     [s*18,4,32]],ink.cave,back);
 }
 
-function road(hull,cover,accent,single){
+function road(hull,cover,accent,single,body){
   const near=!!cover;
-  canopy(hull,cover,accent,false);
+  canopy(hull,cover,accent,false,body);
   const cap=atDepth(m.rim[5],nose),base=atDepth(m.windshield[2],hood);
   // Carry the hood's rise through the fender. Keep the original front
   // edge, windscreen and axle stations fixed.
@@ -348,7 +408,7 @@ function road(hull,cover,accent,single){
         hull.face([p,well[i],well[i+1],q],ink.cave,i===0?back:i===4?front:down);
       }
     }
-    doors(hull,near,s,flankWidth,4,17,-22,13,accent,single);
+    doors(hull,near,s,flankWidth,4,17,-22,13,accent,single,body?.seam);
     if(near)strut(hull,[s*7,11,8],[s*7,20,11],[5,3],[4.5,2.6],ink.ambient,ink.cave,2);
   }
   tailPanel(hull,near);wheels(hull,near);
@@ -551,13 +611,15 @@ function prop(T,own,accent,vertical){
 
 // Change the wheelbase between the arches. Wheels and hubs retain their
 // circular profiles. Each roof tapers independently above the belt line.
-function coachwork(surface,form){
+function coachwork(surface,form,body){
   if(!surface || form==='car')return surface;
-  const short=form==='compact',length=short?-7.5:9;
+  const short=form==='compact',halfStretch=body?.halfStretch??(short?-7.5:9);
   const fit=([x,y,z])=>{
-    const roof=Math.max(0,(y-17)/11),stretch=Math.min(1,Math.max(-1,(z+4.5)/17.5));
+    const depth=axleStation(z,halfStretch);
+    if(body)return [x*body.beam,y,depth];
+    const roof=Math.max(0,(y-17)/11);
     const rake=(short?1.9:-2.7)*Math.max(0,(-40-z)/15.5);
-    return [x*((short?.92:1.065)-.043*roof),y-roof*(short?.7:2.2),z+length*stretch+rake];
+    return [x*((short?.92:1.065)-.043*roof),y-roof*(short?.7:2.2),depth+rake];
   };
   return {face:(q,c,n)=>surface.face(q.map(fit),c,n)};
 }
@@ -567,7 +629,8 @@ export function createVehicleFleet(T,own){
   function design(form){
     const flying=form==='cockpit' || form==='lift';
     const marine=form==='runabout' || form==='launch';
-    const accent=form==='lift' || form==='compact' || form==='runabout'?ink.purple:ink.cyan;
+    const body=form==='coupe'?coupe:form==='van'?van:null;
+    const accent=form==='lift' || form==='compact' || form==='runabout' || body===coupe?ink.purple:ink.cyan;
     const finish=vehicleFinish(T,own);
     // The open windscreen can also be seen from the stern.
     if(form==='runabout')for(const pane of finish.glass.slice(0,-1))pane.side=T.DoubleSide;
@@ -575,7 +638,8 @@ export function createVehicleFleet(T,own){
       const hull=vehicleSurface(T,own),cover=near?vehicleSurface(T,own):null;
       if(flying)air(hull,cover,accent,form);
       else if(marine)boat(hull,cover,accent,form==='launch');
-      else road(coachwork(hull,form),coachwork(cover,form),accent,form==='compact');
+      else road(coachwork(hull,form,body),coachwork(cover,form,body),
+        accent,form==='compact' || body===coupe,body);
       const shape=hull.finish(),window=cover?.finish();
       // Only the measured Comma car uses local -Z as its travel direction.
       for(const geometry of [shape,window]){
@@ -608,7 +672,7 @@ export function createVehicleFleet(T,own){
     };
   }
   function create(form){
-    if(!['car','compact','tourer','lift','cockpit','runabout','launch'].includes(form))return;
+    if(form!=='car' && form!=='lift' && form!=='cockpit' && !seatedForms.has(form))return;
     if(!templates.has(form))templates.set(form,design(form));
     return templates.get(form)();
   }
