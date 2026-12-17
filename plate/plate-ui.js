@@ -4482,7 +4482,6 @@ function refreshMapPresentation(){
 }
 function enterMovementView(){
   if(game.getState().mode==='play' && !isHollowSoul() && extraViewVisible && ObservationMap.moved()){
-    if(freeFlight())renderer.setView('follow');
     refreshMapPresentation();
   }
 }
