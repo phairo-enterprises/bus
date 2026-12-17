@@ -656,6 +656,9 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     localMeshes.set(g,item);
     return item;
   }
+  function projectedArea({p,q,r}){
+    return Math.abs((q.x-p.x)*(r.y-p.y)-(q.y-p.y)*(r.x-p.x));
+  }
   function enqueue(item,project,focal,w,h,queue,panoramaFace=false) {
     const {object,surveyProjection:survey}=item;
     const {points,indices}=item.useWorkshopDetail?item.renderDetail:
@@ -778,8 +781,8 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
     const marks=body && object.userData?.startingEnds && material.transparent && !material.depthWrite && opacity>0 &&
       startingContours(object.userData.startingEnds);
     const outline=marks || (body && material.depthWrite && !material.transparent && opacity===1);
-    // Only intact, opaque neighbours of an actual tile cut may share a
-    // sample. A masked wall, digit, silhouette or separate surface cannot.
+    // Local tiles use unindexed triangle triples. A mask on the far end
+    // of one triangle must not turn its whole shared side into a gap.
     const joined=outline && item.tileJoins && opacity===1 && !material.transparent?[]:null;
     let next,i;
     const ground=item.groundPlanes;
@@ -797,14 +800,21 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       const edges=outline?outlineEdges(next??=outlineNeighbors(points,indices),indices,verts,i,p,q,r,
         !!marks,item.tileJoins?.[i/3]):0;
       const face={d:r?(p.d+q.d+r.d)/3:(p.d+q.d)/2,p,q,r,color,opacity,item,masks,edges};
-      if(joined && !masks && p===verts[i] && q===verts[i+1] && r===verts[i+2]){
+      if(joined && p===verts[i] && q===verts[i+1] && r===verts[i+2]){
         const faceId=i/3;
         joined[faceId]=face;
         for(let side=0;side<3;side++){
           const opposite=next[i+side],other=Math.floor(opposite/3);
           if(opposite<0 || (edges&(1<<side)) || next.shared?.has(i+side) ||
-             !(item.tileJoins[faceId] || item.tileJoins[other]) || joined[other]?.color!==color)continue;
-          (face.sharedPaint??=[])[side]=verts[opposite];
+             !(item.tileJoins[faceId] || item.tileJoins[other]))continue;
+          const neighbor=joined[other],back=(opposite+1)%3;
+          if(!neighbor || neighbor.color!==color || (neighbor.edges&(1<<back)) || (masks && neighbor.masks))continue;
+          // Extend only into an unmasked neighbor. The emitting triangle
+          // keeps all its own clips. When both are clear use the wider
+          // receiver so an acute sliver cannot pinch the overlap away.
+          if(neighbor.masks || (!masks && projectedArea(face)>projectedArea(neighbor))){
+            (neighbor.sharedPaint??=[])[back]=verts[i+(side+2)%3];
+          }else (face.sharedPaint??=[])[side]=verts[opposite];
         }
       }
       if(material.userData.vehicleGlass)face.vehicleGlass=true;
