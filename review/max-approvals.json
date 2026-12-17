@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "base": "f031df872f23dd84eda6bb3bce383cabc9c26075",
+  "base": "0daeade9ec4d6bd4c898964f36bae054eddc7180",
   "verifier": "0d06cd348fc16859801e2a83e00c3fe893f8185e",
   "workflowBlob": "8b7ef8fdf4158f22f0f68ae618d81721b689d8a8",
   "publisher": {
@@ -9,136 +9,28 @@
   },
   "subjects": [
     {
-      "subject": "assets/vehicles.car",
-      "operation": "change",
-      "sources": [
-        "plate/comma-vehicles.js"
-      ],
-      "source": "71c68104332c5af6a3b26468bc1f6e739f593dc6",
-      "handoff": {
-        "comment": 7822318532,
-        "sha256": "90f286573ec7c578097b6fd2321e35c876a6e3951f68f5163a322eec2a17442c"
-      }
-    },
-    {
-      "subject": "assets/vehicles.compact",
-      "operation": "change",
-      "sources": [
-        "plate/comma-vehicles.js"
-      ],
-      "source": "71c68104332c5af6a3b26468bc1f6e739f593dc6",
-      "handoff": {
-        "comment": 7822318532,
-        "sha256": "90f286573ec7c578097b6fd2321e35c876a6e3951f68f5163a322eec2a17442c"
-      }
-    },
-    {
-      "subject": "assets/vehicles.tourer",
-      "operation": "change",
-      "sources": [
-        "plate/comma-vehicles.js"
-      ],
-      "source": "71c68104332c5af6a3b26468bc1f6e739f593dc6",
-      "handoff": {
-        "comment": 7822318532,
-        "sha256": "90f286573ec7c578097b6fd2321e35c876a6e3951f68f5163a322eec2a17442c"
-      }
-    },
-    {
-      "subject": "assets/vehicles.coupe",
-      "operation": "change",
-      "sources": [
-        "plate/comma-vehicles.js"
-      ],
-      "source": "71c68104332c5af6a3b26468bc1f6e739f593dc6",
-      "handoff": {
-        "comment": 7822318532,
-        "sha256": "90f286573ec7c578097b6fd2321e35c876a6e3951f68f5163a322eec2a17442c"
-      }
-    },
-    {
-      "subject": "assets/vehicles.van",
-      "operation": "change",
-      "sources": [
-        "plate/comma-vehicles.js"
-      ],
-      "source": "71c68104332c5af6a3b26468bc1f6e739f593dc6",
-      "handoff": {
-        "comment": 7822318532,
-        "sha256": "90f286573ec7c578097b6fd2321e35c876a6e3951f68f5163a322eec2a17442c"
-      }
-    },
-    {
-      "subject": "assets/vehicles.cockpit",
-      "operation": "change",
-      "sources": [
-        "plate/comma-vehicles.js"
-      ],
-      "source": "71c68104332c5af6a3b26468bc1f6e739f593dc6",
-      "handoff": {
-        "comment": 7822318532,
-        "sha256": "90f286573ec7c578097b6fd2321e35c876a6e3951f68f5163a322eec2a17442c"
-      }
-    },
-    {
-      "subject": "assets/vehicles.lift",
-      "operation": "change",
-      "sources": [
-        "plate/comma-vehicles.js"
-      ],
-      "source": "71c68104332c5af6a3b26468bc1f6e739f593dc6",
-      "handoff": {
-        "comment": 7822318532,
-        "sha256": "90f286573ec7c578097b6fd2321e35c876a6e3951f68f5163a322eec2a17442c"
-      }
-    },
-    {
-      "subject": "assets/vehicles.runabout",
-      "operation": "change",
-      "sources": [
-        "plate/comma-vehicles.js"
-      ],
-      "source": "71c68104332c5af6a3b26468bc1f6e739f593dc6",
-      "handoff": {
-        "comment": 7822318532,
-        "sha256": "90f286573ec7c578097b6fd2321e35c876a6e3951f68f5163a322eec2a17442c"
-      }
-    },
-    {
-      "subject": "assets/vehicles.launch",
-      "operation": "change",
-      "sources": [
-        "plate/comma-vehicles.js"
-      ],
-      "source": "71c68104332c5af6a3b26468bc1f6e739f593dc6",
-      "handoff": {
-        "comment": 7822318532,
-        "sha256": "90f286573ec7c578097b6fd2321e35c876a6e3951f68f5163a322eec2a17442c"
-      }
-    },
-    {
-      "subject": "assets/vehicles.glass",
-      "operation": "change",
-      "sources": [
-        "plate/vehicle-finish.js",
-        "plate/render-fallback.js"
-      ],
-      "source": "71c68104332c5af6a3b26468bc1f6e739f593dc6",
-      "handoff": {
-        "comment": 7822318532,
-        "sha256": "90f286573ec7c578097b6fd2321e35c876a6e3951f68f5163a322eec2a17442c"
-      }
-    },
-    {
-      "subject": "assets/scenery.live-geometry-and-distance-tiles",
+      "subject": "entryPoints/renderer.world-raster-mode",
       "operation": "restore",
       "sources": [
-        "plate/sky-tiles.js"
+        "plate/plate-display.js"
       ],
-      "source": "71c68104332c5af6a3b26468bc1f6e739f593dc6",
+      "source": "8077559d034a9f0abb1fbfc12b2baf6d26d7d7e5",
       "handoff": {
-        "comment": 7822318532,
-        "sha256": "90f286573ec7c578097b6fd2321e35c876a6e3951f68f5163a322eec2a17442c"
+        "comment": 7823131591,
+        "sha256": "e6eaad8e64e1aa4ab4e1ef013358ee34c821d7bf4af5cfc3efb57bbba4e990fa"
+      }
+    },
+    {
+      "subject": "entryPoints/renderer.rat-race.follow-player-sampling",
+      "operation": "restore",
+      "sources": [
+        "plate/plate-render.js",
+        "plate/render-fallback.js"
+      ],
+      "source": "8077559d034a9f0abb1fbfc12b2baf6d26d7d7e5",
+      "handoff": {
+        "comment": 7823131591,
+        "sha256": "e6eaad8e64e1aa4ab4e1ef013358ee34c821d7bf4af5cfc3efb57bbba4e990fa"
       }
     }
   ],
