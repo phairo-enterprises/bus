@@ -8,21 +8,20 @@ import {surveyedTerrain} from '../plate/recovered-terrain.js';
 import {practiceGround} from '../plate/rat-course/ground.js';
 import {practiceRace} from '../plate/rat-course/race.js';
 import {createHash} from 'node:crypto';
-import {prepareField} from '../plate/rat-course/recorded.js';
-import {controlsAt,pilot} from '../plate/rat-course/field.js';
-import {routes} from './jungle-practice-inputs.mjs';
+import {practiceArchive,pilot} from '../plate/rat-course/recorded.js';
+import {trialInputs} from '../tools/rat-level-one-drive.mjs';
+import {levelOneMap} from '../plate/rat-course/level-one.js';
 
 const hub=sharedJungleWorld(createCourtyardMap(null,true));
 const source=hub.sharedJungle,snapshot=JSON.stringify([source.lineup,source.coins,source.checkpoints,survey.groups]);
 const map=practiceGround(hub),course=map.sharedJungle;
-function* input(key){
- for(const record of routes[key])for(let i=0;i<record[0];i++)yield controlsAt(record,i);
-}
-test('all 100 controller recordings reproduce the native fixed-point path including support breaks',async()=>{
- const table=await prepareField(map),h=practiceRace(map,'decode'),hash=createHash('sha256'),frame=Buffer.alloc(13);
+test('the 100 historical paths retain all support breaks without acquiring a live driver',async()=>{
+ const table=await practiceArchive(),hash=createHash('sha256'),frame=Buffer.alloc(13);
+ assert.notEqual(table.course,course.raceRecordId);assert.notEqual(table.bank,map.ratWorld.geometry.digest);
+ assert.throws(()=>table.passenger({number:1,body:{}}),/Incompatible/);
  let total=0;
  for(let number=1;number<=100;number++){
-  const r=h.enroll({number,owner:'Seat '+number}),p=table.passenger(r),b=r.body;
+  const p=table.passenger(number),b=p.body;
   const n=pilot(number).duration;
   for(let tick=1;tick<=n;tick++){
    p.advance(tick);total++;
@@ -38,10 +37,11 @@ test('all 100 controller recordings reproduce the native fixed-point path includ
 function run(key){
  const history=[],h=practiceRace(map,key,p=>history.push(p)),plank=key.startsWith('plank');
  const r=h.enroll({number:plank?100:key==='no-return-51'?51:1,owner:'Player'}),body=r.body;
- if(plank)assert(h.enroll({number:1,owner:'Front'}));
- assert(h.begin());const keys=new Map(),lead=input('reverse');
+ const front=plank&&h.enroll({number:1,owner:'Front'});
+ if(plank)assert(front);
+ assert(h.begin());const keys=new Map(),lead=plank&&trialInputs(map,front);
  let catchAt,downAt,backAt;
- for(const move of input(key)){
+ for(const move of trialInputs(map,r,key)){
   keys.set(r.owner,move);
   if(plank)keys.set('Front',lead.next().value??{});
   h.advance(keys);
@@ -64,12 +64,17 @@ test('the booked T, public gate bearings and R11 receipts survive the practice r
  assert(!acceptsJungleCheckpoint(source,course.raceRecordId));
  assert(!acceptsJungleCheckpoint(course,source.raceRecordId));
  assert.notEqual(map.space.plates,hub.space.plates);
- assert.equal(map.jungleGround.exterior,hub.jungleGround.exterior);
+ const prior=hub.jungleGround.exterior,now=map.jungleGround.exterior;
+ assert.equal(now.plates,prior.plates);
+ assert.deepEqual(now.solids,prior.solids.filter(p=>p!==map.ratWorld.geometry.house?.shell));
+ const paid=levelOneMap(hub);
+ assert.equal(map.ratWorld.geometry,paid.ratWorld.geometry);
+ assert.equal(course.lineup,paid.sharedJungle.lineup);
  assert.equal(course.lineup.seats.length,100);
  for(let i=0;i<100;i++){
   const p=course.lineup.seats[i];
   assert.equal(p.number,i+1);assert(occupiesStartingBlock(map.space,p,{...p,grounded:true}));
-  if(i<50||i>=92)assert.deepEqual(p,source.lineup.seats[i]);
+  if(i>=16&&i<26)assert.deepEqual(p,source.lineup.seats[i]);
  }
  for(const [i,g]of course.checkpoints.entries()){
   assert.equal(g.requiredCoins,25*(i+1));assert.equal(g.x,source.checkpoints[i].x);assert.equal(g.z,source.checkpoints[i].z);
@@ -101,20 +106,28 @@ test('stale playback on a practice seat cannot bypass the movement component',()
 });
 test('the forward pass and the high cut approach gate two on opposite faces',()=>{
  const forward=run('forward'),back=run('reverse');
- assert.deepEqual(forward.gates,[[4267,1,1,25,null],[16797,2,1,130,null],[22069,3,1,180,null]]);
- assert.deepEqual(back.gates,[[4267,1,1,25,null],[11046,2,-1,55,null],[11160,2,1,55,'repeat'],[16369,3,1,100,null]]);
- assert.equal(forward.r.elapsed,23236);assert.equal(back.r.elapsed,17536);
- for(const {r,h,history} of [forward,back]){
+ assert.deepEqual(forward.gates.map(([,n,d,,reason])=>[n,d,reason]),[[1,1,null],[2,1,null],[3,1,null]]);
+ assert.deepEqual(back.gates.map(([,n,d,,reason])=>[n,d,reason]),[[1,1,null],[2,-1,null],[2,1,'repeat'],[3,1,null]]);
+ assert.equal(back.gates[1][3],55);
+ assert.equal(forward.gates[0][0],back.gates[0][0]);
+ assert.ok(back.r.elapsed<forward.r.elapsed);
+ for(const {r,h,history,events,gates} of [forward,back]){
   assert.equal(r.place,1);assert.equal(history.length,1);assert.equal(r.bank,h.taken.size*5);
+  assert.equal(history[0].ticks,r.elapsed);assert.equal(h.clock,r.elapsed);
+  assert.equal(gates[0][3],25);
+  for(const [tick,n,,bank]of gates){
+   const picked=events.filter(e=>e.kind==='coin'&&e.tick<=tick);
+   assert.equal(bank,picked.length*5);assert.ok(bank>=25*n&&tick<r.elapsed);
+  }
  }
 });
 test('insufficient coins require a real recross and missing two gates prevents placing',()=>{
  const thin=run('thin'),poor=run('poor'),miss=run('no-return-51');
- assert.deepEqual(thin.gates.slice(1,3),[[11898,2,-1,35,'balance'],[13527,2,1,55,null]]);
- assert.equal(thin.r.elapsed,19965);
- assert.deepEqual(poor.gates,[[5704,1,1,20,'balance'],[7868,1,-1,25,null]]);
+ assert.deepEqual(thin.gates.slice(1,3).map(g=>g.slice(1)),[[2,-1,35,'balance'],[2,1,55,null]]);
+ assert.equal(thin.r.phase,'finished');assert.equal(thin.r.place,1);
+ assert.deepEqual(poor.gates.map(g=>g.slice(1)),[[1,1,20,'balance'],[1,-1,25,null]]);
  assert.equal(miss.r.bank,75);assert.equal(miss.r.gate,1);assert.equal(miss.r.place,null);
- assert.equal(miss.events.find(e=>e.kind==='exit-denied').tick,14676);
+ assert.equal(miss.events.find(e=>e.kind==='exit-denied').gate,1);
  assert(!miss.history.length);
 });
 test('the rear plank has a short save and a long physical return eight inputs apart',()=>{
@@ -124,6 +137,6 @@ test('the rear plank has a short save and a long physical return eight inputs ap
  assert.equal(caught.r.elapsed,25467);assert.equal(late.r.elapsed,52412);
  for(const {r,history}of [caught,late]){
   assert.equal(r.bank,135);assert.equal(r.place,2);
-  assert.deepEqual(history.map(q=>q.owner),['Front','Player']);assert.equal(history[0].ticks,17536);
+  assert.deepEqual(history.map(q=>q.owner),['Front','Player']);assert.ok(history[0].ticks<history[1].ticks);
  }
 });

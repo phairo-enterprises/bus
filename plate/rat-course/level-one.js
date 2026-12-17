@@ -1,13 +1,12 @@
 // A single course object serves mounting, the actual Gravy field and local
 // control. Leave the resident outside the heat and every prior tape alone.
-import {pairedStartMap} from '../paired-starts.js';
 import {survey} from '../recovered-blocks.js';
 import {jungleModel,mountJungleWorld} from './ground.js';
-import {levelOneStage,galleryGrid,levelOneId,levelOneFormation} from './level-one-stage.js';
+import {levelOneStage,levelOneId,levelOneFormation} from './level-one-stage.js';
 export {levelOneId,levelOneFormation};
 
 const worlds=new WeakMap();
-let model;
+const models=new WeakMap();
 const positions=[
  ['palm','reed','lower-arch','high-arch','doorstep','fern-1','fern-3','inside-2','inside-4'],
  ['high-fin','back-fin','liana','arch-step','wicket','cut-land','outer-rail','overlook','cut-return'],
@@ -40,18 +39,15 @@ export function levelOneMap(resident){
  if(!source)return;
  if(source.raceRecordId===levelOneId)
   return source.lineup?.formation===levelOneFormation&&resident.space?.terrainRevision===levelOneId&&
-   resident.ratWorld===model&&model&&source.lineup===model.lineup?resident:undefined;
+   resident.ratWorld&&models.get(resident.ratWorld.geometry)===resident.ratWorld&&source.lineup===resident.ratWorld.lineup?resident:undefined;
  if(!resident.worldFoundation||!resident.jungleGround||resident.ratWorld||
     source.raceRecordId!=='rat-001/super-s9-r11-1'||resident.space.terrainRevision!==survey.sha256||
     source.lineup?.formation||source.lineup?.seats?.length!==100||source.coins?.length!==27||source.checkpoints?.length!==3)return;
  if(!worlds.has(resident)){
-  if(!model){
-   const first=pairedStartMap(resident);
-   if(!first)return;
-   const geometry=levelOneStage(),lineup=galleryGrid(first.sharedJungle.lineup,geometry.space);
-   model=jungleModel(source,geometry,lineup,(j,r)=>bindLevelOne(j,r,source));
-  }
-  worlds.set(resident,mountJungleWorld(resident,model,levelOneId));
+  const {geometry,lineup}=levelOneStage(resident);
+  if(!models.has(geometry))
+   models.set(geometry,jungleModel(source,geometry,lineup,(j,r)=>bindLevelOne(j,r,source)));
+  worlds.set(resident,mountJungleWorld(resident,models.get(geometry),levelOneId));
  }
  return worlds.get(resident);
 }

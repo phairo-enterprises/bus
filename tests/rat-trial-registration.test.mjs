@@ -10,7 +10,7 @@ import {registration,createHeat} from '../plate/rat-course/challenges/race.js';
 import {acceptsJungleCheckpoint,occupiesStartingBlock} from '../plate/jungle-lineup.js';
 import {winnerResidence} from '../plate/rat-course/challenges/missions.js';
 const {hub,map}=makeWorld(),legacy=hub.sharedJungle,registered=registration(map,1);
-test('Looking Glass seats cross the same stage and both lower banks through the last plank',()=>{
+test('the green start, audience turn and single line share physical seats through the last plank',()=>{
  assert.equal(registered.seats,practiceGround(hub).sharedJungle.lineup.seats);
  const source={};
  for(const [i,p] of registered.seats.entries()){
@@ -20,8 +20,13 @@ test('Looking Glass seats cross the same stage and both lower banks through the 
   (source[p.support]??=[]).push(p.number);
  }
  const range=(a,b)=>Array.from({length:b-a+1},(_,i)=>a+i);
- assert.deepEqual(source,{'s9-basin-04-001':[...range(1,16),50],'s9-tee-02-001':range(17,49),
-  's9-lg-bank-002':range(51,64),'s9-lg-bank-001':range(65,92),'s9-plank-01-001':range(93,100)});
+ assert.deepEqual(source,{'s9-basin-04-003':[1],'s9-basin-04-001':[...range(2,16),89,90],
+  's9-tee-02-001':[...range(17,88),91],'s9-tee-02-007':[92],'s9-plank-01-001':range(93,100)});
+ const plank=registered.seats.slice(92);
+ for(const [i,p] of plank.entries()){
+  assert.equal(p.x,-64-50*i);
+  assert.equal(p.z,-5005+Math.round((p.x+414)*62/675));
+ }
  assert(!acceptsJungleCheckpoint(map.sharedJungle,legacy.raceRecordId));
  assert(!acceptsJungleCheckpoint(legacy,registered.id));
 });

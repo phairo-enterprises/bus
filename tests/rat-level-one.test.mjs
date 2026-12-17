@@ -84,6 +84,10 @@ test('one mounted post for every supported rider, a clear walk to 7, and the fir
   assert.equal(s.number,i+1);
   assert.ok(occupiesStartingBlock(space,s,feet(actors[i].body)));
   hit(i,s);
+  if(s.number>=89){
+   if(i>88)assert.ok(seats[i-1].x>s.x,'single line at '+s.number);
+   continue;
+  }
   if(i%2)continue;
   const delta=vec(s.surface).sub(vec(seats[i+1].surface)),up=vec(s.normal).normalize();
   const across=vec(s.forward).cross(up).normalize(),along=up.clone().cross(across);

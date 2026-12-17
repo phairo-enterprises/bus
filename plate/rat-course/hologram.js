@@ -35,10 +35,9 @@ export function relief(model,state){
  const course=model.courses[state.selected-1],{point}=projectFrame(model,state,W,H-top-bottom);
  const {top:high,bottom:low}=course.extent;
  const pieces=[];
- // The July opening is built from the survey, not the old raised road.
- // Project the same faces as the ink on both cabinet renderers.
+ // Project both the surveyed opening and the connecting streets.
  const plates=activeFaces(course,state.movement);
- const faces=course.number===1&&(model.passage||model.surveyLine)?stage(model).concat(plates):plates;
+ const faces=course.number===1&&model.geometry?.registration?stage(model).concat(plates):plates;
  for(const {p,corners} of faces){
   const pts=corners.map(([x,y,z])=>{
    const [a,b]=point(x,y,z);

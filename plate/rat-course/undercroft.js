@@ -1,11 +1,10 @@
 // A lower running line, not a reset point. Geometry proposed for Endure
 // Madness. The upper game and its archive do not share this extension.
 import {pt} from './block.js';
-export function undercroft(ctx,surveyReturn=false){
+export function undercroft(ctx){
  const b=ctx.blocks.get(99),L=ctx.blocks.get(1);
  const p=(id,x,y,z,w=1024,d=w,tint='slate')=>pt(id,x,-y,z,w,d,tint,104,'deep-contact');
- // The July route already supplies the actual landing on the clearing.
- if(!surveyReturn){
+ {
   // The original wrap still catches an easterly fall. A miss between
   // the two new western lips can pass through the gap beside that wrap.
   // Extend the physical landing far enough to meet the existing chamber.
