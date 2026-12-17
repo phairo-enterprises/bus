@@ -10,7 +10,7 @@ import {createPlayTurnClock} from './play-turn-clock.js';
 import {openRatLens} from './rat-course/cabinet.js';
 import {atAvatarEye,avatarRadius,cameraZoomPercents,followHeightOptions,hasFollowHeight} from './plate-camera.js';
 import {minimapPins} from './minimap-pins.js';
-import {openMinimapPinControls} from './minimap-pin-controls.js';
+import {minimapRotationCommands,openMinimapPinControls} from './minimap-pin-controls.js';
 import {createFeatureKeyboard} from './feature-keyboard.js';
 import {openCopyEvidenceCommands} from './copy-evidence-commands.js';
 import {openGeometryInspection} from './geometry-inspection.js';
@@ -3028,12 +3028,19 @@ function zoomAction(label,ratio){
     timers.set(source,setTimeout(repeat,320));
   },up};
 }
-function openMapSettings(){return ratLens?openRatMapCommands():buildMapSettingsPage(openDialog);}
+function openMapSettings(){
+  if(ratLens&&!ratLens.active)return openRatMapCommands();
+  return buildMapSettingsPage(openDialog);
+}
+function minimapState(){
+  const outer=world.view(game.getState());
+  return ratLens?.active?ratLens.display(outer):outer;
+}
 function openPinControls(back=openMapSettings,present){
   if(!extraViewVisible)return;
   if(panel.open)closeDialog();
   const pose=()=>{
-    const {actor,map,mapId}=world.view(game.getState());
+    const {actor,map,mapId}=minimapState();
     return {map,mapId,position:{x:actor.x,y:avatarRadius-actor.y,z:actor.z??0},
       yaw:eyeHeading(actor),pitch:actor.lookPitch??0,roll:actor.lookRoll??0};
   };
@@ -3055,25 +3062,20 @@ function buildMapSettingsPage(present){
   mode.onchange=()=>{ObservationMap.select(mode.value);refreshMapPresentation();};
   const [layersField,layers]=makeSelect('Visible layers',ObservationMap.layers.map((layer,i)=>[String(i),layer.label]),String(ObservationMap.visibility));
   layers.onchange=()=>{ObservationMap.setVisibility(Number(layers.value));refreshMapPresentation();};
-  const panes=ObservationMap.panes;
-  const [sizeField,size]=makeSelect('Hologram size',ObservationMap.sizes.map(value=>[value,value]),ObservationMap.size);
-  size.onchange=()=>{ObservationMap.setSize(size.value);refreshMapPresentation();};
-  const controls=panes.flatMap((scale,index)=>{
+  const panes=ObservationMap.paneSizes;
+  const controls=panes.flatMap((value,index)=>{
     const name='View slot '+(index+1);
-    const [field,select]=makeSelect(name,[['1','Minimap'],['0.55','Wide minimap'],['1.75','Close minimap'],
-      ['first','First person'],['regular','Regular view']],String(scale));
-    select.onchange=()=>{
-      const source=select.value;
-      ObservationMap.setPaneScale(index,['first','regular'].includes(source)?source:Number(source));
-      refreshMapPresentation();
-    };
+    const label=panes.length===1?'Hologram size':'Minimap '+(index+1)+' size';
+    const [field,size]=makeSelect(label,ObservationMap.sizes.map(choice=>[choice,choice]),value);
+    size.dataset.bindingLabel=index?name:'Hologram size';
+    size.onchange=()=>{if(ObservationMap.setPaneSize(index,size.value))refreshMapPresentation();};
     return panes.length===1?[field]:[field,button('Remove '+name.toLowerCase(),()=>{
       ObservationMap.removePane(index);refreshMapPresentation();openMapSettings();
     })];
   });
   const add=button('Add minimap',()=>{ObservationMap.addPane();refreshMapPresentation();openMapSettings();});
   add.disabled=panes.length>=ObservationMap.maxPanes;
-  present('minimap','Holographic view',button('Minimap pins',()=>openPinControls()),modeField,layersField,sizeField,...controls,add);
+  present('minimap','Holographic view',button('Minimap pins',()=>openPinControls()),modeField,layersField,...controls,add);
 }
 function openLightingSurvey(){
   const exchange=getLightExchange(),reading=tex('p',''),state=()=>world.view(game.getState()).actor;
@@ -4333,11 +4335,20 @@ if (commandBoard) {
     {id:'housing',label:'Housing & furniture',run:openHousing},
     {id:'engine-tutorial',label:'Engine tutorial',keywords:'lessons training movement guide',run:openTutorial}
   ];
+  const hasMinimap=()=>extraViewVisible && (!ratLens||ratLens.active) && !isHollowSoul();
+  const mapTurns=minimapRotationCommands(minimapPins,()=>minimapState().mapId)
+    .map(({id,label,run})=>({id:'page.minimap-pins.'+id,label,keywords:'lower minimap rotation macro',
+      searchOnly:true,inPlace:true,run:()=>{
+        if(!hasMinimap())return;
+        try{run();}catch(error){toast(error.message);}
+      }}));
   const cabinetCommands=cabinetDestinations.map(device=>({id:'cabinet-'+device.id,label:cabinetMenuName(device),
     keywords:'cabinet game '+device.id,searchOnly:true,run:()=>visitCabinet(device.id)}));
   const localApp={id:'local-play',label:'Local play',keywords:'jump courses challenges games stats rooms bots credits',run:openLocalPlay};
   const recordApps=workRecordApps({world,game}).map(({id,label,keywords})=>({id,label,keywords,run:()=>launchRecordApp(id,label)}));
-  touchDeck=commandBoard.create({root,canvas,actions,discover:discoverPlatformPages,apps:()=>[...apps.filter(app=>extraViewVisible || app.id!=='minimap'),
+  touchDeck=commandBoard.create({root,canvas,actions,discover:discoverPlatformPages,
+    onMapSizeChange:refreshMapPresentation,apps:()=>[...apps.filter(app=>extraViewVisible || app.id!=='minimap'),
+      ...(hasMinimap()?mapTurns:[]),
       {id:'resume',label:'Resume',code:'Enter',keywords:'play world',
         run:()=>canvas.focus({preventScroll:true})},
       {id:'status',label:'Current location',keywords:'status campaign objective race session',run:()=>{
@@ -4533,7 +4544,7 @@ function syncDisplayLoadout(){
       ObservationMap.hide(observationMap,true);
       ObservationMap.clearBackdrop(canvas);
       root.dataset.viewLayout='cinematic';
-      const ownsMapPage=id=>/^(?:(?:plate-)?minimap(?:-|$)|observation-map-size$)/.test(id??'');
+      const ownsMapPage=id=>/^(?:(?:plate-)?minimap(?:-|$)|observation-map-size(?:-|$))/.test(id??'');
       if(shellActive()){
         releaseInputs();
         if(ownsMapPage(touchDeck?.pageId) || panel.open && ownsMapPage(currentDialog))closeDialog();

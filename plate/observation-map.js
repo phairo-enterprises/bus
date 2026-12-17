@@ -10,32 +10,48 @@ globalThis.ObservationMap=(()=>{
   ];
   let mode='second',automatic=true,visibility=0;
   const sizes=['off','small','medium','large'];
-  let size='small';
-  try{const saved=globalThis.localStorage?.getItem('max.minimap-display-size');if(sizes.includes(saved))size=saved;}catch{}
-  function setSize(value){
-    if(!sizes.includes(value))return;
-    size=value;
-    try{globalThis.localStorage?.setItem('max.minimap-display-size',value);}catch{}
+  const maxPanes=8,paneKey='max.plate.minimaps.v2';
+  const validList=(values,allowed)=>Array.isArray(values) && values.length>0 &&
+    values.length<=maxPanes && values.every(value=>allowed.includes(value));
+  function readPaneSizes(){
+    try{
+      const saved=JSON.parse(globalThis.localStorage?.getItem(paneKey)??'null');
+      if(validList(saved,sizes))return saved;
+    }catch{}
+    // The previous list described sources. Only its count carries over.
+    // Leave both original preferences intact, including a deliberate Off.
+    let initial='small',count=1;
+    try{
+      const saved=globalThis.localStorage?.getItem('max.minimap-display-size');
+      if(sizes.includes(saved))initial=saved;
+    }catch{}
+    try{
+      const saved=JSON.parse(globalThis.localStorage?.getItem('max.plate.minimaps.v1')??'null');
+      if(validList(saved,[1,.55,1.75,'first','regular']))count=saved.length;
+    }catch{}
+    return Array(count).fill(initial);
   }
-  const scales=[1,.55,1.75],maxPanes=8;
-  const sources=[...scales,'first','regular'];
-  let panes=[1];
-  try{
-    const saved=JSON.parse(globalThis.localStorage?.getItem('max.plate.minimaps.v1')??'null');
-    if(Array.isArray(saved) && saved.length && saved.length<=maxPanes && saved.every(source=>sources.includes(source)))panes=saved;
-  }catch{}
-  function storePanes(){try{globalThis.localStorage?.setItem('max.plate.minimaps.v1',JSON.stringify(panes));}catch{}}
+  const paneSizes=readPaneSizes();
+  // The dock reserves space once. Individual panes keep their own sizes.
+  const largestSize=()=>sizes[Math.max(...paneSizes.map(value=>sizes.indexOf(value)))];
+  let size=largestSize();
+  function storePanes(){
+    size=largestSize();
+    try{globalThis.localStorage?.setItem(paneKey,JSON.stringify(paneSizes));}catch{}
+  }
+  const validPane=index=>Number.isInteger(index) && index>=0 && index<paneSizes.length;
+  function setPaneSize(index,value){
+    if(!validPane(index) || !sizes.includes(value))return false;
+    paneSizes[index]=value;storePanes();return true;
+  }
+  function setSize(value){return setPaneSize(0,value);}
   function addPane(){
-    if(panes.length>=maxPanes)return false;
-    panes.push(scales[panes.length%scales.length]);select('second');storePanes();return true;
+    if(paneSizes.length>=maxPanes)return false;
+    paneSizes.push(size==='off'?'small':size);select('second');storePanes();return true;
   }
   function removePane(index){
-    if(!Number.isInteger(index) || index<0 || index>=panes.length || panes.length===1)return false;
-    panes.splice(index,1);storePanes();return true;
-  }
-  function setPaneScale(index,scale){
-    if(!Number.isInteger(index) || index<0 || index>=panes.length || !sources.includes(scale))return false;
-    panes[index]=scale;storePanes();return true;
+    if(!validPane(index) || paneSizes.length===1)return false;
+    paneSizes.splice(index,1);storePanes();return true;
   }
   function select(value){
     if(!modes.includes(value))return;
@@ -896,8 +912,9 @@ globalThis.ObservationMap=(()=>{
       if(frame?.grid)for(const data of Object.values(frame.grid))visit.buffer('minimap',data);
     }
   }
-  return Object.freeze({layerLimit,blindSpots,clearBackdrop,drawBackdrop,draw,hide,paintFeed,copyFrame,allocations,cameraFor,makeLens,meshLimit,modes,layers,select,moved,maxPanes,addPane,removePane,setPaneScale,get panes(){return panes.slice();},
-    sizes,setSize,get size(){return size;},
+  return Object.freeze({layerLimit,blindSpots,clearBackdrop,drawBackdrop,draw,hide,paintFeed,copyFrame,allocations,cameraFor,makeLens,meshLimit,modes,layers,select,moved,maxPanes,addPane,removePane,
+    get panes(){return paneSizes.map(()=>1);},get paneSizes(){return paneSizes.slice();},
+    sizes,setSize,setPaneSize,get size(){return size;},
     cycle(){select(modes[(modes.indexOf(mode)+1)%modes.length]);},
     setVisibility(value){if(Number.isInteger(value) && layers[value])visibility=value;},
     cycleVisibility(){visibility=(visibility+1)%layers.length;},

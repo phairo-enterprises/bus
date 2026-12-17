@@ -600,7 +600,8 @@
         items.push(...discovered);
       }
       if(win.ObservationMap?.setSize)items.push({id:'map-size',label:'Map size',keywords:'minimap mini-map radar small medium large',run:()=>openMapSize(openApps)});
-      return items.map(app=>({...app,id:'app.'+app.id,run:()=>launchApp(app)}))
+      // A display command has no page to launch. Keep the board and held inputs.
+      return items.map(app=>({...app,id:'app.'+app.id,run:app.inPlace?app.run:()=>launchApp(app)}))
         .filter(item=>includeSearchOnly||!item.searchOnly||bindingsFor(scope)[item.id]);
     }
     function openSystem(){setView('reformat',{page:null});}
@@ -695,6 +696,7 @@
       if(page)for(const item of page.items){
         const destination=page;
         const id='page.'+page.id+'.'+item.id;
+        if(commands.get('app.'+id)?.inPlace)continue;
         commands.set(id,{id,label:item.label+' · '+page.title,keywords:item.keywords,run:()=>{
           openPage(destination);
           const code=[...activeTable].find(([,entry])=>entry.id===item.id)?.[0];
@@ -1223,11 +1225,22 @@
     function openMapSize(backTo) {
       const map=win.ObservationMap;
       if(!map?.setSize)return;
-      const choices=['off','small','medium','large'];
-      const items=choices.map(size=>({...builtin('map-size.'+size,size[0].toUpperCase()+size.slice(1),()=>{
-        map.setSize(size);close();
-      }),pressed:map.size===size}));
-      openPage({id:'observation-map-size',title:'Map size',items,back:backTo});
+      const panes=map.paneSizes??[map.size],choices=map.sizes??['off','small','medium','large'];
+      const name=index=>'Minimap '+(index+1);
+      function choose(index){
+        const single=panes.length===1;
+        const items=choices.map(size=>({...builtin('map-size.'+size,size[0].toUpperCase()+size.slice(1),()=>{
+          if(single)map.setSize(size);
+          else if(!map.setPaneSize(index,size))return;
+          close();options.onMapSizeChange?.();
+        }),pressed:panes[index]===size}));
+        // Keep the original size page and key bindings for every pane.
+        openPage({id:'observation-map-size',title:single?'Map size':name(index)+' size',items,
+          back:single?backTo:()=>openMapSize(backTo)});
+      }
+      if(panes.length===1)return choose(0);
+      openPage({id:'observation-map-size-panes',title:'Map size',back:backTo,
+        items:panes.map((size,index)=>builtin('map-size.pane-'+(index+1),name(index)+' · '+size,()=>choose(index)))});
     }
     let resizePending=false;
     if(!trim)win.addEventListener('resize',()=>{
