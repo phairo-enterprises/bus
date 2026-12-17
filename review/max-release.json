@@ -48,6 +48,15 @@
       "sources": [
         "plate/minimap-pin-controls.js"
       ]
+    },
+    {
+      "id": "renderer.rat-race.player-look",
+      "operation": "restore",
+      "sources": [
+        "plate/plate-ui.js",
+        "plate/plate-render.js",
+        "plate/render-fallback.js"
+      ]
     }
   ]
 }

@@ -555,8 +555,10 @@ for(const [name,create] of [['WebGL',createPlateRenderer],['Canvas',createFallba
     const ctx={clearRect(){shapes.length=0;fills=0;},save(){},restore(){},beginPath(){path=[];},closePath(){},clip(){},
       moveTo(x,y){path.push([x,y]);},lineTo(x,y){path.push([x,y]);},ellipse(){},
       fill(){if(this.globalAlpha>0)fills++;if(this.globalAlpha===expectedSurfaceAlpha)shapes.push([this.fillStyle,path]);},stroke(){}};
-    const dock={dataset:{},clientWidth:836,clientHeight:39};
-    const observationMap={hidden:true,style:{},clientWidth:78,clientHeight:39,parentElement:dock,
+    const properties=new Map();
+    const dock={dataset:{},clientWidth:836,clientHeight:39,style:{
+      getPropertyValue:key=>properties.get(key)??'',setProperty:(key,value)=>properties.set(key,value)}};
+    const observationMap={hidden:true,style:{},dataset:{},clientWidth:78,clientHeight:39,parentElement:dock,
       getContext:()=>ctx,setAttribute(){},getAttribute(){}};
     dock.children=[observationMap];
     const runtime={renderer,THREE:T,film:false,behindDock:false,ObservationMap,observationMap,minimapPins,createPinMapFrame,feeds:[],
