@@ -471,11 +471,21 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
       sync();
       focus?.focus({preventScroll:true});
     }
-    redraw=draw;draw();editor.querySelector('[data-command="edit.F1"]')?.focus({preventScroll:true});
+    redraw=draw;draw();
+    const enter=editor.querySelector('[data-code="Enter"]');
+    const initial=enter?.dataset.layoutId===chosenControl?enter:editor.querySelector('[data-command="edit.F1"]');
+    initial?.focus({preventScroll:true});
   }
   function keyEvent(e){
-    const command=editCommands?.get(e.code==='Unidentified'||!e.code?e.key:e.code);
+    const code=e.code==='Unidentified'||!e.code?e.key:e.code;
+    const command=editCommands?.get(code);
     if(!command||e.ctrlKey||e.metaKey||e.altKey)return false;
+    if(!endPlacement&&code==='Enter'){
+      // Let the focused editor button activate normally. When Enter is itself
+      // a layout key, Done has a separate cap and must not steal that press.
+      if(e.target?.closest?.('.cb-layout-editor')===editor&&e.target.closest('button'))return false;
+      if(editor.querySelector('[data-code="Enter"]')?.dataset.layoutId)return true;
+    }
     if(!e.repeat)command[1]();
     return true;
   }
