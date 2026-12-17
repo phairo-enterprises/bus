@@ -1,16 +1,10 @@
 // Original T, audience and green start in the connected Rat Race field.
-// The roof has its own survey frame. The four existing adjustments above
-// the start and the lower wood return affect both the mesh and contact.
+// The roof has its own survey frame. Preserve the four existing changes to
+// underside clearance at the standing and crossing points of the live field.
 export const filmId='rat-001/s9-stage-2';
 export const openingId='rat-001/safe-side-practice-2';
 const mix=(a,b,t)=>a.map((v,k)=>Math.round(v+(b[k]-v)*t));
 export function fitOpening(id,q){
- if(id==='s9-turnback-01-001'){
-  // Keep the measured outside edge. The fitted inside lip crossed the
-  // moss walk at foot height. Leave headroom right up to the west wall.
-  for(const i of [0,3,4,7])q[i^1]=mix(q[i],q[i^1],.62);
-  return q;
- }
  if(!['s9-tee-01-001','s9-tee-01-002','s9-tee-02-004','s9-basin-04-008'].includes(id))return q;
  if(id==='s9-tee-01-001'){
   // Set the low transverse support back from the northeast entrance.
