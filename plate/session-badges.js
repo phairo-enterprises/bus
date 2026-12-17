@@ -8,9 +8,8 @@ import {getArcadeLook} from './arcade-look.js';
 // gateway's sampled representative for a player in another race band.
 export function sessionActorViews(frame,roster,mapPose,localTick=frame.tick) {
   const peopleLimit=99,botLimit=1000;
-  // The received array is already in presentation order. Reserve one
-  // extra slot for the optional autopilot and compact rejected poses.
-  const room=frame.app.room, actors=new Array(Array.isArray(roster)?roster.length+1:0);
+  // Compact rejected poses while retaining the received roster order.
+  const room=frame.app.room, actors=new Array(Array.isArray(roster)?roster.length:0);
   let count=0,botCount=0;
   for (const peer of roster) {
     const pose=mapPose(room,peer);
@@ -26,11 +25,6 @@ export function sessionActorViews(frame,roster,mapPose,localTick=frame.tick) {
     actor.rank=peer.rank;actor.band=peer.band;actor.parkedIn=peer.parkedIn;actor.plateId=peer.plateId;
     actors[count++]=actor;
     if(actor.kind==='bot')botCount++;
-  }
-  if (room==='world' && frame.bot && [frame.bot.x,frame.bot.y,frame.bot.z].every(Number.isFinite)) {
-    actors[count++]={...mapPose(room,frame.bot),id:'world:autopilot',name:'Strawman bot',kind:'bot',
-      color:frame.bot.color,character:frame.bot.character};
-    botCount++;
   }
   actors.length=count;
   if(room!=='world' || count<=peopleLimit)return actors;

@@ -442,3 +442,26 @@ test('ordinary name-only admission tells the player when their native World seat
   await f.advance(2000);
   assert.equal(player.notices.slice(before).includes('Visitor · Online'),false);
 });
+
+test('World admission and movement show only the acknowledged neighbor',async t=>{
+  const f=fixture(t),visitor=await f.player('Visitor');
+  assert.deepEqual(visitor.view().peers??[],[]);
+  const neighbor=await f.player('Neighbor');
+  await f.advance(600);
+  const joins=f.calls.filter(c=>c.method==='world_join').map(c=>c.result);
+  const [first,second]=joins;
+  for(const {frame,admissionPose} of joins){
+    const {x,y,z}=frame.actor;
+    assert.deepEqual({x,y,z},admissionPose);
+  }
+  assert.deepEqual(neighbor.view().peers.map(p=>p.id),[first.id]);
+  const before=visitor.view().peers;
+  assert.deepEqual(before.map(p=>p.id),[second.id]);
+  neighbor.game.press('right');neighbor.game.step(18);neighbor.game.press('right',false);neighbor.game.step(5);
+  await f.advance(600);
+  const after=visitor.view().peers;
+  assert.deepEqual(after.map(p=>p.id),[second.id]);
+  assert.ok(after[0].x>before[0].x);
+  for(const {method,result} of f.calls)if(method==='world_join'||method==='world_sync')
+    assert.equal(Object.hasOwn(result.frame,'bot'),false);
+});

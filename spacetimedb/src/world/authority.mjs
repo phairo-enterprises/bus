@@ -52,12 +52,6 @@ function worldDistance(actor, place) {
   return (actor.x-place.x)**2 + (actor.z-place.z)**2;
 }
 
-function worldBot(tick) {
-  const steps = Math.floor(tick / 4), last = Math.max(0, steps - 1);
-  return {x:2300 + (last % 80 < 40 ? last % 40 : 40 - last % 40) * 20,
-    z:800, y:0, vy:0, steps, tick:tick - tick % 4};
-}
-
 export function parseWorldPose(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value) ||
       Object.keys(value).length !== 3 || !['x','y','z'].every(axis =>
@@ -555,7 +549,7 @@ export function worldFrame(seat, others, now, options={}) {
   if (!packRace) advanceWorldSeat(seat,now);
   const inCourse=seat.app.room==='course';
   const frame={tick:seat.tick,rate:inCourse?WORLD_COURSE.modelHz:WORLD_RATE,transport:'internet',actor:seat.actor,
-    bot:worldBot(seat.tick),component:worldMovementModel(seat),app:seat.app,notice:seat.notice,
+    component:worldMovementModel(seat),app:seat.app,notice:seat.notice,
     course:WORLD_COURSE,ghost:courseGhost(seat),...(seat.plateRun?{plateId:seat.plateRun.id}:{}),
     ...(seat.admissionPose ? {warp:seat.warp ?? 0} : {}),
     ...(seat.lastCommand?.action==='courseReplay' && seat.courseRecord?{replay:seat.courseRecord}:{})};
