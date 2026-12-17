@@ -63,12 +63,20 @@ function assign(group,assembly,id){
  }
  if(id==='s9-stagger-01-004')return face(wire,neutral);
  if(assembly==='s9-stagger-01')return rail;
+ if(assembly==='s9-stagger-03'){
+  if(id.endsWith('-003'))return face(wire,neutral);
+  const stone=face(id.endsWith('-001')?neutral:wire,ambient);
+  const side=id.endsWith('-001')?6:10;
+  stone[side]=stone[side+1]=wire;
+  return stone;
+ }
  if(assembly==='s9-lowturn-03')return face(orange,ambient);
  if(assembly==='s9-lowturn-04'){
   if(id.endsWith('-001'))return rail;
   return face(cyan,id.endsWith('-002')||id.endsWith('-003')?yellow:cyan,blue);
  }
  if(assembly==='s9-lowturn-05')return id.endsWith('-001')?face(green,green,ambient):rail;
+ if(id==='s9-lowturn-06-021')return face(green,green,green);
  if(assembly==='s9-lowturn-06'||assembly==='s9-lowturn-07')return rail;
  if(assembly==='s9-coast-17'||assembly==='s9-coast-34')return face(yellow,orange);
  if(id==='s9-eave-01-002')return face(cave,ambient);
