@@ -17,6 +17,13 @@
       "sources": [
         "plate/arcade-district.js"
       ]
+    },
+    {
+      "id": "website.scene-environment-revision",
+      "operation": "change",
+      "sources": [
+        "plate/scene-environment.js"
+      ]
     }
   ]
 }
