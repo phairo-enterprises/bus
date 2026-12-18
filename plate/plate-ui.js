@@ -267,7 +267,7 @@ const raceRecords=createRaceRecords(raceStorage);
 const movementLibrary=createMovementLibrary(raceStorage);
 let runnerDatabase;try{runnerDatabase=window.indexedDB;}catch{}
 const runnerBoard=createRunnerBoard(runnerDatabase);
-const runnerName=()=>guestDisplayName(preferences.runnerName) || readWorldGuestName() || 'Runner';
+const runnerName=()=>guestDisplayName(preferences.runnerName) || readWorldGuestName() || 'Player';
 const spiralPortals=createSpiralPortals(raceStorage,raceRecords,({ticks,newPortal,sessionOnly})=>
   toast('Dev Spiral · '+raceTime(ticks)+(newPortal?' · Second point portal earned.':'')+(sessionOnly?' · Session only':' · Saved on device')));
 const formatDevice = device => device.category ?? (device.slot === null ? 'Card game' : 'Subgame ' + device.slot);
@@ -384,7 +384,7 @@ const screenFeeds = createScreenFeeds(document, id => {
 const runnerDesk=createRunnerDesk({board:runnerBoard,feeds:screenFeeds,readName:runnerName,
   saveName:name=>{if(preferences.runnerName!==name){preferences.runnerName=name;save('runnerName');}},
   capture:navigator.mediaDevices?.getDisplayMedia?()=>navigator.mediaDevices.getDisplayMedia({video:true,audio:false}):null});
-function openRunnerBoard(){openDialog('runner-board','Runner profile',runnerDesk.panel());}
+function openRunnerBoard(){openDialog('runner-board','Player profile',runnerDesk.panel());}
 if (!renderer) {
   if (!integrated) $('titlecard').replaceChildren(tex('p','3D rendering could not start on this device.'));
   throw new Error('3D rendering could not start on this device.');
@@ -558,7 +558,7 @@ const game = createPlateGame(canvas, {
       void runnerBoard.submit({id:crypto.randomUUID(),name:runnerName(),category:trialCategory(mapId,result.component),
         microseconds:Math.round(result.ticks*1e6/120),source:'traversal'}).then(run=>{
         toast(MOVEMENT_COMPONENTS[result.component].name+' · '+raceTime(result.ticks)+(run.bonus?' · New device record ★ · +1 board credit':''));
-      }).catch(error=>toast('Runner profile · '+error.message));
+      }).catch(error=>toast('Player profile · '+error.message));
     }
     const best = result.bestTicks ? ' / Best ' + raceTime(result.bestTicks) : '';
     const place=result.place?' · Place '+result.place+(result.place===1?' · Level Three':''):'';
@@ -3459,7 +3459,7 @@ function buildMenuPage(present) {
   if (commandBoard) {
     present('settings','Settings',list(
       button('Camera',openCameraViews),...(extraViewVisible?[button('Holographic view',openMapSettings)]:[]),...inventory,
-      ...(state.mapId!==hubId?[button('Return to plate',()=>enter(hubId))]:[]),button('Screens & OBS',openScreens),button('Runner profile',openRunnerBoard),
+      ...(state.mapId!==hubId?[button('Return to plate',()=>enter(hubId))]:[]),button('Screens & OBS',openScreens),button('Player profile',openRunnerBoard),
       ...(canChooseMovement?[button('Movement component',openMovement)]:[]),
       button('Car mode',()=>openCarMode({back:openMenu})),button('Driving trails',()=>openDrivingTrails({back:openMenu})),button('Network receipts',openReceipts),button('Gravy Globs',openGlobs),
       button('Key bindings',openInstruments),
@@ -3474,7 +3474,7 @@ function buildMenuPage(present) {
   present('menu','Game menu',list(
     button('Controls', openHelp), button('Touch controls',e=>touchDeck?.openMenu(e.currentTarget)), button('Camera', openCameraViews),...(extraViewVisible?[button('Holographic view',openMapSettings)]:[]),
     ...(canChooseMovement?[button('Movement component',openMovement)]:[]),button('Map blockouts', openMaps),...inventory,
-    button('Screens & OBS', openScreens),button('Runner profile',openRunnerBoard),button('Nearby chat',openChat),button('Text world',openTextWorld),button('World’s Fastest destinations',openWorld),button('Play online',openOnline),
+    button('Screens & OBS', openScreens),button('Player profile',openRunnerBoard),button('Nearby chat',openChat),button('Text world',openTextWorld),button('World’s Fastest destinations',openWorld),button('Play online',openOnline),
     button('Car mode',openCarMode),button('Driving trails',openDrivingTrails),button('Network receipts',openReceipts),button('Gravy Globs',openGlobs),
     ...(state.mapId===hubId?nameCommands():[button('Return to the Backup Strats plate',()=>enter(hubId))]),lookField,button('Axiom Gauge',()=>gauge.show()),button('TextMe',openTextMe),button('Engine tutorial',openTutorial)
   ));
@@ -3680,7 +3680,7 @@ function buildScreensPage(present){
   input.onchange = () => { if (input.files[0]) attach(fileTarget, input.files[0]); input.value=''; };
   const local = button('Choose a local video', () => {fileTarget=display.value;input.click();});
   const items = [button('VTuber companion stage',()=>openDialog('vtuber-stage','VTuber companion stage',createCompanionPanel(screenFeeds,window))),
-    button('Runner profile and stream hub timer',openRunnerBoard),displayField, status, lower, raise, resetResolution, local, input];
+    button('Player profile and stream hub timer',openRunnerBoard),displayField, status, lower, raise, resetResolution, local, input];
   if (navigator.mediaDevices?.getDisplayMedia) items.push(button('Choose a window or screen', () =>
     attach(display.value, navigator.mediaDevices.getDisplayMedia({video:true,audio:false}))));
   items.push(restore, inherit,
@@ -4059,7 +4059,7 @@ function keyboard(event, down) {
   const flying=freeFlight();
   const action = ((flying || state.map.space || state.map.depthCourse || isHollowSoul()) && fourWayBindings[event.code]) || bindings.get(event.code);
   if (!action || (action==='dive' && !flying && !state.canDive) || (action==='clutch' && (flying || !state.hasClutch))) return;
-  // An unavailable dash must not latch the runner's previous direction for a tick.
+  // An unavailable dash must not latch the player's previous direction for a tick.
   if(action==='dash' && !game.ratLens && !state.hasDash && (state.ratRaceActive || state.map.campaign==='Rat Race'))return;
   if(action==='crawl' && (flying || isHollowSoul() || !state.hasCrawl))return;
   if((action==='shoot' && !state.equipment?.gun) || (action==='switchMode' && !canSwitchMode(state)))return;
@@ -4364,7 +4364,7 @@ if (commandBoard) {
       ...(lookLock.supported && renderer?[{id:'look-lock',label:lookLock.locked()?'Unlock look':'Lock look',keywords:'pointer lock mouse',run:lookLock.toggle}]:[]),
       ...(scopeAvailable()?[{id:'scope',label:reviveOptics?.enabled?'Close scope':'Scope',keywords:'first person zoom optics',run:toggleScope}]:[]),
       {id:'controls-help',label:'Controls',searchOnly:true,run:openHelp},
-      {id:'runner',label:'Runner profile',searchOnly:true,run:openRunnerBoard},
+      {id:'runner',label:'Player profile',searchOnly:true,run:openRunnerBoard},
       {id:'receipts',label:'Network receipts',searchOnly:true,run:openReceipts},
       {id:'globs',label:'Gravy Globs',searchOnly:true,run:openGlobs},
       ...(!isHollowSoul()?cabinetCommands:[]),
@@ -5023,7 +5023,7 @@ function openEntry() {
   if(entry.has('store') && commandBoard){
     openCarStoreCommands(startFeature('Car Store'),entry.get('store'));
   }else if(entry.get('open')==='runner-profile'){
-    if(url.hash.length>1)openDialog('runner-board','Signed runner profile',sharedRunnerPanel(url.hash.slice(1)));
+    if(url.hash.length>1)openDialog('runner-board','Signed player profile',sharedRunnerPanel(url.hash.slice(1)));
     else openRunnerBoard();
   }else if(entry.get('open')==='zero-bonus'){
     entry.delete('open');
