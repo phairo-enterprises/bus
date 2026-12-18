@@ -2,6 +2,7 @@
 // polygon. MAX owns the light, palette, materials, pools and view frustum.
 import {plateFloorAt} from '../tectonic-plates.js';
 import {coursePaint} from '../survey-paint.js';
+import {fitMaxPolyTerrain} from './max-poly.js';
 export function quadrilateral(p){
  const corners=p.corners??[[p.minX,p.minZ],[p.maxX,p.minZ],[p.maxX,p.maxZ],[p.minX,p.maxZ]];
  const points=corners.map(([x,z])=>[x,plateFloorAt(p,x,z),z]);
@@ -33,11 +34,16 @@ export function mountRatTerrain(T,stage,own,model){
   const moving=!!motion?.ids.has(p.id);
   // The expanded map groups neighboring colors by spatial tile, even
   // when the road and the local route meet on different bearings.
-  const id=(moving?(motion.index?p.id+'/':'deck/'):'')+(indexed?'atlas':p.region)+'/'+Math.floor((p.minX+p.maxX)/32768)+'/'+Math.floor((p.minZ+p.maxZ)/32768)+(transparent?'/window':'');
-  if(!bins.has(id))bins.set(id,{parts:[],transparent,moving});
+  const levelOne=p.region==='rat-001'&&courseRoles.get(p.region)?.[p.id]&&
+    model.ctx.pieces.get(p.id)===p&&!p.workshop&&!p.id.startsWith('rat-001-park-');
+  // Keep the new Level One panels local to the observed bend. All other
+  // districts retain their current layout, batch ownership and materials.
+  const span=levelOne?4096:32768;
+  const id=(moving?(motion.index?p.id+'/':'deck/'):'')+(levelOne?'level-one':indexed?'atlas':p.region)+'/'+Math.floor((p.minX+p.maxX)/span)+'/'+Math.floor((p.minZ+p.maxZ)/span)+(transparent?'/window':'');
+  if(!bins.has(id))bins.set(id,{parts:[],transparent,moving,panels:levelOne?[]:null});
   bins.get(id).parts.push(p);
  }
- for(const [id,{parts,transparent,moving}]of bins){
+ for(const [id,{parts,transparent,moving,panels}]of bins){
   const length=parts.length*vertices.length*3;
   const indices=indexed?[]:null;
   const positions=new T.Float32BufferAttribute(length,3),colors=new T.Float32BufferAttribute(length,3);
@@ -50,6 +56,7 @@ export function mountRatTerrain(T,stage,own,model){
    const paint=plaque?0x041429:adapted?coursePaint(p.color,transparent):p.color;
    if(!inks.has(paint))inks.set(paint,new T.Color(paint));
    const color=inks.get(paint),top=quadrilateral(p);
+   panels?.push({top,thickness:p.thickness,paint});
    // Reuse the eight vertices of a plate across its twelve faces.
    // This also keeps the software renderer's transformed point list small.
    if(indexed)for(const k of faces)indices.push(i+k);
@@ -71,6 +78,7 @@ export function mountRatTerrain(T,stage,own,model){
    mesh.userData.surface=parts[0].id;
    riding.push(mesh);
   }
+  if(panels)fitMaxPolyTerrain(T,own,mesh,panels);
   stage.add(mesh);
  }
  // The CPU renderer and WebGL share the same transforms, including
@@ -81,7 +89,7 @@ export function mountRatTerrain(T,stage,own,model){
    const row=motion.index?.get(mesh.userData.surface);
    const x=row?.x??motion.offset,y=-(row?.y??0),z=row?.z??0,show=row?.visible??true;
    if(mesh.position.x===x&&mesh.position.y===y&&mesh.position.z===z&&mesh.visible===show)continue;
-   mesh.visible=show;mesh.position.set(x,y,z);mesh.updateWorldMatrix(true,false);changed=true;
+   mesh.visible=show;mesh.position.set(x,y,z);mesh.updateWorldMatrix(true,true);changed=true;
   }
   return changed;
  }:null;
