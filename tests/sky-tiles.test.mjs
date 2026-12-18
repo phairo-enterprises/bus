@@ -5,7 +5,7 @@ import {surveyedTerrain} from '../plate/recovered-terrain.js';
 import {mountRegisteredSurvey} from '../plate/survey-stage.js';
 import {recoveredJungle} from '../plate/recovered-jungle.js';
 import {jungleRace} from '../plate/shared-jungle.js';
-import {createTileField,createSkyTiles,SKY_DIVISIONS,skyTileGeometry} from '../plate/sky-tiles.js';
+import {createTileField,createSkyTiles,keepDonutWhole,SKY_DIVISIONS,skyTileGeometry} from '../plate/sky-tiles.js';
 import {indexScenery,appendScenery,sceneryDetail,sceneryRangeSq,tileSources} from '../plate/scenery-lod.js';
 import {createTerrainMarkBatch} from '../plate/terrain-mark-batch.js';
 
@@ -120,6 +120,35 @@ test('static imagery survives a pullback and a small move while a teleport, reso
   far.geometry.attributes.position.needsUpdate=true;prepare();
   assert.equal(cache.drawRoots(roots),roots);
   cache.dispose();assert.ok(!tileSources.has(far));
+});
+
+test('main Donut pullback restores native roots even with no crossing survey triangle',()=>{
+  const near=board(-4),middle=board(-15),far=board(-71),actor=new T.Group();
+  const stage=tree(near,middle,far,actor),roots=stage.children.slice(),eye=point(0,1,0);
+  let captures=0;
+  const cache=field(stage,()=>{captures++;});
+  const draw=(view,zoom,options={},car=false)=>{
+    cache.prepare(eye,eye,12,22,512,true,keepDonutWhole(view,zoom,options,car));
+    return cache.drawRoots(roots);
+  };
+  try{
+    assert.ok(cache && !draw('follow',1).includes(far));
+    for(const view of ['follow','wide','close'])for(const zoom of [.85,.4,.1,.01]){
+      assert.equal(draw(view,zoom),roots);
+      assert.equal(cache.inspect().active,false);
+      for(const mesh of roots)assert.equal(cache.owns(mesh),false);
+      assert.equal(cache.joins(),undefined);
+      cache.forEachLocal(()=>assert.fail('unexpected replacement mesh'));
+      cache.drawSky();
+    }
+    assert.equal(captures,1);
+    assert.ok(!draw('follow',1).includes(far));
+    assert.equal(captures,1);
+    for(const options of [{program:true},{scoped:true},{compareFrame:()=>{}}])
+      assert.equal(keepDonutWhole('follow',.4,options,false),false);
+    assert.equal(keepDonutWhole('first',.4,{},false),false);
+    assert.equal(keepDonutWhole('follow',.4,{},true),false);
+  }finally{cache.dispose();}
 });
 
 test('software captures commit all six faces and their matching live selection together',()=>{
