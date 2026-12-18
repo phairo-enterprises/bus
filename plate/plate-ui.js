@@ -4401,7 +4401,10 @@ if (commandBoard) {
       if(state.hasCrawl) keys.push('crawl');
       if(state.equipment?.gun)keys.push('shoot');
       if(canSwitchMode(state))keys.push('switchMode');
-      if(state.map.waitRoom || !hub || districtServiceAt(state,game.driving.manual) || state.nearDeviceId || atRestaurant() || world.nearby(state.actor) || nearbyRoom) keys.push('use');
+      if(state.map.waitRoom || !hub || districtServiceAt(state,game.driving.manual) || state.nearDeviceId || atRestaurant() || world.nearby(state.actor) || nearbyRoom ||
+        state.passage || state.storyPad || state.map.cabinetExhibit || state.map.worldActivity || state.monkey?.canUse || state.bonus?.canUse ||
+        (localCourtyard(state,world.status()) && atBonusEntrance(state.actor)) || tutorialRoomAt(state.map,state.actor) ||
+        tutorialJunctionAt(state.map,state.actor) || atTutorialExit(state.map,state.actor)) keys.push('use');
       keys.push('camera','zoomIn','zoomOut');
       if(extraViewVisible && state.mode==='play')keys.push('mapFocus','mapVisibility');
       if(world.nearbyMuseum(state))keys.push('pushMuseum');
