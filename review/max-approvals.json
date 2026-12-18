@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "base": "052fa6e8f64413832ceb2fd75a07580a6b899d40",
+  "base": "3a5e6fa4f54f03df25c5151488a891de7f21255e",
   "verifier": "0d06cd348fc16859801e2a83e00c3fe893f8185e",
   "workflowBlob": "8b7ef8fdf4158f22f0f68ae618d81721b689d8a8",
   "publisher": {
@@ -9,40 +9,15 @@
   },
   "subjects": [
     {
-      "subject": "assets/rat-race.atlas.hall-miniatures",
-      "operation": "change",
+      "subject": "entryPoints/renderer.donut.survey-geometry",
+      "operation": "restore",
       "sources": [
-        "plate/rat-course/atlas/miniatures.js"
+        "plate/sky-tiles.js"
       ],
-      "source": "68eb4423fcaf29d66a9d8bc86fd8d3fcbe02ac59",
+      "source": "050c530f6e61ba8595b860f9bc5cf5a68f2abb6a",
       "handoff": {
-        "comment": 7828535081,
-        "sha256": "a4afaad92ab8f06bdc0c6036718ca75de8dcb0fb88f7cf4dbb57c569a700ef3b"
-      }
-    },
-    {
-      "subject": "ui/rat-race.cabinet.course-projection",
-      "operation": "change",
-      "sources": [
-        "plate/rat-course/projection.js",
-        "plate/rat-course/hologram.js"
-      ],
-      "source": "68eb4423fcaf29d66a9d8bc86fd8d3fcbe02ac59",
-      "handoff": {
-        "comment": 7828535081,
-        "sha256": "a4afaad92ab8f06bdc0c6036718ca75de8dcb0fb88f7cf4dbb57c569a700ef3b"
-      }
-    },
-    {
-      "subject": "ui/rat-race.atlas.course-projection",
-      "operation": "change",
-      "sources": [
-        "plate/rat-course/atlas/paint.js"
-      ],
-      "source": "68eb4423fcaf29d66a9d8bc86fd8d3fcbe02ac59",
-      "handoff": {
-        "comment": 7828535081,
-        "sha256": "a4afaad92ab8f06bdc0c6036718ca75de8dcb0fb88f7cf4dbb57c569a700ef3b"
+        "comment": 7828765215,
+        "sha256": "060c87016965599143b3da974234e72fcccdc9fa0c6a949d809ab8b052647b3c"
       }
     }
   ],
