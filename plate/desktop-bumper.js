@@ -16,6 +16,7 @@
   const edges=['left','right','top','bottom'];
   const docks=new Map(edges.map(edge=>[edge,make('div','bumper-edge bumper-'+edge,bar)]));
   const handle=make('button','bumper-handle',bar);
+  const faceControls=make('div','bumper-face-controls',bar);
   const board=()=>window.MAXCommandBoard?.current(doc);
   const key='backup-strats.desktop-bumper.v1';
   const clamp=(value,min,max)=>Math.max(min,Math.min(value,max));
@@ -33,8 +34,7 @@
   let scope='',expanded=false,placement,automatic=false,drag=null,suppressedClick=false;
   let profile=null,bumperEntry={},entryOrientation;
   let fieldAtPress;
-  const defaults=()=>({handle:'bumper.pin',slots:[{id:'back',command:'board.back',edge:'left',label:'Back'}],
-    keyboardEdge:'right'});
+  const defaults=()=>({handle:'bumper.pin',slots:[{id:'back',command:'board.back',edge:'left',label:'Back'}]});
   const setup=()=>prefs.layouts?.[scope] || defaults();
   // Saving an edge also copied the old default. Only choosing a handle wrote its label.
   const handleAction=conf=>conf.handle==='board.apps'&&!conf.handleLabel?'bumper.pin':conf.handle;
@@ -134,7 +134,7 @@
     if(command==='board.apps' && modalKeyboard())return;
     board()?.bumperInput(command,'bumper:tap','click');
   }
-  let keyboard,up,down;
+  let keyboard,placementArrow;
   function updateButtons(){
     if(!keyboard)return;
     const conf=setup();
@@ -149,7 +149,10 @@
     keyboard.setAttribute('aria-label',expanded?'Switch keyboard view':'Open keyboard');
     keyboard.title=keyboard.getAttribute('aria-label');
     const onTop=prefs.side!=='below';
-    up.dataset.current=String(onTop);down.dataset.current=String(!onTop);
+    const moveLabel=onTop?'Move keyboard below bumper':'Move keyboard above bumper';
+    placementArrow.title=moveLabel;
+    placementArrow.setAttribute('aria-label',moveLabel);
+    placementArrow.firstElementChild.textContent=onTop?'▾':'▴';
   }
   const heldSlots=new Map(),releasedSlots=new Map();
   function endSlot(id,cancelled){
@@ -163,8 +166,7 @@
     releasedSlots.clear();
     for(const [id,slot] of heldSlots)if(slot.token!==preserve)endSlot(id,true);
   }
-  function attach(slot){
-    const parent=docks.get(slot.edge)||docks.get('left');
+  function attach(slot,parent=docks.get(slot.edge)||docks.get('left')){
     const icon=icons[slot.command]||slot.glyph||slot.label?.slice(0,2)||'•';
     const el=button(slot.label,icon,'bumper-shortcut',parent);
     el.dataset.command=slot.command;
@@ -201,14 +203,15 @@
     endSlots();
     const conf=setup();
     for(const edge of docks.values())edge.replaceChildren();
-    const column=make('div','bumper-keyboard-group',docks.get(conf.keyboardEdge)||docks.get('right'));
-    up=button('Keyboard above bumper','▴','bumper-arrow',column);
-    keyboard=button('Open keyboard','⌨','bumper-keyboard',column);
-    down=button('Keyboard below bumper','▾','bumper-arrow',column);
-    up.addEventListener('click',()=>placeKeyboard(true));down.addEventListener('click',()=>placeKeyboard(false));
+    faceControls.replaceChildren();
+    attach(defaults().slots[0],faceControls);
+    const group=make('div','bumper-keyboard-group',faceControls);
+    keyboard=button('Open keyboard','⌨','bumper-keyboard',group);
+    placementArrow=button('Move keyboard below bumper','▾','bumper-arrow',group);
+    placementArrow.addEventListener('click',()=>placeKeyboard(prefs.side==='below'));
     keyboard.addEventListener('click',toggleKeyboard);
     keyboard.addEventListener('pointerdown',()=>{fieldAtPress=doc.activeElement;});
-    for(const slot of conf.slots)if(activeSlot(slot))attach(slot);
+    for(const slot of conf.slots)if(slot.id!=='back' && activeSlot(slot))attach(slot);
     updateButtons();
   }
   function configure(back){
@@ -221,10 +224,9 @@
       const choices=id==='handle'?[{id:'bumper.pin',label:'Pin or unpin bumper'},...commands.filter(
         cmd=>cmd.run && cmd.id.startsWith('board.') && cmd.id!=='board.back')]:commands;
       let command=choices.find(item=>item.id===selected) || (stored && {id:stored.command,label:stored.label,glyph:stored.glyph});
-      let edge=id==='keyboard'?conf.keyboardEdge:stored?.edge||'bottom';
+      let edge=stored?.edge||'bottom';
       function saveSlot(){
-        if(id==='keyboard')rememberLayout({...conf,keyboardEdge:edge});
-        else if(id==='handle')rememberLayout({...conf,handle:command.id,handleLabel:command.label});
+        if(id==='handle')rememberLayout({...conf,handle:command.id,handleLabel:command.label});
         else {
           const nextId=1+Math.max(0,...conf.slots.map(slot=>Number(slot.id.replace('slot-',''))||0));
           const slot={id:id==='new'?'slot-'+nextId:id,command:command.id,label:command.label,
@@ -245,17 +247,17 @@
       }
       function showSlot(){
         const items=[];
-        if(id!=='keyboard')items.push({id:'bumper.command',label:'Command · '+(command?.label||'Choose'),run:chooseCommand});
+        items.push({id:'bumper.command',label:'Command · '+(command?.label||'Choose'),run:chooseCommand});
         if(id!=='handle')items.push({id:'bumper.edge',label:'Edge · '+edge,run:chooseEdge});
         if(stored && id!=='back')items.push({id:'bumper.remove',label:'Remove shortcut',run:()=>{
           rememberLayout({...conf,slots:conf.slots.filter(slot=>slot.id!==id)});again();
         }});
-        items.push({id:'bumper.save',label:'Save',code:'Enter',disabled:id!=='keyboard'&&!command,run:saveSlot});
+        items.push({id:'bumper.save',label:'Save',code:'Enter',disabled:!command,run:saveSlot});
         current.openPage({id:'bumper-slot-'+id,title,back:again,items});
       }
       showSlot();
     }
-    const slots=[['handle','Handle'],['keyboard','Keyboard'],...conf.slots.filter(activeSlot).map(slot=>[slot.id,slot.label]),['new','Add shortcut']];
+    const slots=[['handle','Handle'],...conf.slots.filter(slot=>slot.id!=='back' && activeSlot(slot)).map(slot=>[slot.id,slot.label]),['new','Add shortcut']];
     current.openPage({id:'bumper-setup',title:'Configure bumper',back:back||(()=>current.openApps()),items:[
       ...slots.map(([id,label])=>({id:'bumper.slot.'+id,label,run:()=>edit(id,label)})),
       {id:'bumper.pin',label:pinLabel(),run:()=>{setPinned();again();}},
