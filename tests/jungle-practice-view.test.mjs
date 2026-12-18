@@ -96,7 +96,8 @@ test('the registered surveyed ground and the raised route both mount on the Worl
   's9-crossing-11-003','s9-crossing-12-001','s9-crossing-12-002'])assert(study.footprints.has(id),id);
  assert(!drawn.some(p=>p.id.startsWith('s9-lg-')||p.id.startsWith('s9-gallery-')));
  const adjusted=new Set(['s9-tee-01-001','s9-tee-01-002','s9-tee-02-004','s9-basin-04-008']);
- let matched=0;
+ let matched=0,reverse=0;
+ const stone=new Set([0xb7a77a,0xcfbe8d,0xf5e3bd,0xfffaf1]);
  for(const [id,v]of levelOnePoints){
   assert.equal(v.length,24);
   assert(v.every(Number.isInteger));
@@ -107,9 +108,16 @@ test('the registered surveyed ground and the raised route both mount on the Worl
   if(original&&JSON.stringify(original.points)===JSON.stringify(pts)){
    assert.deepEqual(part.ink,Array.isArray(original.ink)?original.ink:Array(12).fill(original.ink),id);
    matched++;
-  }else assert.equal(part.capInk,undefined,id);
+  }else if(part.capInk){
+   assert.equal(new Set(part.ink).size,1,id);
+   assert(stone.has(part.ink[0]),id);
+   reverse++;
+  }else assert.match(id,/^s9-(turnback-01|undertail-01|crossing-1[12])-/);
  }
  assert.equal(matched,258);
+ assert.equal(reverse,65);
+ assert.equal(study.footprints.get('s9-truss-02-001').ink[0],0xfffaf1);
+ assert.equal(study.footprints.get('s9-arc-01-004').ink[0],0xcfbe8d);
  for(const p of drawn.filter(p=>p.assembly==='s9-tee-01'))assert.deepEqual(new Set(p.capInk),new Set([0,0xff0000]));
  const start=study.footprints.get(course.lineup.seats[0].support);
  assert.equal(start.ink[0],0xacffaa);
