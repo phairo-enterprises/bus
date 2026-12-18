@@ -12,11 +12,17 @@ export const networkKey=signature(demoNetwork);
 // Recompute each old digest against the entire measured table. Changed
 // steering or even a single stride fails, regardless of the scene stamp.
 const priorWorlds=priorEnvironments({mapId:demoNetwork.source.map,revision:demoNetwork.source.scene});
-let priorKeys;
+let priorSources;
+function gravySource(key){
+  if(key===networkKey)return demoNetwork.source;
+  priorSources??=new Map(priorWorlds.map(({revision})=>{
+    const source={...demoNetwork.source,scene:revision};
+    return [signature({...demoNetwork,source}),source];
+  }));
+  return priorSources.get(key);
+}
 export function matchesGravyNetwork(key){
-  if(key===networkKey)return true;
-  priorKeys??=priorWorlds.map(({revision})=>signature({...demoNetwork,source:{...demoNetwork.source,scene:revision}}));
-  return priorKeys.includes(key);
+  return Boolean(gravySource(key));
 }
 export const openNetwork=map=>decodeRoutes(map,demoNetwork);
 export const watchTicks=PLATE_HZ/2;
@@ -86,9 +92,9 @@ export function auditCycle(map,record,seal){
       record.start!==seal.start||record.visit!==seal.visit||![1,2].includes(record.version)||
       !counted(record.visit)||!counted(record.start)||!counted(record.end))return fail('Unwitnessed start');
   const old=record.version===1;
+  const source=old?null:gravySource(record.network);
   if(old ? !previousNetwork(record.network)||!same(record.source,previous)
-         : !matchesGravyNetwork(record.network)||!same(registration(map),demoNetwork.source)||
-           !same(record.source,record.network===networkKey?demoNetwork.source:pairedSource))return fail('Different map or CMC');
+         : !source||!same(registration(map),demoNetwork.source)||!same(record.source,source))return fail('Different map or CMC');
   if(!Array.isArray(record.legs)||record.legs.length!==4)return fail('Incomplete circuit');
   const graph=openNetwork(map),cells=compileVortex(graph);
   const spawn=graph.get(circuit[0]);
