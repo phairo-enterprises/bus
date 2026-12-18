@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "base": "3a5e6fa4f54f03df25c5151488a891de7f21255e",
+  "base": "6926511ad397439cca682e4add91e9015251361b",
   "verifier": "0d06cd348fc16859801e2a83e00c3fe893f8185e",
   "workflowBlob": "8b7ef8fdf4158f22f0f68ae618d81721b689d8a8",
   "publisher": {
@@ -9,15 +9,27 @@
   },
   "subjects": [
     {
-      "subject": "entryPoints/renderer.donut.survey-geometry",
-      "operation": "restore",
+      "subject": "entryPoints/forecast.valid-direction",
+      "operation": "remove",
       "sources": [
-        "plate/sky-tiles.js"
+        "plate/runner-forecast.js"
       ],
-      "source": "050c530f6e61ba8595b860f9bc5cf5a68f2abb6a",
+      "source": "e5655d26aaa9d1bbe198ad4f1aa75203072a79b3",
       "handoff": {
-        "comment": 7828765215,
-        "sha256": "060c87016965599143b3da974234e72fcccdc9fa0c6a949d809ab8b052647b3c"
+        "comment": 7828971769,
+        "sha256": "d79abf35cb84a481175e0cb6fc630ac634a11877337ca16c2e8490950133dbf0"
+      }
+    },
+    {
+      "subject": "entryPoints/title.retired-demo-directions",
+      "operation": "remove",
+      "sources": [
+        "README.md"
+      ],
+      "source": "b946345704e518b5a8f1d4a587b9467a575c476e",
+      "handoff": {
+        "comment": 7828971769,
+        "sha256": "d79abf35cb84a481175e0cb6fc630ac634a11877337ca16c2e8490950133dbf0"
       }
     }
   ],
