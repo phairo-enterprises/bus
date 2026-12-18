@@ -9,39 +9,268 @@
   },
   "subjects": [
     {
-      "subject": "assets/arcade.legacy-resident-helicopter",
-      "operation": "remove",
+      "subject": "assets/rat-race.level-one.stage-and-green-start",
+      "operation": "restore",
       "sources": [
-        "plate/arcade-district.js"
+        "plate/rat-course/adaptation.js",
+        "plate/rat-course/level-one.js",
+        "plate/rat-course/safe-side.js",
+        "plate/rat-course/undercroft.js",
+        "review/rat-race/level-one.md"
       ],
-      "source": "5af11a5d3bf70d16f614a9b31734819d4001a949",
+      "source": "329ecb01856bb42f80bc77744863514917732f15",
       "handoff": {
-        "comment": 7824821337,
-        "sha256": "404343dfa2365ba48e70846506f5a484879e16455e84d8170c1ec55c56430338"
+        "comment": 7823475291,
+        "sha256": "e0f43354caef3edd39ae5185f71f816f124abbc1777824e5355c1fd48a337df2"
       }
     },
     {
-      "subject": "entryPoints/arcade.legacy-cockpit-conversion",
-      "operation": "remove",
-      "sources": [
-        "plate/arcade-district.js"
-      ],
-      "source": "5af11a5d3bf70d16f614a9b31734819d4001a949",
-      "handoff": {
-        "comment": 7824821337,
-        "sha256": "404343dfa2365ba48e70846506f5a484879e16455e84d8170c1ec55c56430338"
-      }
-    },
-    {
-      "subject": "entryPoints/website.scene-environment-revision",
+      "subject": "assets/rat-race.level-one.terrain-and-survey",
       "operation": "change",
       "sources": [
-        "plate/scene-environment.js"
+        "plate/rat-course/terrain-mesh.js",
+        "plate/survey-glass.js",
+        "plate/survey-paint.js"
       ],
-      "source": "67934eaf9477e37d740ec035b23f0a14599bbf01",
+      "source": "329ecb01856bb42f80bc77744863514917732f15",
       "handoff": {
-        "comment": 7826500342,
-        "sha256": "c456e711b0d692560658a74fed0ca114bf295503d17bb14c5336282e5b3fd911"
+        "comment": 7823475291,
+        "sha256": "e0f43354caef3edd39ae5185f71f816f124abbc1777824e5355c1fd48a337df2"
+      }
+    },
+    {
+      "subject": "assets/rat-race.level-one.residences",
+      "operation": "change",
+      "sources": [
+        "plate/rat-course/housing.js"
+      ],
+      "source": "329ecb01856bb42f80bc77744863514917732f15",
+      "handoff": {
+        "comment": 7823475291,
+        "sha256": "e0f43354caef3edd39ae5185f71f816f124abbc1777824e5355c1fd48a337df2"
+      }
+    },
+    {
+      "subject": "assets/rat-race.level-one.residences-july-path",
+      "operation": "remove",
+      "sources": [
+        "plate/rat-course/july-housing.js"
+      ],
+      "source": "329ecb01856bb42f80bc77744863514917732f15",
+      "handoff": {
+        "comment": 7823475291,
+        "sha256": "e0f43354caef3edd39ae5185f71f816f124abbc1777824e5355c1fd48a337df2"
+      }
+    },
+    {
+      "subject": "assets/rat-race.cabinet.july-ground",
+      "operation": "remove",
+      "sources": [
+        "plate/rat-course/july.js",
+        "plate/rat-course/july-solids.js",
+        "plate/rat-course/july-start.js"
+      ],
+      "source": "329ecb01856bb42f80bc77744863514917732f15",
+      "handoff": {
+        "comment": 7823475291,
+        "sha256": "e0f43354caef3edd39ae5185f71f816f124abbc1777824e5355c1fd48a337df2"
+      }
+    },
+    {
+      "subject": "assets/rat-race.cabinet.july-walk-recordings",
+      "operation": "remove",
+      "sources": [
+        "plate/rat-course/july-vectors.js"
+      ],
+      "source": "329ecb01856bb42f80bc77744863514917732f15",
+      "handoff": {
+        "comment": 7823475291,
+        "sha256": "e0f43354caef3edd39ae5185f71f816f124abbc1777824e5355c1fd48a337df2"
+      }
+    },
+    {
+      "subject": "assets/rat-race.atlas.connected-terrain",
+      "operation": "change",
+      "sources": [
+        "plate/rat-course/atlas/ground.js",
+        "plate/rat-course/atlas/hall-passages.js",
+        "plate/rat-course/atlas/miniatures.js",
+        "plate/rat-course/atlas/old-hall.js",
+        "plate/rat-course/atlas/progress-geometry.js"
+      ],
+      "source": "329ecb01856bb42f80bc77744863514917732f15",
+      "handoff": {
+        "comment": 7823475291,
+        "sha256": "e0f43354caef3edd39ae5185f71f816f124abbc1777824e5355c1fd48a337df2"
+      }
+    },
+    {
+      "subject": "ui/rat-race.cabinet.course-projection",
+      "operation": "change",
+      "sources": [
+        "plate/rat-course/projection.js",
+        "plate/rat-course/hologram.js"
+      ],
+      "source": "329ecb01856bb42f80bc77744863514917732f15",
+      "handoff": {
+        "comment": 7823475291,
+        "sha256": "e0f43354caef3edd39ae5185f71f816f124abbc1777824e5355c1fd48a337df2"
+      }
+    },
+    {
+      "subject": "entryPoints/rat-race.cabinet.july-mount",
+      "operation": "remove",
+      "sources": [
+        "plate/rat-course/july-ground.js",
+        "plate/rat-course/july-demo.js"
+      ],
+      "source": "329ecb01856bb42f80bc77744863514917732f15",
+      "handoff": {
+        "comment": 7823475291,
+        "sha256": "e0f43354caef3edd39ae5185f71f816f124abbc1777824e5355c1fd48a337df2"
+      }
+    },
+    {
+      "subject": "entryPoints/rat-race.cabinet.level-one-and-walk",
+      "operation": "restore",
+      "sources": [
+        "plate/rat-course/cabinet.js",
+        "plate/rat-course/ground.js"
+      ],
+      "source": "329ecb01856bb42f80bc77744863514917732f15",
+      "handoff": {
+        "comment": 7823475291,
+        "sha256": "e0f43354caef3edd39ae5185f71f816f124abbc1777824e5355c1fd48a337df2"
+      }
+    },
+    {
+      "subject": "entryPoints/rat-race.atlas.connections",
+      "operation": "change",
+      "sources": [
+        "plate/rat-course/atlas/atlas.js",
+        "plate/rat-course/atlas/directions.js"
+      ],
+      "source": "329ecb01856bb42f80bc77744863514917732f15",
+      "handoff": {
+        "comment": 7823475291,
+        "sha256": "e0f43354caef3edd39ae5185f71f816f124abbc1777824e5355c1fd48a337df2"
+      }
+    },
+    {
+      "subject": "entryPoints/rat-race.practice-and-trial-registration",
+      "operation": "change",
+      "sources": [
+        "plate/rat-course/challenges/registration.js",
+        "plate/rat-course/race.js",
+        "tools/rat-trial-drive.mjs"
+      ],
+      "source": "329ecb01856bb42f80bc77744863514917732f15",
+      "handoff": {
+        "comment": 7823475291,
+        "sha256": "e0f43354caef3edd39ae5185f71f816f124abbc1777824e5355c1fd48a337df2"
+      }
+    },
+    {
+      "subject": "entryPoints/rat-race.historical-practice-recordings",
+      "operation": "change",
+      "sources": [
+        "plate/rat-course/field.js",
+        "plate/rat-course/recorded.js",
+        "tools/build-jungle-practice.mjs",
+        "tools/rat-practice-field.mjs"
+      ],
+      "source": "329ecb01856bb42f80bc77744863514917732f15",
+      "handoff": {
+        "comment": 7823475291,
+        "sha256": "e0f43354caef3edd39ae5185f71f816f124abbc1777824e5355c1fd48a337df2"
+      }
+    },
+    {
+      "subject": "assets/rat-race.level-one.gallery-lineup",
+      "operation": "change",
+      "sources": [
+        "plate/rat-course/level-one-stage.js"
+      ],
+      "source": "872d013f8aec62664f4fd7da0ffc6321003d587d",
+      "handoff": {
+        "comment": 7824778750,
+        "sha256": "22e3d4a981ff681b93791966de30fe28e09d036a02a1deefd11f62156ac47685"
+      }
+    },
+    {
+      "subject": "assets/rat-race.level-one.plank-and-approach",
+      "operation": "restore",
+      "sources": [
+        "plate/rat-course/film-points.js",
+        "plate/rat-course/level-one-lines.js",
+        "plate/rat-course/stage.js"
+      ],
+      "source": "3714b53d3926c36b21f4d3aaa5a4ccd3c3438521",
+      "handoff": {
+        "comment": 7825093145,
+        "sha256": "6937c6d61b30be23096343556e937d51fe25ed9067915664314d6c008c46dade"
+      }
+    },
+    {
+      "subject": "ui/rat-race.atlas.placement-labels",
+      "operation": "change",
+      "sources": [
+        "plate/rat-course/atlas/progress.json"
+      ],
+      "source": "872d013f8aec62664f4fd7da0ffc6321003d587d",
+      "handoff": {
+        "comment": 7824778750,
+        "sha256": "22e3d4a981ff681b93791966de30fe28e09d036a02a1deefd11f62156ac47685"
+      }
+    },
+    {
+      "subject": "entryPoints/rat-race.level-one.recorded-route-inputs",
+      "operation": "restore",
+      "sources": [
+        "tools/rat-atlas-walk.mjs",
+        "tools/rat-level-one-drive.mjs"
+      ],
+      "source": "019066cdc7eee674d3d9c3b33eb5063d3f4bb42e",
+      "handoff": {
+        "comment": 7826464766,
+        "sha256": "3ebabae3899766048c157c6bcf2671ad28bd09fb9b261b92c555af1e37150836"
+      }
+    },
+    {
+      "subject": "assets/rat-race.atlas.hall-approach",
+      "operation": "change",
+      "sources": [
+        "plate/rat-course/atlas/hall-plan.js"
+      ],
+      "source": "3714b53d3926c36b21f4d3aaa5a4ccd3c3438521",
+      "handoff": {
+        "comment": 7825093145,
+        "sha256": "6937c6d61b30be23096343556e937d51fe25ed9067915664314d6c008c46dade"
+      }
+    },
+    {
+      "subject": "entryPoints/website.title-and-plate-imports",
+      "operation": "change",
+      "sources": [
+        "index.html",
+        "plate/index.html"
+      ],
+      "source": "b42d3245d1ba315c77183a40f362c6c361a6b7e2",
+      "handoff": {
+        "comment": 7826639293,
+        "sha256": "1842a130ad324146fef889f8f7d54717479c5748b020c097bb29176363bcd01b"
+      }
+    },
+    {
+      "subject": "entryPoints/website.map-stream-manifest",
+      "operation": "change",
+      "sources": [
+        "map-stream-manifest.json"
+      ],
+      "source": "b42d3245d1ba315c77183a40f362c6c361a6b7e2",
+      "handoff": {
+        "comment": 7826639293,
+        "sha256": "1842a130ad324146fef889f8f7d54717479c5748b020c097bb29176363bcd01b"
       }
     }
   ],
