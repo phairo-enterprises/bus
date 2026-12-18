@@ -36,7 +36,7 @@ export function createRunnerBoard(indexedDB){
   }
   function nameOf(name){
     const valid=guestDisplayName(name);
-    if(!valid)throw Error('Enter a runner name of 1–20 letters, digits, spaces, underscores or hyphens.');
+    if(!valid)throw Error('Enter a player name of 1–20 letters, digits, spaces, underscores or hyphens.');
     return valid;
   }
   function profile(profiles,name){return get(profiles.get(name)).then(row=>row??{name,credits:0});}
