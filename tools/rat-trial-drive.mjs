@@ -11,7 +11,8 @@ import {sharedJungleWorld} from '../plate/shared-jungle-world.js';
 import {openRatLens} from '../plate/rat-course/cabinet.js';
 import assert from 'node:assert/strict';
 import {eyeHeading} from '../plate/avatar-eye.js';
-import {pilot,controlsAt} from '../plate/rat-course/field.js';
+import {controlsAt} from '../plate/rat-course/field.js';
+import {trialInputs} from './rat-level-one-drive.mjs';
 import {stick} from './rat-atlas-circuit.mjs';
 import {command,controls} from './rat-atlas-walk.mjs';
 const {routes,extra}=JSON.parse(readFileSync(new URL('./rat-trial-lines.json',import.meta.url)));
@@ -79,10 +80,12 @@ export async function visit(){
   take(n,{seat});
   const h=lens.heat,r=current();
   if(n===1||n===100&&!solo){
-   const moves=n===1?pilot(r.number):wingPilot(r.number);
+   const moves=n===1?trialInputs(lens.world,r):wingPilot(r.number);
    let support='',grounded=false;
    while(!moves.complete&&r.phase==='running'){
-    drive(moves.next());
+    const move=moves.next();
+    if(n===1&&move.done)break;
+    drive(n===1?move.value:move);
     if(trace&&r.gate===1&&(grounded!==r.body.grounded||support!==r.support)){
      console.log(h.clock,r.support,!!r.body.grounded,r.body.z/S);
     }

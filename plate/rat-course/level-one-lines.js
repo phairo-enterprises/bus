@@ -15,15 +15,29 @@ export const levelOneLines=Object.freeze({
  catch:line('miss-lip low-lip turn-back lip-lead')
 });
 
-// Passing through these pair centers connects the inclined plank to the
-// front without any jumping. A driver can choose a shorter line on the way.
+// The filmed return runs along the face of the plank, around the end of
+// the upright, down the sloping join and back across the audience. The
+// historic paired line retains its original turn centers.
 const bends=[93,91,87,83,81,79,77,75,51,47,45,43,41,33,31,29,27,25,23,17,15,11,9,7,5];
+function departure(lineup,number){
+ const turns=[];
+ if(lineup.firstSingle&&number>=lineup.firstSingle){
+  const single=n=>{const {x,z}=lineup.seats[n-1];turns.push([x,z]);};
+  if(number>93)single(93);
+  if(number>=93)turns.push([12,-4967],[83,-4931]);
+  if(number>=92)single(91);
+  if(number>=91)single(90);
+  if(number>=90)single(89);
+ }
+ return turns;
+}
 export function galleryTurns(lineup,number){
  const a=lineup.seats,row=number-(number%2===0?1:0);
- return bends.filter(n=>n<=row).map(n=>{
+ const pairs=bends.filter(n=>n<=row&&n<(lineup.firstSingle??101)).map(n=>{
   const left=a[n-1],right=a[n];
   return [(left.x+right.x)/2,(left.z+right.z)/2];
  });
+ return departure(lineup,number).concat(pairs);
 }
 
 // Optional approaches, drawn through existing solids. The stage jump can
@@ -41,7 +55,7 @@ export function stageShortcut(lineup,number,choice){
   [412,-5130],[310,-4900,-5160,8],[261,-4734]]);
  if(choice==='gallery'&&number>=81&&number<=100){
   const n=galleryTurns(lineup,number),row=number-(number%2===0?1:0);
-  const count=bends.filter(i=>i>=87&&i<=row).length;
+  const count=departure(lineup,number).length+bends.filter(i=>i>=87&&i<=row&&i<(lineup.firstSingle??101)).length;
   return [...aims(n.slice(0,count),15),...aims([[235,-5140],[273,-4945,-5132],[261,-4734]],8)];
  }
  throw RangeError('No surveyed departure for '+number+' on '+choice);

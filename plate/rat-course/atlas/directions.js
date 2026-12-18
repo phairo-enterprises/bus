@@ -29,13 +29,10 @@ function network(model){
  }
  for(const q of table){
   if(q.number===87)continue;
-  const [enter,exit]=q.number===1&&model.surveyLine?
-   [[q.points.find(p=>p.id==='rat-001/canopy-return'),...q.path.slice(0,-1).reverse()],
-    resolve(1,'finish gate-3 canopy-return')]:walks[q.number].map(v=>resolve(q.number,v));
-  if(q.number===1&&model.raceLine){
-   // The old audience walk ends at the gallery. On this registration the
-   // entry is the starting line. Reverse the actual board path at the common
-   // hook, retaining the same street landing, exit and endpoint validation.
+  const [enter,exit]=walks[q.number].map(v=>resolve(q.number,v));
+  if(q.number===1){
+   // Reverse the actual board path at the common hook. A trial goes on
+   // to the stage, while a ticket starts at the mark on the green.
    const hook=enter.findIndex(p=>p.id==='rat-001/hook');
    const opening=q.path.indexOf(enter[hook]);
    if(hook<0||opening<1)throw Error('Missing Jungle approach');

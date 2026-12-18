@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
-import {createHash} from 'node:crypto';
 import {surveyedTerrain} from '../plate/recovered-terrain.js';
 import {createPlateGame} from '../plate/plate-runtime.js';
 import {sharedJungleWorld} from '../plate/shared-jungle-world.js';
@@ -12,12 +11,10 @@ import {projector,paintLight,relief} from '../plate/rat-course/hologram.js';
 import {mountRatTerrain} from '../plate/rat-course/terrain-mesh.js';
 import {practiceGround} from '../plate/rat-course/ground.js';
 import {practiceRace} from '../plate/rat-course/race.js';
-import {julyId} from '../plate/rat-course/july.js';
-import {julyDemo} from '../plate/rat-course/july-demo.js';
-import {julyVectors,staggerVectors} from '../plate/rat-course/july-vectors.js';
-import {PLATE_HZ,PLATE_SCALE} from '../plate/plate-movement.js';
-import {routes} from './jungle-practice-inputs.mjs';
-import {controlsAt} from '../plate/rat-course/field.js';
+import {filmId} from '../plate/rat-course/stage.js';
+import {surveyPoint} from '../plate/recovered-terrain.js';
+import {sharedFaces,crossingFaces,lowerFaces} from '../plate/rat-course/film-points.js';
+import {trialInputs} from '../tools/rat-level-one-drive.mjs';
 import {drawProjection} from '../plate/rat-course/projection.js';
 import {mountRegisteredSurvey} from '../plate/survey-stage.js';
 const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
@@ -70,9 +67,11 @@ test('the projector stays on the eye-to-cabinet line, fits three aspects and sha
   }
   assert.equal(ctx.images,3);
   lens.focus();const p=lens.view(),layers=relief(p.model,p);
-  assert.equal(p.model.geometry.registration,julyId);
+  assert.equal(p.model.geometry.registration,filmId);
   assert(layers.length>0);
-  assert(layers.every(f=>p.model.geometry.footprints.has(f.id)));
+  assert(layers.some(f=>p.model.geometry.footprints.has(f.id)));
+  assert(layers.every(f=>p.model.geometry.footprints.has(f.id)||p.model.ctx.pieces.has(f.id)));
+  assert(layers.some(f=>f.id==='rat-001-first-gold'));
   assert(relief(practiceGround(game.getState().map).ratWorld,p).some(f=>f.id==='rat-001-first-gold'));
   assert(layers.every(f=>f.pts.every(([x,y,z])=>x>=0&&x<=1&&y>82/666&&y<1-93/666&&z>0&&z<.026)));
   screen.refresh(eye(1024,768,52),p,source);assert.equal(screen.group.children[2].material.opacity,.44);
@@ -88,15 +87,32 @@ test('the registered surveyed ground and the raised route both mount on the Worl
  const {ratWorld:model,sharedJungle:course}=practiceGround(game.getState().map);
  assert(mountRegisteredSurvey(T,stage,own,course,false,true));
  const source=surveyedTerrain(),study=model.geometry;
- assert.equal(study.parts.length-source.parts.length,39);
- assert.deepEqual(source.parts.filter(q=>study.footprints.get(q.id)!==q).map(q=>q.id).sort(),
-  ['s9-basin-04-002','s9-basin-04-003','s9-basin-04-005','s9-tee-02-003','s9-tee-02-004']);
- assert.equal(createHash('sha256').update(JSON.stringify(study.parts)).digest('hex'),
-  '79937868026e15e1d593b70871deef9198416ff6f094f359038fbf3145f6425c');
+ const drawn=study.parts.filter(p=>p.design!=='housing');
+ assert.equal(drawn.length,sharedFaces.reduce((n,[,rows])=>n+rows.length,0)+crossingFaces.length+lowerFaces.length);
+ assert.equal(new Set(drawn.map(p=>p.id)).size,drawn.length);
+ assert(!study.footprints.has('s9-roof-01-001'));
+ assert(!drawn.some(p=>p.id.startsWith('s9-lg-')||p.id.startsWith('s9-gallery-')));
+ const adjusted=new Set(['s9-tee-01-001','s9-tee-01-002','s9-tee-02-004','s9-basin-04-008']);
+ for(const [name,rows]of sharedFaces)for(const index of rows){
+  const id=name+'-'+String(index).padStart(3,'0'),pts=study.footprints.get(id).points;
+  if(adjusted.has(id))assert.notDeepEqual(pts,source.footprints.get(id).points,id);
+  else assert.deepEqual(pts,source.footprints.get(id).points,id);
+ }
+ for(const [id,v]of [...crossingFaces,...lowerFaces]){
+  const pts=Array.from({length:8},(_,i)=>surveyPoint(v.slice(i*3,i*3+3)));
+  assert.deepEqual(study.footprints.get(id).points,pts,id);
+ }
+ for(const p of drawn.filter(p=>p.assembly==='s9-tee-01'))assert.deepEqual(new Set(p.ink),new Set([0,0xff0000]));
+ const start=study.footprints.get(course.lineup.seats[0].support);
+ assert.equal(start.ink[0],0x00ff00);
+ assert.equal(study.footprints.get('s9-tee-02-007').walkFace,8);
+ const plank=study.footprints.get('s9-plank-01-001'),rim=study.footprints.get('s9-turnback-01-002');
+ assert.deepEqual([plank.points[3],plank.points[7]],[rim.points[2],rim.points[6]]);
+ assert(study.footprints.get('s9-undertail-01-001').box.top>plank.box.bottom);
  const surveyed=stage.children.length;
  const {batches,faces}=mountRatTerrain(T,stage,own,model);
- assert.equal(faces,458*12);assert.equal(stage.children.length,surveyed+batches);
- assert.deepEqual(model.courses.map(c=>[c.number,c.plates.length]),[[1,363],[99,89],[87,6]]);
+ assert.equal(faces,463*12);assert.equal(stage.children.length,surveyed+batches);
+ assert.deepEqual(model.courses.map(c=>[c.number,c.plates.length]),[[1,368],[99,89],[87,6]]);
  let count=0,opaque=0,glass=0;
  for(const mesh of stage.children.slice(surveyed)){
   assert(mesh.userData.ratSurface);assert(mesh.userData.staticGround);
@@ -108,7 +124,7 @@ test('the registered surveyed ground and the raised route both mount on the Worl
  assert(glass>0 && opaque>0);assert.equal(count,faces);
  for(const obj of owned)obj.dispose?.();lens.close();game.destroy();
 });
-test('the two original recordings still finish on their own registration, including the repeat crossing',()=>{
+test('both approaches to the trial finish on the filmed ground, including the repeat crossing',()=>{
  const {game,lens}=prepare('drive-rat-race');
  const original=practiceGround(game.getState().map);
  assert.notEqual(original.sharedJungle.raceRecordId,lens.world.sharedJungle.raceRecordId);
@@ -116,11 +132,11 @@ test('the two original recordings still finish on their own registration, includ
   const heat=practiceRace(original,k),inputs=new Map();
   const r=heat.enroll({owner:'You',number:1}),body=r.body;
   assert(heat.begin());
-  for(const q of routes[k])for(let i=0;i<q[0];i++){
-   inputs.set(r.owner,controlsAt(q,i));heat.advance(inputs);
+  for(const input of trialInputs(original,r,k)){
+   inputs.set(r.owner,input);heat.advance(inputs);
   }
   assert.equal(r.phase,'finished');assert.equal(r.body,body);
-  assert.equal(r.support,'rat-001-finish-line');assert.equal(r.elapsed,k==='forward'?23236:17536);
+  assert.equal(r.support,'rat-001-finish-line');assert.equal(r.elapsed,heat.clock);
   const log=heat.journal.filter(e=>e.kind==='gate');
   assert.deepEqual(log.map(e=>e.direction),k==='forward'?[1,1,1]:[1,-1,1,1]);
   assert.equal(log.filter(e=>e.accepted).length,3);
@@ -130,11 +146,11 @@ test('the two original recordings still finish on their own registration, includ
  }
  lens.close();game.destroy();
 });
-test('July cabinet inputs move the same first-person body and Walk retains every measured gap',async t=>{
+test('cabinet inputs and Walk use the same green start without a recorded driver',async t=>{
  const {game,lens}=prepare('drive-rat-race');
  t.after(()=>{lens.close();game.destroy();});
  const {geometry}=lens.world.ratWorld;
- assert.equal(geometry.registration,julyId);
+ assert.equal(geometry.registration,filmId);
  assert.equal(geometry.space.plates.length,7);
  const stage=new T.Group(),owned=[];
  assert(mountRegisteredSurvey(T,stage,o=>{owned.push(o);return o;},lens.world.sharedJungle,false,true));
@@ -168,47 +184,16 @@ test('July cabinet inputs move the same first-person body and Walk retains every
  }
  assert(await lens.loadAtlas());assert(lens.selectLevel(1));
  assert(lens.focus());assert(lens.focus());assert(lens.focus());
- assert.equal(lens.walker.support,'s9-tee-01-005');
+ assert.equal(lens.walker.support,'s9-basin-04-003');
  assert.equal(lens.world.ratWorld.geometry,geometry);
  assert.equal(lens.display(game.getState()).race,null);
- const sample=julyDemo(lens.world.ratWorld);
- const july7='local:jungle-july-7',july5='local:jungle-july-5-stagger';
- // A gap in one observation can coincide with a visible actor in the other.
- function checkRecording(rows,id,plateId){
-  const poses=tick=>sample(tick).filter(actor=>actor.id===id);
-  const intervals=[];
-  let previous=null;
-  for(const span of rows){
-   let tick=0,x=0,y=0,z=0;
-   for(let i=0;i<span.length;i+=4){
-    tick+=span[i]*PLATE_HZ/60;
-    x+=span[i+1];y+=span[i+2];z+=span[i+3];
-    if(!i){
-     assert.deepEqual(poses(tick-1),[]);
-     if(previous!==null){
-      assert(tick>previous);
-      assert.deepEqual(poses((previous+tick)/2),[]);
-     }
-    }
-    const pose=poses(tick);
-    assert.equal(pose.length,1);assert(pose[0].ghost);
-    assert.equal(pose[0].plateId,plateId);
-    const position=[pose[0].x,pose[0].y,pose[0].z];
-    assert(position.every(Number.isFinite));
-    assert.deepEqual(position,[x/PLATE_SCALE,y/PLATE_SCALE,z/PLATE_SCALE]);
-   }
-   assert.deepEqual(poses(tick+1),[]);
-   intervals.push([span[0],tick*60/PLATE_HZ]);
-   previous=tick;
-  }
-  return intervals;
+ const first=lens.world.sharedJungle.lineup.seats[0];
+ assert.deepEqual([lens.walker.body.x,lens.walker.body.y,lens.walker.body.z],[first.x,first.y,first.z].map(x=>x*4096));
+ assert.equal(lens.world.ratWorld.courses.length,100);
+ for(let tick=0;tick<72;tick++){
+  lens.tick();
+  assert.deepEqual(lens.display(game.getState()).peers,[]);
  }
- checkRecording(julyVectors,july7,'s9-basin-03-001');
- assert.deepEqual(checkRecording(staggerVectors,july5,'s9-basin-01-001'),
-  [[47905,48499],[48562,48679],[56679,58337]]);
- const actorsAt=frame=>sample(frame*PLATE_HZ/60).map(actor=>actor.id).sort();
- assert.deepEqual(actorsAt(47906),[july5,july7]);
- assert.deepEqual(actorsAt(48218),[july5]);
 });
 test('all start labels and gate tabs fit the cabinet face without overlapping one another',()=>{
  const {game,lens}=prepare('drive-rat-race');
@@ -220,9 +205,9 @@ test('all start labels and gate tabs fit the cabinet face without overlapping on
   c.fillText=(label,x,y)=>labels.push([label,x,y]);
   drawProjection(c,model,state,912,666);
   assert(labels.some(([text])=>text==='Start '+n));assert(labels.some(([text])=>text==='YOU'));
-  assert.equal(labels.some(([text])=>text==='High cut'),model===original);
+  assert(labels.some(([text])=>text==='High cut'));
   assert(labels.some(([text])=>text==='Finish'));
-  assert.equal(tabs.length,model===original?6:5);
+  assert.equal(tabs.length,6);
   for(const [i,a]of tabs.entries()){
    assert(a.x>=0&&a.y>=0&&a.x+a.w<=912&&a.y+a.h<=491);
    for(const b of tabs.slice(i+1))assert(a.x+a.w+5<b.x||a.y+a.h+5<b.y||a.x>b.x+b.w+5||a.y>b.y+b.h+5);

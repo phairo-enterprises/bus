@@ -1,5 +1,5 @@
 // Old Hall of Legends, level 11, second basement of the Temple.
-// Physical additions to the July walk only. Each grade uses a real landing
+// Keep the passages on the connected walk. Each grade uses a real landing
 // edge. No travel commands, arrival overrides or assumed house occupants.
 import {paints} from '../block.js';
 import {approaches,junctions,thresholds} from './hall-plan.js';

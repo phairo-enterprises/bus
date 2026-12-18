@@ -73,7 +73,7 @@ export function registration(map,level){
      c.lineup.seats.length!==100||c.lineup!==map.ratWorld.lineup||
      c.lineup.seats.some((s,i)=>s.number!==i+1))throw Error('Incompatible native registration');
   return {course:g.id,level,id:c.raceRecordId,...(paid?{entryFee:race.entryFee}:{}),seats:c.lineup.seats,start:point(c.lineup.start),
-   coins:c.coins,checkpoints:c.checkpoints,exit:point(c.exit),source:'R11 repair / Jungle Cliffside ¶274–306'};
+   coins:c.coins,checkpoints:c.checkpoints,exit:point(c.exit),source:'Super S9 start and lower planks / Jungle Cliffside ¶274–306'};
  }
  if(!memo.has(map))memo.set(map,new Map());
  const existing=memo.get(map);

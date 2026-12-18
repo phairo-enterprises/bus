@@ -29,6 +29,33 @@ const variants={
  debt:[...lines.fern.slice(0,-2),...lines.debt,...lines.cut.slice(1),...reverse,...lines.final,exit],
  miss:[...lines.bank,...lines.cut.slice(0,4),[-5400,11700],...lines.catch,...lines.cut.slice(3),...reverse,...lines.final,exit],
 };
+// The trial has its own coin fans and the long chicane. Follow the live
+// landings, including the same opening used by the named five-rider heat.
+function trialLine(map,variant){
+ const course=map.ratWorld.courses[0],sites=course.sites;
+ const side=(name,dx,dz=0)=>[sites[name].x+dx,sites[name].z+dz];
+ const road=course.routes.find(p=>p.id==='rat-001/long-way');
+ switch(variant){
+  case 'trial-forward':
+   return [...lines.bank,...road.sites.slice(1).map(id=>id.slice(8)),...lines.final,exit];
+  case 'trial-reverse':
+   return variants.reverse;
+  case 'trial-bypass':
+   // Collect the west group on the stone before cutting across to the
+   // sprint. Approach the next group from below its two side pickups.
+   return [...lines.bank,...lines.cut,...lines.bypass.slice(0,3),side('stone-under',-65),
+    side('high-sprint',62,-56),...lines.bypass.slice(3),exit];
+  case 'trial-poor':
+   // Four early groups. Denial at one, collect the high fin and recross.
+   return [...lines.inside,'high-fin','flare','first-gold','doorstep'];
+  case 'trial-thin':
+   // Miss the two rails and both bends. The second window requires a
+   // return to the wicket before the climb to three can count.
+   return [...lines.bank,...lines.cut.slice(0,5),side('outer-rail',54),side('overlook',54),
+    side('cut-return',54),side('opposite',0,-54),'south','second-gold','wicket',
+    side('wicket',65),side('wicket',-65),side('deep-hook',-65),'wicket','second-gold',...lines.final,exit];
+ }
+}
 function* plank(name){
  for(const row of routes[name])for(let i=0;i<row[0];i++)yield controlsAt(row,i);
 }
@@ -45,8 +72,28 @@ function approach(map,seat,choice){
 }
 export function aims(map,seat,variant='ordinary',choice){
  const sites=map.ratWorld.courses[0].sites;
- if(!variants[variant])throw Error('Unknown line '+variant);
- return [...approach(map,seat,choice),...variants[variant].map(t=>typeof t==='string'?sites[t]:{x:t[0],z:t[1]})];
+ const line=variants[variant]??trialLine(map,variant);
+ if(!line)throw Error('Unknown line '+variant);
+ return [...approach(map,seat,choice),...line.map(t=>typeof t==='string'?sites[t]:{x:t[0],z:t[1]})];
+}
+export function* trialInputs(map,r,key='reverse'){
+ const variant=key==='no-return-51'?'bypass':key;
+ const moves=steerLine(map,r,variant.startsWith('plank-')?variant:'trial-'+variant,[]);
+ const runout=variant==='reverse'&&map.ratWorld.courses[0].sites['last-run'];
+ while(r.phase==='running'){
+  // The road to the tree starts with the momentum left at the line.
+  // Release on the runout, then use the recorded final dash from rest.
+  if(runout&&r.gate===3&&feet(r.body).z>=runout.z-18.5){
+   for(let j=0;j<20;j++)yield {};
+   const finish=routes.reverse.at(-1);
+   for(let j=0;j<finish[0]&&r.phase==='running';j++)yield controlsAt(finish,j);
+   for(let j=0;j<40&&r.phase==='running';j++)yield steer(0,1);
+   return;
+  }
+  const item=moves.next();
+  if(item.done)return;
+  yield item.value;
+ }
 }
 export function* steerLine(map,r,variant,log,fast=false,choice){
  let route;

@@ -36,16 +36,16 @@ export function chart(model){
  join(1,23);join(1,24);join(1,25);
  const table=courses.map(c=>{
   const entry=ctx.sites.get(c.entry),terminal=ctx.sites.get(c.terminal);
-  const main=c.number===1&&model.surveyLine?[{sites:model.surveyLine}]:c.number===1?['bank-line','first-out','long-way','rock-turn'].map(k=>c.routes.find(r=>r.id===c.id+'/'+k)):
+  const main=c.number===1?['bank-line','first-out','long-way','rock-turn'].map(k=>c.routes.find(r=>r.id===c.id+'/'+k)):
    c.number===99?[c.routes.find(p=>p.id==='rat-099/way-up')]:c.routes.filter(r=>r.role==='primary'||c.number===92&&r.role==='final');
   const path=main.flatMap((r,i)=>r.sites.slice(i?1:0)).map(k=>ctx.sites.get(k));
   // Show the approach on the real audience and bank. Omit the old trial
   // gates. Each ticket still departs from its own registered plate.
   if(c.number===1&&model.raceLine){
    path.splice(0,path.length,...model.raceLine.map(id=>ctx.sites.get(id)));
-  }else if(c.number===1&&!model.surveyLine){
+  }else if(c.number===1){
    const seats=[25,17,9,1].map(n=>({...model.lineup.seats[n-1],id:c.id+'/seat-'+n}));
-   path.unshift(entry,...seats,c.sites['board-3'],c.sites['board-2'],c.sites['pair-3']);
+   path.unshift(entry,...seats,...['board-3','turn-4','board-2','pair-3','green-out','bank-foot'].map(k=>c.sites[k]));
   }
   if(path[0]!==entry||path.at(-1)!==terminal)throw Error('Chart endpoint mismatch '+c.id);
   const points=Object.values(c.sites);
