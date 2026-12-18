@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "base": "8e5bf90d77a9bf14cd8dcd44f8292186ed835079",
+  "base": "052fa6e8f64413832ceb2fd75a07580a6b899d40",
   "verifier": "0d06cd348fc16859801e2a83e00c3fe893f8185e",
   "workflowBlob": "8b7ef8fdf4158f22f0f68ae618d81721b689d8a8",
   "publisher": {
@@ -9,68 +9,40 @@
   },
   "subjects": [
     {
-      "subject": "assets/rat-race.atlas.connected-terrain",
+      "subject": "assets/rat-race.atlas.hall-miniatures",
       "operation": "change",
       "sources": [
-        "plate/rat-course/atlas/ground.js",
-        "plate/rat-course/atlas/landings.js",
-        "plate/rat-course/landings.js",
-        "review/rat-race/links.md"
+        "plate/rat-course/atlas/miniatures.js"
       ],
-      "source": "4f9e38daf2bd1644bdac8b3a97dc99197d7568e4",
+      "source": "68eb4423fcaf29d66a9d8bc86fd8d3fcbe02ac59",
       "handoff": {
-        "comment": 7827740118,
-        "sha256": "8e3165a54a6564445a48ac8187bf8d64739436175651edf9f2a123b1169bc48c"
+        "comment": 7828535081,
+        "sha256": "a4afaad92ab8f06bdc0c6036718ca75de8dcb0fb88f7cf4dbb57c569a700ef3b"
       }
     },
     {
-      "subject": "assets/rat-race.atlas.undercroft",
+      "subject": "ui/rat-race.cabinet.course-projection",
       "operation": "change",
       "sources": [
-        "plate/rat-course/ground.js",
-        "plate/rat-course/undercroft.js"
+        "plate/rat-course/projection.js",
+        "plate/rat-course/hologram.js"
       ],
-      "source": "5e80639412cd86949e59648a9ee37e46703b45fc",
+      "source": "68eb4423fcaf29d66a9d8bc86fd8d3fcbe02ac59",
       "handoff": {
-        "comment": 7823723088,
-        "sha256": "d6386e2b098d26267bb1a5bae6104d6381279b499f160a2ea5e8e77678efc9f7"
+        "comment": 7828535081,
+        "sha256": "a4afaad92ab8f06bdc0c6036718ca75de8dcb0fb88f7cf4dbb57c569a700ef3b"
       }
     },
     {
-      "subject": "entryPoints/rat-race.practice-and-trial-registration",
+      "subject": "ui/rat-race.atlas.course-projection",
       "operation": "change",
       "sources": [
-        "plate/rat-course/challenges/registration.js"
+        "plate/rat-course/atlas/paint.js"
       ],
-      "source": "5e80639412cd86949e59648a9ee37e46703b45fc",
+      "source": "68eb4423fcaf29d66a9d8bc86fd8d3fcbe02ac59",
       "handoff": {
-        "comment": 7823723088,
-        "sha256": "d6386e2b098d26267bb1a5bae6104d6381279b499f160a2ea5e8e77678efc9f7"
-      }
-    },
-    {
-      "subject": "entryPoints/website.title-and-plate-imports",
-      "operation": "change",
-      "sources": [
-        "index.html",
-        "plate/index.html"
-      ],
-      "source": "3b9d1cd3ec3c094217e8f7ac73548ad9a3c382c7",
-      "handoff": {
-        "comment": 7827891115,
-        "sha256": "69831bd8171dc7db0588283ca1195e32d3e55f87a89ca0b746f9743219634759"
-      }
-    },
-    {
-      "subject": "entryPoints/website.map-stream-manifest",
-      "operation": "change",
-      "sources": [
-        "map-stream-manifest.json"
-      ],
-      "source": "3b9d1cd3ec3c094217e8f7ac73548ad9a3c382c7",
-      "handoff": {
-        "comment": 7827891115,
-        "sha256": "69831bd8171dc7db0588283ca1195e32d3e55f87a89ca0b746f9743219634759"
+        "comment": 7828535081,
+        "sha256": "a4afaad92ab8f06bdc0c6036718ca75de8dcb0fb88f7cf4dbb57c569a700ef3b"
       }
     }
   ],
