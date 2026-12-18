@@ -16,6 +16,15 @@ export function line(c,points,fill,stroke,weight=1){
  if(fill){c.closePath();c.fillStyle=fill;c.fill();}
  if(stroke){c.lineWidth=weight;c.strokeStyle=stroke;c.stroke();}
 }
+// Keep the survey diagonal, with one fill per triangle and only the
+// outside rim outlined. An overlapping fill would change the opacity.
+export function drawCap(ctx,points,color,secondColor,stroke,weight){
+ if(secondColor==null)return line(ctx,points,color,stroke,weight);
+ const [a,b,c,d]=points;
+ line(ctx,[a,b,c],color);
+ line(ctx,[a,c,d],swatchCss(secondColor));
+ if(stroke)line(ctx,[a,b,c,d,a],null,stroke,weight);
+}
 export function diamond(c,x,y,r,tone,stroke=ink){
  line(c,[[x-r,y],[x,y-r],[x+r,y],[x,y+r]],tone,stroke,2);
 }
@@ -48,9 +57,11 @@ export function stage(model){
  const fronts=['tee','plank','basin','turnback','undertail','roof','wood','cup','wrap','skip','home'];
  const table=model.geometry.parts.filter(p=>fronts.includes(p.group)).map(part=>{
   const {box,points,ink}=part;
-  const color=Array.isArray(ink)?ink[part.walkFace??0]:ink;
-  const rim=part.walkFace===8?[1,2,6,5]:[3,7,6,2];
-  return {p:{...box,id:part.id,floor:box.top,color},corners:rim.map(i=>points[i]),
+  const first=part.walkFace??0,color=Array.isArray(ink)?ink[first]:ink;
+  const rim=first===8?[1,2,6,5]:[3,7,6,2];
+  const p={...box,id:part.id,floor:box.top,color};
+  if(Array.isArray(ink)&&ink[first+1]!==color)p.secondColor=ink[first+1];
+  return {p,corners:rim.map(i=>points[i]),
    color:swatchCss(color),kind:part.group};
  }).sort((a,b)=>b.p.floor-a.p.floor);
  register.set(model,table);return table;
@@ -100,13 +111,13 @@ export function drawProjection(c,model,state,w,h,{mini=false}={}){
  c.globalAlpha=glass?.80:mini?.67:.95;c.fillStyle=ink;c.fillRect(0,0,W,H);
  c.save();c.beginPath();c.rect(0,header,W,V);c.clip();c.translate(0,header);
  function faces(items,opacity,measured=false){
-  for(const {corners,kind,color} of items){
+  for(const {corners,kind,color,p} of items){
    const ps=corners.map(q=>point(...q));
    if(ps.every(p=>p[0]<0)||ps.every(p=>p[0]>W)||ps.every(p=>p[1]<0)||ps.every(p=>p[1]>V))continue;
    const floor=kind==='basin'||kind==='recovery-ground';
    if(measured&&bottom&&kind!=='cup'&&kind!=='wrap')continue;
    c.globalAlpha=opacity*(floor?.41:1);
-   line(c,ps,color,follow?ink:null,.94);
+   drawCap(c,ps,color,p.secondColor,follow?ink:null,.94);
   }
  }
  // Broad floors remain darker than raised choices. Long branches below are
