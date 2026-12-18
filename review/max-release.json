@@ -4,10 +4,17 @@
   "ui": [],
   "entryPoints": [
     {
-      "id": "renderer.donut.survey-geometry",
-      "operation": "restore",
+      "id": "forecast.valid-direction",
+      "operation": "remove",
       "sources": [
-        "plate/sky-tiles.js"
+        "plate/runner-forecast.js"
+      ]
+    },
+    {
+      "id": "title.retired-demo-directions",
+      "operation": "remove",
+      "sources": [
+        "README.md"
       ]
     }
   ]
