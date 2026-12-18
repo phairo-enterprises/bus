@@ -2773,6 +2773,7 @@ test('map size changes immediately place the saved dock without a resize or prof
     f.win.innerWidth=f.root.clientWidth=720;
     f.win.innerHeight=f.root.clientHeight=800;
     runInNewContext(readFileSync(new URL('../plate/observation-map.js',import.meta.url),'utf8'),f.win);
+    f.win.ObservationMap.select('second');
     function check(height){
       const pixels=axis=>parseFloat(dock.style['--hud-'+axis])*800/100;
       assert.equal(dock.hasAttribute('data-loadout-height'),Number.isFinite(extraView.h));
