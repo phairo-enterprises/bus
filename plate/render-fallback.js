@@ -62,6 +62,7 @@ import {createVoidStars,dataVoid,voidTints} from './world-stars.js';
 import {addHollowSoulFloor} from './hollow-soul-floor.js';
 import {createCanvasPanorama,screenPoint,shadowPrimitive,textureTriangle,visiblePrimitive} from './canvas-panorama.js?v=void-20261202-1';
 import {createCanvasSkyTiles} from './canvas-sky-tiles.js';
+import {keepDonutWhole} from './sky-tiles.js';
 import {createDeckShadow} from './local-map.js';
 import {canvasOccludingFaces,createCanvasEyeOcclusion,eyeFaceVisible} from './canvas-eye-occlusion.js';
 import {createCanvasSphereComparison} from './canvas-sphere-comparison.js';
@@ -1420,7 +1421,8 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       tileOrigin.set(a.x,16-a.y,a.z??0);
       if(opticalEye)tileEye.copy(opticalEye);else tileEye.set(a.x,avatarCrownHeight-a.y,a.z??0);
       tiles?.prepare(tileOrigin,tileEye,centerDistance*unit,middle*unit,panorama.farResolution(),
-        !optic && !usingSource && !capturePair && !mapScope && (!shared || exteriorVisible));
+        !optic && !usingSource && !capturePair && !mapScope && (!shared || exteriorVisible),
+        keepDonutWhole(view,zoom,options,carLens));
       tiles?.forEachLocal((mesh,ids,group)=>live.push(localMesh(mesh,ids,group)));
       for(const item of live.length?[...all,...live]:all) {
         const {object,id}=item;

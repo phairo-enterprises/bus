@@ -4,10 +4,12 @@
   "ui": [],
   "entryPoints": [
     {
-      "id": "renderer.observation-map.optical-frame",
+      "id": "renderer.donut.survey-geometry",
       "operation": "restore",
       "sources": [
-        "plate/observation-map.js"
+        "plate/plate-render.js",
+        "plate/render-fallback.js",
+        "plate/sky-tiles.js"
       ]
     }
   ]
