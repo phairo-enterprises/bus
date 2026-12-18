@@ -77,6 +77,13 @@
         "plate/rat-course/level-one-lines.js",
         "plate/rat-course/stage.js"
       ]
+    },
+    {
+      "id": "rat-race.atlas.hall-approach",
+      "operation": "change",
+      "sources": [
+        "plate/rat-course/atlas/hall-plan.js"
+      ]
     }
   ],
   "ui": [
