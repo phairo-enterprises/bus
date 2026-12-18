@@ -40,7 +40,9 @@ export function miniature(model,n){
   const [x,y,z]=turn(p,rotate);
   return [pad.x-7+(x-cx)*scale,slot.floor+slot.thickness/2+(y-cy)*scale,slot.minZ-2-(back-z)*scale];
  };
- return cache[n]={...bay,scale,rotate,project,faces:source.map(f=>({id:f.p.id,color:f.p.color,points:f.corners.map(project)}))};
+ return cache[n]={...bay,scale,rotate,project,faces:source.map(({p,corners})=>({
+  id:p.id,color:p.color,secondColor:p.secondColor,points:corners.map(project)
+ }))};
 }
 // Keep the mounted scene lean. Ten local batches have independent bounds
 // for frustum culling. Use the same coordinates and palette in both views.
@@ -54,15 +56,16 @@ export function mountCourseHall(T,stage,own,model,first=0,last=10){
  let copies=0,plates=0;
  for(let column=first;column<last;column++){
   const pos=[],col=[],index=[];
-  function quad(points,paint){
+  function polygon(points,paint){
    if(!palette.has(paint))palette.set(paint,new T.Color(paint));
    const c=palette.get(paint),i=pos.length/3;
    for(const [x,y,z]of points){pos.push(x,-y,z);col.push(c.r,c.g,c.b);}
-   index.push(i,i+1,i+2,i,i+2,i+3);
+   index.push(i,i+1,i+2);
+   if(points.length===4)index.push(i,i+2,i+3);
   }
   function panel(x,y,z,w,h,tone,floor=false){
    const point=(a,b)=>floor?[x-a,y,z-b]:[x-a,y+b,z];
-   quad([point(0,0),point(w,0),point(w,h),point(0,h)],tone);
+   polygon([point(0,0),point(w,0),point(w,h),point(0,h)],tone);
   }
   function label(n,x,y,z,tone,floor=false,ratio=1){
    const chars=String(n).padStart(2,'0').split('');
@@ -80,7 +83,15 @@ export function mountCourseHall(T,stage,own,model,first=0,last=10){
    const {slot,pad,number}=q,shade=(column+j)%2?paints.spray:paints.sun;
    const x=slot.maxX,z=slot.minZ,y=slot.floor;
    label(number,x-8,y+5,z-3,shade);
-   for(const f of q.faces)quad(f.points,f.color);
+   for(const f of q.faces){
+    if(f.secondColor==null)polygon(f.points,f.color);
+    else{
+     // Separate vertices along the shared diagonal keep each face flat.
+     const [a,b,c,d]=f.points;
+     polygon([a,b,c],f.color);
+     polygon([a,c,d],f.secondColor);
+    }
+   }
    // Even the 87 street is narrower than a pixel at this distance. A
    // fine gold stroke follows the actual projected course bearings.
    const path=model.atlas.table[number-1].path.map(p=>q.project([p.x,p.y,p.z]));
@@ -88,7 +99,7 @@ export function mountCourseHall(T,stage,own,model,first=0,last=10){
     const a=path[i-1],b=path[i],u=b[0]-a[0],v=b[1]-a[1],d=Math.hypot(u,v);
     if(d<.01)continue;
     const edge=(p,side)=>[p[0]-side*.1*v/d,p[1]+side*.1*u/d,p[2]-.35];
-    quad([edge(a,-1),edge(a,1),edge(b,1),edge(b,-1)],paints.sun);
+    polygon([edge(a,-1),edge(a,1),edge(b,1),edge(b,-1)],paints.sun);
    }
    // The inset and digits are floor paint. There is no new walkable face.
    const edge=pad.y-.5;

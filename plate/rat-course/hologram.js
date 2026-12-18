@@ -46,13 +46,18 @@ export function relief(model,state){
   if(pts.some(([u,v])=>u<.012||u>.988||v<(top+10)/H||v>1-(bottom+10)/H))continue;
   const sum=pts.reduce((a,[x,y],i)=>{const b=pts[(i+1)%4];return a+(x*b[1]-y*b[0]);},0);
   if(Math.abs(sum)*W*H<20)continue;
-  pieces.push({id:p.id,color:p.color,pts});
+  pieces.push({id:p.id,color:p.color,secondColor:p.secondColor,pts});
  }
  return pieces;
 }
 const corners=[0,1,2,0,2,3];
-function strips(low,high,draw){
- for(let i=0;i<4;i++){const j=(i+1)%4;draw([low[i],low[j],high[j],high[i]]);}
+function strips(low,high,draw,color,secondColor){
+ // Change ink at the start of each pair of outside edges. The shared
+ // diagonal has no wall. The four cabinet rays keep their own paint.
+ for(let i=0;i<4;i++){
+  const j=(i+1)%4;
+  draw([low[i],low[j],high[j],high[i]],i===0?color:i===2?secondColor:undefined);
+ }
 }
 export function projector(T,scene){
  let group,plane,fan,skin,feed,frame,window,profile,device,material,facet,geometry;
@@ -100,13 +105,15 @@ export function projector(T,scene){
   if(profile!==key){
    profile=key;
    const vertices=[],colors=[],tone=new T.Color();
-   for(const {pts,color} of relief(state.model,state)){
-    tone.setHex(color);
+   for(const {pts,color,secondColor} of relief(state.model,state)){
     const low=pts.map(([x,y])=>[x,y,.0001]);
-    strips(low,pts,row=>{for(const k of corners){
-     const [x,y,z]=row[k];vertices.push(x-.5,(.5-y)/ratio,z);
-     colors.push(tone.r,tone.g,tone.b);
-    }});
+    strips(low,pts,(row,ink)=>{
+     if(ink!=null)tone.setHex(ink);
+     for(const k of corners){
+      const [x,y,z]=row[k];vertices.push(x-.5,(.5-y)/ratio,z);
+      colors.push(tone.r,tone.g,tone.b);
+     }
+    },color,secondColor);
    }
    geometry.dispose();geometry=new T.BufferGeometry();
    geometry.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
@@ -123,7 +130,8 @@ export function paintLight(T,ctx,camera,w,h,state,source){
  if(!source?.image||!state?.pane||state.layer==='inside')return null;
  const lens=cabinetLight(T,camera,state.pane);
  if(!lens)return null;
- const paint=poly=>{
+ const paint=(poly,ink)=>{
+  if(ink!=null)ctx.fillStyle=swatchCss(ink);
   ctx.beginPath();let first=true;
   for(const p of poly){
    const [u,v]=lens.uv(p);
@@ -136,9 +144,8 @@ export function paintLight(T,ctx,camera,w,h,state,source){
  strips(lens.low,lens.face,paint);
  ctx.globalAlpha=1;ctx.drawImage(source.image,lens.x*w,lens.y*h,(lens.right-lens.x)*w,(lens.base-lens.y)*h);
  ctx.globalAlpha=state.layer==='glass'?.18:.44;
- for(const {pts,color}of relief(state.model,state)){
-  ctx.fillStyle=swatchCss(color);
-  strips(pts.map(([u,v])=>lens.at(u,v)),pts.map(([u,v,z])=>lens.at(u,v,z)),paint);
+ for(const {pts,color,secondColor}of relief(state.model,state)){
+  strips(pts.map(([u,v])=>lens.at(u,v)),pts.map(([u,v,z])=>lens.at(u,v,z)),paint,color,secondColor);
  }
  ctx.restore();
  return {device:state.device,hit:(x,y)=>lens.hit(x/w,y/h)};

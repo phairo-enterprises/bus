@@ -2,7 +2,7 @@
 // Text shares the World font and the current cabinet's opaque paints.
 import {swatchCss,arcadeColors} from '../../arcade-palette.js';
 import {paints} from '../block.js';
-import {activeFaces,movingFaces,stage,line,label,diamond} from '../projection.js';
+import {activeFaces,movingFaces,stage,line,drawCap,label,diamond} from '../projection.js';
 import {atlasFrame} from './frame.js';
 const ink=swatchCss(0x041429),paper=swatchCss(0x0a233d),snow=swatchCss(arcadeColors.wire);
 const gold=swatchCss(0xffce55),water=swatchCss(0x65d9e6),pale=swatchCss(paints.spray);
@@ -85,7 +85,7 @@ export function drawAtlas(c,model,state,w,h,{mini=false}={}){
   if(q.every(([x])=>x<0)||q.every(([x])=>x>W)||q.every(([,y])=>y<0)||q.every(([,y])=>y>V))return;
   const detail=scale*Math.max(p.maxX-p.minX,p.maxZ-p.minZ)>12;
   c.globalAlpha=opacity*(kind==='basin'||kind==='recovery-ground'?.56:1);
-  line(c,q,color,detail?ink:null,.96);
+  drawCap(c,q,color,p.secondColor,detail?ink:null,.96);
  }
  const ribbon=(path,tone,size,alpha,edge=true)=>{
   const q=path.map(trace);c.globalAlpha=alpha;
