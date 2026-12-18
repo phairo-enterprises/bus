@@ -5,6 +5,7 @@ import {enduranceRoad} from './gauntlet.js';
 import {metropolitan} from './metropolis.js';
 import {publicApproaches} from './returns.js';
 import {entryShelves} from './aprons.js';
+import {alignDistricts} from './landings.js';
 import {cliffHomes} from '../cliff.js';
 import {thoroughfare} from './thoroughfare.js';
 import {build} from './build.js';
@@ -56,7 +57,7 @@ function extend(core){
  cliffHomes(ctx);
  housingLandings(level,geometry);
  if(JSON.stringify(layout)!==JSON.stringify(race))throw Error('Different Jungle course registration');
- const chamber=undercroft(ctx);
+ const chamber=undercroft(ctx,geometry);
  chamber.push(...geometry.depth);
  low.entry=low.axis('drain').id;low.terminal=low.axis('jungle').id;
  low.link('lower-exchange',1,'jungle','lower-exit','proposed');
@@ -67,6 +68,7 @@ function extend(core){
  enduranceRoad(ctx);
  chaosSpiral(ctx);
  entryShelves(ctx);
+ alignDistricts(ctx,geometry);
  // The records hall belongs to the cabinet walk. The practice trial
  // retains its own field, pickups and available exits.
  const passages=paid?hallPassages(ctx,geometry):null;
@@ -89,7 +91,7 @@ export function connectedGround(ground){
  // bearings continue as part of the long road through all 99 districts.
  const plates=[...outer.plates.filter(p=>!core.ctx.pieces.has(p.id)),...pieces];
  const residentSupport=new Map(plates.map(p=>[p.id,p]));
- const terrainRevision=outer.terrainRevision+'/atlas-1';
+ const terrainRevision=outer.terrainRevision+'/atlas-2';
  const space={...outer,plates,residentSupport,terrainRevision,
   minX:Math.min(outer.minX,extent.minX),width:Math.max(outer.width,extent.maxX),
   minZ:Math.min(outer.minZ,extent.minZ),maxZ:Math.max(outer.maxZ,extent.maxZ)};

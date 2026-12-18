@@ -6,6 +6,14 @@ The Super Jump Ball manuscript supplies numbered race descriptions, objectives a
 
 A **confirmed** relation records a named source constraint. A **candidate** records a placement or design interpretation, even if already walked. A **rejected** relation records a reason to exclude a proposed connection. Motion evidence is a separate field. Change an endpoint in its owning block and trace both directions, the miss and the rings before retaining a revision. A source relationship alone never adds collision, a standing surface, an entrance, a respawn or a ticket. A crossing can share real ground without sharing eligibility. Keep water outside the courses. The lower planetoid is a separate project.
 
+## Recorded walking surfaces
+
+Level One supplies the green boards, the audience, the inclined plank, its turnback and the lower shelf. The other districts keep the routes and themes first published in #284. The route assignments in [atlas/landings.js](../../plate/rat-course/atlas/landings.js) identify the source face for each covered path. [measured.js](../../plate/rat-course/atlas/measured.js) relates the named contacts to their original observations. The two lower faces use their own measured corners.
+
+Use the four corners of the walking face in plan. Turn the long edge toward the route and fit the face between the existing bounds. At a connected ramp, retain the entire shared edge. At a jump, preserve the space to the next landing. The starting grids, common landings, hall thresholds and through-road exchanges retain their established footprints. The ice strings, the four inside descents on 14, the courtyard on 88 and the two orbits of 90 use different contacts. Level 99 gets the same fit before both the local and connected chamber footprints are collected.
+
+A fitted landing is a design placement. Film evidence applies to the source shape only. The 15 supported relationships and 85 candidate placements retain their prior status. No route assignment confers a finish or a shortcut receipt.
+
 ## First outward pass
 
 | Places | Status | Evidence or reason | Ground to verify |

@@ -1,14 +1,48 @@
 {
   "schema": 2,
-  "assets": [],
-  "ui": [
+  "assets": [
     {
-      "id": "keyboard.menu-and-system",
+      "id": "rat-race.atlas.connected-terrain",
       "operation": "change",
       "sources": [
-        "command-board.js"
+        "plate/rat-course/atlas/ground.js",
+        "plate/rat-course/atlas/landings.js",
+        "plate/rat-course/landings.js",
+        "review/rat-race/links.md"
+      ]
+    },
+    {
+      "id": "rat-race.atlas.undercroft",
+      "operation": "change",
+      "sources": [
+        "plate/rat-course/ground.js",
+        "plate/rat-course/undercroft.js"
       ]
     }
   ],
-  "entryPoints": []
+  "ui": [],
+  "entryPoints": [
+    {
+      "id": "rat-race.practice-and-trial-registration",
+      "operation": "change",
+      "sources": [
+        "plate/rat-course/challenges/registration.js"
+      ]
+    },
+    {
+      "id": "website.title-and-plate-imports",
+      "operation": "change",
+      "sources": [
+        "index.html",
+        "plate/index.html"
+      ]
+    },
+    {
+      "id": "website.map-stream-manifest",
+      "operation": "change",
+      "sources": [
+        "map-stream-manifest.json"
+      ]
+    }
+  ]
 }

@@ -1,7 +1,8 @@
 // A lower running line, not a reset point. Geometry proposed for Endure
 // Madness. The upper game and its archive do not share this extension.
 import {pt} from './block.js';
-export function undercroft(ctx){
+import {fitLandings} from './landings.js';
+export function undercroft(ctx,geometry){
  const b=ctx.blocks.get(99),L=ctx.blocks.get(1);
  const p=(id,x,y,z,w=1024,d=w,tint='slate')=>pt(id,x,-y,z,w,d,tint,104,'deep-contact');
  {
@@ -70,6 +71,11 @@ export function undercroft(ctx){
   b.box('yard-pier-'+i,48200+i*2700,-8100,-25550+i*805,370,680,4210,'steel','rail-column');
   b.box('high-rim-'+i,19760+i*2200,-11400,10050,420,310,6170,'sky','pillar');
  }
+ // The cabinet and the expanded course must agree before the depth
+ // footprints are made. Leave the drain, the crossing and the catch alone.
+ fitLandings(b,geometry,[
+  ['s9-wrap-04-012','way-up'],['s9-wrap-03-001','washed-out'],['s9-plank-01-001','rail-spur']
+ ],new Set(['rat-099-drain','rat-099-apron','rat-099-stairs','rat-099-stage-toe']));
  const chamber=[
   {minX:-1610,maxX:700,minZ:-6745,maxZ:-3790,bottom:13240},
   {minX:9480,maxX:11100,minZ:1050,maxZ:2440,bottom:18400},
