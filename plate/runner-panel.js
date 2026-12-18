@@ -13,7 +13,7 @@ export function createRunnerDesk({board,readName,saveName,feeds,capture,clock=()
   let companion=null,selected='';
   function panel(){
     const root=element('section'),status=element('p'),body=element('div');
-    const name=inputField(root,'Runner profile');
+    const name=inputField(root,'Player profile');
     name.value=readName();name.maxLength=20;status.setAttribute('role','status');
     root.append(status,body);let revision=0,busy=false;
     function action(parent,title,fn){
@@ -82,7 +82,7 @@ export function createRunnerDesk({board,readName,saveName,feeds,capture,clock=()
         });
         action(body,'Cancel stream hub run',()=>{companion=null;return 'Timer cancelled.';});
       }else if(category && !category.trial && capture){
-        body.append(element('p','Share the native game window with the stream hub. Start and finish the timer from the runner profile.'));
+        body.append(element('p','Share the native game window with the stream hub. Start and finish the timer from the player profile.'));
         action(body,'Start stream hub run',async()=>{
           if(!feeds.liveCapture('') && !await feeds.attach('',capture()))throw Error('Window capture did not start.');
           const live=feeds.liveCapture('');
