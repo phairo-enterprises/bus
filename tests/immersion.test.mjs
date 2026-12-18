@@ -26,7 +26,12 @@ function fixture(t,reduced) {
     }
   });
   const sky=box('stars',0),signal=box('caption',0);
-  sky.getContext=()=>({fillRect(...rect){stamps.push(rect);}});
+  let path,backgrounds=0;
+  sky.getContext=()=>({
+    fillRect(...rect){assert.deepEqual(rect,[0,0,960,540]);backgrounds++;},
+    beginPath(){path=[];},moveTo(x,y){path.push([x,y]);},lineTo(x,y){path.push([x,y]);},
+    closePath(){assert.equal(path.length,4);},fill(){stamps.push(path);}
+  });
   sky.hidden=signal.hidden=true;
   nodes.set('entry-sky',sky);nodes.set('entry-signal',signal);
   const button=Object.assign(box('button',100,400),{
@@ -51,7 +56,9 @@ function fixture(t,reduced) {
   assert.equal(playImmersion(button),undefined);
   if(!reduced)assert.equal(button.innerHTML.replace(/<[^>]*>/g,''),button.textContent);
   assert.equal(sky.hidden,false);
+  assert.equal(backgrounds,1);
   assert.ok(stamps.length>10);
+  assert.ok(stamps.every(path=>path.length===4 && path.flat().every(Number.isFinite)));
   return {sky,signal,poses,attrs,result,clears:()=>clears};
 }
 

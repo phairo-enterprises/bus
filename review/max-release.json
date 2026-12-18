@@ -1,36 +1,36 @@
 {
   "schema": 2,
-  "assets": [],
-  "ui": [
+  "assets": [
     {
-      "id": "observation-map.automatic-pane",
-      "operation": "remove",
-      "sources": [
-        "plate/observation-map.js"
-      ]
-    },
-    {
-      "id": "rat-race.follow.hidden-forward-surfaces",
+      "id": "world.sky.star-facets",
       "operation": "restore",
       "sources": [
-        "plate/plate-ui.js"
+        "plate/world-stars.js"
+      ]
+    }
+  ],
+  "ui": [
+    {
+      "id": "immersion.still-sky",
+      "operation": "restore",
+      "sources": [
+        "plate/immersion.js"
       ]
     }
   ],
   "entryPoints": [
     {
-      "id": "renderer.observation-map.optical-frame",
-      "operation": "restore",
+      "id": "renderer.sky.program-preparation",
+      "operation": "change",
       "sources": [
-        "plate/plate-render.js",
-        "plate/plate-ui.js"
+        "plate/scene-programs.js"
       ]
     },
     {
-      "id": "camera.first-movement-forced-follow",
-      "operation": "remove",
+      "id": "renderer.sky.canvas",
+      "operation": "restore",
       "sources": [
-        "plate/plate-ui.js"
+        "plate/render-fallback.js"
       ]
     }
   ]
