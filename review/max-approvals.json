@@ -9,68 +9,75 @@
   },
   "subjects": [
     {
-      "subject": "assets/rat-race.atlas.connected-terrain",
-      "operation": "change",
+      "subject": "assets/arcade.legacy-resident-helicopter",
+      "operation": "remove",
       "sources": [
-        "plate/rat-course/atlas/ground.js",
-        "plate/rat-course/atlas/landings.js",
-        "plate/rat-course/landings.js",
-        "review/rat-race/links.md"
+        "plate/arcade-district.js"
       ],
-      "source": "5e80639412cd86949e59648a9ee37e46703b45fc",
+      "source": "5af11a5d3bf70d16f614a9b31734819d4001a949",
       "handoff": {
-        "comment": 7823723088,
-        "sha256": "d6386e2b098d26267bb1a5bae6104d6381279b499f160a2ea5e8e77678efc9f7"
+        "comment": 7824821337,
+        "sha256": "404343dfa2365ba48e70846506f5a484879e16455e84d8170c1ec55c56430338"
       }
     },
     {
-      "subject": "assets/rat-race.atlas.undercroft",
-      "operation": "change",
+      "subject": "entryPoints/arcade.legacy-cockpit-conversion",
+      "operation": "remove",
       "sources": [
-        "plate/rat-course/ground.js",
-        "plate/rat-course/undercroft.js"
+        "plate/arcade-district.js"
       ],
-      "source": "5e80639412cd86949e59648a9ee37e46703b45fc",
+      "source": "5af11a5d3bf70d16f614a9b31734819d4001a949",
       "handoff": {
-        "comment": 7823723088,
-        "sha256": "d6386e2b098d26267bb1a5bae6104d6381279b499f160a2ea5e8e77678efc9f7"
+        "comment": 7824821337,
+        "sha256": "404343dfa2365ba48e70846506f5a484879e16455e84d8170c1ec55c56430338"
       }
     },
     {
-      "subject": "entryPoints/rat-race.practice-and-trial-registration",
+      "subject": "entryPoints/website.scene-environment-revision",
       "operation": "change",
       "sources": [
-        "plate/rat-course/challenges/registration.js"
+        "plate/scene-environment.js"
       ],
-      "source": "5e80639412cd86949e59648a9ee37e46703b45fc",
+      "source": "67934eaf9477e37d740ec035b23f0a14599bbf01",
       "handoff": {
-        "comment": 7823723088,
-        "sha256": "d6386e2b098d26267bb1a5bae6104d6381279b499f160a2ea5e8e77678efc9f7"
+        "comment": 7826500342,
+        "sha256": "c456e711b0d692560658a74fed0ca114bf295503d17bb14c5336282e5b3fd911"
       }
     },
     {
-      "subject": "entryPoints/website.title-and-plate-imports",
+      "subject": "assets/world.registered-route-header",
       "operation": "change",
       "sources": [
-        "index.html",
-        "plate/index.html"
+        "plate/demo-network.js"
       ],
-      "source": "3f55ea102cb8ebfb34fe83205f1c919c5a94e2f6",
+      "source": "4cc3402ceee41b1b16145ca1b6c426ece08a5ed0",
       "handoff": {
-        "comment": 7827038053,
-        "sha256": "d46388c28f34227c23dc4f0f02d1d0bb5979e4f2d2d28ec6a5ca8271168e9373"
+        "comment": 7826731020,
+        "sha256": "49c5173898738d48154b568d70b06addd8a708a4a25688e727aa5d6705c1dc7e"
       }
     },
     {
-      "subject": "entryPoints/website.map-stream-manifest",
+      "subject": "entryPoints/world.recorded-network-lookup",
       "operation": "change",
       "sources": [
-        "map-stream-manifest.json"
+        "plate/demo-vortex.js"
       ],
-      "source": "3f55ea102cb8ebfb34fe83205f1c919c5a94e2f6",
+      "source": "4cc3402ceee41b1b16145ca1b6c426ece08a5ed0",
       "handoff": {
-        "comment": 7827038053,
-        "sha256": "d46388c28f34227c23dc4f0f02d1d0bb5979e4f2d2d28ec6a5ca8271168e9373"
+        "comment": 7826731020,
+        "sha256": "49c5173898738d48154b568d70b06addd8a708a4a25688e727aa5d6705c1dc7e"
+      }
+    },
+    {
+      "subject": "entryPoints/world.retained-drive-history",
+      "operation": "change",
+      "sources": [
+        "plate/world-drive-history.js"
+      ],
+      "source": "4cc3402ceee41b1b16145ca1b6c426ece08a5ed0",
+      "handoff": {
+        "comment": 7826731020,
+        "sha256": "49c5173898738d48154b568d70b06addd8a708a4a25688e727aa5d6705c1dc7e"
       }
     }
   ],
