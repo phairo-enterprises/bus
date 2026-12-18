@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "base": "4c866f1743a6bb71b65ebdf0781a5c3ce27575af",
+  "base": "8e5bf90d77a9bf14cd8dcd44f8292186ed835079",
   "verifier": "0d06cd348fc16859801e2a83e00c3fe893f8185e",
   "workflowBlob": "8b7ef8fdf4158f22f0f68ae618d81721b689d8a8",
   "publisher": {
@@ -9,15 +9,68 @@
   },
   "subjects": [
     {
-      "subject": "ui/keyboard.menu-and-system",
+      "subject": "assets/rat-race.atlas.connected-terrain",
       "operation": "change",
       "sources": [
-        "command-board.js"
+        "plate/rat-course/atlas/ground.js",
+        "plate/rat-course/atlas/landings.js",
+        "plate/rat-course/landings.js",
+        "review/rat-race/links.md"
       ],
-      "source": "b9f0cf5a366b16651fa31b11f7fae511e72c1f4a",
+      "source": "4f9e38daf2bd1644bdac8b3a97dc99197d7568e4",
       "handoff": {
-        "comment": 7825007593,
-        "sha256": "37193e98bdec5b0198ca7c8c07d378bf8d88140b6460c560aa066ef825d1faf4"
+        "comment": 7827740118,
+        "sha256": "8e3165a54a6564445a48ac8187bf8d64739436175651edf9f2a123b1169bc48c"
+      }
+    },
+    {
+      "subject": "assets/rat-race.atlas.undercroft",
+      "operation": "change",
+      "sources": [
+        "plate/rat-course/ground.js",
+        "plate/rat-course/undercroft.js"
+      ],
+      "source": "5e80639412cd86949e59648a9ee37e46703b45fc",
+      "handoff": {
+        "comment": 7823723088,
+        "sha256": "d6386e2b098d26267bb1a5bae6104d6381279b499f160a2ea5e8e77678efc9f7"
+      }
+    },
+    {
+      "subject": "entryPoints/rat-race.practice-and-trial-registration",
+      "operation": "change",
+      "sources": [
+        "plate/rat-course/challenges/registration.js"
+      ],
+      "source": "5e80639412cd86949e59648a9ee37e46703b45fc",
+      "handoff": {
+        "comment": 7823723088,
+        "sha256": "d6386e2b098d26267bb1a5bae6104d6381279b499f160a2ea5e8e77678efc9f7"
+      }
+    },
+    {
+      "subject": "entryPoints/website.title-and-plate-imports",
+      "operation": "change",
+      "sources": [
+        "index.html",
+        "plate/index.html"
+      ],
+      "source": "3b9d1cd3ec3c094217e8f7ac73548ad9a3c382c7",
+      "handoff": {
+        "comment": 7827891115,
+        "sha256": "69831bd8171dc7db0588283ca1195e32d3e55f87a89ca0b746f9743219634759"
+      }
+    },
+    {
+      "subject": "entryPoints/website.map-stream-manifest",
+      "operation": "change",
+      "sources": [
+        "map-stream-manifest.json"
+      ],
+      "source": "3b9d1cd3ec3c094217e8f7ac73548ad9a3c382c7",
+      "handoff": {
+        "comment": 7827891115,
+        "sha256": "69831bd8171dc7db0588283ca1195e32d3e55f87a89ca0b746f9743219634759"
       }
     }
   ],
