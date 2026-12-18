@@ -1,13 +1,14 @@
-// The full field runs on the same numerical lattice and at the same rate
-// as its local driver. These deltas have no authority over the race ledger.
+// Archived deltas apply only to isolated bodies from this registration.
+// No live map, assigned ticket or passenger enters the decoder.
 import {PLATE_HZ,PLATE_SCALE as S} from '../plate-movement.js';
-import {openingId,openingDigest} from './stage.js';
-import {departures} from './departures.js';
+import {controlsAt} from './field.js';
+import {controls,departures} from './departures.js';
+const courseId='rat-001/safe-side-practice-1';
+const bankId='fd2fc945f569de442f276812ec5f604d9ab5b9b5a077b343c4f88cfe2d249eca';
 
 function invalid(){throw Error('Incompatible Safe Side Jungle motion table');}
 let loading;
-export function prepareField(map){
- if(!map?.ratWorld||map.sharedJungle.raceRecordId!==openingId)return Promise.reject(Error('Practice map required'));
+export function practiceArchive(){
  if(!loading){
   loading=(async()=>{
    const {registration,data}=await import('./field-vectors.js');
@@ -15,7 +16,7 @@ export function prepareField(map){
    const archive=new Blob([zipped]).stream().pipeThrough(new DecompressionStream('gzip'));
    const {course,bank,unit,hz,entries,count,total,checksum}=registration;
    const bytes=new Uint8Array(await new Response(archive).arrayBuffer());
-   if(course!==openingId||bank!==openingDigest||unit!==S||hz!==PLATE_HZ||entries.length!==100||
+   if(course!==courseId||bank!==bankId||unit!==S||hz!==PLATE_HZ||entries.length!==100||
       count<1||count>65536||bytes.length!==count*20+total*2)invalid();
    const buf=new DataView(bytes.buffer),offset=count*20;
    const rows=Array.from({length:count},(_,i)=>Array.from({length:5},(_,j)=>buf.getInt32((i+j*count)*4,true)));
@@ -32,11 +33,13 @@ export function prepareField(map){
     if(ticks!==duration)invalid();
    }
    if(cursor!==total)invalid();
-   function passenger(r){
-    const b=r.body,[number,start,duration,from]=entries[r.number-1];
-    if(number!==r.number||start[0]!==b.x||start[1]!==b.y||start[2]!==b.z)invalid();
+   function passenger(number){
+    if(!Number.isInteger(number)||number<1||number>entries.length)invalid();
+    const [,start,duration,from]=entries[number-1];
+    const b={x:start[0],y:start[1],z:start[2],grounded:true};
     let n=0,k=0,left=0,row;
     return {
+     body:b,
      get complete(){return n>=duration;},
      advance(t){
       if(t!==n+1||n>=duration)invalid();
@@ -46,9 +49,27 @@ export function prepareField(map){
      }
     };
    }
-   return {checksum,passenger};
+   return {course,bank,checksum,count:entries.length,passenger};
   })();
   loading.catch(()=>{loading=null;});
  }
  return loading;
+}
+
+export function pilot(number){
+ const entry=departures[number-1];
+ if(!entry)throw RangeError('Unknown practice seat');
+ const [carry,duration,variant,launch,lane,stream]=entry;
+ let leg=0,frames=0,ticks=0;
+ return {number,carry,duration,variant,launch,lane,
+  get ticks(){return ticks;},
+  get complete(){return leg>=stream.length;},
+  next(){
+   if(leg>=stream.length)return {};
+   const a=controls[stream[leg]],input=controlsAt(a,frames++);
+   ticks++;
+   if(frames===a[0]){leg++;frames=0;}
+   return input;
+  }
+ };
 }

@@ -40,7 +40,7 @@ test('one index contains the entire walk, one lineup and the six crossing faces 
   assert.deepEqual({...q,id:p.id},p);
   assert.equal(map.space.residentSupport.get(id),q);
  }
- assert.equal(world.pieces.length,9915);
+ assert.equal(world.pieces.length,9920);
  assert.equal(world.courses.length,100);assert.equal(table[0].title,'Jungle Cliffside');
  assert.equal(table[0].area,'Safe Side Jungle');assert.equal(table[86].title,'End of Worlds');
  assert.equal(table.at(-1).title,'Chaos Spiral');
@@ -73,7 +73,14 @@ test('99 actual approaches, 99 exits and all 99 road dividers use shared landing
   assert.equal(spine[on].sharedWith,exit.at(-1).id);
   for(const [key,list] of [['enter',enter],['leave',exit]]){
    const [ids]=controls['rat-'+String(q.n).padStart(3,'0')+'/road-'+key];
-   assert.deepEqual(list.map(p=>p.id),ids);
+   // The original survey did not distinguish the two green turn boards
+   // and the foot of the bank. Retain every other transfer in the archive.
+   const route=ids.slice();
+   if(q.n===1&&key==='enter'){
+    route.splice(route.indexOf('rat-001/pair-3'),0,'rat-001/bank-foot','rat-001/green-out');
+    route.splice(route.indexOf('rat-001/board-3'),0,'rat-001/turn-4');
+   }
+   assert.deepEqual(list.map(p=>p.id),route);
   }
  }
  for(const d of districts){
@@ -85,7 +92,7 @@ test('99 actual approaches, 99 exits and all 99 road dividers use shared landing
   }
  }
  assert.equal(directions(world,87,{reverse:true}).plan[1],spine.at(-2));
- assert.equal(jungleCircuit(world).length,233);
+ assert.equal(jungleCircuit(world).length,239);
 });
 test('the four-ring review identifies closures and rejects equal plans, including rotated mirrors',()=>{
  const {rows,pairs,comparisons}=regions(world);
@@ -103,7 +110,7 @@ test('the four-ring review identifies closures and rejects equal plans, includin
 });
 test('registered controls still land on the cave turn, outer valley, lower return and Jungle transfer',()=>{
  for(const id of ['rat-025/chambers','rat-020/around','rat-099/way-up','rat-001/road-enter']){
-  const r=replay(map,id);assert.equal(r.reason,undefined,id);assert.equal(r.legs,r.landed);assert(r.maximum<=51);
+  const r=replay(map,id);assert.equal(r.reason,undefined,JSON.stringify(r));assert.equal(r.legs,r.landed);assert(r.maximum<=51);
  }
 });
 test('100 glass plans and 100 solid plans share their projection and have no conflicting labels',()=>{

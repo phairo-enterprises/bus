@@ -115,7 +115,7 @@ export function mountCourseHall(T,stage,own,model,first=0,last=10){
 // Approach from either passage prepares the next gallery column each
 // frame. A visitor already on the records floor can see all ten at once.
 export function approachingHall(T,stage,own,model,register){
- const p=(model?.raceLine||model?.surveyLine)&&model?.atlas&&model.courses[10]?.sites.records;
+ const p=(model?.raceLine||model?.passages)&&model?.atlas&&model.courses[10]?.sites.records;
  if(!p)return null;
  const columns=new Set();
  return actor=>{

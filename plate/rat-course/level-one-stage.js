@@ -1,65 +1,10 @@
-// Native MAX coordinates (Y down). The measured stage and rear plank stay
-// in place. New clearance, gangway and pair positions are course design.
-import {survey} from '../recovered-blocks.js';
-import {surveyPoint} from '../recovered-terrain.js';
-import {openingGroups} from './stage.js';
-import {mark} from '../paired-starts.js';
-import {practiceSurvey} from './adaptation.js';
+import {mark,pairedStartMap} from '../paired-starts.js';
+import {filmedSurvey} from './adaptation.js';
+import {residence} from './housing.js';
 
-export const levelOneId='rat-001/safe-side-1';
-export const levelOneFormation='safe-side-pairs-1';
+export const levelOneId='rat-001/safe-side-2';
+export const levelOneFormation='safe-side-pairs-2';
 const deck='s9-tee-02-001';
-const [ox,oy,oz]=survey.registration;
-const encode=(ink,points)=>[ink,points.flatMap(([x,y,z])=>[x-ox,oy-y,z-oz].map(Math.round))];
-const mix=(a,b,t)=>a.map((v,k)=>Math.round(v+(b[k]-v)*t));
-function open(id,row){
- if(!['s9-tee-01-001','s9-tee-01-002','s9-tee-02-004','s9-basin-04-008'].includes(id))return row;
- const [ink,v]=row,q=Array.from({length:8},(_,i)=>surveyPoint(v.slice(3*i,3*i+3)));
- if(id==='s9-tee-01-001'){
-  // Set the low transverse support back from the northeast entrance.
-  for(const i of [0,3,4,7]){
-   const u=q[i],v=q[i^1];q[i]=mix(u,v,.42);q[i^1]=mix(v,u,.125);
-  }
- }else if(id==='s9-tee-01-002'){
-  // Keep every upper vertex of the diagonal T. Thin its leading edge
-  // so there is a body-height passage down the audience slope.
-  for(const i of [0,4])q[i]=mix(q[i],q[i+3],.84);
- }else if(id==='s9-tee-02-004'){
-  // Lift the bottom edge above the crosswalk. Preserve the upper ridge.
-  for(const i of [4,5])q[i]=mix(q[i],q[11-i],.88);
- }else{
-  for(const i of [0,1,4,5])q[i]=mix(q[i],q[i^3],.78);
- }
- return encode(ink,q);
-}
-function span(x,y,u,v,z0,z1,ink,t=18){
- const edge=z=>[[x,y+t,z],[u,v+t,z],[u,v,z],[x,y,z]];
- return encode(ink,[...edge(z0),...edge(z1)]);
-}
-export function levelOneStage(){
- const tables=survey.groups.map(([name,kind,rows])=>[name,kind,
-  name.startsWith('s9-tee-')||name==='s9-basin-04'?
-   rows.map((v,i)=>open(name+'-'+String(i+1).padStart(3,'0'),v)):rows]);
- // The raised first bank carries the same coin sites as Safe Side Jungle.
- // Leave the original 001, 003, 004 and 002 turn completely intact.
- for(const row of openingGroups(survey))if(['s9-lg-rise','s9-lg-hills','s9-lg-track','s9-lg-span'].includes(row[0]))tables.push(row);
- tables.push(['s9-gallery','gallery',[
-  span(338,8,610,228,-5280,-5100,0xd4c18a),
-  span(83,8,338,8,-5280,-5100,0x9be784),
-  span(-92,208,83,8,-5280,-5100,0xcfbe8d),
-  // The landing extends over the high edge of the slanted board. Its top
-  // meets the native swept top before the first numbered plank pair.
-  span(-201,208,-92,208,-5280,-5027,0xd6c799)
- ]]);
- // A single MAX grade across both triangles avoids an internal lip on
- // the crosswalk. Both collision and the renderer use these same corners.
- return practiceSurvey(tables,levelOneId,part=>{
-  if(part.assembly!=='s9-gallery'||part.id==='s9-gallery-004')return;
-  const {minX,maxX,minZ,maxZ}=part.box,points=part.points;
-  return {id:part.id,region:part.group,color:part.ink,minX,maxX,minZ,maxZ,
-   floor:points[3][1],gradeX:points[2][1]-points[3][1],thickness:points[0][1]-points[3][1]};
- });
-}
 
 // Ordered pair centers with a short longitudinal stagger. In the first turn
 // the forward column looks back toward the front of the audience. On the
@@ -72,18 +17,19 @@ const behind=[
 ];
 const across=[
  [753,-5580,1,-1],[622,-5443,.8,-1],[561,-5315,.14,-1],
- [513,-5190,1,-.27,1],[413,-5190,1,0,1],[226,-5164,1,0,2],
- [142,-5164,1,0,2],[38,-5190,1,0,3],[-140,-5190,1,0,4]
+ // Pass inside the upright at the east edge of the audience before
+ // turning across the lip. The next pair stays on the same sloping face.
+ [592,-5214,.9,-1],[522,-5222,.9,-1]
 ];
 export function galleryGrid(lineup,space){
  const seats=lineup.seats.slice();
  function rows(first,places){
-  for(const [i,[cx,cz,fx,fz,segment]]of places.entries()){
+  for(const [i,[cx,cz,fx,fz]]of places.entries()){
    const s=1/Math.hypot(fx,fz),a=fx*s,b=fz*s;
    for(const lead of [1,-1]){
     const number=first+2*i+(lead<0?1:0),index=number-1;
     const x=Math.round(cx+lead*(b*34+a*11)),z=Math.round(cz+lead*(b*11-a*34));
-    const support=segment?'s9-gallery-00'+segment:deck;
+    const support=deck;
     const seat=mark(space,seats[index],x,z,support,a,b);
     if(!seat)throw Error('Unsupported gallery seat '+[number,x,z,support].join(' '));
     seats[index]=seat;
@@ -98,5 +44,35 @@ export function galleryGrid(lineup,space){
  if(!seats[0]||!seats[1]||seats[0].y!==lineup.start[1])throw Error('Unsupported starting line');
  rows(27,behind);
  rows(75,across);
- return {...lineup,seats,formation:levelOneFormation};
+ // R06 00:11.500–15.883 and the reverse view in R11 02:31.5–35.867.
+ // Cross the audience under the T, turn around the lip of the green
+ // start, and continue over the exposed plank. No elevated crosswalk.
+ const turn=[
+  [580,-5128,1,-1,deck],[488,-5148,1,-1,deck],
+  [520,-5030,1,-1,deck],[435,-5043,1,-1,deck],
+  [381,-4958,1,0,'s9-basin-04-001'],[278,-4922,1,0,'s9-basin-04-001'],
+  [171,-4904,1,0,deck],[92,-4882,1,0,'s9-tee-02-007']
+ ];
+ for(const [i,[x,z,fx,fz,id]] of turn.entries()){
+  seats[84+i]=mark(space,seats[84+i],x,z,id,fx,fz);
+ }
+ // Follow the long edge of the hanging plank in one continuous line.
+ // Keep the last start and the catch beneath it exactly in place.
+ for(let i=92;i<100;i++){
+  const x=-414+50*(99-i),z=-5005+Math.round((x+414)*62/675);
+  seats[i]=mark(space,seats[i],x,z,'s9-plank-01-001',675,62);
+ }
+ for(let i=80;i<100;i++)if(!seats[i])throw Error('Unsupported lower start '+(i+1));
+ return {...lineup,seats,formation:levelOneFormation,firstSingle:89};
+}
+
+const starts=new WeakMap();
+export function levelOneStage(hub){
+ const geometry=filmedSurvey(residence(hub));
+ if(!starts.has(geometry)){
+  const original=pairedStartMap(hub);
+  if(!original)throw Error('Missing paired Jungle registration');
+  starts.set(geometry,galleryGrid(original.sharedJungle.lineup,geometry.space));
+ }
+ return {geometry,lineup:starts.get(geometry)};
 }

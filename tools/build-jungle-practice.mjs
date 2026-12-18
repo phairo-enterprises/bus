@@ -1,6 +1,4 @@
-// Compile controller changes, never win times or pickup outcomes. In the
-// hundred-seat practice these fixed-point motions replace 99 identical copies
-// of the expensive survey sweeps. The player's movement always remains live.
+// Historical input compiler. A changed course cannot overwrite its archive.
 import {packField} from './pack-jungle-practice.mjs';
 import {createHash} from 'node:crypto';
 import {writeFile,readFile} from 'node:fs/promises';
@@ -8,13 +6,16 @@ import assert from 'node:assert/strict';
 import {createCourtyardMap} from '../plate/plate-runtime.js';
 import {sharedJungleWorld} from '../plate/shared-jungle-world.js';
 import {practiceGround} from '../plate/rat-course/ground.js';
-import {pilot} from '../plate/rat-course/field.js';
+import {pilot,practiceArchive} from '../plate/rat-course/recorded.js';
 import {practiceRace} from '../plate/rat-course/race.js';
 import {PLATE_SCALE as S,PLATE_HZ,BASIS_SCALE,compileMovement,MOVEMENT_COMPONENTS,
  stepPlateBody,bodyInVoid} from '../plate/plate-movement.js';
 import {surveyWindow} from '../plate/rat-course/survey-window.js';
 const map=practiceGround(sharedJungleWorld(createCourtyardMap(null,true)));
 const course=map.sharedJungle;
+const sourceArchive=await practiceArchive();
+assert.equal(course.raceRecordId,sourceArchive.course,'The archived inputs require their original course revision');
+assert.equal(map.ratWorld.geometry.digest,sourceArchive.bank);
 const h=practiceRace(map,'practice-field');
 const plan=compileMovement(MOVEMENT_COMPONENTS.gravy),front={rightX:BASIS_SCALE,rightZ:0,invertedPitch:false};
 const skills={groundJump:true,airJump:true,groundDash:true,airDash:true};

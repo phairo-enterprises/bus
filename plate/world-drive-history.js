@@ -9,8 +9,12 @@ const attached='06d560153107a8ff87d33fb214824bb045571be76c9ad684858ac8a3816ea8d1
 // Their 25 original movement proofs and remeasured routes also match.
 const title='30710100b21ab541620c374b74c430ac570c2f3540937ec55683d419e3ecbe8e';
 const restored='87b572d839ca8e113f53a2b1d35c2c43061f96eddeec6b5e5cd96ad3c690921e';
+// The district lost only an unused aircraft builder and its cockpit branch.
+// The measured World, controls, contacts and registered route rows are identical.
+const polygonFleet='553360cc285d9fa61c6153aa3857d29820d0c97822282951390ea7b26e8f2b1b';
 export function priorEnvironments({mapId,revision}){
-  const revisions=revision===restored?[attached,parked,title]:
+  const revisions=revision===polygonFleet?[attached,parked,title,restored]:
+    revision===restored?[attached,parked,title]:
     revision===attached?[parked]:revision===parked?[attached]:[];
   return revisions.map(revision=>({mapId,revision}));
 }

@@ -7,7 +7,7 @@ import {cabinetScreenFrame} from '../cabinet-shell.js';
 import {atArrival} from '../arrival-cabinets.js';
 import {avatarCrownHeight,atAvatarEye,createCameraViewState} from '../plate-camera.js';
 import {practiceGround} from './ground.js';
-import {julyGround} from './july-ground.js';
+import {levelOneMap} from './level-one.js';
 import {practiceRace} from './race.js';
 import {drawProjection} from './projection.js';
 
@@ -71,7 +71,9 @@ export function openRatLens(s,id,{root,history=()=>{},seatView=false,playerName,
  const available=state=>inspection?atArrival(state)?.id===id:canViewRat(state,id,seatView);
  if(!available(s))return null;
  const device=inspection?atArrival(s):s.devices.find(d=>d.id===id);if(!device)return null;
- const world=inspection?.world??julyGround(s.map),model=world.ratWorld,guide=inspection?null:pathGuide(model);
+ const world=inspection?.world??levelOneMap(s.map);
+ if(!world)return null;
+ const model=world.ratWorld,guide=inspection?null:pathGuide(model);
  const outside={...s.actor},driver='You';
  const viewSeat=seatView&&id===cockpit?stationSeat(device,0):null;
  const mounted=state=>available(state)&&state.arrival===s.arrival;
@@ -91,24 +93,12 @@ export function openRatLens(s,id,{root,history=()=>{},seatView=false,playerName,
  // The full street map is assembled only when the player chooses Levels.
  // Keep the local heat unchanged on a failed or cancelled selection.
  let atlas=inspection??null,walking=!!inspection,pages=inspection?.panel??null,waiting=null;
- let photoWalk=null;
- function loadPhotoWalk(){
-  if(inspection||localBot||photoWalk||!atlas.model.surveyLine)return;
-  // Optional geometry reference. A slow download cannot hold up the walker
-  // or reset its clock. Cancellation drops the pose with the cabinet.
-  import('./july-demo.js').then(({julyDemo})=>{
-   if(!closed)photoWalk=julyDemo(atlas.model);
-  }).catch(()=>{photoWalk=null;});
- }
  function loadAtlas(){
   if(atlas)return Promise.resolve(true);
   if(closed||r)return Promise.resolve(false);
-  return waiting??=Promise.all([import('./atlas/session.js'),localBot&&import('./level-one.js')])
-   .then(([{openAtlas,atlasPanel},course])=>{
+  return waiting??=import('./atlas/session.js').then(({openAtlas,atlasPanel})=>{
    if(closed||r)return false;
-   const ground=localBot?course.levelOneMap(s.map):world;
-   if(!ground)return false;
-   atlas=openAtlas(ground);pages=atlasPanel;return true;
+   atlas=openAtlas(world);pages=atlasPanel;return true;
   }).catch(()=>false).finally(()=>{waiting=null;});
  }
  let trials=null,trialAtlas=null,playing=false,trialLoad=null;
@@ -122,7 +112,7 @@ export function openRatLens(s,id,{root,history=()=>{},seatView=false,playerName,
    if(closed||r)return false;
    // The existing Trials contracts name their original side routes and
    // competition. Keep input, drawing and selection on that registration.
-   trialAtlas=atlas.model.surveyLine?openAtlas(practiceGround(s.map)):atlas;
+   trialAtlas=localBot?atlas:openAtlas(practiceGround(s.map));
    trials=openChallenges(trialAtlas.world,{
     get active(){return active();},get layer(){return layer;},focus,back,
     sync(body,race,next){
@@ -203,7 +193,7 @@ export function openRatLens(s,id,{root,history=()=>{},seatView=false,playerName,
   if(layer==='solid'){
    if(!r){
     if(playing)return trials.start();
-    if(walking){r=atlas.start();if(r?.level===1)loadPhotoWalk();}
+    if(walking)r=atlas.start();
     else lineup();
    }
    return setLayer('avatar');
@@ -322,7 +312,7 @@ export function openRatLens(s,id,{root,history=()=>{},seatView=false,playerName,
   if(playing)return trials.display(state,actor,eye,lensState);
   if(walking)return {...state,map:atlas.world,mapId:atlas.world.id,actor,nearDeviceId:null,
    arcadeRide:null,drivingBodies:null,raceExteriorVisible:!inspection,ratRaceActive:true,
-   peers:photoWalk&&r.level===1&&r.phase==='running'?photoWalk(r.clock):[],
+   peers:[],
    ...(inspection?{devices:[],selectedDeviceId:null}:{}),
    demoCamera:eye,markers:[],race:null,ratLens:lensState,tick:r.clock,mapTick:r.clock};
   const pickups=heat.coins.filter(p=>!heat.taken.has(p.id));

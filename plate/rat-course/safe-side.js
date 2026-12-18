@@ -13,7 +13,6 @@ const E=(id,x,y,z,w=355,d=w,c=green,t=36,role='raised')=>pt(id,x,-y,z,w,d,c,t,ro
 const floor=(L,id,x,z,p,w=200,d=w)=>L.ground(id,x,-430,z,p,w,d,'recovery-floor',{placement:'proposed'});
 const rect=(L,id,x0,x1,z0,z1,y=430,c=shadow,thickness=126,kind='recovery-ground')=>
  L.box(id,(x0+x1)/2,-y,(z0+z1)/2,x1-x0,z1-z0,thickness,c,kind);
-const anchor=(L,id,x,y,z,p,w=140,d=w)=>L.ground(id,x,-y,z,p,w,d,'raised',{placement:'proposed'});
 // A three-sided gold face and its cold reverse. A split under the bar
 // remains clear of collision. The actual test plane lies between the faces.
 function windowFrame(L,id,site){
@@ -102,14 +101,13 @@ function fan(L){
  floor(L,'hook',-520,-2180,'s9-basin-03-001',156);
  floor(L,'sprint-foot',-4964,-1160,'s9-basin-03-001',260);
  floor(L,'rise-foot',-4964,994,'s9-basin-02-001',180,60);
- anchor(L,'lower-arch',-4964,260,1989,'s9-lg-rise-002');
- anchor(L,'high-arch',-4964,92,3325,'s9-lg-rise-007');
  floor(L,'rise-toe',-4964,4340,'s9-basin-02-001',220,80);
  L.path('bank-line',['hook','sprint-foot',E('palm',-4964,324,-681,262,230,mint),
-  E('reed',-4964,324,654,280,185,leaf),'rise-foot','lower-arch','high-arch','rise-toe',
+  E('reed',-4964,324,654,280,185,leaf),'rise-foot',
+  E('lower-arch',-4964,260,1989,202,140,ridge),E('high-arch',-4964,92,3325,202,140,ridge),'rise-toe',
   E('doorstep',-4964,265,4660,330,152,ridge),E('first-gold',-4964,170,5105,520,358,mint)],
-  {role:'primary',width:202,steps:{1:'shared',5:'measured',6:'measured',7:'measured'},
-   note:'Registered outlet and older rise remain grounded underneath the direct green ramp.'});
+  {role:'primary',width:202,steps:{1:'shared',5:{kind:'walk',tint:green},6:{kind:'walk',tint:mint},7:{kind:'walk',tint:green}},
+   note:'The green bank runs through both raised pickups. Misses reach the clearing below.'});
  floor(L,'fern-foot',-5240,-1180,'s9-basin-03-001',180);
  L.path('fern-fan',['fern-foot',E('fern-1',-5890,304,-732,340),E('fern-2',-5920,246,850,314,404,mint),
   E('fern-3',-6540,144,1680,370,275,leaf),E('fern-4',-6770,199,2910,250,395,shadow),

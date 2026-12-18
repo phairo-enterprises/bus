@@ -7,6 +7,9 @@ const T=createRequire(import.meta.url)('../vendor/three-r128.min.js');
 const data=JSON.parse(readFileSync(new URL('../plate/rat-course/atlas/progress.json',import.meta.url)));
 const ext=b=>[b.min.x,-b.max.y,b.min.z,b.max.x,-b.min.y,b.max.z];
 const point=v=>[v.x,-v.y,v.z];
+// 380 recorded solids and 23 home panels. The exterior house stays with
+// the World. Count the caps, two-layer posts and numbered rims separately.
+const startFaces=(380+23)*12+430+100*(68+12)+4048;
 
 test('abandoning the progress view before entry skips the terrain mount',async()=>{
  const controller=new AbortController();
@@ -87,8 +90,8 @@ test('the gallery is visible only on the reviewed proposal at the matched Old Ha
   assert.equal(main.counts.miniatures,0);
   assert.equal(candidate.counts.miniatures,data.counts.practicePads);
   assert.equal(candidate.counts.plates,main.counts.plates);
-  assert.equal(triangles(main),180854);
-  assert.equal(triangles(candidate),209924);
+  assert.equal(triangles(main),main.counts.terrainFaces+startFaces);
+  assert.equal(triangles(candidate),main.counts.terrainFaces+startFaces+29102);
   assert.deepEqual(candidate.focus(11),main.focus(11));
   assert.equal(candidate.focus(87).path.length,283);
  }finally{main.dispose();candidate.dispose();}
@@ -148,7 +151,7 @@ test('the optional park study shows the actual terrace and spiral only once with
  try{
   assert.equal(v.counts.plates,base.length+17);
   assert.equal(v.counts.spiralBoards,501);
-  assert.equal(v.root.children.reduce((n,{geometry:g})=>n+(g.index?.count??g.attributes.position.count)/3,0),185070);
+  assert.equal(v.root.children.reduce((n,{geometry:g})=>n+(g.index?.count??g.attributes.position.count)/3,0),base.length*12+startFaces+4216);
   assert.equal(v.counts.terrainFaces,(base.length+17)*12);
   assert.equal(v.counts.spiralBoards,v.root.children.filter(m=>m.userData.spiralBoard).length);
   assert(v.root.children.some(m=>m.userData.plateId==='spiral-board-73'));
