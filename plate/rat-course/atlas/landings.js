@@ -123,6 +123,10 @@ export function alignDistricts(ctx,geometry){
  // Retain the exact grids, shared sites, street exchanges and Hall mouths.
  // This also keeps both cabinet registrations on identical plan geometry.
  const locked=new Set(['rat-087-south-apron','rat-087-bank-39b-knee','rat-087-pier-exit']);
+ // The two diagonals of the nine cross at (2440, 0), 1320 apart in
+ // height. Keep both original spans from turn to turn, including the
+ // north-cut rejoin. Only the outer arcs can take the stone profile.
+ for(const i of [21,22,23,0,1,2,3,9,10,11,12,13,14,15])locked.add('rat-069-nine-'+i);
  const occupied=new Set();
  for(const [n,name]of approaches){
   const b=ctx.blocks.get(n);
