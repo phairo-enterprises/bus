@@ -34,25 +34,40 @@ function rotate(rim,turn){
 function mouths(b,protectedIds){
  const {sites,pieces}=b.context;
  const joins=new Map();
+ function join(p,side,lo,hi){
+  if(!joins.has(p.id))joins.set(p.id,[]);
+  joins.get(p.id).push([side,lo,hi]);
+ }
  function edge(a,z,link){
-  if(!link||!b.roles[a.support])return;
-  const p=pieces.get(a.support),axis=Math.abs(z.x-a.x)>=Math.abs(z.z-a.z)?0:1;
-  const key=axis?'z':'x',positive=z[key]>a[key];
-  const side=axis?(positive?2:0):(positive?1:3);
+  if(!b.roles[a.support]||protectedIds.has(a.support))return;
+  const p=pieces.get(a.support),dx=z.x-a.x,dz=z.z-a.z;
+  const sx=dx>0?1:3,sz=dz>0?2:0;
+  const axis=Math.abs(dx)>=Math.abs(dz)?0:1,side=axis?sz:sx;
+  // A jump or drop has no bridge. Preserve the launch and catch rims
+  // reached by the line between the sites. For a diagonal walk on a
+  // long pad that can also be the side before the bridge mouth.
+  const hitX=Math.abs((dx>0?p.maxX:p.minX)-a.x)*Math.abs(dz);
+  const hitZ=Math.abs((dz>0?p.maxZ:p.minZ)-a.z)*Math.abs(dx);
+  if(hitX<=hitZ&&(!link||side!==sx))join(p,sx,p.minZ,p.maxZ);
+  if(hitZ<=hitX&&(!link||side!==sz))join(p,sz,p.minX,p.maxX);
+  if(!link)return;
   const boundary=box(p)[side][axis];
   const points=(link.corners??box(link)).filter(v=>v[axis]===boundary);
   if(points.length!==2){protectedIds.add(p.id);return;}
   const offset=1-axis;
   const u=points.map(v=>v[offset]);
-  if(!joins.has(p.id))joins.set(p.id,[]);
-  joins.get(p.id).push([side,Math.min(...u),Math.max(...u)]);
+  join(p,side,Math.min(...u),Math.max(...u));
  }
  for(const r of b.routes)for(const step of r.transitions){
   const a=sites.get(step.from),z=sites.get(step.to);
   if(step.mode==='shared'){
    protectedIds.add(a.support);protectedIds.add(z.support);
+   continue;
   }
-  if(step.mode!=='walk'||!step.via)continue;
+  if(step.mode!=='walk'||!step.via){
+   edge(a,z);edge(z,a);
+   continue;
+  }
   const first=pieces.get(step.via);
   let last=first;
   for(let i=2;pieces.has(step.via+'-span-'+i);i++)last=pieces.get(step.via+'-span-'+i);
