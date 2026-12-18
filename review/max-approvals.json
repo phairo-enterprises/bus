@@ -9,52 +9,17 @@
   },
   "subjects": [
     {
-      "subject": "ui/observation-map.automatic-pane",
-      "operation": "remove",
-      "sources": [
-        "plate/observation-map.js"
-      ],
-      "source": "e4bd398650bc119a283fa1ec388b63a8e76abf98",
-      "handoff": {
-        "comment": 7824873946,
-        "sha256": "30aca4090d903eb4baf01eadb1e49d93de48cc66f3b197eb4ce5d15e25a25768"
-      }
-    },
-    {
-      "subject": "ui/rat-race.follow.hidden-forward-surfaces",
-      "operation": "restore",
-      "sources": [
-        "plate/plate-ui.js"
-      ],
-      "source": "3ee2cc0786354441631eaae1c6dc3a19c3940336",
-      "handoff": {
-        "comment": 7824965420,
-        "sha256": "22428a4bce200d12d4185852d51c72b65a8be7e2b1f044f9289fbbb8cdc04acf"
-      }
-    },
-    {
-      "subject": "entryPoints/renderer.observation-map.optical-frame",
+      "subject": "entryPoints/renderer.donut.survey-geometry",
       "operation": "restore",
       "sources": [
         "plate/plate-render.js",
-        "plate/plate-ui.js"
+        "plate/render-fallback.js",
+        "plate/sky-tiles.js"
       ],
-      "source": "3ee2cc0786354441631eaae1c6dc3a19c3940336",
+      "source": "799b79a1a77de405f79abaf234d91f36c70ebb85",
       "handoff": {
-        "comment": 7824965420,
-        "sha256": "22428a4bce200d12d4185852d51c72b65a8be7e2b1f044f9289fbbb8cdc04acf"
-      }
-    },
-    {
-      "subject": "entryPoints/camera.first-movement-forced-follow",
-      "operation": "remove",
-      "sources": [
-        "plate/plate-ui.js"
-      ],
-      "source": "3ee2cc0786354441631eaae1c6dc3a19c3940336",
-      "handoff": {
-        "comment": 7824965420,
-        "sha256": "22428a4bce200d12d4185852d51c72b65a8be7e2b1f044f9289fbbb8cdc04acf"
+        "comment": 7825233586,
+        "sha256": "33f169d57947210fa2f1dd5f10a9679d9ebd8305ae46cb1365b55eee0f0c6245"
       }
     }
   ],
