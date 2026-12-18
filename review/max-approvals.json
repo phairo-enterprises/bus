@@ -31,6 +31,18 @@
         "comment": 7824821337,
         "sha256": "404343dfa2365ba48e70846506f5a484879e16455e84d8170c1ec55c56430338"
       }
+    },
+    {
+      "subject": "entryPoints/website.scene-environment-revision",
+      "operation": "change",
+      "sources": [
+        "plate/scene-environment.js"
+      ],
+      "source": "67934eaf9477e37d740ec035b23f0a14599bbf01",
+      "handoff": {
+        "comment": 7826500342,
+        "sha256": "c456e711b0d692560658a74fed0ca114bf295503d17bb14c5336282e5b3fd911"
+      }
     }
   ],
   "additions": []
