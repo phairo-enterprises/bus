@@ -271,7 +271,8 @@ function setupPrograms(t){
   const f=fixture(t);
   const {gl,camera,renderer,scene,volume,near,depth}=f;
   const sky={material:new T.ShaderMaterial({clipping:true})};
-  const stars={material:new T.PointsMaterial({sizeAttenuation:false,vertexColors:true})};
+  const stars={material:new T.MeshBasicMaterial({side:T.DoubleSide,vertexColors:true,depthTest:false,depthWrite:false,toneMapped:false})};
+  stars.material.userData.voidStars=true;
   const submitted=[],disposed=[];
   const outline=createGeometryOutline(T,renderer,()=>{});
   t.after(()=>outline.dispose());
@@ -281,6 +282,7 @@ function setupPrograms(t){
     let links;
     samples.traverse(o=>{
       if(!o.material)return;
+      if(o.material.userData.voidStars)assert.ok(o.isMesh && !o.isPoints);
       submitted.push(o.material.type);
       o.material.addEventListener('dispose',()=>disposed.push(o.material.type));
     });
