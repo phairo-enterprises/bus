@@ -1746,6 +1746,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       !state.ratLens.pane && state.demoCamera?.view==='follow';
     const inWorld=Boolean(localMap && (options.projection || ratFollow) && options.blindOpacity>0 &&
       !options.compareFrame && !fields.outerComparison());
+    // WebGL 1 uses the existing underlay where the in-world pass is unavailable.
+    if(!localMap && !options.compareFrame && !fields.outerComparison())options.drawBackdrop?.();
     const mapPlacement=options.drawMap?.(inWorld);
     if(mapPlacement?.firstFeed){
       anglePortraits(true);
