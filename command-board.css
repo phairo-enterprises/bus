@@ -366,15 +366,20 @@
   border:1px solid #74adb7;border-radius:4px;color:#d9ffff;background:#102531f2;
   white-space:nowrap;pointer-events:none;line-height:1;
 }
-.bumper-keyboard-group {display:grid;justify-items:center;pointer-events:none;}
-.cave-bumper .bumper-keyboard {height:29px;}
+.bumper-face-controls {
+  grid-area:handle; z-index:1; width:100%; display:flex; align-items:center;
+  justify-content:space-between; padding:0 3px; box-sizing:border-box; pointer-events:none;
+}
+.cave-bumper .bumper-face-controls .bumper-button {width:28px;height:20px;min-height:0;}
+.bumper-keyboard-group {position:relative;display:grid;justify-items:center;pointer-events:none;}
 .cave-bumper .bumper-keyboard .bumper-mark {width:25px;font:18px/1 var(--locus-display, "Locus Bitmap", "Locus Text", monospace);}
 .cave-bumper .bumper-keyboard[aria-expanded=false] .bumper-mark::after {
   content:"";position:absolute;width:24px;height:2px;background:#ceeff2;transform:rotate(-33deg);box-shadow:0 1px #132930;
 }
-.cave-bumper .bumper-arrow {height:17px;}
-.cave-bumper .bumper-arrow .bumper-mark {min-width:17px;height:13px;font-size:12px;}
-.cave-bumper .bumper-arrow[data-current=true]:not(:hover,:focus-visible) .bumper-mark {visibility:hidden;}
+.cave-bumper .bumper-face-controls .bumper-arrow {
+  position:absolute;right:0;bottom:0;width:12px;height:11px;z-index:1;
+}
+.cave-bumper .bumper-arrow .bumper-mark {min-width:9px;height:9px;padding:0;font-size:8px;}
 .cave-bumper [data-command="board.search"] .bumper-mark {font-size:0;}
 .cave-bumper [data-command="board.search"] .bumper-mark::before {
   content:"";width:7px;height:7px;border:2px solid currentColor;border-radius:50%;margin:-2px 2px 0 0;
@@ -396,7 +401,6 @@
 .command-board:not([data-layout-edit]) .cb-key:disabled {pointer-events:none;}
 @media (pointer:coarse) {
   .cave-bumper .bumper-button {width:38px;min-height:30px;}
-  .cave-bumper .bumper-arrow {min-height:24px;}
 }
 
 /* The compact face retains the full board's row and column geometry. */
