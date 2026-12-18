@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "base": "cb8bff0d4b69dadedb6e85cb641ba47e84bcc9e8",
+  "base": "4c866f1743a6bb71b65ebdf0781a5c3ce27575af",
   "verifier": "0d06cd348fc16859801e2a83e00c3fe893f8185e",
   "workflowBlob": "8b7ef8fdf4158f22f0f68ae618d81721b689d8a8",
   "publisher": {
@@ -9,75 +9,68 @@
   },
   "subjects": [
     {
-      "subject": "assets/arcade.legacy-resident-helicopter",
-      "operation": "remove",
-      "sources": [
-        "plate/arcade-district.js"
-      ],
-      "source": "5af11a5d3bf70d16f614a9b31734819d4001a949",
-      "handoff": {
-        "comment": 7824821337,
-        "sha256": "404343dfa2365ba48e70846506f5a484879e16455e84d8170c1ec55c56430338"
-      }
-    },
-    {
-      "subject": "entryPoints/arcade.legacy-cockpit-conversion",
-      "operation": "remove",
-      "sources": [
-        "plate/arcade-district.js"
-      ],
-      "source": "5af11a5d3bf70d16f614a9b31734819d4001a949",
-      "handoff": {
-        "comment": 7824821337,
-        "sha256": "404343dfa2365ba48e70846506f5a484879e16455e84d8170c1ec55c56430338"
-      }
-    },
-    {
-      "subject": "entryPoints/website.scene-environment-revision",
+      "subject": "assets/rat-race.atlas.connected-terrain",
       "operation": "change",
       "sources": [
-        "plate/scene-environment.js"
+        "plate/rat-course/atlas/ground.js",
+        "plate/rat-course/atlas/landings.js",
+        "plate/rat-course/landings.js",
+        "review/rat-race/links.md"
       ],
-      "source": "67934eaf9477e37d740ec035b23f0a14599bbf01",
+      "source": "b4e5bb7434f488b7b10ade6f3fa0896910e78b51",
       "handoff": {
-        "comment": 7826500342,
-        "sha256": "c456e711b0d692560658a74fed0ca114bf295503d17bb14c5336282e5b3fd911"
+        "comment": 7827424249,
+        "sha256": "bd31f152f7c9e5260530d6e41dd3282787c77c30a4fd318d39fd68dd48aeb3e7"
       }
     },
     {
-      "subject": "assets/world.registered-route-header",
+      "subject": "assets/rat-race.atlas.undercroft",
       "operation": "change",
       "sources": [
-        "plate/demo-network.js"
+        "plate/rat-course/ground.js",
+        "plate/rat-course/undercroft.js"
       ],
-      "source": "4cc3402ceee41b1b16145ca1b6c426ece08a5ed0",
+      "source": "5e80639412cd86949e59648a9ee37e46703b45fc",
       "handoff": {
-        "comment": 7826731020,
-        "sha256": "49c5173898738d48154b568d70b06addd8a708a4a25688e727aa5d6705c1dc7e"
+        "comment": 7823723088,
+        "sha256": "d6386e2b098d26267bb1a5bae6104d6381279b499f160a2ea5e8e77678efc9f7"
       }
     },
     {
-      "subject": "entryPoints/world.recorded-network-lookup",
+      "subject": "entryPoints/rat-race.practice-and-trial-registration",
       "operation": "change",
       "sources": [
-        "plate/demo-vortex.js"
+        "plate/rat-course/challenges/registration.js"
       ],
-      "source": "4cc3402ceee41b1b16145ca1b6c426ece08a5ed0",
+      "source": "5e80639412cd86949e59648a9ee37e46703b45fc",
       "handoff": {
-        "comment": 7826731020,
-        "sha256": "49c5173898738d48154b568d70b06addd8a708a4a25688e727aa5d6705c1dc7e"
+        "comment": 7823723088,
+        "sha256": "d6386e2b098d26267bb1a5bae6104d6381279b499f160a2ea5e8e77678efc9f7"
       }
     },
     {
-      "subject": "entryPoints/world.retained-drive-history",
+      "subject": "entryPoints/website.title-and-plate-imports",
       "operation": "change",
       "sources": [
-        "plate/world-drive-history.js"
+        "index.html",
+        "plate/index.html"
       ],
-      "source": "4cc3402ceee41b1b16145ca1b6c426ece08a5ed0",
+      "source": "d9cbb91ba0376f668057dbd95b1c772e945ba6d0",
       "handoff": {
-        "comment": 7826731020,
-        "sha256": "49c5173898738d48154b568d70b06addd8a708a4a25688e727aa5d6705c1dc7e"
+        "comment": 7827484642,
+        "sha256": "3d256323dc3b9095a337bfaf9fb43c7760656f204f22d52f21729e207a5d62b4"
+      }
+    },
+    {
+      "subject": "entryPoints/website.map-stream-manifest",
+      "operation": "change",
+      "sources": [
+        "map-stream-manifest.json"
+      ],
+      "source": "d9cbb91ba0376f668057dbd95b1c772e945ba6d0",
+      "handoff": {
+        "comment": 7827484642,
+        "sha256": "3d256323dc3b9095a337bfaf9fb43c7760656f204f22d52f21729e207a5d62b4"
       }
     }
   ],
