@@ -1,5 +1,5 @@
 import {appendScenery,indexScenery,moveProp,propMotion,sameScenerySource,sceneryDetail,sceneryRangeSq,tileSources} from './scenery-lod.js';
-import {avatarCrownHeight} from './plate-camera.js';
+import {avatarCrownHeight,hasFollowHeight} from './plate-camera.js';
 import {cubeFaces} from './avatar-depth.js';
 
 // Flat triangles on a fixed angular grid. The texture coordinate is the
@@ -85,6 +85,10 @@ function splitSkin(part,origin,eye,outer,next){
       if(x*x+y*y+z*z>(shellScale*outer)**2){crosses=true;break;}
     }
     if(!crosses)continue;
+    // Keep a pulled-back Donut surface on its original plane, including
+    // the part beyond the rim. Do not also bake its end on the shell.
+    next.coverage.wholeDonut=next.wholeDonut;
+    if(next.wholeDonut)return;
     let poly=[];
     for(let j=3*k;j<3*k+9;j+=3){
       const p=[positions[j],positions[j+1],positions[j+2],colors[j],colors[j+1],colors[j+2]];
@@ -347,6 +351,10 @@ export function createSkyTiles(T,renderer,stage,roots,lights,submit,nearLayer){
   });
 }
 
+export function keepDonutWhole(view,zoom,options,carLens){
+  return zoom<1 && hasFollowHeight(view) && !carLens && !options.program && !options.scoped && !options.compareFrame;
+}
+
 // Bind only to a mounted display. A survey, a second observer or the paired
 // reference image still has the original scene and existing range controls.
 export function withSkyTiles(T,renderer,stage,fields,lights,submit,nearLayer,unit,volume){
@@ -361,14 +369,14 @@ export function withSkyTiles(T,renderer,stage,fields,lights,submit,nearLayer,uni
       if(roots && renderer.capabilities.isWebGL2 && renderer.capabilities.maxCubemapSize && renderer.setRenderTarget)
         tiles=createSkyTiles(T,renderer,stage,roots,lights,submit,nearLayer);
     },
-    update(actor,time,camera,scope,wall,view=volume,reference=fields.outerComparison(),lock=false){
+    update(actor,time,camera,scope,wall,view=volume,reference=fields.outerComparison(),lock=false,wholeDonut=false){
       fields.update(actor,time,camera,scope,wall,view,reference,lock);
       if(!tiles)return;
       origin.set(actor.x,16-actor.y,actor.z??0);
       if(view?.opticalEye)eye.copy(view.opticalEye);
       else eye.set(actor.x,avatarCrownHeight-actor.y,actor.z??0);
       tiles.prepare(origin,eye,fields.centerProjection().radius,fields.farStartMetres()*unit,
-        fields.farResolution(),Boolean(camera && !reference && !scope));
+        fields.farResolution(),Boolean(camera && !reference && !scope),wholeDonut);
     },
     centerProjection(){
       const projection=fields.centerProjection();
@@ -444,7 +452,7 @@ export function createTileField(T,stage,roots,nearLayer,makeBackend){
     generation++;lastCapture=frame;invalid=false;
     side=next.size;outerRadius=next.outer;anchor.copy(next.eye);
   }
-  function prepare(origin,eye,center,outer,resolution,enabled=true){
+  function prepare(origin,eye,center,outer,resolution,enabled=true,wholeDonut=false){
     frame++;active=false;display.length=0;
     if(!enabled || failed || !Number.isFinite(outer) || !(outer>center && center>0))return;
     const size=Math.min(resolution||256,backend.limit);
@@ -469,10 +477,12 @@ export function createTileField(T,stage,roots,nearLayer,makeBackend){
       if(prop.far!==far){prop.far=far;changed=true;}
     }
     const shift=anchor.distanceToSquared(eye);
-    const must=invalid || changed || side!==size || outer!==outerRadius;
-    // Publish coherent generations. Hold the previous live set and its
-    // matching backdrop together between captures. Camera motion never
-    // enters this decision. A teleport or an edit bypasses the cooldown.
+    // Only a generation with a crossing face depends on the handoff.
+    // Keep its live geometry and the matching six faces together, even
+    // when returning to normal follow during a software capture.
+    const recut=(coverage?.wholeDonut??wholeDonut)!==wholeDonut ||
+      (pending?.coverage.wholeDonut??wholeDonut)!==wholeDonut;
+    const must=invalid || changed || side!==size || outer!==outerRadius || recut;
     const moved=shift>(outer*captureShift)**2;
     const due=frame-lastCapture>=6 || shift>(outer*.35)**2;
     if(must || pending && pending.eye.distanceToSquared(eye)>(outer*.65)**2)pending=null;
@@ -486,7 +496,7 @@ export function createTileField(T,stage,roots,nearLayer,makeBackend){
     if(refresh){
       const range={origin:origin.clone(),outside:[],clearance:Infinity,edge:Infinity};
       const liveEdge=outer*(1+captureShift);
-      pending={eye:eye.clone(),size,outer,local:[],cuts:{},counts:[0,0,0,0],triangles:0,coverage:range};
+      pending={eye:eye.clone(),size,outer,wholeDonut,local:[],cuts:{},counts:[0,0,0,0],triangles:0,coverage:range};
       if(backend.affine){
         // One texel for bilinear filtering and one for the affine chart.
         // Even at a grazing angle keep the extra paint out of the Center.

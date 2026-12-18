@@ -63,7 +63,7 @@ import {createObservationCamera,createProofCourseCamera,pullBackToOverview} from
 import {createVisionVolume,visionWallRadius} from './vision-volume.js';
 import {createAvatarDepth,updateDisplayProgram} from './avatar-depth.js';
 import {createLocalMap,drawMappedRear} from './local-map.js';
-import {withSkyTiles} from './sky-tiles.js';
+import {withSkyTiles,keepDonutWhole} from './sky-tiles.js';
 import {createVoidSky,dataVoid} from './world-stars.js';
 import {addHollowSoulFloor} from './hollow-soul-floor.js';
 import {createHollowSoulTraveler} from './hollow-soul-traveler.js';
@@ -1716,7 +1716,8 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
         }
       }
     }
-    fields.update(actor,state.tick/PLATE_HZ,camera,scope,volume.radiusMetres());
+    fields.update(actor,state.tick/PLATE_HZ,camera,scope,volume.radiusMetres(),volume,fields.outerComparison(),false,
+      keepDonutWhole(view,zoom,options,carLens));
     occupants.update(peers,fields.activePlateSnapshots(),camera,canvas.height*.5*Math.abs(camera.projectionMatrix.elements[5]),fields.outerComparison());
     function anglePortraits(all){
       if(!hub || fields.outerComparison() || !peers.size)return;
