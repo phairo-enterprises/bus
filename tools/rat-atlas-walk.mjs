@@ -58,8 +58,10 @@ function bankCommand(body,q,name){
  if(name==='stage')return leg(146,11,[0,2],0);
  // A full walk from rest includes the acceleration and the final coast.
  const hold=Math.round(d/2.25+44);
- const jump=['pair-3','board-2','turn-4'].includes(name)?[Math.max(0,hold-57)]:
-  name==='seat-9'?[0]:[];
+ // Leave the transverse plank before the near lip of 002. On the
+ // way to 004, take off while 002 still supports the whole stride.
+ const lead=name==='board-2'?88:name==='turn-4'?92:name==='pair-3'?57:0;
+ const jump=lead?[Math.max(0,hold-lead)]:name==='seat-9'?[0]:[];
  return leg(hold+36,hold,jump);
 }
 export function replay(map,id,step=walkingStep(map),observer=null){
