@@ -3861,7 +3861,7 @@ function updateHud(state) {
   touchDeck?.refresh();
   root.classList.toggle('hub',hub);
   $('titlecard').hidden = true; $('selector').hidden = true;
-  $('playhud').hidden = Boolean(commandBoard); $('playbar').hidden = false; $('touchpad').hidden = Boolean(commandBoard);
+  $('playhud').hidden = Boolean(commandBoard); $('playbar').hidden = Boolean(commandBoard); $('touchpad').hidden = Boolean(commandBoard);
   $('back').hidden = hub;
   pushMuseumButton.hidden=!museum;
   $('use').hidden = (!hub && !state.passage && !state.storyPad);
