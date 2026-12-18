@@ -38,9 +38,15 @@ function walkLine(id){
  const [keys,rows]=controls[id];
  if(id!=='rat-001/road-enter')return [keys,rows];
  const line=keys.slice(),hook=line.indexOf('rat-001/hook');
+ const approach=rows.slice(0,hook);
+ // The two pickups now sit on a continuous grade. Walk each segment
+ // from rest instead of jumping toward the far edge of the old arch.
+ for(const name of ['high-arch','lower-arch','rise-foot']){
+  approach[line.indexOf('rat-001/'+name)-1]=name;
+ }
  line.splice(hook+1,0,'rat-001/bank-foot','rat-001/green-out');
  line.splice(line.indexOf('rat-001/board-3'),0,'rat-001/turn-4');
- return [line,rows.slice(0,hook).concat(line.slice(hook+1).map(k=>k.slice(8)))];
+ return [line,approach.concat(line.slice(hook+1).map(k=>k.slice(8)))];
 }
 function bankCommand(body,q,name){
  const dx=q.x-body.x/S,dz=q.z-body.z/S,d=Math.hypot(dx,dz);
