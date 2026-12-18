@@ -62,7 +62,9 @@ function bankCommand(body,q,name){
  // way to 004, take off while 002 still supports the whole stride.
  const lead=name==='board-2'?88:name==='turn-4'?92:name==='pair-3'?57:0;
  const jump=lead?[Math.max(0,hold-lead)]:name==='seat-9'?[0]:[];
- return leg(hold+36,hold,jump);
+ // Seat 1 straddles the seam. Finish the coast on 003, before the
+ // footprint starts climbing 001. The forward jump still starts at rest.
+ return leg(hold+36,name==='seat-1'?hold-5:hold,jump);
 }
 export function replay(map,id,step=walkingStep(map),observer=null){
  const [keys,rows]=walkLine(id),start=contact(map,keys[0]);
