@@ -294,7 +294,7 @@ test('wall-projected stars stay within every facet without widening clipping for
     const {position}=points.geometry.attributes,count=points.geometry.drawRange.count;
     assert.ok(count>0);
     for(let i=0;i<count;i++){
-      v.fromBufferAttribute(position,i);
+      v.fromBufferAttribute(position,points.geometry.index.getX(i));
       assert.ok(volume.planes.every(p=>p.distanceToPoint(v)>=-1e-3));
     }
     assert.equal(volume.gpuPlanes(batch,[],camera,points).length,1);
