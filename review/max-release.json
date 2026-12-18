@@ -1,15 +1,36 @@
 {
   "schema": 2,
   "assets": [],
-  "ui": [],
+  "ui": [
+    {
+      "id": "observation-map.automatic-pane",
+      "operation": "remove",
+      "sources": [
+        "plate/observation-map.js"
+      ]
+    },
+    {
+      "id": "rat-race.follow.hidden-forward-surfaces",
+      "operation": "restore",
+      "sources": [
+        "plate/plate-ui.js"
+      ]
+    }
+  ],
   "entryPoints": [
     {
-      "id": "renderer.donut.survey-geometry",
+      "id": "renderer.observation-map.optical-frame",
       "operation": "restore",
       "sources": [
         "plate/plate-render.js",
-        "plate/render-fallback.js",
-        "plate/sky-tiles.js"
+        "plate/plate-ui.js"
+      ]
+    },
+    {
+      "id": "camera.first-movement-forced-follow",
+      "operation": "remove",
+      "sources": [
+        "plate/plate-ui.js"
       ]
     }
   ]

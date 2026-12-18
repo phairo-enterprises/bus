@@ -360,9 +360,12 @@ test('a courtyard palette change repaints cached plate geometry through the holo
   assert.deepEqual(r.fills.map(face=>face.color),original);
 });
 
-test('the compact view opens on entering play and respects an explicit world-only selection',()=>{
-  ObservationMap.reset();assert.equal(ObservationMap.mode,'second');
-  assert.equal(ObservationMap.moved(),true);assert.equal(ObservationMap.mode,'second');
+test('entry and first movement keep World only until the player opens the compact view',()=>{
+  ObservationMap.reset();assert.equal(ObservationMap.mode,'cinematic');
+  assert.equal(ObservationMap.moved(),true);assert.equal(ObservationMap.mode,'cinematic');
+  assert.equal(ObservationMap.moved(),false);assert.equal(ObservationMap.mode,'cinematic');
+  ObservationMap.cycle();assert.equal(ObservationMap.mode,'second');
+  assert.equal(ObservationMap.moved(),false);assert.equal(ObservationMap.mode,'second');
   ObservationMap.cycle();assert.equal(ObservationMap.mode,'projection');
   ObservationMap.cycle();assert.equal(ObservationMap.mode,'cinematic');
   assert.equal(ObservationMap.moved(),false);assert.equal(ObservationMap.mode,'cinematic');

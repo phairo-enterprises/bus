@@ -1,7 +1,7 @@
 import {assetCache,cacheAddress,readMapResource,removeObsolete} from './plate/worker/map-storage.js?asset=LsKfYSrsJB--WH7T-pBXGtZzmRMB3D16ErSTCmQlC20';
 
 // The build stamps this worker and its storage dependency after hashing the shell.
-const version="1a1a26738f885d136484affa7c08dde9f459d81c1f7ab9f3f59a05d9d816e2a4";
+const version="de40bb7997b9ea3410a4cf180a69f9befbc064ceb140f533fc437efedc6a4432";
 const manifestChange=null;
 const requested=new URL(self.location.href).searchParams.get('release');
 if(requested && requested!==version)throw Error('The release worker has changed.');

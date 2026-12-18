@@ -8,7 +8,8 @@ globalThis.ObservationMap=(()=>{
     {label:'Hologram only',normal:0,hologram:1},
     {label:'Regular view only',normal:1,hologram:0}
   ];
-  let mode='second',automatic=true,visibility=0;
+  // World only at entry. A stored pane size describes the dock when opened.
+  let mode='cinematic',automatic=true,viewChosen=false,visibility=0;
   const sizes=['off','small','medium','large'];
   const maxPanes=8,paneKey='max.plate.minimaps.v2';
   const validList=(values,allowed)=>Array.isArray(values) && values.length>0 &&
@@ -55,11 +56,12 @@ globalThis.ObservationMap=(()=>{
   }
   function select(value){
     if(!modes.includes(value))return;
-    mode=value;automatic=false;
+    mode=value;automatic=false;viewChosen=true;
   }
   function moved(){
     if(!automatic)return false;
-    automatic=false;mode='second';return true;
+    // Keep the first-input handoff without selecting a different view.
+    automatic=false;return true;
   }
   const dot=(a,b)=>a.x*b.x+a.y*b.y+a.z*b.z;
   const difference=(a,b)=>({x:a.x-b.x,y:a.y-b.y,z:a.z-b.z});
@@ -903,6 +905,7 @@ globalThis.ObservationMap=(()=>{
     cycle(){select(modes[(modes.indexOf(mode)+1)%modes.length]);},
     setVisibility(value){if(Number.isInteger(value) && layers[value])visibility=value;},
     cycleVisibility(){visibility=(visibility+1)%layers.length;},
-    reset(){mode='second';automatic=true;},
+    reset(){mode='cinematic';automatic=true;viewChosen=false;},
+    get viewChosen(){return viewChosen;},
     get mode(){return mode;},get automatic(){return automatic;},get visibility(){return visibility;},get layer(){return layers[visibility];}});
 })();
