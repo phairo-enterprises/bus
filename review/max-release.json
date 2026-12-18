@@ -2,35 +2,20 @@
   "schema": 2,
   "assets": [
     {
-      "id": "world.sky.star-facets",
-      "operation": "restore",
+      "id": "arcade.legacy-resident-helicopter",
+      "operation": "remove",
       "sources": [
-        "plate/world-stars.js"
+        "plate/arcade-district.js"
       ]
     }
   ],
-  "ui": [
-    {
-      "id": "immersion.still-sky",
-      "operation": "restore",
-      "sources": [
-        "plate/immersion.js"
-      ]
-    }
-  ],
+  "ui": [],
   "entryPoints": [
     {
-      "id": "renderer.sky.program-preparation",
-      "operation": "change",
+      "id": "arcade.legacy-cockpit-conversion",
+      "operation": "remove",
       "sources": [
-        "plate/scene-programs.js"
-      ]
-    },
-    {
-      "id": "renderer.sky.canvas",
-      "operation": "restore",
-      "sources": [
-        "plate/render-fallback.js"
+        "plate/arcade-district.js"
       ]
     }
   ]

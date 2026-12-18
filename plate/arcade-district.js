@@ -81,7 +81,7 @@ function assembly(T) {
     shape:add};
 }
 
-export function cockpitBody(T,own,device,f=courtyardFinish(device.color),carrier=false) {
+export function cockpitBody(T,own,device,f=courtyardFinish(device.color)) {
   const a=assembly(T);
   a.sweep('z',[0,5,-2,23,4],[0,4,72,47,7],f.dark);
   for(const s of [-1,1]) {
@@ -96,11 +96,6 @@ export function cockpitBody(T,own,device,f=courtyardFinish(device.color),carrier
   a.shape(wheel,0,44,26,8,8,8,f.shine,-.43);wheel.dispose();
   a.box(0,43,25,14,1.8,2,f.dark,-.43);
   a.sweep('y',[0,6,18,5,6],[0,43,25,2,2],f.dark);
-  if(carrier){
-    for(const s of [-1,1])a.sweep('y',[s*19,17,64,4,6],[s*14,71,59,3,4],f.edge);
-    a.sweep('z',[0,71,48,25,3],[0,71,68,42,4],f.accent);
-    a.cylinder(0,76,51,7,10,7,f.dark);
-  }
   return new T.Mesh(a.build(own),own(new T.MeshBasicMaterial({vertexColors:true})));
 }
 
@@ -126,36 +121,6 @@ function propeller(T,f){
   }
   blades.cylinder(0,0,0,7,5,7,f.shine);
   return blades;
-}
-
-// Shared meshes are anchored to the seat, so the visible rider, carriage
-// and rotor all use the same route sample at every observation distance.
-export function residentVehicles(T,own){
-  const templates=new Map();
-  for(const form of ['cockpit','lift']){
-    const cockpit=form==='cockpit',f=courtyardFinish(cockpit?arcadeColors.cyan:arcadeColors.purple);
-    const body=new T.Group();
-    const cabin=cockpit?cockpitBody(T,own,null,f,true):
-      new T.Mesh(carriage(T,f).build(own),own(new T.MeshBasicMaterial({vertexColors:true})));
-    if(cockpit){cabin.rotation.y=Math.PI;cabin.position.set(0,-15,51);}
-    else cabin.position.y=-17;
-    const rotor=new T.Mesh(propeller(T,f).build(own),cabin.material);
-    rotor.position.y=cockpit?66:63;
-    const sill=cockpit?[0,-26.5,0,25,2]:[0,-8,0,27,2];
-    const windshield=taper(new T.BoxGeometry(),'y',sill,[0,7.5,0,20,2]);
-    const glass=new T.Mesh(own(windshield),own(new T.MeshBasicMaterial({
-      color:f.lamp,transparent:true,opacity:.26,depthWrite:false})));
-    glass.position.set(0,cockpit?25:14,cockpit?35:14);
-    glass.rotation.x=-.25;
-    body.add(cabin,rotor,glass);
-    body.userData.residentVehicle=form;templates.set(form,body);
-  }
-  function create(form){return templates.get(form)?.clone();}
-  function pose(body,vehicle){
-    body.rotation.y=vehicle.heading;
-    body.children[1].rotation.y=(vehicle.elapsed%24)*Math.PI/12;
-  }
-  return {create,pose};
 }
 
 export function buildArcadeDistrict(T,stage,own) {
