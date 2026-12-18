@@ -1,4 +1,4 @@
-import {createVoidStars, dataVoid, voidTints} from './world-stars.js';
+import {createVoidStars, dataVoid, starOutline, voidTints} from './world-stars.js';
 
 // Columns are presentation ms, border width, height, ink, word tails,
 // squeeze, glyph height, ink, stars, confirmation and centering. Integer
@@ -36,8 +36,14 @@ function stars(canvas) {
   for (const star of sample.sample({x:0,y:0,z:0}, null)) {
     if (star.z >= 0) continue;
     ctx.fillStyle = ink(voidTints[star.ink]);
-    const size = star.ink === 1 ? 2 : 1;
-    ctx.fillRect(Math.round((1+star.x)*w/2), Math.round((1-star.y)*h/2), size, size);
+    const radius = star.ink === 1 ? 1 : .5;
+    const x = Math.round((1+star.x)*w/2)+radius, y = Math.round((1-star.y)*h/2)+radius;
+    const outline = starOutline(star.ink);
+    ctx.beginPath();
+    ctx.moveTo(x+outline[0][0]*radius,y+outline[0][1]*radius);
+    for (let i=1;i<outline.length;i++) ctx.lineTo(x+outline[i][0]*radius,y+outline[i][1]*radius);
+    ctx.closePath();
+    ctx.fill();
   }
 }
 
