@@ -1,50 +1,14 @@
 {
   "schema": 2,
-  "assets": [
+  "assets": [],
+  "ui": [
     {
-      "id": "arcade.legacy-resident-helicopter",
-      "operation": "remove",
-      "sources": [
-        "plate/arcade-district.js"
-      ]
-    },
-    {
-      "id": "world.registered-route-header",
+      "id": "keyboard.menu-and-system",
       "operation": "change",
       "sources": [
-        "plate/demo-network.js"
+        "command-board.js"
       ]
     }
   ],
-  "ui": [],
-  "entryPoints": [
-    {
-      "id": "arcade.legacy-cockpit-conversion",
-      "operation": "remove",
-      "sources": [
-        "plate/arcade-district.js"
-      ]
-    },
-    {
-      "id": "website.scene-environment-revision",
-      "operation": "change",
-      "sources": [
-        "plate/scene-environment.js"
-      ]
-    },
-    {
-      "id": "world.recorded-network-lookup",
-      "operation": "change",
-      "sources": [
-        "plate/demo-vortex.js"
-      ]
-    },
-    {
-      "id": "world.retained-drive-history",
-      "operation": "change",
-      "sources": [
-        "plate/world-drive-history.js"
-      ]
-    }
-  ]
+  "entryPoints": []
 }

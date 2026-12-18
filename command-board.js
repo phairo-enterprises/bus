@@ -1,11 +1,10 @@
 /* Shared pointer and physical-key dispatch for the integrated MAX game. */
 (() => {
-  const letterCode = letter => 'Key'+letter.toUpperCase();
-  const digitCode = digit => 'Digit'+digit;
-  const alphaRows = ['QWERTYUIOP','ASDFGHJKL','ZXCVBNM'].map(row=>Array.from(row,letterCode));
-  const digits = Array.from('1234567890',digitCode);
   const layout = window.MAXKeyboardLayout;
   const physical = layout.hardwareRows.flat();
+  const alphaRows = layout.hardwareRows.map(row=>row.filter(key=>/^Key[A-Z]$/.test(key.code))
+    .map(key=>key.code)).filter(row=>row.length);
+  const digits = physical.filter(key=>/^Digit[0-9]$/.test(key.code)).map(key=>key.code);
   const keyNames = new Map(physical.map(key=>[key.code,key.label]));
   const reserved = new Set(['Escape','Backspace','Backquote','CapsLock','F2','F3','F4','Tab','MetaLeft','MetaRight','AltLeft','AltRight','ControlLeft','ControlRight','ContextMenu','PrintScreen','ScrollLock','Pause']);
   const originalSlots = [...alphaRows.flat(),...digits,'Space','ShiftLeft','Enter','ArrowLeft','ArrowDown','ArrowUp','ArrowRight'];
