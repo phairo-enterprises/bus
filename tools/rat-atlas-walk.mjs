@@ -53,7 +53,7 @@ function bankCommand(body,q,name){
  const x=Math.round(1024*dx/d),z=Math.round(1024*dz/d);
  const leg=(ticks,hold,jumps=[],dash=null,delay=0)=>command([ticks,hold,x,z,1024,jumps,dash,delay]);
  // Rise clear of the bottom of the green face before the air dash.
- if(name==='green-out')return leg(148,86,[0,1],44,44);
+ if(name==='green-out')return leg(148,76,[0,1],44,44);
  if(name==='seat-17')return leg(142,48,[0,2],0);
  if(name==='stage')return leg(146,11,[0,2],0);
  // A full walk from rest includes the acceleration and the final coast.
