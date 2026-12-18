@@ -11,6 +11,7 @@ import {createHash} from 'node:crypto';
 import {practiceArchive,pilot} from '../plate/rat-course/recorded.js';
 import {trialInputs} from '../tools/rat-level-one-drive.mjs';
 import {levelOneMap} from '../plate/rat-course/level-one.js';
+import {mark} from '../plate/paired-starts.js';
 
 const hub=sharedJungleWorld(createCourtyardMap(null,true));
 const source=hub.sharedJungle,snapshot=JSON.stringify([source.lineup,source.coins,source.checkpoints,survey.groups]);
@@ -74,7 +75,19 @@ test('the booked T, public gate bearings and R11 receipts survive the practice r
  for(let i=0;i<100;i++){
   const p=course.lineup.seats[i];
   assert.equal(p.number,i+1);assert(occupiesStartingBlock(map.space,p,{...p,grounded:true}));
-  if(i>=16&&i<26)assert.deepEqual(p,source.lineup.seats[i]);
+  const control=source.lineup.seats[i];
+  assert.notEqual(p,control);
+  const measured=mark(course.space,p,p.x,p.z,p.support);
+  assert.deepEqual(p.surface,measured.surface);
+  assert.deepEqual(p.normal,measured.normal);
+  assert.equal(p.y,measured.y);
+  for(const [k,v]of p.forward.entries())assert(Math.abs(v-measured.forward[k])<1e-12);
+  if(i>=16&&i<26){
+   const {normal,surface,forward,...fixed}=control;
+   assert.deepEqual({...p,normal,surface,forward},control);
+   for(const key of ['normal','surface','forward'])for(const [k,v]of p[key].entries())
+    assert(Math.abs(v-control[key][k])<1e-7,key+' '+fixed.number);
+  }
  }
  for(const [i,g]of course.checkpoints.entries()){
   assert.equal(g.requiredCoins,25*(i+1));assert.equal(g.x,source.checkpoints[i].x);assert.equal(g.z,source.checkpoints[i].z);

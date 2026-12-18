@@ -13,7 +13,7 @@ import {practiceGround} from '../plate/rat-course/ground.js';
 import {practiceRace} from '../plate/rat-course/race.js';
 import {filmId} from '../plate/rat-course/stage.js';
 import {surveyPoint} from '../plate/recovered-terrain.js';
-import {sharedFaces,crossingFaces,lowerFaces} from '../plate/rat-course/film-points.js';
+import {levelOnePoints} from '../plate/rat-course/level-one-points.js';
 import {trialInputs} from '../tools/rat-level-one-drive.mjs';
 import {drawProjection} from '../plate/rat-course/projection.js';
 import {mountRegisteredSurvey} from '../plate/survey-stage.js';
@@ -88,24 +88,60 @@ test('the registered surveyed ground and the raised route both mount on the Worl
  assert(mountRegisteredSurvey(T,stage,own,course,false,true));
  const source=surveyedTerrain(),study=model.geometry;
  const drawn=study.parts.filter(p=>p.design!=='housing');
- assert.equal(drawn.length,sharedFaces.reduce((n,[,rows])=>n+rows.length,0)+crossingFaces.length+lowerFaces.length);
+ assert.equal(levelOnePoints.length,331);
+ assert.equal(drawn.length,levelOnePoints.length);
  assert.equal(new Set(drawn.map(p=>p.id)).size,drawn.length);
- assert(!study.footprints.has('s9-roof-01-001'));
+ for(const id of ['s9-roof-01-001','s9-shelves-03-004','s9-shelves-03-005'])assert(!study.footprints.has(id));
+ for(const id of ['s9-truss-05-009','s9-shelves-03-003','s9-crossing-11-001','s9-crossing-11-002',
+  's9-crossing-11-003','s9-crossing-12-001','s9-crossing-12-002'])assert(study.footprints.has(id),id);
  assert(!drawn.some(p=>p.id.startsWith('s9-lg-')||p.id.startsWith('s9-gallery-')));
  const adjusted=new Set(['s9-tee-01-001','s9-tee-01-002','s9-tee-02-004','s9-basin-04-008']);
- for(const [name,rows]of sharedFaces)for(const index of rows){
-  const id=name+'-'+String(index).padStart(3,'0'),pts=study.footprints.get(id).points;
-  if(adjusted.has(id))assert.notDeepEqual(pts,source.footprints.get(id).points,id);
-  else assert.deepEqual(pts,source.footprints.get(id).points,id);
- }
- for(const [id,v]of [...crossingFaces,...lowerFaces]){
+ let matched=0;
+ for(const [id,v]of levelOnePoints){
+  assert.equal(v.length,24);
+  assert(v.every(Number.isInteger));
   const pts=Array.from({length:8},(_,i)=>surveyPoint(v.slice(i*3,i*3+3)));
-  assert.deepEqual(study.footprints.get(id).points,pts,id);
+  const part=study.footprints.get(id),original=source.footprints.get(id);
+  if(adjusted.has(id))assert.notDeepEqual(part.points,pts,id);
+  else assert.deepEqual(part.points,pts,id);
+  if(original&&JSON.stringify(original.points)===JSON.stringify(pts)){
+   assert.deepEqual(part.ink,Array.isArray(original.ink)?original.ink:Array(12).fill(original.ink),id);
+   matched++;
+  }else assert.equal(part.capInk,undefined,id);
  }
- for(const p of drawn.filter(p=>p.assembly==='s9-tee-01'))assert.deepEqual(new Set(p.ink),new Set([0,0xff0000]));
+ assert.equal(matched,258);
+ for(const p of drawn.filter(p=>p.assembly==='s9-tee-01'))assert.deepEqual(new Set(p.capInk),new Set([0,0xff0000]));
  const start=study.footprints.get(course.lineup.seats[0].support);
- assert.equal(start.ink[0],0x00ff00);
+ assert.equal(start.ink[0],0xacffaa);
+ assert.equal(start.capInk[0],0x00ff00);
  assert.equal(study.footprints.get('s9-tee-02-007').walkFace,8);
+ const shade=new T.Color();
+ let batch=0,panes=0;
+ for(const group of study.groups.values()){
+  const mesh=stage.children[batch++],g=mesh.geometry;
+  if(group[0].design==='housing'){assert.equal(mesh.workshopLod,undefined);continue;}
+  assert.equal(g.index,null);
+  assert.equal(g.attributes.position.count,group.length*36);
+  assert.equal(mesh.workshopLod.detail.index.count,group.length*36);
+  assert(mesh.children.some(p=>p.geometry.index.count>0));
+  const far=mesh.workshopLod.detail.attributes.position;
+  for(const [n,part]of group.entries()){
+   for(const [f,ink]of part.ink.entries()){
+    const base=36*n+3*f;
+    for(let k=base;k<base+3;k++){
+     assert.equal(shade.fromBufferAttribute(g.attributes.color,k).getHex(),ink,part.id);
+     if((f&~1)===(part.walkFace??0))
+      assert.deepEqual(g.attributes.position.array.slice(3*k,3*k+3),far.array.slice(3*k,3*k+3),part.id);
+    }
+   }
+  }
+  for(const p of mesh.children)if(p.material.transparent){
+   panes++;
+   assert.equal(p.material.opacity,.52);
+   assert(!p.material.depthWrite);
+  }
+ }
+ assert(panes>0);
  const plank=study.footprints.get('s9-plank-01-001'),rim=study.footprints.get('s9-turnback-01-002');
  assert.deepEqual([plank.points[3],plank.points[7]],[rim.points[2],rim.points[6]]);
  assert(study.footprints.get('s9-undertail-01-001').box.top>plank.box.bottom);

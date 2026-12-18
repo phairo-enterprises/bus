@@ -152,7 +152,7 @@ test('the real mounted terrain is made of finite, bounded polygons for both came
  const scene=new T.Group(),owned=new Set();
  const {batches,faces}=mountRatTerrain(T,scene,x=>(owned.add(x),x),world);
  assert.equal(scene.children.length,batches);assert.equal(faces,world.pieces.length*12);
- let pointCount=0,faceCount=0;
+ let pointCount=0,faceCount=0,panelCount=0,windows=0;
  assert(batches<1000);assert(scene.children.some(q=>q.material.transparent));
  for(const mesh of scene.children){
   assert(mesh.isMesh&&!mesh.isPoints);assert(mesh.userData.ratSurface);
@@ -161,7 +161,34 @@ test('the real mounted terrain is made of finite, bounded polygons for both came
   assert(g.index.array.every(i=>i<g.getAttribute('position').count));
   assert(Number.isFinite(g.boundingSphere.radius));assert(g.boundingSphere.radius>0);
   for(const k of ['color','position','normal'])assert(g.getAttribute(k).array.every(Number.isFinite));
+  // Inspect every district batch, including the elevated and lower roads.
+  // Near walls replace exactly the eight side triangles per contact plate.
+  assert.equal(mesh.workshopLod.base,g);
+  assert.deepEqual(mesh.previewRange(),[0,g.index.count/3]);
+  assert.equal(mesh.workshopLod.detail.index.count,g.index.count);
+  assert(mesh.children.length);
+  for(const panel of mesh.children){
+   assert.equal(panel.workshopLod.detail.index.count,0);
+   const shape=panel.geometry;
+   assert(shape.index.count>0);
+   assert(shape.index.array.every(i=>i<shape.attributes.position.count));
+   assert(shape.attributes.position.array.every(Number.isFinite));
+   assert(shape.attributes.color.array.every(Number.isFinite));
+   assert.equal(panel.material.map,null);
+   panelCount+=shape.index.count/3;
+   if(panel.material.transparent){
+    assert.equal(panel.material.opacity,.4);
+    assert.equal(panel.material.depthWrite,false);
+    windows++;
+   }
+   assert.deepEqual(panel.previewRange(),[0,shape.index.count]);
+  }
+  mesh.userData.renderLodVariant='detail';
+  assert.deepEqual(mesh.previewRange(),[0,g.index.count]);
+  for(const panel of mesh.children)assert.deepEqual(panel.previewRange(),[0,0]);
+  mesh.userData.renderLodVariant='base';
  }
+ assert(panelCount>faceCount&&windows>0);
  assert.equal(pointCount,world.pieces.length*8);assert.equal(faceCount,faces);
  for(const obj of owned)obj.dispose?.();
 });

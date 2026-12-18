@@ -1,7 +1,7 @@
 // Original T, audience and green start in the connected Rat Race field.
 // The roof has its own survey frame. Preserve the four existing changes to
 // underside clearance at the standing and crossing points of the live field.
-export const filmId='rat-001/s9-stage-2';
+export const filmId='rat-001/s9-stage-3';
 export const openingId='rat-001/safe-side-practice-2';
 const mix=(a,b,t)=>a.map((v,k)=>Math.round(v+(b[k]-v)*t));
 export function fitOpening(id,q){

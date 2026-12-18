@@ -221,37 +221,3 @@ export function fitMaxPolyTerrain(T,own,mesh,parts){
  mountDetails(T,own,mesh,batch,far);
  return mesh;
 }
-
-// Fresh Level One measurements can also mount directly without a resident
-// survey. Each part is already registered once by the course owner.
-export function mountMaxPolyLevelOne(T,stage,own,parts,faces){
- const batches=new Map(),result=[];
- for(const part of parts){
-  const [x,,z]=part.points[0],id=[part.plateId,Math.floor(x/1024),Math.floor(z/1024)].join('/');
-  if(!batches.has(id))batches.set(id,[]);
-  batches.get(id).push(part);
- }
- const material=own(new T.MeshStandardMaterial({vertexColors:true,flatShading:true}));
- for(const [id,group]of batches){
-  const size=group.length*faces.length*9;
-  const position=new T.Float32BufferAttribute(size,3),color=new T.Float32BufferAttribute(size,3);
-  let i=0;
-  for(const part of group)for(const [f,tri]of faces.entries()){
-   const c=colorAt(part,f);
-   for(const k of tri){
-    const [x,y,z]=part.points[k];
-    position.setXYZ(i,x,-y,z);
-    color.setXYZ(i++,(c>>16&255)/255,(c>>8&255)/255,(c&255)/255);
-   }
-  }
-  const g=own(new T.BufferGeometry());
-  g.setAttribute('position',position);g.setAttribute('color',color);
-  g.computeVertexNormals();g.computeBoundingSphere();
-  const mesh=new T.Mesh(g,material);
-  mesh.name='Level One / '+id;
-  Object.assign(mesh.userData,{staticGround:true,surveySurface:true,plateId:group[0].plateId});
-  fitMaxPolySurvey(T,own,mesh,group,faces);
-  stage.add(mesh);result.push(mesh);
- }
- return result;
-}

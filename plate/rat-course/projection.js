@@ -56,7 +56,7 @@ export function stage(model){
  if(register.has(model))return register.get(model);
  const fronts=['tee','plank','basin','turnback','undertail','roof','wood','cup','wrap','skip','home'];
  const table=model.geometry.parts.filter(p=>fronts.includes(p.group)).map(part=>{
-  const {box,points,ink}=part;
+  const {box,points}=part,ink=part.capInk??part.ink;
   const first=part.walkFace??0,color=Array.isArray(ink)?ink[first]:ink;
   const rim=first===8?[1,2,6,5]:[3,7,6,2];
   const p={...box,id:part.id,floor:box.top,color};

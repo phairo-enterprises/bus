@@ -8,7 +8,9 @@ import {physicalWorkshopPart} from '../community-workshop-geometry.js';
 import {court,sharedGameStart} from '../arcade-court.js';
 import {BASIS_SCALE} from '../plate-movement.js';
 import {apartmentParts,skyboxParts,supportedHouse} from './housing.js';
-import {sharedFaces,crossingFaces,lowerFaces} from './film-points.js';
+import {levelOnePoints} from './level-one-points.js';
+import {benchmarkInk} from './level-one-paint.js';
+import {fitMaxPolySurvey} from './max-poly.js';
 import {fitOpening,filmId} from './stage.js';
 
 const {cave,ambient,neutral,wire,cyan,blue,red,green,purple,yellow,orange}=palette;
@@ -136,6 +138,7 @@ function drawCourse(T,stage,own,scene,standalone){
   mesh.name='Super S9 / '+id;
   mesh.userData.staticGround=true;mesh.userData.surveySurface=true;
   mesh.userData.plateId=parts[0].plateId;
+  if(!parts[0].design&&id!=='skybox')fitMaxPolySurvey(T,own,mesh,parts,survey.faces);
   stage.add(mesh);
  }
  for(const [id,parts]of groups)draw(id,parts);
@@ -177,10 +180,7 @@ function lowerFootprints(parts){
 // matters at the start, where several faces share an X/Z projection.
 const foundations=new Set(['s9-basin-01-001','s9-basin-02-001','s9-basin-03-001',
  's9-tee-02-010','s9-tee-02-011','s9-basin-06-010','s9-basin-06-012']);
-const source=new Map(survey.groups.map(([assembly,,rows])=>[assembly,rows]));
-const captured=sharedFaces.flatMap(([assembly,selection])=>selection.map(n=>
- [assembly+'-'+String(n).padStart(3,'0'),source.get(assembly)[n-1][1]]))
- .concat(crossingFaces,lowerFaces);
+const lowerWalks=['s9-turnback-01-001','s9-turnback-01-002','s9-undertail-01-001'];
 const retained=new WeakMap(),unoccupied={};
 export function filmedSurvey(house){
  const key=house?.shell??unoccupied;
@@ -189,7 +189,11 @@ export function filmedSurvey(house){
  let minX=Infinity,width=-Infinity,minZ=Infinity,maxZ=-Infinity,bottom=-Infinity;
  function record(id,points,plateId,placement){
   const group=id.split('-')[1],assembly=id.slice(0,-4);
-  const box=limits(points),part={id,group,assembly,points,box,plateId,ink:assign(group,assembly,id)};
+  // The cabinet diagram has its own high-contrast cap inks. The physical
+  // faces and their glass use the original Studio triangle colors together.
+  const capInk=assign(group,assembly,id),ink=benchmarkInk(assembly,id)??capInk;
+  const box=limits(points),part={id,group,assembly,points,box,plateId,ink};
+  if(ink!==capInk)part.capInk=capInk;
   // The return beside the last plank stands on edge. Its wide face,
   // not the narrow end, carries the rider, the glass and the cabinet ink.
   if(id==='s9-tee-02-007')part.walkFace=8;
@@ -205,7 +209,7 @@ export function filmedSurvey(house){
   return part;
  }
  const mounted=[];
- for(const [id,values]of captured){
+ for(const [id,values]of levelOnePoints){
   const points=fitOpening(id,split(values).map(surveyPoint));
   if(foundations.has(id))plates.push(slab(record(id,points,id)));
   else mounted.push([id,points]);
@@ -238,7 +242,7 @@ export function filmedSurvey(house){
  if(house)mount(anchor.id,skyboxParts(anchor,house),'skybox');
  const space={minX,width,minZ,maxZ,floor:court.floor,radius:court.radius,
   plates,roundSolids,solids:[],spawnZ:sharedGameStart.z,gravityFluid:{bottom,traction:BASIS_SCALE}};
- const walkSupports=lowerFaces.map(([id])=>id);
+ const walkSupports=lowerWalks.slice();
  const scene={parts,groups,footprints,space,house,panels,walkSupports,depth:lowerFootprints(parts),revision:survey.revision,digest:filmId,registration:filmId};
  scene.draw=(T,stage,own,standalone)=>drawCourse(T,stage,own,scene,standalone);
  retained.set(key,scene);
