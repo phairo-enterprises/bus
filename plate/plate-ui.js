@@ -16,6 +16,7 @@ import {openCopyEvidenceCommands} from './copy-evidence-commands.js';
 import {openGeometryInspection} from './geometry-inspection.js';
 import {openCameraBookmarks} from './camera-bookmarks.js';
 import {openCarStoreCommands} from './car-store-commands.js';
+import {openExitTicket} from './exit-ticket-commands.js';
 import {openWaitRoomCommands,openWaitTextCommands} from './wait-room-commands.js';
 import {workRecordApps} from './work-record-commands.js';
 import {openDevelopmentCommands} from './development-commands.js';
@@ -4371,6 +4372,7 @@ if (commandBoard) {
       ...(localCourtyard(world.view(game.getState()),world.status())?[localApp]:[]),
       ...(tourAvailable()?[{id:'courtyard-tour',label:'Two-bot courtyard tour',keywords:'replay Cards World 1-1',run:openCourtyardTour}]:[]),
       {id:'car-store',label:'Car Store',keywords:'phone photo storefront inventory orders pickup QR',run:()=>openCarStoreCommands(startFeature('Car Store'))},
+      {id:'exit-ticket',label:'Exit Ticket',keywords:'repair criterion evidence comparison acceptance dispute',run:()=>openExitTicket(startFeature('Exit Ticket'))},
       {id:'copy-evidence',label:'Game copy evidence',keywords:'private photo camera import saved game copy',run:()=>openCopyEvidence()},
       {id:'snapshots',label:'Saved work',keywords:'development editor save reopen import export replay pins MAX Studio flight macros',run:openSnapshots},
       {id:'inspect-geometry',label:'Inspect geometry',keywords:'source physical mesh bounds display representation field',
