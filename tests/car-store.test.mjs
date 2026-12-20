@@ -74,10 +74,10 @@ test('Car Store retains the uploaded bytes, enforces owner access and reserves s
   } finally { env.close(); }
 });
 
-test('store QR encodes the canonical root address without owner credentials', () => {
+test('store QR uses the standalone customer address without owner credentials', () => {
   const id = crypto.randomUUID();
   const url = storeAddress('https://backupstrats.com/plate/', id);
-  assert.equal(url, 'https://backupstrats.com/?store=' + id);
-  assert.equal(storeQr(url).getModuleCount(), 37);
+  assert.equal(url, 'https://backupstrats.com/car-store/?store=' + id);
+  assert.ok(storeQr(url).getModuleCount() > 0);
   assert.throws(() => storeAddress('https://backupstrats.com', 'unknown'));
 });

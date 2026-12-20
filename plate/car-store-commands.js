@@ -6,7 +6,7 @@ const prefix = 'max.car-store.v1.';
 
 export function storeAddress(origin, id) {
   if (!idPattern.test(id)) throw new Error('Invalid store address.');
-  const url = new URL('/', origin);
+  const url = new URL('/car-store/', origin);
   url.searchParams.set('store', id);
   return url.href;
 }
