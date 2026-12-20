@@ -1,5 +1,4 @@
-const ticketId = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
-const accessKey = /^[a-f0-9]{64}$/;
+import {actionsFor, send, transition} from './ticket-api.js';
 
 function el(tag, text) {
   const element = document.createElement(tag);
@@ -17,20 +16,6 @@ function field(form, label, name, type = 'text') {
   row.append(input);
   form.append(row);
   return input;
-}
-
-async function send(id, token, method = 'GET', payload) {
-  if (!ticketId.test(id) || !accessKey.test(token)) throw Error('Enter a valid ticket number and access key.');
-  const result = await fetch('/api/exit-ticket/' + id, {
-    method, cache: 'no-store', redirect: 'error', credentials: 'omit',
-    signal: AbortSignal.timeout(25000),
-    headers: {'Authorization': 'Bearer ' + token, ...(payload ? {'Content-Type': 'application/json'} : {})},
-    body: payload ? JSON.stringify(payload) : undefined
-  });
-  if (!result.headers.get('Content-Type')?.includes('application/json')) throw Error('Exit Ticket service is unavailable.');
-  const data = await result.json();
-  if (!result.ok) throw Error(data.error || 'Request failed.');
-  return data;
 }
 
 export function mountExitTicket(target, {allowCreate = false, initialId = ''} = {}) {
@@ -113,7 +98,7 @@ export function mountExitTicket(target, {allowCreate = false, initialId = ''} = 
 
   function show(ticket) {
     const act = (action, extra = {}) =>
-      send(id, token, 'POST', {action, version: ticket.version, ...extra}).then(show);
+      transition(id, token, ticket, action, extra).then(show);
     body.replaceChildren(el('h2', ticket.criterion),
       el('p', 'Target: ' + ticket.operator.replace('-', ' ') + ' ' + ticket.target + ' ' + ticket.unit),
       el('p', 'Status: ' + ticket.status + ' · Role: ' + ticket.role));
@@ -122,10 +107,11 @@ export function mountExitTicket(target, {allowCreate = false, initialId = ''} = 
         el('p', 'After: ' + ticket.evidence.after + ' ' + ticket.unit),
         el('p', ticket.evidence.meetsCriterion ? 'Measured target met' : 'Measured target not met'));
     }
-    if (ticket.status === 'proposed' && ticket.role === 'owner') {
+    const actions = actionsFor(ticket);
+    if (actions.includes('agree')) {
       body.append(button('Agree to criterion', () => act('agree')));
     }
-    if (ticket.status === 'agreed' && ticket.role === 'shop') {
+    if (actions.includes('compare')) {
       const compare = form('Record paired measurements', values =>
         act('compare', {before: Number(values.get('before')), after: Number(values.get('after'))}));
       field(compare.element, 'Before (' + ticket.unit + ')', 'before', 'number');
@@ -133,7 +119,7 @@ export function mountExitTicket(target, {allowCreate = false, initialId = ''} = 
       compare.element.append(compare.submit);
       body.append(compare.element);
     }
-    if (ticket.status === 'ready' && ticket.role === 'owner') {
+    if (actions.includes('accept') && actions.includes('dispute')) {
       body.append(button('Accept repair', () => act('accept')), button('Dispute repair', () => act('dispute')));
     }
     body.append(button('Refresh ticket', () => send(id, token).then(show)), button('Lock ticket', home));
