@@ -401,7 +401,7 @@ const newsroom=createNewsroomControls({doc:document,readPlaces:()=>world.places,
     return mode==='live'?'shared':'local';
   }});
 let raceSpectator=null;
-const sandbox=program?null:createWorldSandbox(window);
+const sandbox=program?null:createWorldSandbox(window,{localActors:false});
 let orderStorage;
 try{orderStorage=window.sessionStorage;}catch{}
 const restaurantOrders=createRestaurantOrders(orderStorage);
@@ -2181,6 +2181,7 @@ function resumeAfterField(snapshot,current,apply){
   });
 }
 function openLocalPopulation(){
+  sandbox.enableLocalActors?.();
   openDialog('sandbox','Local world',sandboxPanel(sandbox),button('Back to destinations',openWorld));
 }
 function localCourtyard(state,session){
@@ -2210,6 +2211,7 @@ function openLocalPlay(commandId){
     toast('Local play opens in the single-player courtyard.');
     return;
   }
+  sandbox.enableLocalActors?.();
   void demoSave?.enterDemo();
   const metadata=localPlayMetadata();
   const runCourse=()=>loadCabinetScene(devices.get('subgame-2'),()=>enter(localCourseId),localCourseId);
@@ -2253,7 +2255,7 @@ function openLocalPlay(commandId){
 }
 function openHousing(){
   if(game.getState().mapId!==hubId){toast('Return to the courtyard to open Housing & furniture.');return;}
-  if(!world.live())sandbox.housing.attach(game.getState().map);
+  if(!world.live()){sandbox.enableLocalActors?.();sandbox.housing.attach(game.getState().map);}
   openDialog('housing','Housing & furniture',housingPanel(sandbox.housing,{
     actor:()=>game.getState().actor,
     close:()=>{closeDialog();takeControl();}
@@ -2773,7 +2775,7 @@ async function openArrivalInspection(id){
     if(!current())return;
     const s=game.getState();
     if(ratLens||s.arrival!==start.arrival||atArrival(s)?.id!==id||!ratPracticeAvailable(s))return resumeRatMap();
-    const next=inspectMap(s,id,root,park);
+    const next=inspectMap(s,id,root,park,game);
     if(!next)throw Error('Station unavailable');
     ratLens=next;
     game.setPaused(true);resumeRatMap();
@@ -2791,10 +2793,10 @@ function openRatMapCommands(){
     const {view,zoom}=renderer.viewState();
     const upright=!s.arcadeRide && s.nearDeviceId==='subgame-2' && atAvatarEye(view,zoom);
     const id=upright?'subgame-2':'drive-rat-race';
-    // Borrow the in-world seat camera when opening from a distance. Neither
-    // the parked body nor the saved favorite moves to the cabinet.
+    // The separate Jungle practice session retains the registered race.
+    // Only a Free spawn walk transfers the main player to Atlas ground.
     let next;
-    try{next=openRatLens(s,id,{root,seatView:!upright&&!s.arcadeRide,playerName:world.playerName||undefined});}
+    try{next=openRatLens(s,id,{root,player:s.ratRaceActive?null:game,seatView:!upright&&!s.arcadeRide,playerName:world.playerName||undefined});}
     catch(error){toast('Practice unavailable. '+error.message);return;}
     if(!next)return toast('Wait for the Jungle course to load.');
     ratLens=next;
@@ -4644,7 +4646,7 @@ function frame(time) {
   if(courtyardTour && !tourAvailable())closeDialog();
   if (!program && !raceSpectator && !courtyardTour?.active && !game.ratLens) world.tick(time);
   if (!program) gauge.syncScope();
-  const engine=game.getState(),baseWorld=world.view(engine);
+  const engine=game.getState(),baseWorld=world.view(game.ratLens?.exterior(engine)??engine);
   if(game.driving.mounted || game.driving.camera)carVisit.sync(engine);
   const observed=game.driving.view(baseWorld);
   const outer=courtyardTour?.active && observed.mapId!==hubId?engine:observed;

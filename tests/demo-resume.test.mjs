@@ -11,7 +11,8 @@ test('only the measured Gravy tables preserve the original registered route chec
   const attached='3842b563fb4b2769bc6e1c9e4a4c87364dadae50e1f97bf1731454fab0b57675';
   const restored='d3dc83dc45544d00fc73720a7a00930b8ee7c36018f565719ee214f26dd86826';
   const polygonFleet='4de2834140dcaabfcafbc5d518b593dac97ae2aed59e43311cf2d72b06568cb2';
-  assert.equal(networkKey,polygonFleet);
+  assert.equal(networkKey,'3a6aea2b7747abae4b55e9b404bc16c39518d01faaab1958786e72cb43705a9e');
+  assert.equal(matchesGravyNetwork(polygonFleet),true);
   assert.equal(matchesGravyNetwork(prior),true);
   assert.equal(matchesGravyNetwork(attached),true);
   assert.equal(matchesGravyNetwork(restored),true);

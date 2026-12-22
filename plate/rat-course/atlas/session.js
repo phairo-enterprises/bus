@@ -27,10 +27,10 @@ export function openAtlas(ground,inspectionLanding=null){
   paint=null;
   return true;
  }
- function start(){
+ function start(player){
   if(!walk){
    const landing=inspectionLanding?.level===selected?inspectionLanding:null;
-   walk=startWalk(world,selected,landing?.entry);choose(selected,reverse,tour);
+   walk=startWalk(world,selected,landing?.entry,player,trackSurface);choose(selected,reverse,tour);
    const q=route.target,b=walk.r.body;
    if(landing){
     const dx=landing.facing?.x??0,dz=landing.facing?.z??1,d=Math.hypot(dx,dz)||1;
@@ -42,10 +42,20 @@ export function openAtlas(ground,inspectionLanding=null){
   }
   return walk.r;
  }
- function stop(){walk=null;choose(selected,reverse);}
+ function stop(){walk?.leave?.();walk=null;choose(selected,reverse);}
+ function trackSurface(here){
+  const former=walk.r.physical;
+  walk.trackSurface(here);
+  follow(former);
+ }
  function advance(input,basis){
   const r=walk.r,former=r.physical;
+  if(!walk.advance)return;
   walk.advance(input,basis);
+  follow(former);
+ }
+ function follow(former){
+  const {r}=walk;
   if(r.phase==='void')return;
   // A missed lip can leave us well below the intended path. Give directions
   // from that landing. Looking at a map never moves the avatar.
@@ -120,7 +130,7 @@ export function atlasPanel(ctx,host,page='walk',offset=0){
   description:'The pink mark shows your location. Gold leads toward the selected route. Follow blue to a new district. White bars divide districts. Use or scroll in for a solid view, map control and first person. Map and Backspace step out. This walk has no ticket or awards.',
   items:[item('walk-help-back','Return to route','Back',()=>show())],back:()=>show()});
  if(page==='end')return ctx.show({id:'rat-walk-end',title:'End this walk?',
-  description:'This releases the map avatar. Choose another departure on the glass.',
+  description:'Return to the cabinet and choose another departure on the glass.',
   items:[item('stay','Keep walking','Stay',resume),item('stop','End the walk','End',()=>{end();resume();})],
   back:()=>show()});
  const rootBack=()=>back()?resume():leave();

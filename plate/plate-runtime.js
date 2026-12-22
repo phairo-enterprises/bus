@@ -1,3 +1,4 @@
+import {surveyWindow} from './rat-course/survey-window.js';
 import {createMovementQueue} from './movement-queue.js';
 import {readBotBody,writeBotBody} from './attract-bot-state.js';
 import {acceptsJungleCheckpoint} from './jungle-lineup.js';
@@ -6,7 +7,7 @@ export {PLATE_DEVICES} from './plate-devices.js';
 import {createDrivingAvatars} from './driving-avatars.js';
 import {createPlayTurnClock} from './play-turn-clock.js';
 import {turnChoices,turnPlateInput,reactionChoice} from './strawman-turn.js';
-import { PLATE_HZ, PLATE_SCALE, BASIS_SCALE, usesWorldDrive, retiredRunner, MOVEMENT_COMPONENTS, compileMovement, spawnPlateBody, stepPlateBody, teleportBody, resetPlateMotion, setPlateClutchForced, bodyInVoid, restsOnSurface, wireSlopeContact, canAdmitDirection } from './plate-movement.js?v=void-20261202-1';
+import { PLATE_HZ, PLATE_SCALE, BASIS_SCALE, usesWorldDrive, retiredRunner, MOVEMENT_COMPONENTS, compileMovement, spawnPlateBody, initializePlateBody, stepPlateBody, teleportBody, resetPlateMotion, setPlateClutchForced, bodyInVoid, restsOnSurface, wireSlopeContact, canAdmitDirection } from './plate-movement.js?v=void-20261202-1';
 import {recordedRunner} from './archived-runner.js';
 import { PLATE_UNITS_PER_METRE } from './plate-fields.js?v=void-20261202-1';
 import {stepFurnitureCarrier} from './furniture-movement.js';
@@ -146,7 +147,9 @@ export function createPlateGame(canvas, options={}) {
   const driving=createDrivingAvatars(options.drivingPreferences);
   let loadingMap=null,failedMap=null;
   const controller='play';
-  let actorName='Gravy Guy', tick=0, mapTick=0;
+  // Origin is provenance, not a second controllable character or a web ability.
+  const character=Object.freeze({id:'gravy',name:ZERO_CAST.gravy.name,origin:ZERO_CAST.spicy.name});
+  let actorName=character.name, tick=0, mapTick=0, atlasVisit=null;
   let admitLocalStep=options.admitLocalStep, movementTick=0;
   let movementSample=null, prepareMovement=null, parkedMovement=null, steppingBranch=false, runningBranch=false;
   // Registered Worlds supply the actual cabin positions. A legacy scene
@@ -185,7 +188,8 @@ export function createPlateGame(canvas, options={}) {
   let predictionRevision=0, playbackScript=null, appliedScript=null;
   let lastTravel={x:0,z:0,stick:null};
   let warpSequence=0, warpDistance=0, lastWarpWasRecall=false;
-  let held=cleanInput(), edges=cleanInput(), stick=null, turnStick=null, notice='', finishReported=false;
+  const held=cleanInput();
+  let edges=cleanInput(), stick=null, turnStick=null, notice='', finishReported=false;
   let dashDirection=null,admittedChord=null;
   // Only new presses build pressure. A second opposed tap clears a short
   // run, up to five for a longer backlog. Directions on separate axes combine.
@@ -204,7 +208,9 @@ export function createPlateGame(canvas, options={}) {
   let revision=0, arrival=0;
   const clearInput = () => {
     if(raceScene().campaign==='Rat Race')predictionRevision++;
-    clearDirections();held=cleanInput();edges=cleanInput();stick=null;turnStick=null;dashDirection=null;
+    clearDirections();
+    for(const action of inputNames)held[action]=false;
+    edges=cleanInput();stick=null;turnStick=null;dashDirection=null;
   };
 
   function closestDevice(requestedId) {
@@ -547,12 +553,13 @@ export function createPlateGame(canvas, options={}) {
   }
   function getState() {
     const closest=closestDevice();
-    const inVoid=bodyInVoid(map,actor);
+    const inVoid=bodyInVoid(atlasVisit?.ground??map,actor);
     const skills=currentAbilities();
     const plan=currentMovement();
     const avatarColor=map.tagPad && cast.active!=='gravy'?ZERO_CAST[cast.active].color:plan.color;
     return {
-      map, mapId:map.id, mode:controller, tick, mapTick, revision, arrival,
+      map:atlasVisit?.ground??map, mapId:map.id, mode:controller, tick, mapTick, revision, arrival,
+      ...(map===hub && plan===gravyPlan?{character}:{}),
       ratRaceActive,raceExteriorVisible:!ratRaceActive || raceExteriorVisible,
       bonus:bonus?.view(bonusPosition())??null,
       arcadeRide:boarded?{id:boarded.id,tick:seatTicks}:null,
@@ -767,6 +774,7 @@ export function createPlateGame(canvas, options={}) {
     return archiveDeck?.arrival??null;
   }
   function moveToMap(id,keepInput=false,storyFile=null,entry=null,onEntered,canEnter) {
+    if(atlasVisit)return false;
     return advanceMapEntry({id,keepInput,storyFile,entry,onEntered,canEnter});
   }
   function advanceMapEntry(request,admittedTarget=null) {
@@ -891,7 +899,8 @@ export function createPlateGame(canvas, options={}) {
     } else {
       const spawn=entry==='backtrack' && map.exit?[map.exit[0]-46,map.exit[1]]:map.spawn;
       const backZ=entry==='backtrack'?map.exit?.[2]:undefined;
-      actor=spawnPlateBody(...spawn,backZ==null?map:{...map,space:{...map.space,spawnZ:backZ}});
+      if(map===hub)initializePlateBody(actor,...spawn,map,backZ);
+      else actor=spawnPlateBody(...spawn,backZ==null?map:{...map,space:{...map.space,spawnZ:backZ}});
       if(bonus)restoreEye(map.bonus.points.spawn,true);
     }
     movementTick=tick; mapTick=0; finishReported=false;
@@ -1074,6 +1083,7 @@ export function createPlateGame(canvas, options={}) {
     finally {Object.assign(actor,{x,y,z});}
   }
   function setMovement(id) {
+    if(atlasVisit)return false;
     const component=typeof id==='string' ? (Object.hasOwn(MOVEMENT_COMPONENTS,id) ? MOVEMENT_COMPONENTS[id] : null) : id;
     if (!component || retiredRunner(component) || bonus || map.campaign==='Subgame Zero') return false;
     if(race?.components){
@@ -1095,6 +1105,7 @@ export function createPlateGame(canvas, options={}) {
     notice=movement.name; emit(); return true;
   }
   function setWorldFlight(enabled) {
+    if(atlasVisit)return false;
     if(enabled && (map.id!==hubId || boarded || controller!=='play' || options.externalDriver?.(map) ||
       options.isHaulingFurniture?.(map)))return false;
     if(worldFlight===enabled)return true;
@@ -1374,7 +1385,46 @@ export function createPlateGame(canvas, options={}) {
     return peer?.active ? peer.submit(draft) : playClock.submit(commitScript());
   }
   function playTurn(){return (usesPressureTurns(raceScene()) && options.peerTurns?.()?.state) || playClock.state;}
+  // The local atlas borrows the existing player. Retain only return data,
+  // never another running body. Clock, control edges and plan stay here.
+  function enterAtlas(ground,entry,track) {
+    if(!active || atlasVisit || map!==hub || !ground?.ratWorld?.atlas || ground.id!==hubId || typeof track!=='function' ||
+       movement!==gravyPlan || worldFlight || !driving.manual || parkedMovement ||
+       loadingMap || ratRaceActive || options.externalDriver?.(map))throw Error('Player unavailable for Atlas');
+    const survey=surveyWindow(ground);
+    atlasVisit={ground,survey,track,restore:Object.entries(actor),returnTravel:lastTravel,ended:false};
+    clearInput();
+    lastTravel={x:0,z:0,stick:null};
+    playClock.reset();
+    try{
+      initializePlateBody(actor,entry.x,entry.y,ground,entry.z);
+      if(!actor.grounded)throw Error('Unsupported walk entry '+entry.id);
+      return actor;
+    }catch(error){leaveAtlas();throw error;}
+  }
+  function leaveAtlas() {
+    if(!atlasVisit)return;
+    for(const key of Object.keys(actor))delete actor[key];
+    for(const [key,value] of atlasVisit.restore)actor[key]=value;
+    if(actor.logicTick!==undefined)actor.logicTick=movementTick;
+    lastTravel=atlasVisit.returnTravel;
+    atlasVisit=null;clearInput();playClock.reset();
+  }
+  function drivePlayer(input,plan,ground,limit,skills,basis,frame,outcome=null){
+    stepPlateBody(actor,input,plan,ground,limit,skills,basis,frame,tick,outcome);
+  }
   function oneTick(turnInput=false) {
+    if(atlasVisit){
+      if(atlasVisit.ended)return;
+      const {ground,survey,track}=atlasVisit;
+      const here=survey(actor),input=takeInput(false);
+      input.teleport=false;
+      tick++;
+      drivePlayer(input,movement,here,ground.space.width*scale,courtyardGravy,eyeBasis(),movementTick++);
+      atlasVisit.ended=Boolean(actor.warpSequence || bodyInVoid(ground,actor));
+      track(atlasVisit.ended?null:here);
+      return;
+    }
     const previous=tick;
     moveOneTick(turnInput);
     // The signal reads the occupied position after the agreed simulation
@@ -1392,46 +1442,7 @@ export function createPlateGame(canvas, options={}) {
     }
     if(event)localJungle.persist();
   }
-  function moveOneTick(turnInput=false) {
-    if(loadingMap || (parkedMovement && !steppingBranch && !runningBranch))return;
-    if(stream && map.id===hubId) {
-      if(deferredPose) {
-        const {pose,arrived,wireMillimetres}=deferredPose;
-        if(!stream.around(pose.x,pose.z,960))return;
-        placeActor(pose,{arrival:arrived,wireMillimetres});
-      }
-      // The apron covers a full legal blink, dash and existing fixed-point
-      // velocity, including contact with a slab beyond the actor's current cell.
-      const apron=Math.max(960,Math.abs(actor.vx)/scale+movement.blink+176,Math.abs(actor.vz)/scale+movement.blink+176);
-      const trail=edges.teleport && actor.voidTrail;
-      const recall=trail?.count?{x:trail.samples[trail.first*4+1]/scale,z:trail.samples[trail.first*4+3]/scale}:null;
-      const vehicle=driving.manual?null:driving.pose;
-      if(!stream.around(vehicle?.x??actor.x/scale,vehicle?.z??actor.z/scale,apron,recall)){waitingForTerrain=true;return;}
-      if(!vehicle && !recall && !turnInput && !parkedMovement && controller==='play' && (actor.vx || actor.vz)){
-        // Match the half-second horizon of the ordinary movement forecast.
-        const lead=PLATE_HZ/2/scale;
-        stream.approach(actor.x/scale,actor.z/scale,actor.vx*lead,actor.vz*lead);
-      }
-      waitingForTerrain=false;
-    }
-    tick++; mapTick++;
-    if(!parkedMovement && controller==='play')stepEyeManeuver(actor);
-    if (!parkedMovement && admitLocalStep && !admitLocalStep(map,{x:actor.x/scale,y:actor.y/scale,z:actor.z/scale},tick,controller)) return;
-    const external=options.externalDriver?.(map) || (map.id===hubId && !driving.manual);
-    const localRider=map.id===hubId && controller==='play' && !external;
-    if(!parkedMovement){
-      if(options.stepSandbox)options.stepSandbox(hub,localRider?actor:null,scale);
-      else if(localRider)options.mobilePlates?.advance(map,actor,scale);
-    }
-    if(external){clearDirections();return;}
-    if(boarded){
-      if(boarded.form==='propeller'){
-        seatTicks++;
-        if(seatTicks>=rideDuration){leaveSeat();notice='Propeller ride landed';}else positionAtSeat();
-      }else if(edges.jump || edges.teleport){leaveSeat();notice='Left the driving cabinet';}
-      else positionAtSeat();
-      edges=cleanInput();return;
-    }
+  function takeInput(turnInput) {
     let input=
       {...held,stick:stick??(turnInput?turnStick:null),jump:edges.jump,dive:edges.dive,teleport:edges.teleport,dash:edges.dash,
        jumpHeld:held.jump||edges.jump,diveHeld:held.dive||edges.dive,
@@ -1475,6 +1486,49 @@ export function createPlateGame(canvas, options={}) {
     input.clutch=hasClutch() && Boolean(input.clutch || actor.clutchForced);
     edges=cleanInput();
     applyCourseStick(input);
+    return input;
+  }
+  function moveOneTick(turnInput=false) {
+    if(loadingMap || (parkedMovement && !steppingBranch && !runningBranch))return;
+    if(stream && map.id===hubId) {
+      if(deferredPose) {
+        const {pose,arrived,wireMillimetres}=deferredPose;
+        if(!stream.around(pose.x,pose.z,960))return;
+        placeActor(pose,{arrival:arrived,wireMillimetres});
+      }
+      // The apron covers a full legal blink, dash and existing fixed-point
+      // velocity, including contact with a slab beyond the actor's current cell.
+      const apron=Math.max(960,Math.abs(actor.vx)/scale+movement.blink+176,Math.abs(actor.vz)/scale+movement.blink+176);
+      const trail=edges.teleport && actor.voidTrail;
+      const recall=trail?.count?{x:trail.samples[trail.first*4+1]/scale,z:trail.samples[trail.first*4+3]/scale}:null;
+      const vehicle=driving.manual?null:driving.pose;
+      if(!stream.around(vehicle?.x??actor.x/scale,vehicle?.z??actor.z/scale,apron,recall)){waitingForTerrain=true;return;}
+      if(!vehicle && !recall && !turnInput && !parkedMovement && controller==='play' && (actor.vx || actor.vz)){
+        // Match the half-second horizon of the ordinary movement forecast.
+        const lead=PLATE_HZ/2/scale;
+        stream.approach(actor.x/scale,actor.z/scale,actor.vx*lead,actor.vz*lead);
+      }
+      waitingForTerrain=false;
+    }
+    tick++; mapTick++;
+    if(!parkedMovement && controller==='play')stepEyeManeuver(actor);
+    if (!parkedMovement && admitLocalStep && !admitLocalStep(map,{x:actor.x/scale,y:actor.y/scale,z:actor.z/scale},tick,controller)) return;
+    const external=options.externalDriver?.(map) || (map.id===hubId && !driving.manual);
+    const localRider=map.id===hubId && controller==='play' && !external;
+    if(!parkedMovement){
+      if(options.stepSandbox)options.stepSandbox(hub,localRider?actor:null,scale);
+      else if(localRider)options.mobilePlates?.advance(map,actor,scale);
+    }
+    if(external){clearDirections();return;}
+    if(boarded){
+      if(boarded.form==='propeller'){
+        seatTicks++;
+        if(seatTicks>=rideDuration){leaveSeat();notice='Propeller ride landed';}else positionAtSeat();
+      }else if(edges.jump || edges.teleport){leaveSeat();notice='Left the driving cabinet';}
+      else positionAtSeat();
+      edges=cleanInput();return;
+    }
+    const input=takeInput(turnInput);
     const x=actor.x, y=actor.y, z=actor.z;
     const recall=input.teleport && bodyInVoid(map,actor);
     if (bonus || (map.campaign==='Subgame Zero' && !recall)) input.teleport=false;
@@ -1500,7 +1554,7 @@ export function createPlateGame(canvas, options={}) {
         const sharedInput=spy && !actor.grounded && input.dash?{...stepInput,dash:false}:stepInput;
         const wasGrounded=actor.grounded;
         const sample=localRider && prepareMovement?.(actor,plan,map,limitX,skills,basis,frame,tick);
-        stepPlateBody(actor,sharedInput,plan,map,limitX,skills,basis,frame,tick,playbackScript?turnOutcome:null);
+        drivePlayer(sharedInput,plan,map,limitX,skills,basis,frame,playbackScript?turnOutcome:null);
         if(playbackScript)turnOutcome.landing ||= !wasGrounded && actor.grounded;
         if(localRider)movementSample?.(tick,actor,sharedInput,sample);
         if(spy)catchSpySurface(actor,map,scale,[x,y,z]);
@@ -1572,7 +1626,7 @@ export function createPlateGame(canvas, options={}) {
   function animate(now) {
     frame=null;
     if (!active || paused) return;
-    const playing=controller==='play' && !parkedMovement && !loadingMap;
+    const playing=controller==='play' && !atlasVisit && !parkedMovement && !loadingMap;
     const allowTurns=playing && usesPressureTurns(raceScene());
     const link=allowTurns ? options.readNetworkPressure?.(now)??options.readBudgetPressure?.(now) : null;
     const peer=allowTurns ? options.peerTurns?.() : null;
@@ -1598,7 +1652,8 @@ export function createPlateGame(canvas, options={}) {
     emit();
     if (active && !paused && getFrame) frame=getFrame(animate);
   }
-  function start({mapId=hubId,actorName:name='Gravy Guy',deviceId,unlocked:found=false,records,storyFile}={}) {
+  function start({mapId=hubId,actorName:name=character.name,deviceId,unlocked:found=false,records,storyFile}={}) {
+    leaveAtlas();
     deferredPose=null;waitingForTerrain=false;
     beforeDeparture();
     loadingMap=null;failedMap=null;
@@ -1609,7 +1664,7 @@ export function createPlateGame(canvas, options={}) {
     ratRaceActive=false;raceExteriorVisible=true;
     equipment.restore(storyFile?.equipment);
     actorName=name; selected=findDevice(deviceId)??registeredDevices()[0];
-    actor=spawnPlateBody(...hub.spawn,hub);
+    initializePlateBody(actor,...hub.spawn,hub);
     cast=readZeroCast(storyFile,readStoryAbilities);
     unlocked=Boolean(found); abilities=cast.members.gravy;
     warpSequence=0; warpDistance=0; lastWarpWasRecall=false;
@@ -1640,6 +1695,7 @@ export function createPlateGame(canvas, options={}) {
     frame=paused || !getFrame ? null : getFrame(animate);
   }
   function destroy() {
+    leaveAtlas();
     beforeDeparture();
     loadingMap=null;
     active=false; clearInput(); if (frame!==null && cancelFrame) cancelFrame(frame); frame=null;
@@ -1740,7 +1796,7 @@ export function createPlateGame(canvas, options={}) {
     if(!driving.pose && (keepSeparate || driving.preferences().manual===true))return driving.accept(detail,{...spawn,x:spawn.x+48});
     return driving.accept(detail,spawn);
   }
-  return {driving,acceptVehicleInput,start,step,press,setAnalog,placeActor,faceActor,eyeBasis,turnAvatar,eyeManeuver,enterMap,enterBonusChapter,leaveBonus,enterExhibit,prepareMap,selectDevice,interact,tagMember,moveTag,storyCast,takeControl,setMovement,setHasDash,getState,destroy,clearInput,setPaused,setLocalStepAdmission,setWorldLayout,setChatPlate,refreshWorldLayout:()=>setWorldLayout(baseWorldLayout,true),
+  return {driving,acceptVehicleInput,start,step,enterAtlas,leaveAtlas,press,setAnalog,placeActor,faceActor,eyeBasis,turnAvatar,eyeManeuver,enterMap,enterBonusChapter,leaveBonus,enterExhibit,prepareMap,selectDevice,interact,tagMember,moveTag,storyCast,takeControl,setMovement,setHasDash,getState,destroy,clearInput,setPaused,setLocalStepAdmission,setWorldLayout,setChatPlate,refreshWorldLayout:()=>setWorldLayout(baseWorldLayout,true),
     setSceneComposer(compose){sceneComposer=compose;},get courtyardGravity(){return gravityEnabled;},
     get courtyardMap(){return hub;},
     get cityArchiveSource(){return archiveSource;},

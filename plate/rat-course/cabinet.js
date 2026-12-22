@@ -67,7 +67,7 @@ function pathGuide(model){
 const pad=n=>String(n).padStart(2,'0');
 const formatTime=t=>Math.floor(t/(60*PLATE_HZ))+':'+pad(Math.floor(t/PLATE_HZ)%60)+'.'+Math.floor((t%PLATE_HZ)/12);
 const trial='Practice only. No ticket charge or changes to saved results.';
-export function openRatLens(s,id,{root,history=()=>{},seatView=false,playerName,localBot,inspection}={}){
+export function openRatLens(s,id,{root,history=()=>{},seatView=false,playerName,localBot,inspection,player}={}){
  const available=state=>inspection?atArrival(state)?.id===id:canViewRat(state,id,seatView);
  if(!available(s))return null;
  const device=inspection?atArrival(s):s.devices.find(d=>d.id===id);if(!device)return null;
@@ -77,7 +77,11 @@ export function openRatLens(s,id,{root,history=()=>{},seatView=false,playerName,
  const outside={...s.actor},driver='You';
  const viewSeat=seatView&&id===cockpit?stationSeat(device,0):null;
  const mounted=state=>available(state)&&state.arrival===s.arrival;
- const keys=new Set(),pulse=new Set(),inputs=new Map(),basis=new Map();
+ // Isolated practice heats still collect their own inputs. The live Atlas
+ // cabinet has no second keyboard state or heat to advance.
+ const mainOnly=inspection&&player;
+ const keys=mainOnly?null:new Set(),pulse=mainOnly?null:new Set();
+ const inputs=mainOnly?null:new Map(),basis=mainOnly?null:new Map();
  let seat=1,carry=0,attempt=0;
  let layer='glass',heat=null,r=null,closed=false,stick=null,ready=false;
  let previous=null,lag=0,dirty=true,revision=0,serial=0,lastPaint=-Infinity;
@@ -86,6 +90,11 @@ export function openRatLens(s,id,{root,history=()=>{},seatView=false,playerName,
   screen.width=912;screen.height=666;
  }
  const active=()=>layer==='avatar'||layer==='inside';
+ const controlsPlayer=()=>!!(player && walking && r?.walk);
+ // The cabinet remains at its entry point while the player's body travels.
+ function exterior(state){
+  return controlsPlayer()?{...state,map:s.map,actor:outside}:state;
+ }
  // Keep cabinet selection and the separate arrival exhibits on their own display.
  // Both driving layers use the same live course, never the painted cabinet feed.
  const playerView=inspection?null:createCameraViewState('follow');
@@ -154,13 +163,17 @@ export function openRatLens(s,id,{root,history=()=>{},seatView=false,playerName,
   const n=(walking||playing&&!r)&&(playing?trialAtlas:atlas).picked(u,v,layer);
   return n?(playing?trials.choose(n):selectLevel(n)):focus();
  }
- function clear(){keys.clear();pulse.clear();stick=null;previous=null;lag=0;}
+ function clear(){
+  if(controlsPlayer())player.clearInput();
+  keys?.clear();pulse?.clear();stick=null;previous=null;lag=0;
+ }
  function changed(){dirty=true;serial++;}
  function setLayer(next){
   if(closed||!layers.includes(next))return false;
   // Avatar and first-person views control the same running body.
   if(!(active()&&(next==='avatar'||next==='inside')))clear();
   layer=next;
+  if(controlsPlayer()&&!active())player.setPaused(true);
   if(playerView&&active())playerView.select(layer==='inside'?'first':'follow');
   changed();return true;
  }
@@ -182,9 +195,12 @@ export function openRatLens(s,id,{root,history=()=>{},seatView=false,playerName,
  }
  function release(){
   if(playing)return trials.release();
-  if(r?.walk)atlas.stop();
+  if(r?.walk){
+   if(controlsPlayer())player.setPaused(true);
+   atlas.stop();
+  }
   else if(r?.phase==='running')heat.retire(r);
-  heat=null;r=null;inputs.clear();basis.clear();ready=false;
+  heat=null;r=null;inputs?.clear();basis?.clear();ready=false;
   return setLayer('solid');
  }
  function focus(){
@@ -193,7 +209,10 @@ export function openRatLens(s,id,{root,history=()=>{},seatView=false,playerName,
   if(layer==='solid'){
    if(!r){
     if(playing)return trials.start();
-    if(walking)r=atlas.start();
+    if(walking){
+     try{r=atlas.start(player);}
+     catch(error){atlas.stop();throw error;}
+    }
     else lineup();
    }
    return setLayer('avatar');
@@ -227,6 +246,7 @@ export function openRatLens(s,id,{root,history=()=>{},seatView=false,playerName,
  }
  function hold(k,down){
   if(!active()||closed)return;
+  if(controlsPlayer())return player.press(k,down);
   if(down){
    if(!keys.has(k)&&['jump','dash','dive'].includes(k))pulse.add(k);
    keys.add(k);
@@ -235,12 +255,13 @@ export function openRatLens(s,id,{root,history=()=>{},seatView=false,playerName,
  function analog(x,y){
   stick=null;
   if(!active()||closed||![x,y].every(Number.isFinite))return;
+  if(controlsPlayer())return player.setAnalog(x,y);
   x=Math.max(-1,Math.min(1,x));y=Math.max(-1,Math.min(1,y));
   const n=Math.hypot(x,y),strength=Math.round(Math.min(1,n)*BASIS_SCALE);
   if(strength)stick={x:Math.round(x*BASIS_SCALE/n),z:Math.round(y*BASIS_SCALE/n),strength};
  }
  function tick(){
-  if(!active()||closed||!playing&&!ready&&r.phase!=='running')return;
+  if(controlsPlayer()||!active()||closed||!playing&&!ready&&r.phase!=='running')return;
   if(ready){
    if(!stick&&!keys.size&&!pulse.size)return;
    ready=false;heat.begin();changed();
@@ -284,7 +305,7 @@ export function openRatLens(s,id,{root,history=()=>{},seatView=false,playerName,
  function view(){
   const pane=showsCabinet()?cabinetScreenFrame(device):null;
   if(playing||walking)return (playing?trials:atlas).view({layer,id,outside,bodyView,pane,
-   actor:r?bodyView(r,outside,playerName):null});
+   actor:r?bodyView(r,outside,controlsPlayer()?s.actor.name:playerName):null});
   const message=status();
   return {layer,device:id,model,selected:1,seat,size:1,carry,outside,
    pane,physical:r?.physical??1,level:1,
@@ -322,7 +343,11 @@ export function openRatLens(s,id,{root,history=()=>{},seatView=false,playerName,
  }
  function refresh(time,paused=false){
   if(closed)return;
-  if(paused||!active()){previous=null;lag=0;}
+  if(controlsPlayer()){
+   // Only the main 120 Hz clock can consume a live Atlas input.
+   player.setPaused(paused||!active()||r.phase!=='running');
+   if(!paused&&active())changed();
+  }else if(paused||!active()){previous=null;lag=0;}
   else{
    lag+=Math.max(0,Math.min(125,time-(previous??time)))*PLATE_HZ;
    previous=time;
@@ -424,11 +449,11 @@ export function openRatLens(s,id,{root,history=()=>{},seatView=false,playerName,
   actions.push(item('guide','How to race',()=>show('guide')),item('back',layer==='glass'?'Leave cabinet map':'Back one layer',rootBack));
   return ctx.show({id:'rat-map',title:title+' • '+caption(),description:(r?status():trial)+'   •   '+cues[layer],items:actions,back:rootBack});
  }
- return {id,get world(){return playing?trialAtlas.world:walking?atlas.world:world;},device,mounted,focus,scroll,back,close,view,caption,display,hold,analog,clear,
+ return {id,exterior,get world(){return playing?trialAtlas.world:walking?atlas.world:world;},device,mounted,focus,scroll,back,close,view,caption,display,hold,analog,clear,
   selectSeat,setCarry,release,panel,refresh,pick,tick,startBot,loadAtlas,loadTrials,playBots,selectLevel,practice,
   get playing(){return playing;},get trial(){return playing?trials:null;},
   get walking(){return walking;},get walker(){return walking?atlas.r:null;},
-  turn(dx,dy,bank){if(active()&&!closed){turnEye(r.body,dx,dy,bank);changed();}return true;},
+  turn(dx,dy,bank){if(active()&&!closed){if(controlsPlayer())player.turnAvatar(dx,dy,bank);else turnEye(r.body,dx,dy,bank);changed();}return true;},
   image,
   get closed(){return closed;},get active(){return active()&&!closed;},get layer(){return layer;},
   get zoom(){return playerView&&active()?playerView.zoom:1+layers.indexOf(layer);},get frame(){return revision;},get heat(){return heat;}};
