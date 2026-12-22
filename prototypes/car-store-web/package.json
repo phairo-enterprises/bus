@@ -2,6 +2,7 @@
   "name": "backupstrats-car-store-web",
   "private": true,
   "scripts": {
+    "checkpoint": "node --test ../../tests/car-store.test.mjs ../../tests/feature-keyboard-lifecycle.test.mjs",
     "build": "node build.mjs"
   },
   "dependencies": {

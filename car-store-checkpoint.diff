@@ -1,0 +1,542 @@
+diff --git a/plate/car-store-commands.js b/plate/car-store-commands.js
+index 02eb24b0282a076d4bc31a037388b755003f4707..97548c20a36be5a72c7b32f5002b1b13eb5a3723 100644
+--- a/plate/car-store-commands.js
++++ b/plate/car-store-commands.js
+@@ -37,7 +37,8 @@ function ownedStores() {
+     const key = localStorage.key(i);
+     if (key?.startsWith(prefix + 'owner.')) {
+       const id = key.slice((prefix + 'owner.').length);
+-      if (idPattern.test(id)) stores.push({id, ...JSON.parse(localStorage.getItem(key))});
++      const owner = idPattern.test(id) && existingOwner(id);
++      if (owner && typeof owner.name === 'string') stores.push({id, name: owner.name});
+     }
+   }
+   return stores;
+@@ -48,6 +49,11 @@ function ownerRecord(id) {
+   catch { return null; }
+ }
+ 
++function existingOwner(id) {
++  const owner = ownerRecord(id);
++  return typeof owner?.token === 'string' && /^[a-f0-9]{64}$/.test(owner.token) ? owner : null;
++}
++
+ function saveOwner(id, value) {
+   localStorage.setItem(prefix + 'owner.' + id, JSON.stringify(value));
+ }
+@@ -123,8 +129,15 @@ export function openCarStoreCommands(ctx, storeId = null) {
+   };
+ 
+   function home() {
+-    const stores = ownedStores();
+-    const draft = JSON.parse(localStorage.getItem(prefix + 'draft') || 'null');
++    let stores, draft;
++    try {
++      stores = ownedStores();
++      draft = JSON.parse(localStorage.getItem(prefix + 'draft') || 'null');
++    } catch {
++      page('unavailable', 'Car Store', [action('retry', 'Retry', home)], ctx.back,
++        {description: 'Store records are unavailable in this browser.'});
++      return;
++    }
+     const actions = [
+       action('new', draft ? 'Continue store draft' : 'Create store', () => compose(draft || {})),
+       action('address', 'Open store address', () => edit('Store link or ID', '', 300, value => {
+@@ -211,7 +224,7 @@ export function openCarStoreCommands(ctx, storeId = null) {
+     const started = view;
+     const store = cached || await api(id);
+     if (view !== started) return;
+-    const owner = ownerRecord(id);
++    const owner = existingOwner(id);
+     const reload = () => visit(id);
+     const actions = [
+       action('share', 'Store link and QR', () => share(id, reload)),
+@@ -298,17 +311,30 @@ export function openCarStoreCommands(ctx, storeId = null) {
+   async function inbox(id, back, before) {
+     const started = view;
+     const path = '/requests' + (before ? '?before=' + before : '');
+-    const token = ownerRecord(id).token;
++    const token = existingOwner(id)?.token;
++    const denied = () => {
++      home();
++      ctx.toast('Owner access is required.');
++    };
++    if (!token) return denied();
+     const list = await api(id, path, 'GET', undefined, token);
+     if (view !== started) return;
++    if (existingOwner(id)?.token !== token) return denied();
+     const reload = () => inbox(id, back, before);
+     const rows = list.requests.map(row => action(row.id, (row.completed ? 'Done · ' : '') +
+       (row.kind === 'order' ? row.itemName + ' × ' + row.units : 'Pickup') + ' · ' + row.contact, () => {
++        if (existingOwner(id)?.token !== token) return denied();
+         const items = row.completed ? [] : [action('complete', 'Mark complete', async () => {
+-          await api(id, '/complete', 'POST', {id: row.id}, token); await reload();
++          if (existingOwner(id)?.token !== token) return denied();
++          const current = ctx.currentVisit();
++          const result = await api(id, '/complete', 'POST', {id: row.id}, token);
++          if (!current()) return;
++          if (result.completed !== true) throw new Error('Completion unconfirmed. Refresh the inbox.');
++          await reload();
+         })];
+         page('request-detail', row.kind === 'order' ? 'Order details' : 'Pickup details', items, reload, {
+-          content: content(line(row.itemName ? row.itemName + ' × ' + row.units : 'Pickup request'), line(row.contact), line(row.detail),
++          content: content(line('Reference · ' + row.id),
++            line(row.itemName ? row.itemName + ' × ' + row.units : 'Pickup request'), line(row.contact), line(row.detail),
+             line(new Date(row.created).toLocaleString()), line(row.completed ? 'Completed' : 'Received'))
+         });
+       }));
+diff --git a/prototypes/car-store-web/README.md b/prototypes/car-store-web/README.md
+index 1ada03e228a1d7dfdd3ed5875063ef56d516a12c..00887ef8f7af3b2230c77cfd2432128194c4f93a 100644
+--- a/prototypes/car-store-web/README.md
++++ b/prototypes/car-store-web/README.md
+@@ -4,6 +4,14 @@ The existing merchant module remains inside MAX's command board. New customer QR
+ 
+ After the architect's line audit: install dependencies and build here, stage the dist contents under the origin's /car-store/ path, confirm the existing Worker is actually available on that origin before switching new QR addresses, and let the release owner regenerate any release manifest. The former local service implementation does not establish a production deployment. Do not deploy the QR change by itself.
+ 
+-Review path after approval: open the store in MAX and use its generated customer link in a plain standalone browser. Submit one order or pickup; confirm the exact returned request reference in the corresponding MAX merchant inbox. Retry an uncertain request with the same ID and payload. Confirm the shopper page does not expose owner actions. No validation has been run on this source draft.
++Review path after approval: open the store in MAX and use its generated customer link in a plain standalone browser. Submit one order or pickup; confirm the exact returned request reference in the corresponding MAX merchant inbox. Retry an uncertain request with the same ID and payload. Confirm the shopper page does not expose owner actions. The private fixture below checks the application logic. Browser acceptance remains open.
+ 
+ The separate unlinked 2D billboard hub, approved camera asset, and other products are not included in this slice.
++
++## Private checkpoint
++
++Run `npm run checkpoint` from this directory with Node 24. It requires no package installation or network connection. Run `node --test tests/car-store.test.mjs` from the repository root for just Car Store.
++
++The fixture starts with a disposable store in SQLite memory. It enters MAX through the Car Store command module and feature keyboard, selects an owned store and follows its shopper address. The React form imports the same shopper client used here. The fixture drops successful replies, checks the retried order against the original stock reservation, introduces a mismatched pickup receipt, then follows both references through MAX. Completion is retried against the original timestamp. Ownership loss, pagination and closing a page while completion is pending are checked too.
++
++The Worker, SQL statements, shopper client, MAX commands and feature controller execute directly. The storage bindings, DOM, keyboard deck and transport are local fixtures. The shopper bundle, browser layout, physical input and deployed Worker require separate verification. No standalone merchant entry is built.
+diff --git a/prototypes/car-store-web/package.json b/prototypes/car-store-web/package.json
+index 8934507564ef96ae4f9dac6e9c81125a41334a32..ad933ca0214818ee5c61aa9bab5b5445d4e89573 100644
+--- a/prototypes/car-store-web/package.json
++++ b/prototypes/car-store-web/package.json
+@@ -2,6 +2,7 @@
+   "name": "backupstrats-car-store-web",
+   "private": true,
+   "scripts": {
++    "checkpoint": "node --test ../../tests/car-store.test.mjs ../../tests/feature-keyboard-lifecycle.test.mjs",
+     "build": "node build.mjs"
+   },
+   "dependencies": {
+diff --git a/prototypes/car-store-web/shopper.mjs b/prototypes/car-store-web/shopper.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..fdf154cc3e7c510c7f7bce3e8b3cbd47ff04477e
+--- /dev/null
++++ b/prototypes/car-store-web/shopper.mjs
+@@ -0,0 +1,62 @@
++const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
++
++export function shopper(id) {
++  if (!uuid.test(id)) return null;
++  const api = '/api/car-store/' + id;
++  const key = 'car-store.web.pending.' + id;
++
++  async function request(path, options = {}) {
++    const response = await fetch(api + path, {
++      mode: 'same-origin', credentials: 'omit', redirect: 'error', cache: 'no-store',
++      signal: AbortSignal.timeout(25000), ...options
++    });
++    if (!response.headers.get('Content-Type')?.includes('application/json')) {
++      throw new Error('Car Store service is unavailable.');
++    }
++    const data = await response.json();
++    if (!response.ok) throw Object.assign(new Error(data.error || 'Store request failed.'), {status: response.status});
++    return data;
++  }
++
++  function pending() {
++    try {
++      const raw = sessionStorage.getItem(key);
++      if (raw === null) return null;
++      const saved = JSON.parse(raw);
++      if (uuid.test(saved?.id) && ['order', 'pickup'].includes(saved.kind)) return saved;
++    } catch { /* Never replace an unreadable pending request with a fresh ID. */ }
++    throw new Error('Cannot read the pending request. Check this tab’s storage before sending.');
++  }
++
++  async function submit(item, fields, retryId) {
++    let data = pending();
++    if (data?.id !== retryId) throw new Error('Pending request changed. Reload before sending.');
++    if (!data) {
++      data = {
++        id: crypto.randomUUID(),
++        kind: item ? 'order' : 'pickup',
++        ...(item ? {item: item.id, units: Number(fields.get('units'))} : {}),
++        contact: String(fields.get('contact') ?? '').trim(),
++        detail: String(fields.get('detail') ?? '').trim()
++      };
++      if (!data.contact || !data.detail) throw new Error('Enter contact and request details.');
++      sessionStorage.setItem(key, JSON.stringify(data));
++    }
++    let result;
++    try {
++      result = await request('/requests', {
++        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data)
++      });
++    } catch (error) {
++      // The Worker rejects invalid input and stock conflicts before inserting.
++      // An ambiguous transport failure must keep the original ID and payload.
++      if ([400, 409].includes(error.status) && pending()?.id === data.id) sessionStorage.removeItem(key);
++      throw error;
++    }
++    if (result.received !== data.id) throw new Error('Unconfirmed receipt. Retry the same request.');
++    if (pending()?.id === data.id) sessionStorage.removeItem(key);
++    return result.received;
++  }
++
++  return {photo: api + '/photo', catalog: () => request(''), pending, submit};
++}
+diff --git a/prototypes/car-store-web/store.jsx b/prototypes/car-store-web/store.jsx
+index ddd771d004a92082c27c29be133486079ab31b30..a832a430982ab50b8274d7d25e32391c0358cdc3 100644
+--- a/prototypes/car-store-web/store.jsx
++++ b/prototypes/car-store-web/store.jsx
+@@ -1,28 +1,13 @@
+ import React, {useEffect, useRef, useState} from 'react';
+ import {createRoot} from 'react-dom/client';
++import {shopper} from './shopper.mjs';
+ import './store.css';
+ 
+-const id = new URLSearchParams(location.search).get('store') ?? '';
+-const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+-const api = '/api/car-store/' + id;
+-const pendingKey = 'car-store.web.pending.' + id;
+-
+-async function request(path, options = {}) {
+-  const response = await fetch(api + path, {
+-    credentials: 'omit', redirect: 'error', cache: 'no-store',
+-    signal: AbortSignal.timeout(25000), ...options
+-  });
+-  if (!response.headers.get('Content-Type')?.includes('application/json')) {
+-    throw new Error('Car Store service is unavailable.');
+-  }
+-  const data = await response.json();
+-  if (!response.ok) throw Object.assign(new Error(data.error || 'Store request failed.'), {status: response.status});
+-  return data;
+-}
++const client = shopper(new URLSearchParams(location.search).get('store') ?? '');
+ 
+ function readPending() {
+-  try { return JSON.parse(sessionStorage.getItem(pendingKey)); }
+-  catch { return null; }
++  try { return client?.pending(); }
++  catch (error) { return {blocked: error.message}; }
+ }
+ 
+ function App() {
+@@ -34,69 +19,58 @@ function App() {
+   const [busy, setBusy] = useState(false);
+   const [selected, setSelected] = useState('');
+   const sending = useRef(false);
+-  const valid = uuid.test(id);
++  const latest = useRef(0);
+   const item = store?.inventory.find(row => row.id === selected);
+ 
+   async function load() {
+-    try { setStore(await request('')); setLoadError(''); }
+-    catch (error) { setLoadError(error.message); }
++    const version = ++latest.current;
++    try {
++      const catalog = await client.catalog();
++      if (version !== latest.current) return;
++      setStore(catalog);
++      setLoadError('');
++    } catch (error) {
++      if (version === latest.current) setLoadError(error.message);
++    }
+   }
+-  useEffect(() => { if (valid) void load(); }, []);
++  useEffect(() => { if (client) void load(); }, []);
+ 
+   async function submit(event) {
+     event.preventDefault();
+-    if (sending.current) return;
+-    const fields = new FormData(event.currentTarget);
+-    const data = pending || {
+-      id: crypto.randomUUID(),
+-      kind: item ? 'order' : 'pickup',
+-      ...(item ? {item: item.id, units: Number(fields.get('units'))} : {}),
+-      contact: String(fields.get('contact') ?? '').trim(),
+-      detail: String(fields.get('detail') ?? '').trim()
+-    };
+-    if (!data.contact || !data.detail) { setError('Enter contact and request details.'); return; }
++    if (sending.current || pending?.blocked || receipt) return;
+     sending.current = true;
+     setBusy(true);
+     setError('');
+-    setReceipt('');
+     try {
+-      sessionStorage.setItem(pendingKey, JSON.stringify(data));
+-      setPending(data);
+-      const result = await request('/requests', {
+-        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data)
+-      });
+-      if (result.received !== data.id) throw new Error('The server did not confirm this request. Retry the same request.');
+-      sessionStorage.removeItem(pendingKey);
+-      setPending(null);
+-      setReceipt(result.received);
++      const reference = await client.submit(item, new FormData(event.currentTarget), pending?.id);
++      setReceipt(reference);
++      setSelected('');
+       void load();
+     } catch (error) {
+-      if (error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429) {
+-        sessionStorage.removeItem(pendingKey);
+-        setPending(null);
+-        void load();
+-      }
+       setError(error.message);
++      if (error.status === 409) void load();
+     } finally {
++      setPending(readPending());
+       sending.current = false;
+       setBusy(false);
+     }
+   }
+ 
+-  if (!valid) return <main><h1>Car Store</h1><p>Open a store’s link or scan its QR code.</p></main>;
++  if (!client) return <main><h1>Car Store</h1><p>Open a store’s link or scan its QR code.</p></main>;
+   return <main>
+     <h1>{store?.name || 'Car Store'}</h1>
+     {loadError && <p role="alert">{loadError} <button onClick={load}>Retry loading store</button></p>}
+     {!store && !loadError && <p role="status">Loading store…</p>}
+     {store && <>
+-      <img src={api + '/photo'} alt={store.name} />
++      <img src={client.photo} alt={store.name} />
+       <p>{store.description}</p>
+       <h2>Available stock</h2>
+       {store.inventory.length ? <ul>{store.inventory.map(row => <li key={row.id}>{row.name}: {row.available}</li>)}</ul> : <p>No items listed.</p>}
+     </>}
+-    {(store || pending) && <form onSubmit={submit}>
++    {pending?.blocked && <p role="alert">{pending.blocked}</p>}
++    {!pending?.blocked && !receipt && (store || pending) && <form onSubmit={submit}>
+       <h2>{pending ? 'Pending request' : 'Request an order or pickup'}</h2>
+-      {pending ? <p>Retry sends the exact same request, not a second order.</p> : <>
++      {pending ? <p>Retry same request · {pending.id}</p> : <>
+         <label>Request<select name="item" value={selected} onChange={event => setSelected(event.target.value)}>
+           <option value="">Arrange a pickup</option>
+           {store.inventory.map(row => <option key={row.id} value={row.id} disabled={!row.available}>{row.name}</option>)}
+@@ -107,7 +81,10 @@ function App() {
+       </>}
+       <button disabled={busy || Boolean(item && !item.available && !pending)}>{busy ? 'Sending…' : pending ? 'Retry same request' : 'Send request'}</button>
+     </form>}
+-    {receipt && <p role="status">Request received. Reference: {receipt}</p>}
++    {receipt && <>
++      <p role="status">Request received. Reference: {receipt}</p>
++      <button onClick={() => setReceipt('')}>New request</button>
++    </>}
+     {error && <p role="alert">{error}</p>}
+   </main>;
+ }
+diff --git a/tests/car-store.test.mjs b/tests/car-store.test.mjs
+index 10dbd20969538f5aab9e88025418d0f464d3c1b3..0b943c25c08de05552fe129bd63cc2a69f82f839 100644
+--- a/tests/car-store.test.mjs
++++ b/tests/car-store.test.mjs
+@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
+ import {DatabaseSync} from 'node:sqlite';
+ import test from 'node:test';
+ import worker, {CarStore} from '../edge/car-store.mjs';
+-import {storeAddress, storeQr} from '../plate/car-store-commands.js';
++import {openCarStoreCommands, storeAddress, storeQr} from '../plate/car-store-commands.js';
++import {createFeatureKeyboard} from '../plate/feature-keyboard.js';
++import {shopper} from '../prototypes/car-store-web/shopper.mjs';
+ 
+ function service() {
+   const sql = new DatabaseSync(':memory:');
+@@ -81,3 +83,198 @@ test('store QR uses the standalone customer address without owner credentials',
+   assert.ok(storeQr(url).getModuleCount() > 0);
+   assert.throws(() => storeAddress('https://backupstrats.com', 'unknown'));
+ });
++
++function memory() {
++  const values = new Map();
++  return {
++    get length() { return values.size; },
++    key: i => [...values.keys()][i],
++    getItem: key => values.get(key) ?? null,
++    setItem: (key, value) => values.set(key, value),
++    removeItem: key => values.delete(key)
++  };
++}
++
++test('React shopper client → Worker → MAX owned store → inbox → completion', async t => {
++  const env = service();
++  t.after(() => env.close());
++  function fixture(name, value) {
++    const original = Object.getOwnPropertyDescriptor(globalThis, name);
++    Object.defineProperty(globalThis, name, {configurable: true, value});
++    t.after(() => {
++      if (original) Object.defineProperty(globalThis, name, original);
++      else delete globalThis[name];
++    });
++  }
++  const origin = 'https://fixture.invalid';
++  const id = crypto.randomUUID();
++  const base = '/api/car-store/' + id;
++  const ownerKey = 'max.car-store.v1.owner.' + id;
++  const token = crypto.getRandomValues(Buffer.alloc(32)).toString('hex');
++  const name = 'Fixture garage';
++  const send = (path, options) => worker.fetch(new Request(origin + base + path, options), env);
++  const seed = (path, body) => send(path, {
++    method: 'PUT', headers: {Authorization: 'Bearer ' + token, 'Content-Type': 'application/json'},
++    body: JSON.stringify(body)
++  });
++  assert.equal((await seed('', {name, description: 'Fixture only', photo: '/9j/2Q=='})).status, 201);
++  assert.equal((await seed('/inventory', {
++    id: crypto.randomUUID(), name: 'Test wheel', available: 3, revision: 0
++  })).status, 200);
++  const owners = memory(), session = memory();
++  fixture('localStorage', owners);
++  fixture('sessionStorage', session);
++  let lose = '/requests', mismatch = false;
++  const attempts = [];
++  let completions = 0;
++  fixture('fetch', async (url, options) => {
++    assert.ok(url === base || url.startsWith(base + '/'));
++    const path = url.slice(base.length);
++    if (options.method === 'POST' && path === '/requests') {
++      assert.equal(new Headers(options.headers).has('Authorization'), false);
++      attempts.push(options.body);
++    }
++    if (path === '/complete') completions++;
++    const response = await send(path, options);
++    if (options.method === 'POST' && path === lose && response.ok) {
++      lose = null;
++      throw new Error('Fixture dropped the reply after commit.');
++    }
++    if (mismatch && path === '/requests' && options.method === 'POST') {
++      mismatch = false;
++      return Response.json({received: crypto.randomUUID()});
++    }
++    return response;
++  });
++
++  // Use MAX's real feature controller. Only the DOM nodes and physical deck are fixtures.
++  const doc = {createElement: () => ({
++    style: {}, children: [], append(child) { this.children.push(child); },
++    get childElementCount() { return this.children.length; }, remove() {}, setAttribute() {}
++  })};
++  fixture('document', doc);
++  fixture('location', {origin});
++  let page;
++  const deck = {
++    get pageId() { return page?.id; },
++    openPage(next) { page?.onClose(); page = next; },
++    openApps() { page?.onClose(); page = null; }
++  };
++  const messages = [];
++  const toast = message => messages.push(message);
++  const keyboard = createFeatureKeyboard({ownerDocument: doc, append() {}}, () => deck, toast);
++  const open = store => openCarStoreCommands({...keyboard.begin('Car Store'), toast}, store);
++  const command = key => page.items.find(row => row.id === key);
++  const press = key => {
++    const row = command(key);
++    assert.ok(row && !row.disabled, 'Missing action ' + key + ' on ' + page.id);
++    return row.run();
++  };
++  const detail = (reference, status) => {
++    assert.equal(page.id, 'car-store-request-detail');
++    assert.equal(page.content.children[0].textContent, 'Reference · ' + reference);
++    assert.equal(page.content.children.at(-1).textContent, status);
++  };
++  assert.equal(shopper('../other'), null);
++  owners.setItem(ownerKey, '{');
++  await open();
++  assert.equal(command(id), undefined);
++  await open(id);
++  assert.equal(command('inbox'), undefined);
++  owners.setItem(ownerKey, JSON.stringify({name, token}));
++  await open();
++  await press(id);
++  const fields = new FormData();
++  fields.set('contact', 'Fixture');
++  fields.set('detail', 'Test bay');
++  fields.set('units', '2');
++  await press('share');
++  const address = page.content.children[1].textContent;
++  assert.equal(address, origin + '/car-store/?store=' + id);
++  await page.back();
++  const client = shopper(new URL(address).searchParams.get('store'));
++  const [item] = (await client.catalog()).inventory;
++  assert.equal((await fetch(client.photo, {})).headers.get('Content-Type'), 'image/jpeg');
++  await assert.rejects(client.submit(item, fields), /dropped/);
++  const retry = shopper(id);
++  const pending = retry.pending();
++  assert.equal((await retry.catalog()).inventory[0].available, 1);
++  await assert.rejects(retry.submit(null, fields), /Pending request changed/);
++  const order = await retry.submit(null, new FormData(), pending.id);
++  assert.equal(order, pending.id);
++  assert.equal(attempts[0], attempts[1]);
++  assert.equal(retry.pending(), null);
++  assert.equal((await retry.catalog()).inventory[0].available, 1);
++  await assert.rejects(retry.submit(item, fields), {status: 409});
++  assert.equal(retry.pending(), null);
++  mismatch = true;
++  await assert.rejects(retry.submit(null, fields), /Unconfirmed receipt/);
++  const pickup = await retry.submit(null, fields, retry.pending().id);
++  assert.equal(attempts.at(-1), attempts.at(-2));
++  assert.notEqual(order, pickup);
++  t.diagnostic('Order ' + order + ' reserved 3 → 1. Identical retry kept 1. Pickup ' + pickup);
++  assert.equal((await send('/requests')).status, 403);
++  assert.equal((await send('/complete', {method: 'POST', headers: {'Content-Type': 'application/json'},
++    body: JSON.stringify({id: order})})).status, 403);
++
++  await press('inbox');
++  await press('refresh');
++  assert.deepEqual(page.items.map(row => row.id), ['refresh', pickup, order]);
++  await press(order);
++  detail(order, 'Received');
++  lose = '/complete';
++  await press('complete');
++  assert.match(messages.pop(), /dropped/);
++  const snapshot = async () => (await (await send('/requests', {
++    headers: {Authorization: 'Bearer ' + token}
++  })).json()).requests;
++  const stamp = (await snapshot())[1].completed;
++  assert.ok(stamp);
++  await press('complete');
++  assert.equal((await snapshot())[1].completed, stamp);
++  await press(order);
++  detail(order, 'Completed');
++  assert.equal(command('complete'), undefined);
++  await page.back();
++  await press(pickup);
++  detail(pickup, 'Received');
++  t.diagnostic('MAX matched both IDs. Order Received → Completed, second completion preserved timestamp. Pickup Received.');
++
++  owners.removeItem(ownerKey);
++  await press('complete');
++  assert.equal(completions, 2);
++  assert.equal(page.id, 'car-store-home');
++  assert.equal(command(id), undefined);
++  assert.match(messages.pop(), /Owner access/);
++  assert.equal((await snapshot())[0].completed, null);
++
++  owners.setItem(ownerKey, JSON.stringify({name, token}));
++  for (let i = 0; i < 19; i++) await retry.submit(null, fields);
++  await open();
++  await press(id);
++  await press('inbox');
++  await press('older');
++  await press(order);
++  detail(order, 'Completed');
++  await page.back();
++  await press('refresh');
++  assert.ok(command('older'));
++  assert.equal(command(order), undefined);
++  const newest = JSON.parse(attempts.at(-1)).id;
++  await press(newest);
++  const finishing = press('complete');
++  deck.openApps();
++  await finishing;
++  assert.equal(page, null, 'late completion must not reopen a closed MAX command page');
++  assert.ok((await snapshot())[0].completed);
++  session.setItem('car-store.web.pending.' + id, '{');
++  const attemptCount = attempts.length;
++  await assert.rejects(retry.submit(null, fields), /Cannot read/);
++  assert.equal(attempts.length, attemptCount);
++  Object.defineProperty(owners, 'length', {get() { throw new Error('Fixture storage blocked'); }});
++  await open();
++  assert.equal(page.id, 'car-store-unavailable');
++  assert.equal(command(id), undefined);
++  assert.deepEqual(messages, []);
++  t.diagnostic('Missing ownership blocked completion. Older found the original order. Refresh restored newest page.');
++});

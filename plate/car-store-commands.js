@@ -37,7 +37,8 @@ function ownedStores() {
     const key = localStorage.key(i);
     if (key?.startsWith(prefix + 'owner.')) {
       const id = key.slice((prefix + 'owner.').length);
-      if (idPattern.test(id)) stores.push({id, ...JSON.parse(localStorage.getItem(key))});
+      const owner = idPattern.test(id) && existingOwner(id);
+      if (owner && typeof owner.name === 'string') stores.push({id, name: owner.name});
     }
   }
   return stores;
@@ -46,6 +47,11 @@ function ownedStores() {
 function ownerRecord(id) {
   try { return JSON.parse(localStorage.getItem(prefix + 'owner.' + id) || 'null'); }
   catch { return null; }
+}
+
+function existingOwner(id) {
+  const owner = ownerRecord(id);
+  return typeof owner?.token === 'string' && /^[a-f0-9]{64}$/.test(owner.token) ? owner : null;
 }
 
 function saveOwner(id, value) {
@@ -123,8 +129,15 @@ export function openCarStoreCommands(ctx, storeId = null) {
   };
 
   function home() {
-    const stores = ownedStores();
-    const draft = JSON.parse(localStorage.getItem(prefix + 'draft') || 'null');
+    let stores, draft;
+    try {
+      stores = ownedStores();
+      draft = JSON.parse(localStorage.getItem(prefix + 'draft') || 'null');
+    } catch {
+      page('unavailable', 'Car Store', [action('retry', 'Retry', home)], ctx.back,
+        {description: 'Store records are unavailable in this browser.'});
+      return;
+    }
     const actions = [
       action('new', draft ? 'Continue store draft' : 'Create store', () => compose(draft || {})),
       action('address', 'Open store address', () => edit('Store link or ID', '', 300, value => {
@@ -211,7 +224,7 @@ export function openCarStoreCommands(ctx, storeId = null) {
     const started = view;
     const store = cached || await api(id);
     if (view !== started) return;
-    const owner = ownerRecord(id);
+    const owner = existingOwner(id);
     const reload = () => visit(id);
     const actions = [
       action('share', 'Store link and QR', () => share(id, reload)),
@@ -298,17 +311,30 @@ export function openCarStoreCommands(ctx, storeId = null) {
   async function inbox(id, back, before) {
     const started = view;
     const path = '/requests' + (before ? '?before=' + before : '');
-    const token = ownerRecord(id).token;
+    const token = existingOwner(id)?.token;
+    const denied = () => {
+      home();
+      ctx.toast('Owner access is required.');
+    };
+    if (!token) return denied();
     const list = await api(id, path, 'GET', undefined, token);
     if (view !== started) return;
+    if (existingOwner(id)?.token !== token) return denied();
     const reload = () => inbox(id, back, before);
     const rows = list.requests.map(row => action(row.id, (row.completed ? 'Done · ' : '') +
       (row.kind === 'order' ? row.itemName + ' × ' + row.units : 'Pickup') + ' · ' + row.contact, () => {
+        if (existingOwner(id)?.token !== token) return denied();
         const items = row.completed ? [] : [action('complete', 'Mark complete', async () => {
-          await api(id, '/complete', 'POST', {id: row.id}, token); await reload();
+          if (existingOwner(id)?.token !== token) return denied();
+          const current = ctx.currentVisit();
+          const result = await api(id, '/complete', 'POST', {id: row.id}, token);
+          if (!current()) return;
+          if (result.completed !== true) throw new Error('Completion unconfirmed. Refresh the inbox.');
+          await reload();
         })];
         page('request-detail', row.kind === 'order' ? 'Order details' : 'Pickup details', items, reload, {
-          content: content(line(row.itemName ? row.itemName + ' × ' + row.units : 'Pickup request'), line(row.contact), line(row.detail),
+          content: content(line('Reference · ' + row.id),
+            line(row.itemName ? row.itemName + ' × ' + row.units : 'Pickup request'), line(row.contact), line(row.detail),
             line(new Date(row.created).toLocaleString()), line(row.completed ? 'Completed' : 'Received'))
         });
       }));

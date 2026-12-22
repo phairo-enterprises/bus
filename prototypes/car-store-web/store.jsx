@@ -1,28 +1,13 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
+import {shopper} from './shopper.mjs';
 import './store.css';
 
-const id = new URLSearchParams(location.search).get('store') ?? '';
-const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-const api = '/api/car-store/' + id;
-const pendingKey = 'car-store.web.pending.' + id;
-
-async function request(path, options = {}) {
-  const response = await fetch(api + path, {
-    credentials: 'omit', redirect: 'error', cache: 'no-store',
-    signal: AbortSignal.timeout(25000), ...options
-  });
-  if (!response.headers.get('Content-Type')?.includes('application/json')) {
-    throw new Error('Car Store service is unavailable.');
-  }
-  const data = await response.json();
-  if (!response.ok) throw Object.assign(new Error(data.error || 'Store request failed.'), {status: response.status});
-  return data;
-}
+const client = shopper(new URLSearchParams(location.search).get('store') ?? '');
 
 function readPending() {
-  try { return JSON.parse(sessionStorage.getItem(pendingKey)); }
-  catch { return null; }
+  try { return client?.pending(); }
+  catch (error) { return {blocked: error.message}; }
 }
 
 function App() {
@@ -34,69 +19,58 @@ function App() {
   const [busy, setBusy] = useState(false);
   const [selected, setSelected] = useState('');
   const sending = useRef(false);
-  const valid = uuid.test(id);
+  const latest = useRef(0);
   const item = store?.inventory.find(row => row.id === selected);
 
   async function load() {
-    try { setStore(await request('')); setLoadError(''); }
-    catch (error) { setLoadError(error.message); }
+    const version = ++latest.current;
+    try {
+      const catalog = await client.catalog();
+      if (version !== latest.current) return;
+      setStore(catalog);
+      setLoadError('');
+    } catch (error) {
+      if (version === latest.current) setLoadError(error.message);
+    }
   }
-  useEffect(() => { if (valid) void load(); }, []);
+  useEffect(() => { if (client) void load(); }, []);
 
   async function submit(event) {
     event.preventDefault();
-    if (sending.current) return;
-    const fields = new FormData(event.currentTarget);
-    const data = pending || {
-      id: crypto.randomUUID(),
-      kind: item ? 'order' : 'pickup',
-      ...(item ? {item: item.id, units: Number(fields.get('units'))} : {}),
-      contact: String(fields.get('contact') ?? '').trim(),
-      detail: String(fields.get('detail') ?? '').trim()
-    };
-    if (!data.contact || !data.detail) { setError('Enter contact and request details.'); return; }
+    if (sending.current || pending?.blocked || receipt) return;
     sending.current = true;
     setBusy(true);
     setError('');
-    setReceipt('');
     try {
-      sessionStorage.setItem(pendingKey, JSON.stringify(data));
-      setPending(data);
-      const result = await request('/requests', {
-        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data)
-      });
-      if (result.received !== data.id) throw new Error('The server did not confirm this request. Retry the same request.');
-      sessionStorage.removeItem(pendingKey);
-      setPending(null);
-      setReceipt(result.received);
+      const reference = await client.submit(item, new FormData(event.currentTarget), pending?.id);
+      setReceipt(reference);
+      setSelected('');
       void load();
     } catch (error) {
-      if (error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429) {
-        sessionStorage.removeItem(pendingKey);
-        setPending(null);
-        void load();
-      }
       setError(error.message);
+      if (error.status === 409) void load();
     } finally {
+      setPending(readPending());
       sending.current = false;
       setBusy(false);
     }
   }
 
-  if (!valid) return <main><h1>Car Store</h1><p>Open a store’s link or scan its QR code.</p></main>;
+  if (!client) return <main><h1>Car Store</h1><p>Open a store’s link or scan its QR code.</p></main>;
   return <main>
     <h1>{store?.name || 'Car Store'}</h1>
     {loadError && <p role="alert">{loadError} <button onClick={load}>Retry loading store</button></p>}
     {!store && !loadError && <p role="status">Loading store…</p>}
     {store && <>
-      <img src={api + '/photo'} alt={store.name} />
+      <img src={client.photo} alt={store.name} />
       <p>{store.description}</p>
       <h2>Available stock</h2>
       {store.inventory.length ? <ul>{store.inventory.map(row => <li key={row.id}>{row.name}: {row.available}</li>)}</ul> : <p>No items listed.</p>}
     </>}
-    {(store || pending) && <form onSubmit={submit}>
+    {pending?.blocked && <p role="alert">{pending.blocked}</p>}
+    {!pending?.blocked && !receipt && (store || pending) && <form onSubmit={submit}>
       <h2>{pending ? 'Pending request' : 'Request an order or pickup'}</h2>
-      {pending ? <p>Retry sends the exact same request, not a second order.</p> : <>
+      {pending ? <p>Retry same request · {pending.id}</p> : <>
         <label>Request<select name="item" value={selected} onChange={event => setSelected(event.target.value)}>
           <option value="">Arrange a pickup</option>
           {store.inventory.map(row => <option key={row.id} value={row.id} disabled={!row.available}>{row.name}</option>)}
@@ -107,7 +81,10 @@ function App() {
       </>}
       <button disabled={busy || Boolean(item && !item.available && !pending)}>{busy ? 'Sending…' : pending ? 'Retry same request' : 'Send request'}</button>
     </form>}
-    {receipt && <p role="status">Request received. Reference: {receipt}</p>}
+    {receipt && <>
+      <p role="status">Request received. Reference: {receipt}</p>
+      <button onClick={() => setReceipt('')}>New request</button>
+    </>}
     {error && <p role="alert">{error}</p>}
   </main>;
 }
