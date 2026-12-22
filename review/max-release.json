@@ -4,10 +4,22 @@
   "ui": [],
   "entryPoints": [
     {
-      "id": "renderer.donut.survey-geometry",
-      "operation": "restore",
+      "id": "world.gravy-atlas",
+      "operation": "change",
       "sources": [
-        "plate/sky-tiles.js"
+        "plate/demo-network.js",
+        "plate/plate-movement.js",
+        "plate/plate-runtime.js",
+        "plate/plate-ui.js",
+        "plate/rat-course/atlas/inspection.js",
+        "plate/rat-course/atlas/session.js",
+        "plate/rat-course/atlas/walk.js",
+        "plate/rat-course/cabinet.js",
+        "plate/scene-environment.js",
+        "plate/world-drive-history.js",
+        "plate/world-play.js",
+        "plate/world-sandbox.js",
+        "tests/main-atlas.test.mjs"
       ]
     }
   ]
