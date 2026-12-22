@@ -1,5 +1,5 @@
 import {createFallbackRenderer} from './render-fallback.js?v=void-20261202-1';
-import {createPlateRenderer} from './plate-render.js?v=void-20261202-1';
+import {createPlateRenderer} from './plate-play-render.js?v=void-20261202-1';
 import {createCourtyardMap} from './plate-runtime.js?v=void-20261202-1';
 import {createCourtyardStream} from './courtyard-stream.js';
 import {createLocalPlates} from './local-link-plates.js?v=void-20261202-1';

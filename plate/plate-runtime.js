@@ -10,7 +10,7 @@ import { PLATE_HZ, PLATE_SCALE, BASIS_SCALE, usesWorldDrive, retiredRunner, MOVE
 import {recordedRunner} from './archived-runner.js';
 import { PLATE_UNITS_PER_METRE } from './plate-fields.js?v=void-20261202-1';
 import {stepFurnitureCarrier} from './furniture-movement.js';
-import {court, courtPlate, sharedGameStart, deviceSolid} from './arcade-court.js?v=void-20261202-1';
+import {court, courtPlate, sharedGameStart} from './arcade-court.js?v=void-20261202-1';
 import {stationApproach,stationSeat,rideDuration} from './arcade-district.js';
 import {worldToPlate} from './world-coordinates.js';
 import {WAIT_ROOM_REACH_MM} from './wait-rooms.js';
@@ -40,24 +40,7 @@ function usesPressureTurns(map) {
   return sharedActivities.has(map.worldActivity) || !spectatorCampaigns.has(map.campaign);
 }
 const deviceById = new Map(PLATE_DEVICES.map(device => [device.id,device]));
-const cabinetSolids=PLATE_DEVICES.flatMap(device=>{
-  const shell=deviceSolid(device);
-  if(device.form==='cockpit')return [shell,{x:device.x,z:device.z+62,halfWidth:18,halfDepth:5,top:device.y-39}];
-  if(device.form==='propeller')return [shell,...[-31,31].map(dx=>({x:device.x+57+dx,
-    z:device.z-13,halfWidth:3,halfDepth:3,top:device.y-206}))];
-  return [shell];
-});
-function courtyard(layout, gravityEnabled) {
-  const space=layout?.space ?? worldSpace;
-  const minX=space.minX ?? 0;
-  return {
-    id:hubId, name:'Backup Strats', campaign:'World’s Fastest',
-    description:'The Backup Strats arcade on the tectonic plate.',
-    platforms:space.plates?.map(plate=>[plate.minX,plate.floor,plate.maxX-plate.minX]) ??
-      [[minX,court.floor,space.width-minX]], spawn:[sharedGameStart.x,sharedGameStart.y], exit:null, next:null,
-    worldLayout:layout, devices:layout?.workshopDevices?.length ? [...PLATE_DEVICES,...layout.workshopDevices] : PLATE_DEVICES, space:{...space,gravityFluid:gravityEnabled ? {bottom:court.floor,traction:BASIS_SCALE} : null,spawnZ:sharedGameStart.z,solids:[...cabinetSolids,...space.solids]}
-  };
-}
+import {createCourtyardMap as courtyard} from './courtyard-map.js';
 export {courtyard as createCourtyardMap};
 const inputNames = new Set(['left','right','forward','backward','jump','dive','teleport','dash','clutch','crawl','shoot','switchMode']);
 const cleanInput = () => ({left:false,right:false,forward:false,backward:false,jump:false,dive:false,teleport:false,dash:false,clutch:false,crawl:false});

@@ -1,4 +1,4 @@
-import {terrainTemplate} from './courtyard-stream.js';
+import {terrainTemplate} from './terrain-templates.js';
 import {WORKSHOP_DETAIL_METRES} from './object-lod.js';
 import {rememberWorkshopMesh} from './geometry-inspection.js';
 import {distanceGlass} from './plate-materials.js';

@@ -1,4 +1,4 @@
-import {terrainTemplate} from './courtyard-stream.js';
+import {terrainTemplate} from './terrain-templates.js';
 import {worldSpace,WORLD_PLACES,landmarkSolids} from './world-landmarks.js';
 import {court} from './arcade-court.js';
 import {PLATE_DEVICES} from './plate-devices.js';

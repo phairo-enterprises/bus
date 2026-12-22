@@ -1,5 +1,5 @@
 import {standingOn} from './survey-support.js';
-import {PLATE_SCALE} from './plate-movement.js';
+import {PLATE_SCALE} from './plate-units.js';
 
 // Only these measured revisions share the stage, all 100 starting places,
 // the coins and the gates. Compatibility applies to local saves. A ticket

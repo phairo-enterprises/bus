@@ -1,5 +1,5 @@
 import {communitySlot,rankedCities,unitsPerMetre} from './community-geometry.js';
-import {PLATE_SCALE} from './plate-movement.js';
+import {PLATE_SCALE} from './plate-units.js';
 
 // Trial pace for a newly assigned city destination. Store it on the route so
 // later tuning cannot alter an existing trip. Unmarked routes predate this pace.

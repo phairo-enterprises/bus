@@ -8,9 +8,8 @@ import {catchNookEntry,stepNookRide} from './nook-ride.js';
 // Each pixel contains 16 subpixels, each split twice more into sixteenths.
 // Coordinates are integer lattice positions. The simulation advances 120 times
 // per second. Its only pose-writing primitive accepts absolute integer positions.
-export const PLATE_SCALE = 4096;
-export const PLATE_HZ = 120;
-export const BASIS_SCALE = 1024;
+import {PLATE_SCALE,PLATE_HZ,BASIS_SCALE} from './plate-units.js';
+export {PLATE_SCALE,PLATE_HZ,BASIS_SCALE};
 const scale = PLATE_SCALE;
 // Portable movement scripts retain the original sixteenth-pixel unit.
 const scriptUnit=scale/16;

@@ -41,10 +41,11 @@ function startLine(level,core){
 }
 
 const maps=new WeakMap(),terrains=new WeakMap();
-function extend(core){
- if(terrains.has(core))return terrains.get(core);
+function extend(core,edit){
+ if(!edit && terrains.has(core))return terrains.get(core);
  const ctx=build(),level=ctx.blocks.get(1),low=ctx.blocks.get(99);
- const {race,passage,geometry,lineup}=core;
+ const {passage,geometry,lineup}=core;
+ const race=edit?structuredClone(core.race):core.race;
  let layout,raceLine,surveyLine;
  if(passage){
   layout=passage(level,geometry,lineup,{...race,id:level.id});
@@ -78,20 +79,23 @@ function extend(core){
  chaosSpiral(ctx);
  entryShelves(ctx);
  const passages=surveyLine?hallPassages(ctx,geometry):null;
+ // Apply workshop deltas to a fresh native context before any indexes or bounds.
+ if(edit)edit(ctx,race);
  const pieces=Array.from(ctx.pieces.values()),extent=bounds(pieces.map(boxOf));
  const courses=Array.from(ctx.blocks.values(),b=>b.serialize()).sort((a,b)=>a.number-b.number);
  const model={ctx,courses,pieces,extent,race,chamber,stops,geometry:core.geometry,lineup:core.lineup,raceLine,surveyLine,passages};
  model.atlas=chart(model);
  if(surveyLine)model.gallery=mountCourseHall;
- terrains.set(core,model);return model;
+ if(!edit)terrains.set(core,model);
+ return model;
 }
 
-export function connectedGround(ground){
+export function connectedGround(ground,edit){
  if(ground.ratWorld?.atlas)return ground;
- if(maps.has(ground))return maps.get(ground);
+ if(!edit && maps.has(ground))return maps.get(ground);
  const core=ground.ratWorld;
  if(!core?.geometry||core.lineup?.seats?.length!==100)throw Error('The map needs the Jungle cabinet');
- const model=extend(core),{extent,pieces}=model;
+ const model=extend(core,edit),{extent,pieces}=model;
  const outer=ground.space;
  // Retire the six short crossing faces in the local view. The very same
  // bearings continue as part of the long road through all 99 districts.
@@ -104,7 +108,9 @@ export function connectedGround(ground){
  // The renderers cache the course object. Entering the expanded walk
  // must mount the additional ground even after a practice view.
  if(model.passages){extendBasement(space,model.passages);residentExterior(space,outer);}
- const map={...ground,sharedJungle:{...ground.sharedJungle},ratWorld:model,space,
+ const sharedJungle=edit?{...ground.sharedJungle,...model.race}:{...ground.sharedJungle};
+ const map={...ground,sharedJungle,ratWorld:model,space,
   worldLayout:{...ground.worldLayout,signature:ground.worldLayout.signature+';'+terrainRevision}};
- maps.set(ground,map);return map;
+ if(!edit)maps.set(ground,map);
+ return map;
 }

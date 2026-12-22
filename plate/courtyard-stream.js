@@ -9,12 +9,12 @@ const ownerCounts=new Map();
 for(const p of TERRAIN_OVERVIEW)ownerCounts.set(p.owner,(ownerCounts.get(p.owner)??0)+1);
 // The release catalog bounds the cache (51 chunks, 188 kB of source data).
 // Cache successful reads only. A new release loads a fresh catalog.
-const templates=new Map(), loading=new Map(), decoded=new Map();
+import {templates,savedTemplates} from './terrain-templates.js';
+const loading=new Map(), decoded=new Map();
 // Reuse the verified release tiles without changing the editor's live request
 // or retiring a template still referenced by saved work. Values point into
 // the same bounded decoded tile cache.
-const savedTemplates=new Map();
-export function terrainTemplate(id) {return templates.get(id)??savedTemplates.get(id);}
+export {terrainTemplate} from './terrain-templates.js';
 export async function prepareSavedTerrain(ids){
   const needed=new Map();
   for(const id of new Set(ids)){

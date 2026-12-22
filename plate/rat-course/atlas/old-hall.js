@@ -1,7 +1,7 @@
 // The wall and floor already exist in the second basement of the Temple.
 // These are stations on one recorded floor. They add no terrain, ticket,
 // plate ownership or separate course instance.
-import {PLATE_SCALE as S} from '../../plate-movement.js';
+import {PLATE_SCALE as S} from '../../plate-units.js';
 const halls=new WeakMap();
 export function recordsHall(model){
  if(!(model?.raceLine||model?.surveyLine)||!model.atlas)return null;

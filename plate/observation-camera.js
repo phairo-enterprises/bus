@@ -172,7 +172,7 @@ export function createObservationCamera(selection){
     if(step && (right || up || forward))move(right*step,up*step,forward*step);
   }
   function frame(camera,center,actor,w,h,zoom,radius,ratio=1,smooth=false){
-    const heading=bodyHeading(actor);
+    const heading=actor?bodyHeading(actor):0;
     const s=Math.sin(heading),c=Math.cos(heading),worldYaw=heading+yaw;
     const sinYaw=Math.sin(yaw),cosYaw=Math.cos(yaw),sinPitch=Math.sin(pitch),cosPitch=Math.cos(pitch);
     // Fit the combined volume in avatar space. Its right axis stays level

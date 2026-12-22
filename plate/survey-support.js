@@ -1,4 +1,4 @@
-import {PLATE_SCALE as scale} from './plate-movement.js';
+import {PLATE_SCALE as scale} from './plate-units.js';
 import {plateFloorAtFixed,platesAtFixed,solidsInBounds} from './tectonic-plates.js';
 import {workshopVerticalSpan} from './workshop-contacts.js';
 

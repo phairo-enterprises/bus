@@ -1,6 +1,6 @@
 import {buildArcadeDistrict} from './arcade-district.js';
 import {court,buildCourt} from './arcade-court.js';
-import {terrainTemplate} from './courtyard-stream.js';
+import {terrainTemplate} from './terrain-templates.js';
 import {worldSpace,workshopSlabs,WORLD_PLACES} from './world-landmarks.js';
 import {normalizeEditorDocument,subscriptionTarget} from './editor-document.js';
 import {workshopEdit,workshopHistoryLimit,workshopKey,workshopTravel,readWorkshopHistory} from './workshop-history.js';
@@ -144,12 +144,13 @@ function loadRow(row){
   if(committed && committed===workshopKey(JSON.stringify(row.document)))committed=workshopKey(JSON.stringify(document));
   return {...row,document,revision:Math.max(0,Number(row.revision)||0),committed,history:readWorkshopHistory(row.history,document)};
 }
-export function createWorkshop({storage,library,makeId=uuid}){
+export function createWorkshop({storage,library,makeId=uuid,atlas=false}){
   let data,lastSaved;
   try{
     lastSaved=storage.getItem(workshopStorageKey)??null;
     data=parseWorkshop(lastSaved,loadRow);
-  }catch{
+  }catch(error){
+    if(atlas)throw error;
     // Retain the previous read-only projection of valid geometry. Never
     // replace the original record if history or a sibling row is damaged.
     try{data=JSON.parse(lastSaved);}catch{}
@@ -158,7 +159,7 @@ export function createWorkshop({storage,library,makeId=uuid}){
   }
   let documents=Array.isArray(data?.documents)?data.documents:[];
   let active=documents.some(r=>r.document.id===data?.active)?data.active:documents[0]?.document.id;
-  if(!documents.length){const doc=newPlate('Tectonic plate');documents.push({document:doc,revision:0});active=doc.id;}
+  if(!atlas && !documents.length){const doc=newPlate('Tectonic plate');documents.push({document:doc,revision:0});active=doc.id;}
   let remote=[],subscriptions=[];
   const own=()=>documents.find(row=>row.document.id===active);
   // Keep the confirmed snapshot and active plate together. Publication,
@@ -305,6 +306,17 @@ export function createWorkshop({storage,library,makeId=uuid}){
     get redoDepth(){return own().history?.redo.length??0;},
     historyLimit:workshopHistoryLimit,
     get documents(){return documents.map(r=>r.document);},get published(){return remote;},get subscriptions(){return subscriptions;},
+    // A native support owns a normal Workshop document. Its identity is
+    // independent of the active menu row, even for IDs outside editorId.
+    editAttachment(plateId,change){
+      const prior=documents.find(row=>row.nativePlate===plateId);
+      const row=prior??{nativePlate:plateId,document:newPlate(plateId.slice(0,64)),revision:0};
+      const draft=structuredClone(row.document);
+      change(draft);
+      const next=normalizeEditorDocument(draft);
+      if(!next || next.id!==row.document.id)throw Error('Invalid Workshop geometry or placement.');
+      if(!commit(prior,workshopEdit(row,next),next.id))throw Error('Workshop attachment changed.');
+    },
     newPlate(name,id){const doc=normalizeEditorDocument(newPlate(name,id));if(!doc)throw Error('Enter a plate name of 1–64 characters.');
       if(documents.some(r=>r.document.id===doc.id)){persist(undefined,documents,doc.id);return;}
       commit(null,{document:doc,revision:0},doc.id);

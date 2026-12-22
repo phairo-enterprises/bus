@@ -27,7 +27,7 @@ import {museumExcerptPlates} from './museum-excerpts.js';
 import {addHollowFixtures} from './hollow-soul-fixture-view.js';
 import {arcadeColors,arcadeFinish,courtyardFinish,vanillaFinish,courseColors,swatchCss,tesseractLook,terrainPaint,wardFinish,dominantSwatch,enclosureColor,enclosureOpacity,courtDeck,courtGlass,isEnclosure,originalCourtyard} from './arcade-palette.js';
 import {lightEnamelFacet} from './graphics-edition.js';
-import {PLATE_UNITS_PER_METRE as unit} from './plate-fields.js?v=void-20261202-1';
+import {unitsPerMetre as unit} from './community-geometry.js';
 
 // Standalone deterministic simulation callers can step the full authored world synchronously.
 // The browser admits movement through the verified coordinate stream.

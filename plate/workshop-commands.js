@@ -1,11 +1,9 @@
+import {atlasCommands} from './rat-course/atlas/workshop.js';
 import {readWorkshopPackage,workshopFileLimit} from './workshop-package.js';
 import {expandWorkshopParts} from './workshop-parts.js';
-import {openVertexCommands,vertexDraftLabel} from './workshop-vertex-commands.js';
-import {prepareSavedTerrain} from './courtyard-stream.js';
 import {court} from './arcade-court.js';
 import {colorParts,primitiveDimensions} from './plate-workshop.js';
 import {phoneAtlasLimit} from './phone-atlas-import.js';
-import {meshPreview} from './workshop-mesh-preview.js';
 import {diagnosePlate,meshError,repairPlate} from './workshop-diagnostics.js';
 import {assemblyPivot} from './workshop-assembly.js';
 import {selectionBounds,regionSelection,selectionCost,displayCost} from './workshop-selection.js';
@@ -34,7 +32,8 @@ function readPose(text){
   return {x,y,z,turn};
 }
 
-export function openWorkshopCommands(feature,{workshop,changed,actor,advanced,lock=run=>run(),frameSelection,restoreSelectionView,browser=window}){
+export function openWorkshopCommands(feature,{workshop,changed,actor,advanced,lock=run=>run(),frameSelection,restoreSelectionView,openVertexCommands,vertexDraftLabel,meshPreview,browser=globalThis}){
+  if(feature.atlas)return atlasCommands(feature,{workshop,changed,lock,frameSelection});
   // Check the same keyboard visit again after waiting for a writer. Pickers,
   // exports, the revision panel and the camera own their own transitions.
   const separate=new Set(['import','atlas','export','original','save-copy','tools','revisions','view','frame','restore-view']);
@@ -135,6 +134,7 @@ export function openWorkshopCommands(feature,{workshop,changed,actor,advanced,lo
         const terrain=parts=>parts.filter(p=>p.asset.startsWith('terrain/')).map(p=>p.asset.slice(8));
         const incoming=terrain(expandWorkshopParts(document));
         if(incoming.length){
+          const {prepareSavedTerrain}=await import('./courtyard-stream.js');
           await prepareSavedTerrain(incoming);
           if(!current())return;
         }

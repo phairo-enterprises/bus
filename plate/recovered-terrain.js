@@ -1,7 +1,7 @@
 import {survey} from './recovered-blocks.js';
 import {triangleCollider} from './editor-face-contact.js';
 import {court,sharedGameStart} from './arcade-court.js';
-import {BASIS_SCALE} from './plate-movement.js';
+import {BASIS_SCALE} from './plate-units.js';
 
 // The original survey points up. One registration covers every measured
 // vertex, starting contact, pickup and finish. Older source tables keep
