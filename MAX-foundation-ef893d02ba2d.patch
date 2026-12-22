@@ -1,0 +1,679 @@
+diff --git a/.gitignore b/.gitignore
+new file mode 100644
+index 0000000000000000000000000000000000000000..de024fe7782abdb1022b02d6644898b72829b576
+--- /dev/null
++++ b/.gitignore
+@@ -0,0 +1,3 @@
++/build/
++/native-build.*/
++/max-save.*/
+diff --git a/Makefile b/Makefile
+new file mode 100644
+index 0000000000000000000000000000000000000000..46a7fe026bfa1f842d90627e94c6b64b3b3f75b1
+--- /dev/null
++++ b/Makefile
+@@ -0,0 +1,25 @@
++CXX ?= g++
++CXXFLAGS ?= -O2
++FLAGS = -std=c++20 -I. -Wall -Wextra -Wpedantic -Werror $(CXXFLAGS)
++SQLITE_LIBS ?= -l:libsqlite3.so.0
++NATIVE = main.cpp native/store.cpp
++HEADERS = identity.hpp state.hpp input.hpp native/sqlite_api.hpp native/store.hpp
++OUT ?= build
++
++.PHONY: all run check
++all: $(OUT)/max
++
++$(OUT):
++	mkdir -p "$@"
++
++$(OUT)/max: $(NATIVE) $(HEADERS) Makefile | $(OUT)
++	$(CXX) $(FLAGS) $(NATIVE) $(SQLITE_LIBS) -o "$@"
++
++$(OUT)/interrupt: $(NATIVE) $(HEADERS) tests/interrupt.cpp Makefile | $(OUT)
++	$(CXX) $(FLAGS) $(NATIVE) tests/interrupt.cpp -Wl,--wrap=sqlite3_exec $(SQLITE_LIBS) -o "$@"
++
++run: all
++	sh run.sh "$(OUT)/max"
++
++check: all $(OUT)/interrupt
++	python3 -B tests/checkpoint.py "$(OUT)/max" "$(OUT)/interrupt"
+diff --git a/identity.hpp b/identity.hpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..b2942e1c03d69e0b16844cb9e3083169d096e512
+--- /dev/null
++++ b/identity.hpp
+@@ -0,0 +1,15 @@
++#pragma once
++#include <cstdint>
++#include <string_view>
++
++namespace max_engine {
++// One identity on this path. The transformation precedes the first input.
++struct GravyGuy {
++    static constexpr std::string_view origin = "Spicy Spy";
++    static constexpr std::string_view form = "Gravy Guy";
++    std::int64_t id;
++    bool operator==(const GravyGuy&) const = default;
++};
++
++inline constexpr GravyGuy gravy_guy{1};
++}  // namespace max_engine
+diff --git a/input.hpp b/input.hpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..130b7e7bd26678e85c397cdef17372771aef5be7
+--- /dev/null
++++ b/input.hpp
+@@ -0,0 +1,42 @@
++#pragma once
++#include "state.hpp"
++#include <limits>
++#include <variant>
++
++namespace max_engine {
++// Foundation exercise only. A delta is already in the same raw counts as
++// the initial position. This is neither a sampled control nor a velocity.
++struct Input {
++    static constexpr Integer current_version = 1;
++    Integer version, sequence, actor_id, plate_id;
++    Local delta;
++    bool operator==(const Input&) const = default;
++};
++
++enum class Rejection { version, identity, plate, sequence, overflow };
++using Result = std::variant<State, Rejection>;
++
++constexpr bool would_overflow(Integer value, Integer delta) {
++    constexpr auto low = std::numeric_limits<Integer>::min();
++    constexpr auto high = std::numeric_limits<Integer>::max();
++    return (delta > 0 && value > high - delta) ||
++           (delta < 0 && value < low - delta);
++}
++
++constexpr Result advance(const State& state, const Input& input) {
++    if (input.version != Input::current_version) return Rejection::version;
++    if (state.actor != gravy_guy || input.actor_id != state.actor.id)
++        return Rejection::identity;
++    if (input.plate_id != state.location.plate.id) return Rejection::plate;
++    if (state.sequence < 0 || would_overflow(state.sequence, 1) ||
++        input.sequence != state.sequence + 1)
++        return Rejection::sequence;
++
++    const auto [x, y, h] = state.location.local;
++    const auto [dx, dy, dh] = input.delta;
++    if (would_overflow(x, dx) || would_overflow(y, dy) || would_overflow(h, dh))
++        return Rejection::overflow;
++    return State{state.actor, {state.location.plate, {x + dx, y + dy, h + dh}},
++                 input.sequence};
++}
++}  // namespace max_engine
+diff --git a/main.cpp b/main.cpp
+index 237c8ce181774d991a9dbdd8cacf1a5fb9f199f1..1906ec9c1a90922197944c06510b1d862e896932 100644
+--- a/main.cpp
++++ b/main.cpp
+@@ -1 +1,60 @@
+-int main() {}
++#include "native/store.hpp"
++#include "native/sqlite_api.hpp"
++#include <charconv>
++#include <iostream>
++#include <stdexcept>
++#include <string_view>
++
++namespace {
++using namespace max_engine;
++
++Integer parse(std::string_view token) {
++    Integer number{};
++    const auto end = token.data() + token.size();
++    const auto result = std::from_chars(token.data(), end, number);
++    if (result.ec != std::errc{} || result.ptr != end)
++        throw std::invalid_argument("expected a signed decimal integer");
++    return number;
++}
++
++void report(std::string_view outcome, const native::Receipt& receipt) {
++    const auto& state = receipt.head;
++    const auto [x, y, h] = state.location.local;
++    std::cout << outcome << " seq=" << state.sequence << " id=" << state.actor.id
++              << " origin=\"" << state.actor.origin << "\" form=\"" << state.actor.form
++              << "\" plate=" << state.location.plate.id
++              << " x=" << x << " y=" << y << " height=" << h << '\n';
++    if (receipt.last) {
++        const auto& event = *receipt.last;
++        std::cout << "input v=" << event.version << " seq=" << event.sequence
++                  << " actor=" << event.actor_id << " plate=" << event.plate_id
++                  << " dx=" << event.delta.x << " dy=" << event.delta.y
++                  << " dh=" << event.delta.height << '\n';
++    }
++}
++}  // namespace
++
++int main(int argc, char** argv) try {
++    using namespace max_engine;
++    const std::string_view command = argc > 1 ? argv[1] : "";
++    if (command == "version" && argc == 2) {
++        std::cout << "SQLite " << sqlite3_libversion() << '\n';
++    } else if (command == "init" && argc == 7) {
++        native::create(argv[2], {{parse(argv[3])}, {parse(argv[4]), parse(argv[5]), parse(argv[6])}});
++        report("created", native::reload(argv[2]));
++    } else if (command == "show" && argc == 3) {
++        report("reopened", native::reload(argv[2]));
++    } else if (command == "apply" && argc == 10) {
++        const Input input{parse(argv[3]), parse(argv[4]), parse(argv[5]), parse(argv[6]),
++                          {parse(argv[7]), parse(argv[8]), parse(argv[9])}};
++        const auto receipt = native::commit(argv[2], input);
++        report(receipt.duplicate ? "duplicate" : "committed", receipt);
++    } else {
++        std::cerr << "usage: max version | init FILE PLATE X Y HEIGHT | show FILE\n"
++                     "       max apply FILE VERSION SEQ ACTOR PLATE DX DY DH\n";
++        return 2;
++    }
++} catch (const std::exception& error) {
++    std::cerr << "max: " << error.what() << '\n';
++    return 1;
++}
+diff --git a/native/sqlite_api.hpp b/native/sqlite_api.hpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..88d909fa5538747e660156de0407218bc618a153
+--- /dev/null
++++ b/native/sqlite_api.hpp
+@@ -0,0 +1,28 @@
++#pragma once
++#if __has_include(<sqlite3.h>)
++#include <sqlite3.h>
++#elif defined(__linux__) && defined(__x86_64__)
++// Runtime-only Debian x86-64 image. Declare the small subset of the system
++// SQLite C ABI used here. Prefer the development header when present.
++extern "C" {
++struct sqlite3;
++struct sqlite3_stmt;
++int sqlite3_open_v2(const char*, sqlite3**, int, const char*);
++int sqlite3_close(sqlite3*);
++int sqlite3_changes(sqlite3*);
++const char* sqlite3_errmsg(sqlite3*);
++const char* sqlite3_libversion();
++int sqlite3_exec(sqlite3*, const char*, int (*)(void*, int, char**, char**), void*, char**);
++int sqlite3_prepare_v2(sqlite3*, const char*, int, sqlite3_stmt**, const char**);
++int sqlite3_bind_int64(sqlite3_stmt*, int, long long);
++int sqlite3_step(sqlite3_stmt*);
++int sqlite3_column_type(sqlite3_stmt*, int);
++long long sqlite3_column_int64(sqlite3_stmt*, int);
++int sqlite3_finalize(sqlite3_stmt*);
++int sqlite3_db_cacheflush(sqlite3*);
++}
++inline constexpr int SQLITE_OK = 0, SQLITE_ROW = 100, SQLITE_DONE = 101;
++inline constexpr int SQLITE_INTEGER = 1, SQLITE_OPEN_READWRITE = 2;
++#else
++#error "Use the SQLite development header on this target"
++#endif
+diff --git a/native/store.cpp b/native/store.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..a7d7c0dd71e113ae019266485c4fe1a8ed9d8da2
+--- /dev/null
++++ b/native/store.cpp
+@@ -0,0 +1,217 @@
++#include "native/store.hpp"
++#include "native/sqlite_api.hpp"
++#include <cerrno>
++#include <fcntl.h>
++#include <initializer_list>
++#include <memory>
++#include <stdexcept>
++#include <string>
++#include <sys/stat.h>
++#include <system_error>
++#include <unistd.h>
++
++namespace max_engine::native {
++namespace {
++using Error = std::runtime_error;
++
++void check(int code, sqlite3* db) {
++    if (code != SQLITE_OK) throw Error(db ? sqlite3_errmsg(db) : "SQLite open failed");
++}
++
++void execute(sqlite3* db, const char* sql) {
++    check(sqlite3_exec(db, sql, nullptr, nullptr, nullptr), db);
++}
++
++using Database = std::unique_ptr<sqlite3, decltype(&sqlite3_close)>;
++
++void check_path(const char* path) {
++    const std::string_view name(path);
++    if (name.empty() || name == ":memory:" || name.starts_with("file:"))
++        throw Error("supply a local file path");
++}
++
++Database open_store(const char* path) {
++    check_path(path);
++    sqlite3* raw = nullptr;
++    const auto rc = sqlite3_open_v2(path, &raw, SQLITE_OPEN_READWRITE, nullptr);
++    Database db(raw, sqlite3_close);
++    check(rc, raw);
++    execute(raw, "PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL");
++    return db;
++}
++
++// All statements end before the database handle. On any error, closing
++// the handle rolls back the still-open transaction.
++class Query {
++    sqlite3* db;
++    std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)> stmt{nullptr, sqlite3_finalize};
++public:
++    Query(sqlite3* database, const char* sql, std::initializer_list<Integer> args = {})
++        : db(database) {
++        sqlite3_stmt* raw = nullptr;
++        check(sqlite3_prepare_v2(db, sql, -1, &raw, nullptr), db);
++        stmt.reset(raw);
++        int i = 1;
++        for (auto value : args) check(sqlite3_bind_int64(raw, i++, value), db);
++    }
++    bool row() {
++        const int rc = sqlite3_step(stmt.get());
++        if (rc == SQLITE_ROW) return true;
++        if (rc == SQLITE_DONE) return false;
++        throw Error(sqlite3_errmsg(db));
++    }
++    void insert_one() {
++        if (row() || sqlite3_changes(db) != 1) throw Error("expected one insertion");
++    }
++    Integer number(int column) const {
++        if (sqlite3_column_type(stmt.get(), column) != SQLITE_INTEGER)
++            throw Error("expected exact integer");
++        return sqlite3_column_int64(stmt.get(), column);
++    }
++};
++
++void save_state(sqlite3* db, const State& state) {
++    const auto [x, y, h] = state.location.local;
++    Query insert(db, "INSERT INTO snapshots(seq,actor,plate,x,y,height) VALUES(?,?,?,?,?,?)",
++                 {state.sequence, state.actor.id, state.location.plate.id, x, y, h});
++    insert.insert_one();
++}
++
++State validated(const State& state, const Input& input) {
++    const Result result = advance(state, input);
++    if (const auto* next = std::get_if<State>(&result)) return *next;
++    switch (std::get<Rejection>(result)) {
++        case Rejection::version: throw Error("unsupported input version");
++        case Rejection::identity: throw Error("wrong identity");
++        case Rejection::plate: throw Error("wrong plate");
++        case Rejection::sequence: throw Error("invalid input sequence");
++        case Rejection::overflow: throw Error("coordinate overflow");
++    }
++    throw Error("invalid input");
++}
++
++State snapshot(Query& q) {
++    if (!q.row()) throw Error("missing snapshot");
++    return {{q.number(1)}, {{q.number(2)}, {q.number(3), q.number(4), q.number(5)}},
++            q.number(0)};
++}
++
++Receipt replay(sqlite3* db, const Input* retry = nullptr) {
++    Query tag(db, "PRAGMA application_id");
++    Query format(db, "PRAGMA user_version");
++    if (!tag.row() || tag.number(0) != 0x4d415831 ||
++        !format.row() || format.number(0) != 2)
++        throw Error("unknown store or schema version");
++
++    Query actor(db, "SELECT id,origin='Spicy Spy',form='Gravy Guy' FROM actors");
++    if (!actor.row() || actor.number(0) != gravy_guy.id || actor.number(1) != 1 ||
++        actor.number(2) != 1 || actor.row())
++        throw Error("invalid Gravy Guy identity");
++    Query plates(db, "SELECT id FROM plates");
++    if (!plates.row()) throw Error("missing tectonic plate");
++    const TectonicPlate plate{plates.number(0)};
++    if (plates.row()) throw Error("multiple tectonic plates");
++
++    Query snapshots(db, "SELECT seq,actor,plate,x,y,height FROM snapshots ORDER BY seq");
++    Query inputs(db, "SELECT version,seq,actor,plate,dx,dy,dh FROM inputs ORDER BY seq");
++    const State initial = snapshot(snapshots);
++    if (initial != start({plate, initial.location.local}))
++        throw Error("invalid initial identity, plate or sequence");
++    auto state = initial;
++    std::optional<Input> last;
++    bool duplicate = false;
++    while (inputs.row()) {
++        const Input value{inputs.number(0), inputs.number(1), inputs.number(2),
++                          inputs.number(3), {inputs.number(4), inputs.number(5), inputs.number(6)}};
++        state = validated(state, value);
++        last = value;
++        if (state != snapshot(snapshots)) throw Error("replay mismatch");
++        if (retry && value.sequence == retry->sequence) {
++            if (*retry != value) throw Error("conflicting retry");
++            duplicate = true;
++        }
++    }
++    if (snapshots.row()) throw Error("snapshot without input");
++    return {initial, state, last, duplicate};
++}
++}  // namespace
++
++void create(const char* path, OnPlate supplied) {
++    check_path(path);
++    // In a caller-owned directory, reserve a fresh SQLite file family.
++    // A leftover journal may belong to a different, missing main file.
++    for (const char* suffix : {"-journal", "-wal", "-shm"}) {
++        const std::string sibling = std::string(path) + suffix;
++        struct stat info {};
++        if (::lstat(sibling.c_str(), &info) == 0 || errno != ENOENT)
++            throw Error("SQLite sidecar already exists or cannot be checked");
++    }
++    // Never initialize over an existing file, even an empty one.
++    int fd = ::open(path, O_WRONLY | O_CREAT | O_EXCL, 0600);
++    if (fd == -1) throw std::system_error(errno, std::generic_category(), "new store");
++    if (::close(fd) != 0) throw std::system_error(errno, std::generic_category(), "close");
++
++    auto db = open_store(path);
++    execute(db.get(), R"(
++        BEGIN IMMEDIATE;
++        PRAGMA application_id=0x4d415831;
++        PRAGMA user_version=2;
++        CREATE TABLE actors(
++            id INTEGER PRIMARY KEY CHECK(id=1),
++            origin TEXT NOT NULL, form TEXT NOT NULL
++        ) STRICT;
++        INSERT INTO actors VALUES(1,'Spicy Spy','Gravy Guy');
++        CREATE TABLE plates(
++            id INTEGER PRIMARY KEY, singleton INTEGER NOT NULL UNIQUE CHECK(singleton=1)
++        ) STRICT;
++        CREATE TABLE snapshots(
++            seq INTEGER PRIMARY KEY,
++            actor INTEGER NOT NULL REFERENCES actors(id),
++            plate INTEGER NOT NULL REFERENCES plates(id),
++            x INTEGER NOT NULL, y INTEGER NOT NULL, height INTEGER NOT NULL
++        ) STRICT;
++        CREATE TABLE inputs(
++            seq INTEGER PRIMARY KEY REFERENCES snapshots(seq) DEFERRABLE INITIALLY DEFERRED,
++            version INTEGER NOT NULL,
++            actor INTEGER NOT NULL REFERENCES actors(id),
++            plate INTEGER NOT NULL REFERENCES plates(id),
++            dx INTEGER NOT NULL, dy INTEGER NOT NULL, dh INTEGER NOT NULL
++        ) STRICT;
++    )");
++    Query(db.get(), "INSERT INTO plates(id,singleton) VALUES(?,1)",
++          {supplied.plate.id}).insert_one();
++    save_state(db.get(), start(supplied));
++    if (replay(db.get()).head != start(supplied)) throw Error("initial state mismatch");
++    execute(db.get(), "COMMIT");
++}
++
++Receipt reload(const char* path) {
++    auto db = open_store(path);
++    execute(db.get(), "BEGIN");
++    const auto history = replay(db.get());
++    execute(db.get(), "COMMIT");
++    return history;
++}
++
++Receipt commit(const char* path, const Input& input) {
++    auto db = open_store(path);
++    execute(db.get(), "BEGIN IMMEDIATE");
++    auto receipt = replay(db.get(), &input);
++    if (!receipt.duplicate) {
++        const State next = validated(receipt.head, input);
++        const auto [x, y, h] = input.delta;
++        Query insert(db.get(), "INSERT INTO inputs(seq,version,actor,plate,dx,dy,dh) "
++                               "VALUES(?,?,?,?,?,?,?)",
++                     {input.sequence, input.version, input.actor_id, input.plate_id, x, y, h});
++        insert.insert_one();
++        save_state(db.get(), next);
++        // A successful INSERT count alone does not cover trigger effects.
++        const auto stored = replay(db.get());
++        if (stored.initial != receipt.initial || stored.last != input || stored.head != next)
++            throw Error("stored input or state differs from transition");
++        receipt = stored;
++    }
++    execute(db.get(), "COMMIT");
++    return receipt;
++}
++}  // namespace max_engine::native
+diff --git a/native/store.hpp b/native/store.hpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..7b74c2c295288c5e9e7fe1a058168a92238ffd59
+--- /dev/null
++++ b/native/store.hpp
+@@ -0,0 +1,16 @@
++#pragma once
++#include "input.hpp"
++#include <optional>
++
++namespace max_engine::native {
++struct Receipt {
++    State initial;
++    State head;
++    std::optional<Input> last;
++    bool duplicate;
++};
++
++void create(const char* path, OnPlate supplied);
++Receipt reload(const char* path);
++Receipt commit(const char* path, const Input& input);
++}  // namespace max_engine::native
+diff --git a/run.sh b/run.sh
+new file mode 100644
+index 0000000000000000000000000000000000000000..63a762782c0007572448ce3f55de2cd93837a0d5
+--- /dev/null
++++ b/run.sh
+@@ -0,0 +1,24 @@
++#!/bin/sh
++# The 5b060c21 arithmetic fixture. These counts never become a game default.
++set -eu
++if [ "$#" -eq 0 ]; then
++    cd "$(dirname "$0")"
++    if [ -x ./build/max ]; then
++        set -- ./build/max
++    else
++        out=$(mktemp -d ./native-build.XXXXXXXX)
++        make OUT="$out" all
++        set -- "$out/max"
++    fi
++fi
++engine=$1
++folder=$(mktemp -d ./max-save.XXXXXXXX)
++db=$folder/gravy.sqlite
++printf 'Save %s\n' "$db"
++"$engine" init "$db" 47 -8 13 0
++committed=$("$engine" apply "$db" 1 1 1 47 3 -16 9)
++printf '%s\n' "$committed"
++reopened=$("$engine" show "$db")
++printf '%s\n' "$reopened"
++test "$committed" = "committed ${reopened#reopened }"
++printf 'PASS  Committed input and state match after process exit.\n'
+diff --git a/state.hpp b/state.hpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..b09c1d42216733bc1eead84ab42ab13a35e407e7
+--- /dev/null
++++ b/state.hpp
+@@ -0,0 +1,37 @@
++#pragma once
++#include "identity.hpp"
++
++namespace max_engine {
++using Integer = std::int64_t;
++
++// Raw fixed-point counts on ONE common, externally supplied scale.
++// No conversion to pixels, snapping or implicit unit of distance.
++struct Local {
++    Integer x, y, height;
++    bool operator==(const Local&) const = default;
++};
++
++// Identity of the native tectonic plate that owns this coordinate frame.
++// There is no world transform, contact geometry or display scale here.
++struct TectonicPlate {
++    Integer id;
++    bool operator==(const TectonicPlate&) const = default;
++};
++
++struct OnPlate {
++    TectonicPlate plate;
++    Local local;
++    bool operator==(const OnPlate&) const = default;
++};
++
++struct State {
++    GravyGuy actor;
++    OnPlate location;
++    Integer sequence;  // ordered inputs consumed, independent of any timebase
++    bool operator==(const State&) const = default;
++};
++
++constexpr State start(OnPlate supplied) {
++    return {gravy_guy, supplied, 0};
++}
++}  // namespace max_engine
+diff --git a/tests/checkpoint.py b/tests/checkpoint.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..b20392384822f708bf47be49d6a801c05a7e5ab0
+--- /dev/null
++++ b/tests/checkpoint.py
+@@ -0,0 +1,117 @@
++"""One end-to-end foundation check. Every native command runs in a fresh process."""
++from contextlib import closing
++import os
++from pathlib import Path
++import sqlite3
++import subprocess
++import sys
++import tempfile
++
++ENGINE, INTERRUPT = (Path(p).resolve() for p in sys.argv[1:])
++ROOT = Path(tempfile.mkdtemp(prefix="checkpoint-", dir=ENGINE.parent))
++START = (47, -8, 13, 0)
++INPUT = (1, 1, 1, 47, 3, -16, 9)
++STATES = [(0, 1, 47, -8, 13, 0), (1, 1, 47, -5, -3, 9)]
++S0 = 'seq=0 id=1 origin="Spicy Spy" form="Gravy Guy" plate=47 x=-8 y=13 height=0\n'
++S1 = ('seq=1 id=1 origin="Spicy Spy" form="Gravy Guy" plate=47 x=-5 y=-3 height=9\n'
++      'input v=1 seq=1 actor=1 plate=47 dx=3 dy=-16 dh=9\n')
++
++
++def require(condition, detail):
++    if not condition:
++        raise AssertionError(detail)
++
++
++def invoke(db, action, *values, expected="", code=0, cut=None, error=""):
++    cmd = [INTERRUPT if cut else ENGINE, action, db, *map(str, values)]
++    env = os.environ.copy()
++    if cut:
++        env["MAX_TEST_CUT"] = cut
++    with subprocess.Popen(cmd, text=True, env=env, stdout=subprocess.PIPE,
++                          stderr=subprocess.PIPE) as child:
++        out, err = child.communicate(timeout=15)
++        print(f"pid={child.pid} {db.name} {action} {values} cut={cut} exit={child.returncode}")
++        print(out + err, end="")
++        require(child.returncode == code and out == expected, (cmd, out, err))
++        require(error in err if error else not err, (cmd, err))
++    return out
++
++
++def rows(db, head):
++    with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as conn:
++        for query, expected in [
++            ("PRAGMA integrity_check", [("ok",)]),
++            ("PRAGMA foreign_key_check", []),
++            ("SELECT id,origin,form FROM actors", [(1, "Spicy Spy", "Gravy Guy")]),
++            ("SELECT id FROM plates", [(47,)]),
++            ("SELECT version,seq,actor,plate,dx,dy,dh FROM inputs ORDER BY seq", [INPUT][:head]),
++            ("SELECT seq,actor,plate,x,y,height FROM snapshots ORDER BY seq", STATES[:head+1]),
++        ]:
++            result = conn.execute(query).fetchall()
++            print(query, result)
++            require(result == expected, (query, expected, result))
++
++
++def fresh(name):
++    db = ROOT / (name + ".sqlite")
++    invoke(db, "init", *START, expected="created " + S0)
++    return db
++
++
++def recover(db, head):
++    result = invoke(db, "show", expected="reopened " + (S1 if head else S0))
++    rows(db, head)
++    return result
++
++
++print("Retained test stores", ROOT, "independent SQLite", sqlite3.sqlite_version)
++db = fresh("checkpoint")
++rows(db, 0)
++written = invoke(db, "apply", *INPUT, expected="committed " + S1)
++loaded = recover(db, 1)
++require(written.removeprefix("committed ") == loaded.removeprefix("reopened "), "receipt")
++original = db.read_bytes()
++invoke(db, "apply", *INPUT, expected="duplicate " + S1)
++invoke(db, "apply", *INPUT[:-1], 10, code=1, error="conflicting retry")
++invoke(db, "init", *START, code=1, error="new store")
++require(db.read_bytes() == original, "retry or init modified the committed store")
++recover(db, 1)
++
++# Only the test-linked executable interrupts at SQLite's actual COMMIT.
++for point, status, head in [("before", 86, 0), ("after", 87, 1)]:
++    db = fresh(point)
++    invoke(db, "apply", *INPUT, code=status, cut=point)
++    if not head:
++        journal = Path(str(db) + "-journal").read_bytes()
++        require(len(journal) > 512 and journal[:8] != bytes(8), "missing hot journal")
++        print("hot rollback journal bytes", len(journal))
++    recover(db, head)
++    invoke(db, "apply", *INPUT, expected=("duplicate " if head else "committed ") + S1)
++    recover(db, 1)
++
++db = fresh("rollback")
++with closing(sqlite3.connect(db)) as conn:
++    conn.execute("CREATE TRIGGER refuse BEFORE INSERT ON snapshots "
++                 "BEGIN SELECT RAISE(ABORT,'snapshot blocked'); END")
++invoke(db, "apply", *INPUT, code=1, error="snapshot blocked")
++recover(db, 0)
++
++db = fresh("rejections")
++before = db.read_bytes()
++for index, bad, reason in [(0, 2, "version"), (1, 2, "sequence"), (2, 9, "identity"),
++                           (3, 48, "plate"), (4, -(1 << 63), "overflow"),
++                           (5, (1 << 63) - 1, "overflow"), (6, "0.5", "integer")]:
++    record = list(INPUT)
++    record[index] = bad
++    invoke(db, "apply", *record, code=1, error=reason)
++require(db.read_bytes() == before, "rejected inputs modified the initial state")
++recover(db, 0)
++
++db = fresh("damaged")
++invoke(db, "apply", *INPUT, expected="committed " + S1)
++with closing(sqlite3.connect(db)) as conn:
++    conn.execute("UPDATE snapshots SET height=height+1 WHERE seq=1")
++    conn.commit()
++invoke(db, "show", code=1, error="replay mismatch")
++print("PASS  Native commit, restart, exact replay, retry, both interruption boundaries, "
++      "rollback, invalid input and mismatched state.")
+diff --git a/tests/interrupt.cpp b/tests/interrupt.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..006a9365a327c6545ce20b3620110fce89cfd1a3
+--- /dev/null
++++ b/tests/interrupt.cpp
+@@ -0,0 +1,23 @@
++// Linked only into the test writer. Cut the real transaction immediately
++// on either side of SQLite's COMMIT, without unwinding C++ or closing SQLite.
++#include "native/sqlite_api.hpp"
++#include <cstdlib>
++#include <string_view>
++
++using Callback = int (*)(void*, int, char**, char**);
++extern "C" int __real_sqlite3_exec(sqlite3*, const char*, Callback, void*, char**);
++
++extern "C" int __wrap_sqlite3_exec(sqlite3* db, const char* sql, Callback callback,
++                                    void* data, char** message) {
++    const char* point = std::getenv("MAX_TEST_CUT");
++    if (!point || std::string_view(sql) != "COMMIT")
++        return __real_sqlite3_exec(db, sql, callback, data, message);
++    if (std::string_view(point) == "before") {
++        // Force dirty pages out so the next process must recover the journal.
++        if (sqlite3_db_cacheflush(db) != SQLITE_OK) std::_Exit(85);
++        std::_Exit(86);
++    }
++    const int rc = __real_sqlite3_exec(db, sql, callback, data, message);
++    if (rc == SQLITE_OK && std::string_view(point) == "after") std::_Exit(87);
++    return rc;
++}
