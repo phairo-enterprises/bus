@@ -1,4 +1,4 @@
-import {actionsFor, send, transition} from './ticket-api.js';
+import {actionsFor, newProposal, send, transition} from './ticket-api.js';
 
 function el(tag, text) {
   const element = document.createElement(tag);
@@ -66,15 +66,12 @@ export function mountExitTicket(target, {allowCreate = false, initialId = ''} = 
     if (allowCreate) body.append(button('Propose a ticket', create));
   }
   function create() {
-    const nextId = crypto.randomUUID();
+    const proposal = newProposal();
     const add = form('Create proposal', async values => {
-      const created = await send(nextId, String(values.get('key')).trim(), 'PUT', {
-        criterion: values.get('criterion'), unit: values.get('unit'),
-        operator: values.get('operator'), target: Number(values.get('target'))
-      });
-      id = nextId;
+      const created = await proposal.submit(values);
+      id = proposal.id;
       body.replaceChildren(el('h2', 'Share the access privately'),
-        el('p', 'Ticket: ' + nextId),
+        el('p', 'Ticket: ' + id),
         el('p', 'Shop key: ' + created.shopKey),
         el('p', 'Owner key: ' + created.ownerKey),
         el('p', 'Give each party only its own key. Leaving this screen removes the displayed keys.'),

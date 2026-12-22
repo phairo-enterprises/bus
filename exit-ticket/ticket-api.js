@@ -15,6 +15,20 @@ export async function send(id, token, method = 'GET', payload) {
   return data;
 }
 
+// Keep the same resource on retry, even if the first PUT's response was lost.
+export function newProposal() {
+  const id = crypto.randomUUID();
+  return {
+    id,
+    submit(fields) {
+      return send(id, String(fields.get('key')).trim(), 'PUT', {
+        criterion: fields.get('criterion'), unit: fields.get('unit'),
+        operator: fields.get('operator'), target: Number(fields.get('target'))
+      });
+    }
+  };
+}
+
 export function actionsFor(ticket) {
   if (ticket.status === 'proposed' && ticket.role === 'owner') return ['agree'];
   if (ticket.status === 'agreed' && ticket.role === 'shop') return ['compare'];

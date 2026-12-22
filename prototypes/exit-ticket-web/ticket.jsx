@@ -1,6 +1,6 @@
 import React, {useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import {actionsFor, send, transition} from '../../exit-ticket/ticket-api.js';
+import {actionsFor, newProposal, send, transition} from '../../exit-ticket/ticket-api.js';
 import './ticket.css';
 
 const numberFromLink = new URLSearchParams(location.search).get('ticket') || '';
@@ -12,6 +12,7 @@ function App() {
   const [issued, setIssued] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [proposal, setProposal] = useState(null);
   const currentKey = useRef('');
   const waiting = useRef(false);
 
@@ -29,6 +30,7 @@ function App() {
     currentKey.current = '';
     setTicket(null);
     setIssued(null);
+    setProposal(null);
     setError('');
     setPage('open');
   }
@@ -52,14 +54,8 @@ function App() {
   }
 
   async function create(fields) {
-    const id = crypto.randomUUID();
-    const result = await send(id, String(fields.get('key')).trim(), 'PUT', {
-      criterion: fields.get('criterion'),
-      unit: fields.get('unit'),
-      operator: fields.get('operator'),
-      target: Number(fields.get('target'))
-    });
-    setNumber(id);
+    const result = await proposal.submit(fields);
+    setNumber(proposal.id);
     setIssued(result);
     setPage('issued');
   }
@@ -80,7 +76,7 @@ function App() {
         <label>Access key<input required name="key" type="password" autoComplete="off" /></label>
         <button disabled={busy}>Open ticket</button>
       </form>
-      <button disabled={busy} onClick={() => {setError(''); setPage('create');}}>Propose a ticket</button>
+      <button disabled={busy} onClick={() => {setError(''); setProposal(newProposal()); setPage('create');}}>Propose a ticket</button>
     </>}
     {page === 'create' && <>
       <p>Enter measurements only. Leave out names, addresses and vehicle identifiers.</p>

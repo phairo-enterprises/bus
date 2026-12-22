@@ -1,0 +1,246 @@
+diff --git a/exit-ticket/README.md b/exit-ticket/README.md
+index 1fb9bb4..0703149 100644
+--- a/exit-ticket/README.md
++++ b/exit-ticket/README.md
+@@ -1,7 +1,11 @@
+ # Exit Ticket — source audit
+ 
+-Standalone: /exit-ticket/. MAX: command board → Exit Ticket. The standalone React prototype source is under prototypes/exit-ticket-web. Both clients import the shared ticket API/action adapter and use the same real /api/exit-ticket/<ticket> Worker and one transactional database object per ticket. The standalone can provision a ticket and handle either role. The MAX command opens an existing ticket and shows/updates the same record; no page embeds MAX and no MAX command redirects to the website.
++Standalone: /exit-ticket/. MAX: command board → Exit Ticket. The standalone React prototype source is under prototypes/exit-ticket-web. Both clients import the shared ticket API/action adapter and use the same real /api/exit-ticket/<ticket> Worker and one transactional database object per ticket. Both clients can provision a proposal, reopen the same ticket and handle either role. Each proposal form keeps one ticket number across retries. A duplicate PUT cannot recover lost keys or replace the record. No page embeds MAX and no MAX command redirects to the website.
+ 
+ A shop with the deployment-provided provisioning key proposes one numeric criterion. Give the shop and owner separate keys privately; only the operator sees both at creation. The owner agrees before the shop enters the paired readings. The owner then accepts or disputes. The calculated outcome never substitutes for the owner's decision. A dispute is a recorded disposition, not arbitration. No files, photos, payment, personal fields, or pretend seed data are included. These are participant-entered observations, not independently authenticated photos or measurements. The database stores hashes of the role keys; the clients keep opened keys in memory only. The provisioning key is separate and required on creation; it must not be embedded or placed in URL parameters.
+ 
+-After source audit: the release owner sets EXIT_TICKET_PROVISIONER to a randomly generated 32-byte hex secret on the same-origin Worker, sets the route and migration, registers the two imported modules in the normal website asset build, and builds the React prototype and installs dist files under /exit-ticket/ without deleting shared MAX modules already there, and stages a no-personal-data walkthrough. Verify each role transition and stale-version handling across the standalone/MAX pair before release. Define retention, access-key handoff/recovery, provisioning policy for real shops, and dispute resolution before using this for real repair cases. No compilation, tests, deployment, or data creation performed on the source branch.
++After source audit: the release owner sets EXIT_TICKET_PROVISIONER to a randomly generated 32-byte hex secret on the same-origin Worker, sets the route and migration, registers the two imported modules in the normal website asset build, and builds the React prototype and installs dist files under /exit-ticket/ without deleting shared MAX modules already there, and stages a no-personal-data walkthrough. Verify each role transition and stale-version handling across the standalone/MAX pair before release. Define retention, access-key handoff/recovery, provisioning policy for real shops, and dispute resolution before using this for real repair cases. No public deployment or live ticket is required for the private contract check.
++
++## Private contract check
++
++Run `node --test tests/exit-ticket.test.mjs` from the repository root with Node 24. The fixture routes the shared client straight to the Worker in process. It substitutes volatile object storage and generates disposable keys. One proposal is created, then a retry must conflict. The accept and dispute cases each start from a copy of the same ready record. This exercises sequential requests only. Browser rendering and deployed Durable Object concurrency remain unverified.
+diff --git a/exit-ticket/ticket-api.js b/exit-ticket/ticket-api.js
+index 111df9e..aa37623 100644
+--- a/exit-ticket/ticket-api.js
++++ b/exit-ticket/ticket-api.js
+@@ -15,6 +15,20 @@ export async function send(id, token, method = 'GET', payload) {
+   return data;
+ }
+ 
++// Keep the same resource on retry, even if the first PUT's response was lost.
++export function newProposal() {
++  const id = crypto.randomUUID();
++  return {
++    id,
++    submit(fields) {
++      return send(id, String(fields.get('key')).trim(), 'PUT', {
++        criterion: fields.get('criterion'), unit: fields.get('unit'),
++        operator: fields.get('operator'), target: Number(fields.get('target'))
++      });
++    }
++  };
++}
++
+ export function actionsFor(ticket) {
+   if (ticket.status === 'proposed' && ticket.role === 'owner') return ['agree'];
+   if (ticket.status === 'agreed' && ticket.role === 'shop') return ['compare'];
+diff --git a/exit-ticket/ticket-ui.js b/exit-ticket/ticket-ui.js
+index 9285830..82e9373 100644
+--- a/exit-ticket/ticket-ui.js
++++ b/exit-ticket/ticket-ui.js
+@@ -1,4 +1,4 @@
+-import {actionsFor, send, transition} from './ticket-api.js';
++import {actionsFor, newProposal, send, transition} from './ticket-api.js';
+ 
+ function el(tag, text) {
+   const element = document.createElement(tag);
+@@ -66,15 +66,12 @@ export function mountExitTicket(target, {allowCreate = false, initialId = ''} =
+     if (allowCreate) body.append(button('Propose a ticket', create));
+   }
+   function create() {
+-    const nextId = crypto.randomUUID();
++    const proposal = newProposal();
+     const add = form('Create proposal', async values => {
+-      const created = await send(nextId, String(values.get('key')).trim(), 'PUT', {
+-        criterion: values.get('criterion'), unit: values.get('unit'),
+-        operator: values.get('operator'), target: Number(values.get('target'))
+-      });
+-      id = nextId;
++      const created = await proposal.submit(values);
++      id = proposal.id;
+       body.replaceChildren(el('h2', 'Share the access privately'),
+-        el('p', 'Ticket: ' + nextId),
++        el('p', 'Ticket: ' + id),
+         el('p', 'Shop key: ' + created.shopKey),
+         el('p', 'Owner key: ' + created.ownerKey),
+         el('p', 'Give each party only its own key. Leaving this screen removes the displayed keys.'),
+diff --git a/plate/exit-ticket-commands.js b/plate/exit-ticket-commands.js
+index 962dc9c..f8cf651 100644
+--- a/plate/exit-ticket-commands.js
++++ b/plate/exit-ticket-commands.js
+@@ -2,6 +2,6 @@ import {mountExitTicket} from '../exit-ticket/ticket-ui.js';
+ 
+ export function openExitTicket(ctx) {
+   const content = document.createElement('div');
+-  mountExitTicket(content);
++  mountExitTicket(content, {allowCreate: true});
+   ctx.show({id: 'exit-ticket', title: 'Exit Ticket', content, items: [], back: ctx.back});
+ }
+diff --git a/prototypes/exit-ticket-web/ticket.jsx b/prototypes/exit-ticket-web/ticket.jsx
+index 56aa796..a374f4f 100644
+--- a/prototypes/exit-ticket-web/ticket.jsx
++++ b/prototypes/exit-ticket-web/ticket.jsx
+@@ -1,6 +1,6 @@
+ import React, {useRef, useState} from 'react';
+ import {createRoot} from 'react-dom/client';
+-import {actionsFor, send, transition} from '../../exit-ticket/ticket-api.js';
++import {actionsFor, newProposal, send, transition} from '../../exit-ticket/ticket-api.js';
+ import './ticket.css';
+ 
+ const numberFromLink = new URLSearchParams(location.search).get('ticket') || '';
+@@ -12,6 +12,7 @@ function App() {
+   const [issued, setIssued] = useState(null);
+   const [error, setError] = useState('');
+   const [busy, setBusy] = useState(false);
++  const [proposal, setProposal] = useState(null);
+   const currentKey = useRef('');
+   const waiting = useRef(false);
+ 
+@@ -29,6 +30,7 @@ function App() {
+     currentKey.current = '';
+     setTicket(null);
+     setIssued(null);
++    setProposal(null);
+     setError('');
+     setPage('open');
+   }
+@@ -52,14 +54,8 @@ function App() {
+   }
+ 
+   async function create(fields) {
+-    const id = crypto.randomUUID();
+-    const result = await send(id, String(fields.get('key')).trim(), 'PUT', {
+-      criterion: fields.get('criterion'),
+-      unit: fields.get('unit'),
+-      operator: fields.get('operator'),
+-      target: Number(fields.get('target'))
+-    });
+-    setNumber(id);
++    const result = await proposal.submit(fields);
++    setNumber(proposal.id);
+     setIssued(result);
+     setPage('issued');
+   }
+@@ -80,7 +76,7 @@ function App() {
+         <label>Access key<input required name="key" type="password" autoComplete="off" /></label>
+         <button disabled={busy}>Open ticket</button>
+       </form>
+-      <button disabled={busy} onClick={() => {setError(''); setPage('create');}}>Propose a ticket</button>
++      <button disabled={busy} onClick={() => {setError(''); setProposal(newProposal()); setPage('create');}}>Propose a ticket</button>
+     </>}
+     {page === 'create' && <>
+       <p>Enter measurements only. Leave out names, addresses and vehicle identifiers.</p>
+diff --git a/tests/exit-ticket.test.mjs b/tests/exit-ticket.test.mjs
+new file mode 100644
+index 0000000..e833b7c
+--- /dev/null
++++ b/tests/exit-ticket.test.mjs
+@@ -0,0 +1,101 @@
++import assert from 'node:assert/strict';
++import {test} from 'node:test';
++import worker, {ExitTicket} from '../edge/exit-ticket.mjs';
++import {actionsFor, newProposal, send, transition} from '../exit-ticket/ticket-api.js';
++
++test('one fictional proposal, separate roles and independent owner decisions', async t => {
++  const proposal = newProposal();
++  const {id} = proposal;
++  const provisioner = crypto.randomUUID().replaceAll('-', '') + crypto.randomUUID().replaceAll('-', '');
++  let records = new Map();
++  let creations = 0;
++
++  // Sequential fixture only. Substitute the object namespace and volatile storage,
++  // leaving routing, validation, role checks and transitions to the actual Worker.
++  const storage = {
++    async transaction(run) {
++      const draft = structuredClone(records);
++      const response = await run({
++        get: key => draft.get(key),
++        put: (key, value) => draft.set(key, value)
++      });
++      records = draft;
++      return response;
++    }
++  };
++  const env = {
++    EXIT_TICKET_PROVISIONER: provisioner,
++    EXIT_TICKETS: {
++      idFromName: name => name,
++      get(name) {
++        assert.equal(name, id);
++        return new ExitTicket({storage}, env);
++      }
++    }
++  };
++  const original = globalThis.fetch;
++  t.after(() => { globalThis.fetch = original; });
++  globalThis.fetch = async (path, options) => {
++    assert.equal(path, '/api/exit-ticket/' + id);
++    const request = new Request(new URL(path, 'https://backupstrats.com'), options);
++    const response = await worker.fetch(request, env);
++    if (response.status === 201) creations++;
++    return response;
++  };
++
++  const fields = new FormData();
++  fields.set('criterion', 'Fictional gauge reading');
++  fields.set('unit', 'mm');
++  fields.set('operator', 'at-most');
++  fields.set('target', '5');
++  fields.set('key', provisioner);
++  const {shopKey, ownerKey} = await proposal.submit(fields);
++  assert.ok(shopKey && ownerKey && shopKey !== ownerKey);
++  await assert.rejects(proposal.submit(fields), /already in use/);
++  fields.delete('key');
++  assert.equal(creations, 1);
++  assert.equal(records.size, 1);
++  await assert.rejects(send(id, provisioner), /Unknown ticket or access key/);
++
++  const shop = await send(id, shopKey);
++  const owner = await send(id, ownerKey);
++  assert.equal(shop.role, 'shop');
++  assert.equal(owner.role, 'owner');
++  assert.deepEqual(owner, {
++    role: 'owner', criterion: 'Fictional gauge reading', unit: 'mm',
++    operator: 'at-most', target: 5, status: 'proposed', version: 1, evidence: null
++  });
++  assert.deepEqual(shop, {...owner, role: 'shop'});
++  assert.deepEqual(actionsFor(shop), []);
++  assert.deepEqual(actionsFor(owner), ['agree']);
++  const forbidden = /role cannot take this action/;
++  await assert.rejects(transition(id, shopKey, shop, 'agree'), forbidden);
++  const agreed = await transition(id, ownerKey, owner, 'agree');
++  const readings = {before: 8, after: 4};
++  await assert.rejects(transition(id, ownerKey, agreed, 'compare', readings), forbidden);
++  await assert.rejects(transition(id, shopKey, shop, 'compare', readings), /Ticket changed/);
++  const refreshed = await send(id, shopKey);
++  assert.deepEqual(actionsFor(refreshed), ['compare']);
++  const measured = await transition(id, shopKey, refreshed, 'compare', readings);
++  assert.equal(measured.status, 'ready');
++  assert.deepEqual(measured.evidence, {...readings, meetsCriterion: true});
++  assert.deepEqual(actionsFor(measured), []);
++  const ready = await send(id, ownerKey);
++  assert.deepEqual(actionsFor(ready), ['accept', 'dispute']);
++
++  // Branch the same pre-decision snapshot. Never apply two decisions to a live ticket.
++  const snapshot = structuredClone(records);
++  for (const [action, status] of [['accept', 'accepted'], ['dispute', 'disputed']]) {
++    records = structuredClone(snapshot);
++    await assert.rejects(transition(id, shopKey, measured, action), forbidden);
++    const final = await transition(id, ownerKey, ready, action);
++    assert.equal(final.status, status);
++    assert.equal(final.version, 4);
++    assert.deepEqual(final.evidence, measured.evidence);
++    assert.deepEqual(actionsFor(final), []);
++    await assert.rejects(transition(id, ownerKey, final, 'accept'), forbidden);
++    assert.deepEqual(await send(id, shopKey), {...final, role: 'shop'});
++    t.diagnostic('8 → 4 mm, target ≤ 5 mm met, owner ' + status + ', shop reopened v4');
++  }
++  assert.equal(creations, 1);
++});
