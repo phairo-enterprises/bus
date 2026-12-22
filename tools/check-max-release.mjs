@@ -258,7 +258,7 @@ async function main() {
   requireThat(after.get(verifier) === tree(pinned).get(verifier) && after.get(verifier) === independent.get(verifier) &&
     after.get(workflow) === '100644:' + commit(registry.workflowBlob), 'Workflow or verifier differs from independent review');
   console.log('Pinned verifier', pinned, 'independent register', approval);
-  await witness(registry.publisher, 'Clarify · 01a28508-9699-76d2-b1e2-c47bc66c8e56');
+  await witness(registry.publisher, 'Agent Gate Gatsby · 6b2a5b20-9564-83e9-be6c-e7dfd77e0150 · sole Main publisher');
   const changed = changes(base, head, before, after);
   const proposed = declarations(canonical(head, declaration));
   await matchSubjects(registry, proposed, changed, before, after, new Set([base, head, approval, pinned, process.env.GITHUB_SHA]));
