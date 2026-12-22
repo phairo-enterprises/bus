@@ -158,7 +158,11 @@ export function retiredRunner(source) {
   return source==='runner' || source?.id==='runner' ||
     (typeof source?.name==='string' && source.name.trim().toLowerCase()==='plate runner');
 }
+// Reuse the immutable built-in plan. Imported and historical scripts still
+// go through their own validation and never alias the World component.
+let stockGravy;
 export function compileMovement(component) {
+  if(component===MOVEMENT_COMPONENTS.gravy && stockGravy)return stockGravy;
   if(retiredRunner(component))throw new TypeError('Retired movement component.');
   if (!component || typeof component !== 'object' || Array.isArray(component) ||
       typeof component.name !== 'string' || !component.name.trim()) throw new TypeError('Movement needs a name');
@@ -207,6 +211,7 @@ export function compileMovement(component) {
     used.add(op);
   }
   if (plan.retain && (!plan.gears || plan.retain.maxSpeed > plan.gears.at(-1).limit)) throw new RangeError('Retention exceeds gear table');
+  if(component===MOVEMENT_COMPONENTS.gravy)stockGravy=Object.freeze(plan);
   return Object.freeze(plan);
 }
 
@@ -583,10 +588,17 @@ function applyRollThrust(body,tx,tz,traction,plan) {
 }
 
 export function spawnPlateBody(x, y, map) {
-  const body = {x:0, y:0, z:map.space ? (map.space.spawnZ??18)*scale : 0, vx:0, vy:0, vz:0,
+  return initializePlateBody({},x,y,map);
+}
+
+// Reuse the player object on a local course transfer. No launch, pending
+// chord, void trail or spent jump from the previous surface carries over.
+export function initializePlateBody(body,x,y,map,z=map.space?.spawnZ??18) {
+  for(const key of Object.keys(body))delete body[key];
+  Object.assign(body,{x:0,y:0,z:map.space?z*scale:0,vx:0,vy:0,vz:0,
     facing:1, lookX:map.space ? 0 : 1, lookZ:map.space ? -BASIS_SCALE : 0, grounded:false, coyote:0,
     clutchActive:false,clutchForced:false,rollRemainderX:0,rollRemainderZ:0,
-    motion:null, airJumpSpent:false, airDashSpent:false, dashTicks:0};
+    motion:null, airJumpSpent:false, airDashSpent:false, dashTicks:0});
   teleportBody(body, x * scale, y * scale);
   body.grounded = restsOnSurface(map,body);
   return body;

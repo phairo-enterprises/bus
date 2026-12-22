@@ -1,0 +1,65 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createPlateGame} from '../plate/plate-runtime.js';
+import {sharedJungleWorld} from '../plate/shared-jungle-world.js';
+import {progressGround} from '../plate/rat-course/atlas/progress-geometry.js';
+import {openAtlas} from '../plate/rat-course/atlas/session.js';
+import {inspectMap} from '../plate/rat-course/atlas/inspection.js';
+import {arrivalBank} from '../plate/arrival-cabinets.js';
+import {PLATE_SCALE as S} from '../plate/plate-movement.js';
+const game=()=>createPlateGame(null,{sharedJungleGround:sharedJungleWorld});
+test('the main player reaches all 100 registered Atlas entries and returns without input residue',()=>{
+ const g=game(),base=g.start(),atlas=openAtlas(progressGround('arrival-atlas'));
+ assert.deepEqual(base.character,{id:'gravy',name:'Gravy Guy',origin:'Spicy Spy'});
+ let body;
+ for(let n=1;n<=100;n++){
+  atlas.choose(n);
+  const r=atlas.start(g),entry=atlas.model.atlas.table[n-1].entry;
+  body??=r.body;
+  assert.equal(r.body,body);
+  assert.equal(g.getState().character,base.character);
+  assert.equal(g.getState().map,atlas.world);
+  assert.equal(r.support,entry.support);
+  assert.deepEqual([body.x,body.y,body.z],[entry.x*S,entry.y*S,entry.z*S]);
+  assert.equal(body.grounded,true);
+  assert.equal(g.setMovement('spring'),false);
+  assert.equal(g.setWorldFlight(true),false);
+  g.press('forward');g.step(6);assert.equal(r.clock,6);
+  assert.equal(g.getState().actor.z,body.z/S);
+  g.press('jump');g.setAnalog(1,0);
+  atlas.stop();
+  assert.equal(g.getState().map,base.map);
+  g.step(12);assert.deepEqual(g.getState().actor,base.actor);
+ }
+});
+test('cabinet focus, pause, return and re-entry preserve the live player and existing input path',()=>{
+ const g=game(),initial=g.start(),door=arrivalBank(initial)[0];
+ assert.equal(door.id,'arrival-atlas');
+ assert.ok(g.placeActor({x:door.x,y:door.y,z:door.z},{arrival:true}));
+ const s=g.getState(),lens=inspectMap(s,door.id,null,null,g);
+ assert.ok(lens);g.setPaused(true);
+ assert.ok(lens.focus());assert.ok(lens.focus());lens.refresh(100);
+ const w=lens.walker;
+ assert.ok(lens.mounted(lens.exterior(g.getState())));
+ lens.hold('forward',true);g.step(16);lens.hold('forward',false);g.step(36);
+ assert.notEqual(w.body.z,w.start.z*S);
+ const y=w.body.y,clock=w.clock;
+ lens.tick();lens.refresh(300);assert.equal(w.clock,clock);
+ lens.hold('jump',true);lens.hold('jump',false);g.step(12);
+ assert.ok(w.body.y<y);assert.equal(w.body.grounded,false);
+ lens.refresh(400,true);g.step(120);assert.equal(w.clock,clock+12);
+ lens.refresh(600);g.step(72);assert.equal(w.body.y,y);assert.ok(w.body.grounded);
+ lens.focus();const inside=lens.display(lens.exterior(g.getState()));
+ assert.equal(inside.actor.name,'Gravy Guy');assert.equal(inside.actor.x,w.body.x/S);
+ assert.equal(inside.demoCamera.view,'first');
+ lens.turn(0.1,0.15);assert.equal(g.getState().actor.lookX,w.body.lookX);
+ lens.release();assert.deepEqual(g.getState().actor,s.actor);
+ lens.focus();assert.equal(lens.walker.body,w.body);
+ lens.close();g.setPaused(false);assert.deepEqual(g.getState().actor,s.actor);
+ g.press('jump');g.step();assert.equal(g.getState().actor.grounded,false);
+});
+test('an invalid landing restores the prior player rather than stranding it',()=>{
+ const g=game(),s=g.start(),map=progressGround('arrival-atlas');
+ assert.throws(()=>g.enterAtlas(map,{x:0.000001,y:0,z:0},()=>{}));
+ assert.deepEqual(g.getState().actor,s.actor);assert.equal(g.getState().map,s.map);
+});

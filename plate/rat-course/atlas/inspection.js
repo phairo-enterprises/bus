@@ -12,7 +12,7 @@ import {avatarCrownHeight} from '../../plate-camera.js';
 
 const byLevel=new Map(progress.slots.map(row=>[row.level,row]));
 const number=n=>String(n).padStart(2,'0');
-export function inspectMap(state,id,root,park){
+export function inspectMap(state,id,root,park,player){
  const door=atArrival(state);
  if(!door||door.id!==id)return null;
  const hall=door.view==='hall',chart=door.view==='atlas',candidate=hall||door.view==='park';
@@ -76,5 +76,5 @@ export function inspectMap(state,id,root,park){
   draw(c,v,w,h,opts);
  };
  atlas.panel=atlasPanel;
- return openRatLens(state,id,{root,inspection:atlas});
+ return openRatLens(state,id,{root,inspection:atlas,player});
 }

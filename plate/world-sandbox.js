@@ -2,7 +2,7 @@ import {createSandboxPopulation} from './sandbox-population.js';
 import {createMobilePlates} from './sandbox-plates.js';
 import {createHousingDemo} from './housing-demo.js';
 
-export function createWorldSandbox(browser) {
+export function createWorldSandbox(browser,{localActors=true}={}) {
   let population,mobile,attract,rehearsals,savePlayer;
   // Housing owns the local writer lease. Checkpoint the other simulations
   // before yielding and reopen their last turn when this tab acquires it.
@@ -25,7 +25,7 @@ export function createWorldSandbox(browser) {
     return sharedPopulation;
   }
   function step(map,body,scale){
-    if(online)return;
+    if(online || !localActors)return;
     housing.attach(map);
     housing.setFundedPlots(population.fundedPlots);
     housing.advance(1,body);
@@ -41,7 +41,10 @@ export function createWorldSandbox(browser) {
     if(value){mobile.detach();housing.detach();}
     else sharedPopulation=null;
   }
-  return {population,mobile,housing,step,setAttractRecorder(recorder){attract=recorder;},
+  // Keep the saved demo and its writer lease intact. The four couriers
+  // belong to an explicit local demo, not ordinary Free spawn.
+  return {get localActors(){return localActors;},enableLocalActors(){localActors=true;},
+    population,mobile,housing,step,setAttractRecorder(recorder){attract=recorder;},
     setRehearsals(recorder){rehearsals=recorder;},
     onSavePlayer(callback){savePlayer=callback;},setOnline,populationForFrame,get online(){return online;},
     get visiblePopulation(){return sharedPopulation??population;}};

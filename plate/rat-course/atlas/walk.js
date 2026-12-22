@@ -5,7 +5,7 @@ import {BASIS_SCALE,PLATE_SCALE as S,compileMovement,MOVEMENT_COMPONENTS,
 import {footing} from '../race.js';
 import {surveyWindow} from '../survey-window.js';
 
-const gravity=compileMovement(MOVEMENT_COMPONENTS.gravy);
+let gravity;
 const moves={groundJump:true,airJump:true,groundDash:true,airDash:true};
 const north={rightX:BASIS_SCALE,rightZ:0,invertedPitch:false};
 // Some passages reuse a surveyed floor. A footprint affects the locator,
@@ -51,7 +51,9 @@ export function walkBody(map,entry){
  if(!body.grounded)throw Error('Unsupported walk entry '+entry.id);
  return body;
 }
+// Standalone route checks and trials have no live player.
 export function walkingStep(map){
+ gravity??=compileMovement(MOVEMENT_COMPONENTS.gravy);
  const survey=surveyWindow(map),edge=map.space.width*S;
  return (body,input,basis=north,tick=0)=>{
   const here=survey(body);
@@ -60,22 +62,26 @@ export function walkingStep(map){
   return here;
  };
 }
-export function startWalk(map,number,inspectionEntry){
+export function startWalk(map,number,inspectionEntry,player,track){
  const level=map.ratWorld.atlas.table[number-1];
  if(!Number.isInteger(number)||!level)throw Error('Unknown itinerary');
- const {path}=level,entry=inspectionEntry??level.entry,body=walkBody(map,entry);
+ const {path}=level,entry=inspectionEntry??level.entry;
+ const body=player?player.enterAtlas(map,entry,track):walkBody(map,entry);
  const floor=footing(map,body);
- if(floor?.support!==entry.support)throw Error('Walk needs its registered landing '+entry.id);
+ if(floor?.support!==entry.support){
+  player?.leaveAtlas();
+  throw Error('Walk needs its registered landing '+entry.id);
+ }
  const face=path.find(p=>Math.hypot(p.x-entry.x,p.z-entry.z)>10)??entry;
  const x=face.x-entry.x,z=face.z-entry.z,d=Math.hypot(x,z)||1;
  body.lookX=Math.round(x/d*BASIS_SCALE);body.lookZ=Math.round(z/d*BASIS_SCALE);
  const r={owner:'You',body,level:number,physical:floor.area,support:floor.support,phase:'running',
   district:districtAt(map.ratWorld,body,floor),start:entry,clock:0,landings:0,visited:new Set(),walk:true};
  if(r.district)r.visited.add(r.district);
- const step=walkingStep(map);
- function advance(input,basis=north){
+ // A live visit only observes the surface resolved by the main game.
+ function trackSurface(here){
   if(r.phase!=='running')return;
-  const here=step(body,input,basis,r.clock++);
+  r.clock++;
   if(!here){r.phase='void';r.support=null;r.physical=null;r.district=null;return;}
   const q=footing(here,body);
   if(q){
@@ -84,6 +90,11 @@ export function startWalk(map,number,inspectionEntry){
    r.district=districtAt(map.ratWorld,body,q);
    if(r.district)r.visited.add(r.district);
   }
+ }
+ if(player)return {r,trackSurface,leave:player.leaveAtlas};
+ const step=walkingStep(map);
+ function advance(input,basis=north){
+  if(r.phase==='running')trackSurface(step(body,input,basis,r.clock));
  }
  return {r,advance};
 }

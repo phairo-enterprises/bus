@@ -499,7 +499,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
       game.advanceCityDrift(plates,now,shared&&Boolean(frame?.plateId));
       parkedView=null;
     }
-    if(sandbox&&!awaitingNewsRoster&&localPlateMode()&&!seat.state().holdScene&&map.id===hub&&
+    if(sandbox&&sandbox.localActors!==false&&!awaitingNewsRoster&&localPlateMode()&&!seat.state().holdScene&&map.id===hub&&
       sandbox.housing?.canAdvance&&controller==='play'){
       const now=(snapshotSource?.session.tick??0)+Math.max(0,tick-snapshotStart);
       newsClock=now+newsOffset;
@@ -1112,7 +1112,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     if (state().mapId!==hub) game.enterMap(hub);
     // The wire cell can straddle the edge of a saved household. Include
     // that slab before contact recovery, just as during ordinary play.
-    if(game.courtyardMap?.worldFoundation)sandbox?.housing?.attach(game.courtyardMap);
+    if(game.courtyardMap?.worldFoundation && sandbox?.localActors!==false)sandbox?.housing?.attach(game.courtyardMap);
     environment?.restoreMovement(game);
     let resumedCut=null;
     const journal=snapshot.app.journal;
@@ -1376,7 +1376,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
       const population=sandbox.populationForFrame(sample,sample?.tick+extra);
       return {...base,peers:[...(base.peers??[]),...population.exhibitVisitors(base.map.cabinetExhibit)]};
     }
-    if(sandbox && base.mapId===hub){
+    if(sandbox && (sandbox.localActors!==false || live()) && base.mapId===hub){
       let housing;
       const localScene=!live() && seat.state().mode!=='interrupted' && !seat.state().holdScene;
       if(localScene){
@@ -1411,7 +1411,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     return strawmanRoom.view(scene,scope);
   }
   function scopePeers(scene,eye){
-    if(scene.mapId!==hub || scene.map?.waitRoom || !sandbox || (scene.ratRaceActive && !scene.raceExteriorVisible))return scene.peers;
+    if(scene.mapId!==hub || scene.map?.waitRoom || !sandbox || (!live() && sandbox.localActors===false) || (scene.ratRaceActive && !scene.raceExteriorVisible))return scene.peers;
     return sandbox.visiblePopulation?.scoped?.(eye,scene.peers)??scene.peers;
   }
   return {portalCommand:seat.portalCommand,get portalState(){return seat.portalState;},travelUnavailable,
