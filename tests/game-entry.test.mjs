@@ -67,6 +67,7 @@ function mounted(t,remote){
   Object.defineProperty(game,'ratLens',{get:()=>c.ratLens});
   const menu=runInNewContext([
     part('const shellActive = ()','const params = new URLSearchParams'),
+    part('const controlsBlocked=','\n'),
     part('function syncShell() {','function openEntry() {'),
     part('function enter(id, storyFile','function openTextMe('),
     part('function localCourtyard(','function runWorldAction('),
@@ -409,7 +410,7 @@ async function walkToArrival(t,view){
   return {...h,door};
 }
 
-test('named free spawn reaches all four arrival doors on foot and leaves the same body parked',async t=>{
+test('named Free spawn visits all four arrival doors on the main clock and restores the original pose',async t=>{
   let matched;
   for(const view of ['atlas','hall','park','main']){
     const {menu,c,board,back,game,door,notices,world,f}=await walkToArrival(t,view);
@@ -452,6 +453,11 @@ test('named free spawn reaches all four arrival doors on foot and leaves the sam
       advance();assert.equal(c.ratLens.layer,layer);
     }
     const current=c.ratLens,scene=current.display(game.getState());
+    const live=current.walker.body;
+    current.refresh(0);
+    assert.equal(game.getState().character,before.character);
+    assert.equal(game.getState().map,current.world);
+    assert.equal(current.walker.clock,0);
     assert.equal(scene.devices.length,0);assert.deepEqual(scene.peers,[]);
     assert.equal(scene.raceExteriorVisible,false);
     assert.equal(scene.actor.grounded,true);assert(!scene.race);
@@ -466,7 +472,7 @@ test('named free spawn reaches all four arrival doors on foot and leaves the sam
         for(let j=0;j<1700;j++){
           const dx=x-b.x/S,dz=z-b.z/S,d=Math.hypot(dx,dz);
           const slow=Math.max(18,d),stop=d<2.2&&b.grounded;
-          current.analog(stop?0:-dx/slow,stop?0:-dz/slow);current.tick();
+          current.analog(stop?0:-dx/slow,stop?0:-dz/slow);game.step();
           assert.equal(current.walker.phase,'running');assert.equal(current.walker.body,b);
           assert(!b.warpSequence);assert(!current.heat);
           if(stop&&Math.hypot(b.vx,b.vz)<.001*S)break;
@@ -475,7 +481,7 @@ test('named free spawn reaches all four arrival doors on foot and leaves the sam
         assert.equal(current.walker.support,'rat-001-'+support);
         assert(Math.hypot(x-b.x/S,y-b.y/S,z-b.z/S)<4);
       }
-      assert.equal(game.getState().map.space.plates.some(exterior),false);
+      assert.equal(game.courtyardMap.space.plates.some(exterior),false);
       t.diagnostic('Void approach and return '+current.walker.clock+' ticks');
     }
     if(view==='main'||view==='hall'){
@@ -484,19 +490,30 @@ test('named free spawn reaches all four arrival doors on foot and leaves the sam
       else assert.deepEqual(current.walker.body,matched);
     }
     const start=structuredClone(current.walker.body);
-    current.hold('forward',true);for(let k=0;k<12;k++)current.tick();current.hold('forward',false);
+    current.hold('forward',true);
+    const priorClock=current.walker.clock;
+    for(let k=0;k<12;k++)current.tick();
+    assert.deepEqual(live,start);
+    game.step(12);current.hold('forward',false);
+    assert.equal(current.walker.clock,priorClock+12);
+    assert.equal(current.walker.body,live);
+    assert.equal(game.getState().actor.z,live.z/4096);
     assert.notDeepEqual(current.walker.body,start);assert(!current.walker.body.warpSequence);
-    game.step(600);assert.equal(game.getState().tick,before.tick);
+    const last=before.tick+current.walker.clock;
+    assert.equal(game.getState().tick,last);
+    current.refresh(25,true);
+    game.step(600);assert.equal(game.getState().tick,last);
     for(const layer of ['avatar','solid','glass']){
       menu.map();back();assert.equal(c.ratLens.layer,layer);
     }
     menu.map();back();assert.equal(c.ratLens,null);
     assert(!current.image());assert.equal(world.playerName,'Orla');
     const after=game.getState();
-    assert.equal(before.arrival,after.arrival);assert.equal(before.tick,after.tick);
+    assert.equal(before.arrival,after.arrival);assert.equal(last,after.tick);
+    assert.equal(after.character,before.character);
     assert.equal(before.map,after.map);assert.deepEqual(before.actor,after.actor);
     assert.equal(before.selectedDeviceId,after.selectedDeviceId);
-    game.step();assert.equal(game.getState().tick,before.tick+1);
+    game.step();assert.equal(game.getState().tick,last+1);
   }
 });
 
@@ -511,3 +528,56 @@ test('leaving or losing a door while loading cannot take the controller back',as
   assert(menu.use());game.setRatRaceActive(true);await settle();
   assert.equal(c.ratLens,null);assert.equal(arrivalBank(game.getState()).length,0);
 });
+
+for(const beforeRefresh of [true,false]){
+  test('Atlas accepts held Forward and a Jump tap on focus with the first tick '+(beforeRefresh?'before':'after')+' refresh',async t=>{
+    const {c,menu,game}=await walkToArrival(t,'atlas');
+    assert(menu.use());await t.waitFor(()=>assert(c.ratLens));
+    const lens=c.ratLens;
+    assert(menu.use());assert.equal(lens.layer,'solid');
+    assert(menu.use());assert.equal(lens.layer,'avatar');
+    const {body}=lens.walker,{x,y,z}=body;
+    lens.hold('forward',true);
+    lens.hold('jump',true);lens.hold('jump',false);
+    if(!beforeRefresh)lens.refresh(100);
+    game.step();
+    assert.equal(lens.walker.clock,1);
+    assert.equal(body.grounded,false);
+    assert(body.y<y);
+    lens.refresh(120);
+    game.step(10);
+    assert.notDeepEqual([body.x,body.z],[x,z]);
+    lens.hold('forward',false);
+    lens.refresh(140,true);game.step(12);assert.equal(lens.walker.clock,11);
+    lens.refresh(160);game.step(90);assert(body.grounded);
+    assert(lens.back());game.step();assert.equal(lens.walker.clock,101);
+    assert(menu.use());lens.hold('jump',true);game.step();
+    assert.equal(lens.walker.clock,102);assert(!body.grounded);
+  });
+}
+
+for(const mode of ['Spring Step','World flight']){
+  test(mode+' retains the original player and mode when Atlas walking is unavailable',async t=>{
+    const {c,menu,game}=await walkToArrival(t,'atlas');
+    assert(mode==='Spring Step'?game.setMovement('spring'):game.setWorldFlight(true));
+    const before=game.getState();
+    assert(menu.use());await t.waitFor(()=>assert(c.ratLens));
+    const lens=c.ratLens;
+    assert(menu.use());assert.equal(lens.layer,'solid');
+    assert.equal(lens.focus(),false);
+    assert.equal(lens.scroll(1),false);
+    assert.match(lens.view().hint,/Gravy/);
+    assert(menu.use());assert.equal(lens.layer,'solid');
+    assert(!lens.walker);assert(!lens.active);assert(!lens.heat);
+    menu.leave();
+    const after=game.getState();
+    assert.equal(after.character,before.character);
+    assert.equal(after.movement,before.movement);
+    assert.equal(after.worldFlight,before.worldFlight);
+    assert.deepEqual(after.actor,before.actor);
+    assert.equal(after.map,before.map);
+    assert(game.setMovement('gravy'));
+    assert(menu.use());await t.waitFor(()=>assert(c.ratLens));
+    assert(menu.use());assert(menu.use());assert(c.ratLens.walker);
+  });
+}

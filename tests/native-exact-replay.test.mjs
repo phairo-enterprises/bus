@@ -337,7 +337,8 @@ test('old and restored title World files keep their own proofs after admission',
     '06d560153107a8ff87d33fb214824bb045571be76c9ad684858ac8a3816ea8d1',
     'be190eff0974d954644b4cfbdfacf56864fb82fdbac134cc672e43e0bf0653bf',
     '30710100b21ab541620c374b74c430ac570c2f3540937ec55683d419e3ecbe8e',
-    '87b572d839ca8e113f53a2b1d35c2c43061f96eddeec6b5e5cd96ad3c690921e'
+    '87b572d839ca8e113f53a2b1d35c2c43061f96eddeec6b5e5cd96ad3c690921e',
+    '553360cc285d9fa61c6153aa3857d29820d0c97822282951390ea7b26e8f2b1b'
   ]);
   assert.equal(matchesEnvironment({...active,revision:'unmeasured'},active),false);
   for(const source of revisions){
