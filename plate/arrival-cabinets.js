@@ -13,8 +13,9 @@ const banks=new WeakMap(),none=Object.freeze([]);
 export function arrivalBank(state){
  const map=state?.map;
  if(!map?.worldFoundation||map.entryPlate?.id!=='s9-tee-01-005'||state.mapId!=='backup-strats'||
-    state.mode!=='play'||map.waitRoom||map.worldActivity||state.ratRaceActive||map.ratWorld||
+    state.mode!=='play'||map.waitRoom||map.worldActivity||state.ratRaceActive||(map.ratWorld&&!map.levelOneDoors)||
     state.terrainLoading||state.courseLoading)return none;
+ if(map.levelOneDoors)return map.levelOneDoors;
  if(!banks.has(map)){
   const doors=[];
   for(const [view,name,badge,x,color,level] of plans){
@@ -32,9 +33,10 @@ export function atArrival(state){
  if(!a||state.arcadeRide||state.drivingBodies?.camera)return null;
  let best=null,gap=69;
  for(const d of arrivalBank(state)){
-  const dz=a.z-d.z;
-  if(dz<0||dz>=gap||Math.abs(a.y-d.y)>58)continue;
-  const distance=Math.hypot(a.x-d.x,dz);
+  if(d.blank)continue;
+  const dx=a.x-d.x,dz=a.z-d.z,ahead=dx*d.normalX+dz*d.normalZ;
+  if(ahead<0||ahead>=gap||Math.abs(a.y-d.y)>58)continue;
+  const distance=Math.hypot(dx,dz);
   if(distance<gap){best=d;gap=distance;}
  }
  return best;
