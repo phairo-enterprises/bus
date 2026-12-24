@@ -150,6 +150,18 @@ const shellActive = () => !integrated || (!root.hidden && document.body.classLis
   !document.body.classList.contains('paused'));
 const params = new URLSearchParams(location.search);
 const program = params.get('view') === 'program';
+// Only enrolled browsers contact the room. The visible hint grants no authority.
+async function levelVisit(){
+  if(!integrated || program)return null;
+  try{
+    if(!document.cookie.split(/; */).includes('__Host-max-level=1'))return null;
+    const response=await fetch('/api/world/level-one/session',{method:'POST',cache:'no-store',signal:AbortSignal.timeout(4000)});
+    const {role}=await response.json();
+    if(response.ok && (role==='editor'||role==='player'))return role;
+  }catch{}
+  return null;
+}
+const levelRole=await levelVisit();
 const publicEntry=integrated && !program && root.publicEntry===true;
 let choosingEntry=false;
 // Recover only the stamped scripts from this entry. A partial load must
@@ -179,7 +191,7 @@ async function requireCommandBoard() {
   }
 }
 if(!program)await requireCommandBoard();
-const demoSave=program?null:createLocalDemoSave(window);
+const demoSave=program || levelRole?null:createLocalDemoSave(window);
 // Restore local progress before the resident register, economy or story slots read
 // their initial state. A normal web visit can start entirely on the device.
 await demoSave?.initialize();
@@ -411,7 +423,7 @@ function atRestaurant(){
   return state.mapId===hubId && state.mode==='play' && !world.watching
     ? nearestRestaurant(sections(),state.actor) : null;
 }
-const workshop=createWorkshop({storage:localStorage,library:createPieceLibrary(PLATE_DEVICES,globalThis.THREE)});
+const workshop=createWorkshop({storage:levelRole?{getItem:()=>null}:localStorage,library:createPieceLibrary(PLATE_DEVICES,globalThis.THREE)});
 let editorPanel=null,editorRequest=0,editorParts=[],editorSerial=workshopKey('[]');
 const editorBuilds=createWorkshopBuilds({
   T:globalThis.THREE,devices:PLATE_DEVICES,doc:document,
@@ -452,6 +464,7 @@ function backgroundWorkshopRead(){
 }
 globalThis.addEventListener('max-editor-library-change',backgroundWorkshopRead);
 function openWorkshop(){
+  if(world.liveLevel)return world.liveLevel.joined?world.liveLevel.commands():toast('Enter Free spawn first.');
   if(world.savedEnvironment && commandBoard){
     if(panel.open)closeDialog();
     const ctx=startFeature('Saved workshop');
@@ -522,11 +535,14 @@ const game = createPlateGame(canvas, {
       touchDeck?.refresh();
     }
   },
-  composeWorldLayout:base=>composeWorkshop(base,editorParts,workshop.library,PLATE_DEVICES,editorSerial),
+  composeWorldLayout:base=>world?.liveLevel?world.liveLevel.compose(base):composeWorkshop(base,editorParts,workshop.library,PLATE_DEVICES,editorSerial),
   stepSandbox:sandbox?.step,
   isHaulingFurniture:map=>map.id===hubId && sandbox?.housing.canHaul(),
   onFurnitureStep:sample=>sandbox.housing.haulStep(sample),
-  maps,loadMap:loadCourse,canPrefetchCourse,sharedJungleGround:sharedJungleWorld,
+  maps,loadMap:loadCourse,canPrefetchCourse,sharedJungleGround:hub=>{
+    const native=sharedJungleWorld(hub);
+    return world?.liveLevel?.register(native)??native;
+  },
   externalDriver:map => world?.drives(map),
   onGlobBegin:(id,level)=>world?.beginGlobRun(id,level),
   onGlobTrial:result=>{void recordGlobSet(result);},
@@ -1225,6 +1241,7 @@ function pickCabinet(id,point) {
   }
   if(!game.driving.manual)return;
   const state=game.getState();
+  if(world?.liveLevel && id==='arrival-void')return toast('Blank Void Console · No destination assigned.');
   if(!program && arrivalBank(state).some(d=>d.id===id)){
     if(atArrival(state)?.id===id)openArrivalInspection(id);
     else toast('Move up to that cabinet and press Use.');
@@ -1539,13 +1556,13 @@ function sessionPeerLabel(world) {
 }
 function chooseDestination(){
   releaseInputs();
-  const shared=!!currentWorldHost();
+  const shared=!world.liveLevel && !!currentWorldHost();
   const back=()=>{entryVisit=null;closeDialog();$('close-game').click();};
   const ctx=startFeature('Enter Game',undefined,{back});
   const destinations=()=>{
     const s=game.getState();
     return entryDestinations(s,{shared,practice:ratPracticeAvailable(s),
-      race:!!s.map.sharedJungle && knownMaps.has('rat-001')});
+      race:!!s.map.sharedJungle && knownMaps.has('rat-001')}).filter(item=>!world.liveLevel || item.id==='free');
   };
   entryVisit=openGameEntry(ctx,{world,shared,destinations,back,report:toast,initialName:readWorldGuestName(),
     async prepare(id,name){
@@ -1572,7 +1589,8 @@ function chooseDestination(){
     },
     enter(id,name,ready){
       if(!world.setPlayerName(name))throw Error('The player name changed. Choose a destination again.');
-      writeGuestName(name);
+      if(world.liveLevel)world.liveLevel.connect(name);
+      else writeGuestName(name);
       entryVisit=null;
       choosingEntry=false;
       closeDialog();
@@ -4573,6 +4591,12 @@ root.dataset.observationView=ObservationMap.mode;
 await game.prepareCourt();
 // A playback asset failure must leave free traversal and the original save available.
 if(world.jungle)void world.jungle.prepare().catch(()=>{});
+if(levelRole){
+  const {joinLevelOne}=await import('./live-level.js');
+  world.liveLevel=joinLevelOne({role:levelRole,game,root,library:workshop.library,devices:PLATE_DEVICES,
+    toast,park:syncShell,release:releaseInputs,open:startFeature,close:closeDialog,active:shellActive});
+  $('close-game').addEventListener('click',world.liveLevel.leave);
+}
 game.start(startup);
 if(!program && world.jungle){
   world.openJungleDevice(()=>window.localStorage,raceRecords);
@@ -4587,7 +4611,7 @@ function savedLocalPlayer(){
 }
 const entrancePosition=game.playerSavePositionKey();
 let rememberLocalPlayer=false;
-if(sandbox)demoSave.start(sandbox,priorPlayer=>{
+if(sandbox && !world.liveLevel)demoSave.start(sandbox,priorPlayer=>{
   // The title and cabinet joins must leave a previously parked save intact.
   if(choosingEntry || game.ratLens || !shellActive() || !world.canCapture() || game.archiveDependency || world.recorder.frozen || isHollowSoul() || raceSpectator)return;
   if(world.jungle?.pendingResume || world.jungle?.blocked)return;
@@ -4682,11 +4706,13 @@ function frame(time) {
       }
     }
   }
-  const local=outer;
+  const local=world.liveLevel?.view(outer)??outer;
   const hollow = hollowScene.getState();
   const interior=hollow.plate && hollow.mode==='rooms' ? {...hollow.plate,
     peers:hollowExplorationPeers(hollow.view,sandbox?.visiblePopulation.hollowVisits()??[])} : hollow.plate;
-  const display=program && monitorState && time-receivedAt<2200?monitorState:interior??courtyardTour?.view(local)??local;
+  // Reuse the program camera with a locally mounted map and the other seat's pose.
+  const watched=world.liveLevel?.monitor(local);
+  const display=watched??(program && monitorState && time-receivedAt<2200?monitorState:interior??courtyardTour?.view(local)??local);
   const state=display.map.engineTutorial && !program ? {...display,tutorialFrame:tutorialView(display)} : display;
   if(!display.map.engineTutorial)lastLessonRoom=null;
   const worldView=!program && !hollow.visible && local.mode==='play';
@@ -4704,7 +4730,7 @@ function frame(time) {
     reducedMotion.matches,obscured,liveFeed,game.driving.revision]):0;
   // Keep the opening camera live behind the transparent keyboard.
   const interval=courtyardTour?.active?32:
-    program || liveFeed || openingCamera && !panel.open && !lessonOpen && !newsroom.expanded?0:
+    program || world.liveLevel?.following || liveFeed || openingCamera && !panel.open && !lessonOpen && !newsroom.expanded?0:
     obscured?100:regularCourt?sceneInterval:0;
   // Keep the displayed courtyard behind a static menu. A software GPU can
   // otherwise spend every available frame repainting it while a player types.
@@ -4878,7 +4904,7 @@ function frame(time) {
   let hold=false;
   if(pendingFrameComparison&&!pendingFrameComparison.current())pendingFrameComparison=false;
   const campaign=hollow.visible && isNativeCampaign(hollow.mode,hollow.view) && hollow.plate;
-  const renderTurns=!game.ratLens && !program && !raceSpectator && (!hollow.visible || campaign) && !courtyardTour?.active &&
+  const renderTurns=!game.ratLens && !program && !world.liveLevel?.following && !raceSpectator && (!hollow.visible || campaign) && !courtyardTour?.active &&
       !obscured && !transfer && state.mode==='play' && !textViewActive() && !pendingFrameComparison;
   const widgetImage=touchDeck?.widgetImage||'';
   if(widgetImage!==lastWidgetImage){
@@ -4897,6 +4923,8 @@ function frame(time) {
     turnRendering.reset();
   }
   if(loadoutRepaint || game.ratLens && !obscured || showMap && paintedPinRevision!==minimapPins.revision)paint=true;
+  // A still keyboard must not freeze the other player's camera or a new plate behind it.
+  if(world.liveLevel?.needsPaint(state))paint=true;
   if(paint || pendingFrameComparison){
     if(newsroom.expanded && !atNewsroomTable(state))closeDialog();
     const forecast=program?null:newsroom.view(state,time);
@@ -4933,6 +4961,7 @@ function frame(time) {
         drawMap:showMap?mapDraw:null,projection:behindDock || showMap && viewMode==='projection'};
     if(compare)drawFrameComparison(compare,cameraState,drawOptions);
     else renderer.draw(program||newsroom.expanded?cameraState:withArrivalBank(cameraState),drawOptions);
+    world.liveLevel?.drawn(cameraState);
     if(renderTurns){
       const paintCost=performance.now()-paintStart;
       const clock=campaign?cabinetClock:game;
@@ -4995,7 +5024,7 @@ function syncShell() {
   // Keep pause, tab visibility, playback and occupied cabinets authoritative.
   const atTitle=choosingEntry && !document.hidden && !document.body.classList.contains('paused');
   const cabinetPaused=game.ratLens && (!game.ratLens.drivesMain || panel.open || controlsBlocked());
-  game.setPaused(!(active || atTitle) || !!cabinetPaused || savedSceneHolds.size>0 || (isHollowSoul() && !isMapWalk()) || !!raceSpectator || !!cardTable || !!courtyardTour?.active);
+  game.setPaused(!!world.liveLevel?.following || !(active || atTitle) || !!cabinetPaused || savedSceneHolds.size>0 || (isHollowSoul() && !isMapWalk()) || !!raceSpectator || !!cardTable || !!courtyardTour?.active);
   if(!active) {
     turnRendering?.reset();
     reviveOptics?.hide();

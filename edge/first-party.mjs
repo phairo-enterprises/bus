@@ -1,3 +1,4 @@
+import {studioRoute} from './studio-route.mjs';
 import {publicLighting} from './world-lighting.mjs';
 // The Pages hostname owns the entrance. The MAX gateway owns game state and
 // dispatches to the pack authorities behind its private service bindings.
@@ -22,6 +23,7 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname;
     if (url.origin !== publicOrigin) return gameError(404, 'not_found', 'Unknown game host.');
+    if(path.startsWith('/api/world/level-one/'))return studioRoute(request,env);
     if(path==='/api/world/lighting')return publicLighting(request,env);
     const spectator = path === '/world/spectate';
     const operation = worldOperation.test(path) || reviveOperation.test(path);

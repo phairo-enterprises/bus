@@ -1,5 +1,6 @@
 // The clean OBS view and the game share the original v1 frame format.
 // Ask for listeners before structured-cloning the courtyard on a playing tab.
+export const programFrameMs=50;
 const poll='plate-program:poll', watching='plate-program:watching';
 const legacyQuery='plate-program:find-window';
 
@@ -39,7 +40,7 @@ export function createProgramFeed(channel,{receive,service,now=()=>performance.n
         nextLegacyCheck=time+60000;
         try{service?.controller?.postMessage(legacyQuery);}catch{} // A controller can retire mid-frame.
       }
-      if(time>=Math.max(viewerUntil,legacyUntil) || time-lastFrame<=50)return false;
+      if(time>=Math.max(viewerUntil,legacyUntil) || time-lastFrame<=programFrameMs)return false;
       lastFrame=time;
       return true;
     },

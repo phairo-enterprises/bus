@@ -53,7 +53,7 @@ function assign(group,assembly,id){
  if(assembly==='s9-tee-02')return rail;
  return families.get(group)??families.get('arch');
 }
-function limits(points){
+export function limits(points){
  const [x,y,z]=[0,1,2].map(i=>points.map(p=>p[i]));
  return {minX:Math.min(...x),maxX:Math.max(...x),minZ:Math.min(...z),maxZ:Math.max(...z),
   top:Math.min(...y),bottom:Math.max(...y)};
@@ -66,7 +66,7 @@ function slab({id,group,points,ink,box}){
 // Each local mesh is attached to a physical landing. The Workshop supplies
 // the transform, the triangles and their only contact. An inclined solid
 // never receives a second plane across its upper rim or a false ceiling.
-function attach(host,rows,placement){
+export function attach(host,rows,placement){
  const {id,minX,floor,minZ}=host;
  const parts=rows.map(([name,values,tone])=>({
   name,tone,asset:'shape/box',x:0,y:0,z:0,turn:0,mesh:{vertices:split(values),faces:survey.faces}
@@ -110,7 +110,7 @@ function fitDoor(T,group,place,panels){
 
 // Keep the survey cap order and the native vertex colors. Draw one batch
 // per registered plate and family. No other survey is mounted or rewritten.
-function drawCourse(T,stage,own,scene,standalone){
+export function drawCourse(T,stage,own,scene,standalone){
  const {groups,house,panels}=scene;
  const homes=house?stage.children.filter(g=>g.userData.landmarkId===house.place.id):[];
  if(homes.length===1)fitDoor(T,homes[0],house.place,panels);
