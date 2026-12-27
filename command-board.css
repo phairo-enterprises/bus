@@ -47,8 +47,7 @@
     max-height: max(5rem, calc(var(--cb-reading-edge, 100vh) - 5.5rem));
   }
 }
-/* A keyboard always occupies the full layout rectangle. Unbound keys may
-   disappear, but row tracks and the space between keys stay fixed. */
+/* The keyboard frame belongs to its loadout. A reduced face shares its space. */
 .command-board {
   --cb-units: 15;
   --cb-gap: 3px;
@@ -480,6 +479,12 @@
 @media (orientation:landscape) and (max-height:32rem) {
   #plate:has(.command-board[data-view=field]) .plate-feature-content[data-feature-id=feature-text-entry] {display:none;}
 }
+/* Center compact legends. Blank caps follow the same sizing as bound letters. */
+.command-board .cb-grid[data-compact]:not([data-packed]) > .cb-row > .cb-key {
+  align-items: center;
+  text-align: center;
+  &:has(> .cb-key-name:empty) { container-type: size; }
+}
 :root .command-board .cb-grid[data-compact]:not([data-packed]) .cb-key-name {
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }
@@ -507,36 +512,132 @@ body:has(.cb-placement) :is(.cave-bumper,#live-car-entry) {visibility:hidden;}
   align-self:center;width:max-content;max-width:none;white-space:nowrap;overflow:visible;pointer-events:none;
 }
 
-/* The history travels with the keyboard. A long branch scrolls
-   horizontally without changing any key's hit box or custom position. */
+/* The lesson and the game use the same DOM keytops at the display's own resolution. */
+:root .command-board .cb-grid[data-flow] {
+  --space:clamp(4px, .72vmin, 8px);
+  display:flex; flex-wrap:wrap; box-sizing:border-box; align-content:start;
+  padding:var(--space); gap:var(--space); position:relative; cursor:grab;
+}
+:root .command-board .cb-grid[data-flow][data-band=nav] {
+  height:var(--cb-band); top:calc(100% - var(--cb-band));
+}
+:root .command-board .cb-grid[data-flow][data-band=child] {height:calc(100% - var(--cb-band));}
+:root .command-board .cb-grid[data-flow] > .cb-row {display:contents;}
+:root .command-board .cb-grid[data-flow] .cb-row > .cb-key {
+  position:relative; inset:auto; width:auto; container:cap / size;
+  flex:1 0 calc((100% + var(--space)) / var(--cb-columns) - var(--space) - .5px);
+  height:calc((100% + var(--space)) / var(--cb-rows) - var(--space));
+}
+:root .command-board .cb-grid:is([data-flow],[data-letters]) .cb-key[data-concealed] {display:none;}
+/* Keep the supplied keycap art. Scale its perspective for wide faces and
+   darken only the inside of each glass cap over bright scenes. */
+:root .command-board .cb-grid:is([data-flow],[data-letters]) .cb-row > .cb-key {
+  perspective:1000px;
+}
+:root .command-board .cb-grid:is([data-flow],[data-letters]) .wire-cap::before {
+  content:"";position:absolute;inset:9% min(6%,5px);
+  background:rgb(4 24 34 / .72);
+}
+:root .command-board .cb-grid[data-letters] .cb-key[data-code=Backspace] kbd::after {
+  font-size:min(56cqmin,27px);
+}
+/* Editing retains QWERTY row order and a working spacebar with its original field. */
+:root .command-board .cb-grid[data-letters] > .cb-row {display:flex;gap:var(--cb-gap);}
+:root .command-board .cb-grid[data-letters] .cb-row > .cb-key {
+  flex:1; position:relative; inset:auto; width:auto;
+}
+:root .command-board .cb-grid[data-letters] .cb-row > .cb-key:is([data-code=Backspace],[data-code=Enter]) {flex:1.45;}
+:root .command-board .cb-grid[data-letters] .cb-row > .cb-key[data-code=Enter] kbd {
+  font-size:clamp(8px,22cqi,16px);
+}
+:root .command-board .cb-grid[data-letters] .cb-row > .cb-key[data-code=Enter] kbd::after {content:none;}
+:root .command-board .cb-grid[data-letters] .cb-field {left:0;width:100%;}
+:root .command-board .cb-grid[data-query-row] {height:80%;}
+:root .command-board .cb-grid[data-query-row] :is(.cb-row > .cb-key[data-code=Space],.cb-field) {
+  position:absolute; left:0; width:100%; top:100%; height:25%;
+}
+:root .command-board .cb-grid:is([data-query-row],[data-letters]) .cb-field :is(input,textarea) {
+  margin-left:16%;width:80%;height:76%;font-size:clamp(12px,3vw,18px);
+}
+/* In compact Search, Results, the editable query and Space share a row without overlap. */
+:root .command-board[data-view=search] .cb-grid[data-letters] {
+  & .cb-field {position:static;flex:0 0 50%;min-width:0;}
+  & .cb-field input {width:100%;margin:0;}
+  & .cb-key[data-code=Space] {order:1;flex:1.5;}
+}
+/* Give long page captions the space inside the existing key border. */
+:root .command-board[data-view=page] .cb-grid[data-flow] .cb-row > .cb-key[data-bound] .cb-key-name {
+  width:95%;max-width:95%;
+}
+/* A lone result gets its own row above the existing keyboard tools. */
+:root .command-board .cb-grid[data-flow][data-single-match] .cb-row > .cb-key[data-kind=key]:not([data-code=Space]) {
+  order:-1;flex-basis:100%;
+}
+:root .command-board:not([data-view=play]) .cb-grid[data-flow] {
+  --cb-hint:clamp(5px,8cqmin,7px);--cb-hint-opacity:.5;
+}
+/* Hardware hints fade into one corner. A text key's letter is the action itself. */
+:root .command-board .cb-grid .cb-row > .cb-key[data-bound] {
+  container:cap / size;align-items:center;text-align:center;
+}
+:root .command-board .cb-grid .cb-row > .cb-key[data-bound] kbd {
+  position:absolute;left:7%;top:9%;font-size:var(--cb-hint,clamp(7px,12cqmin,9px));
+  opacity:var(--cb-hint-opacity,.75);transition:opacity .15s;line-height:1;text-rendering:geometricPrecision;
+}
+:root .command-board .cb-grid .cb-row > .cb-key[data-bound]:is(:focus-visible,:hover,[data-physical]) kbd {opacity:1;}
+:root .command-board .cb-grid .cb-row > .cb-key[data-bound] kbd[data-short] {font-size:0;}
+:root .command-board .cb-grid .cb-row > .cb-key[data-bound] kbd[data-short]::after {
+  content:attr(data-short);font:var(--cb-hint,8px)/1 var(--locus-display);
+}
+:root .command-board .cb-grid .cb-row > .cb-key[data-bound] .cb-key-name {
+  font-size:clamp(8px,min(31cqh, 119cqi / var(--cb-chars,8)),40px);
+  display:block;width:90%;max-width:90%;line-height:1.04;
+  text-wrap:balance;white-space:normal;overflow-wrap:anywhere;text-overflow:clip;
+  overflow:visible;text-rendering:geometricPrecision;
+}
+:root .command-board .cb-grid .cb-row > .cb-key[data-bound] .cb-key-name::before {display:none;}
+@container cap (width < 200px) {
+  :root .command-board .cb-grid .cb-row > .cb-key[data-bound] .cb-key-name[data-brief] {font-size:0;}
+  :root .command-board .cb-grid .cb-row > .cb-key[data-bound] .cb-key-name[data-brief]::before {
+    display:block;content:attr(data-brief);font:500 min(18cqi,29cqh)/1.05 var(--immersion-reading);
+  }
+}
+@container cap (width < 96px) or (height < 54px) {
+  :root .command-board .cb-grid .cb-row > .cb-key[data-bound] .cb-key-name[data-sign] {font-size:0;}
+  :root .command-board .cb-grid .cb-row > .cb-key[data-bound] .cb-key-name[data-sign]::before {
+    display:block;content:attr(data-icon);font:500 min(58cqmin,38px)/1 var(--immersion-reading);margin:0;
+  }
+}
+/* The route belongs to a result, not its temporary Search shortcut. */
+:root .command-board .cb-grid .cb-row > .cb-key[data-route]::after {
+  content:attr(data-route);display:block;pointer-events:none;white-space:nowrap;
+  color:#a5f5ff;font:500 clamp(8px,min(18cqh,110cqi / var(--cb-route-chars)),14px)/1.1 var(--immersion-reading);
+  word-spacing:-.48em;
+}
+/* The two entry prompts already live on the destinations and in the real input. */
+#plate .plate-feature-content[data-feature-id=entry-destinations],
+#plate .plate-feature-content[data-feature-id=feature-text-entry][aria-label='Player name · Letters only · Enter to play'] {display:none;}
+/* Keep path and changed-context notices available to assistive technology. */
 .command-board .cb-history {
-  box-sizing: border-box;
-  position: absolute;
-  left: 0;
-  bottom: calc(100% + 3px + var(--cb-lift,0px));
-  width: calc(100% - var(--cb-actions,0px));
-  padding: 4px 8px;
-  background: #101714ed;
-  color: #b9cec7;
-  border-inline-start: 2px solid #89ccac;
-  line-height: 18px;
-  font-size: 13px;
-  white-space: nowrap;
-  pointer-events: auto;
-  overflow-x: auto;
-  touch-action: pan-x;
-  scrollbar-width: thin;
-  overscroll-behavior: contain;
+  position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);pointer-events:none;
 }
-.command-board .cb-history[data-below] { top: calc(100% + 3px); bottom: auto; }
-.command-board[data-view="edit"] .cb-history { display:none; }
-.cb-history .cb-step + .cb-step::before { content: ' › '; color: #89ccac; }
-.cb-history [aria-current] { color: #fff; font-weight: 700; }
-.cb-history .cb-expired { margin-left: 1em; color: #ffd68e; }
-.cb-history[data-legend] > * { display:none; }
-.cb-history[data-legend]::after {
-  content:attr(data-legend);
-  white-space:normal;
-  overflow-wrap:anywhere;
-  color:#fff;
+
+/* One reachable bumper. The active direction occupies only the key's corner. */
+.cave-bumper:not([data-demo-mouse]) {
+  grid-template-columns:auto clamp(48px,14vw,68px) auto;
+  background:#142e39ed; border:1px solid #87f4fa; box-shadow:0 2px #042c36;
 }
+.cave-bumper:not([data-demo-mouse]) .bumper-handle {height:42px;}
+.cave-bumper:not([data-demo-mouse]) .bumper-handle::before {width:100%;height:2px;border:none;background:#74adb7;box-shadow:none;}
+.cave-bumper:not([data-demo-mouse]) .bumper-handle::after {width:22px;height:22px;}
+.cave-bumper .bumper-keyboard-group {position:relative;}
+.cave-bumper :is(.bumper-keyboard,.bumper-shortcut) {width:48px;height:42px;}
+.cave-bumper .bumper-keyboard .bumper-mark,.cave-bumper .bumper-shortcut .bumper-mark {
+  width:100%;height:100%;border:none;border-radius:0;background:none;font-size:26px;
+}
+.cave-bumper .bumper-keyboard .bumper-mark {padding-right:8px;}
+.cave-bumper .bumper-keyboard-group .bumper-arrow {
+  position:absolute;top:0;right:0;z-index:1;width:19px;height:20px;min-height:0;
+}
+.cave-bumper .bumper-arrow[data-current=true] {display:none;}
+.cave-bumper .bumper-arrow .bumper-mark {font-size:11px;background:transparent;border:none;}

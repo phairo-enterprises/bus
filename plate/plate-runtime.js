@@ -2,11 +2,12 @@ import {surveyWindow} from './rat-course/survey-window.js';
 import {createMovementQueue} from './movement-queue.js';
 import {readBotBody,writeBotBody} from './attract-bot-state.js';
 import {acceptsJungleCheckpoint} from './jungle-lineup.js';
+import {TUTORIAL_ID} from './tutorial-rooms.js';
 import {PLATE_DEVICES} from './plate-devices.js';
 export {PLATE_DEVICES} from './plate-devices.js';
 import {createDrivingAvatars} from './driving-avatars.js';
 import {createPlayTurnClock} from './play-turn-clock.js';
-import {turnChoices,turnPlateInput,reactionChoice} from './strawman-turn.js';
+import {turnChoices,turnPlateInput,reactionChoice,recordingPresses} from './strawman-turn.js';
 import { PLATE_HZ, PLATE_SCALE, BASIS_SCALE, usesWorldDrive, retiredRunner, MOVEMENT_COMPONENTS, compileMovement, spawnPlateBody, initializePlateBody, stepPlateBody, teleportBody, resetPlateMotion, setPlateClutchForced, bodyInVoid, restsOnSurface, wireSlopeContact, canAdmitDirection } from './plate-movement.js?v=void-20261202-1';
 import {recordedRunner} from './archived-runner.js';
 import { PLATE_UNITS_PER_METRE } from './plate-fields.js?v=void-20261202-1';
@@ -198,6 +199,12 @@ export function createPlateGame(canvas, options={}) {
     return !boarded && !worldFlight && movement===gravyPlan && usesWorldDrive(currentMovement(),map) &&
       driving.manual && !options.externalDriver?.(map);
   }
+  // Tutorial Gravy admits short taps through the existing queue, including
+  // after Apply. A lesson still uses its own plate rules, never World drive.
+  function queueDirections(){
+    return manualDrive() || (map.engineTutorial && movement.id==='gravy' && movement.gears &&
+      !boarded && !worldFlight && driving.manual && !options.externalDriver?.(map));
+  }
   function clearDirections(){directions.clear();admittedChord=null;}
   let race=null,localJungle=null,ticketRace=null;
   const monkey=createJungleMonkey(options.monkeyUnlocked===true,options.onMonkeyUnlock);
@@ -211,6 +218,7 @@ export function createPlateGame(canvas, options={}) {
     clearDirections();
     for(const action of inputNames)held[action]=false;
     edges=cleanInput();stick=null;turnStick=null;dashDirection=null;
+    if(playClock.state?.pendingPresses)playClock.state.pendingPresses.length=0;
   };
 
   function closestDevice(requestedId) {
@@ -857,7 +865,14 @@ export function createPlateGame(canvas, options={}) {
     else if(map.campaign==='Subgame Zero')abilities=cast.members.gravy;
     carryingTag=false;
     if(boarded)leaveSeat();
-    if (map.id===hubId && target.id!==hubId && !jungle) parked={actor:{...actor},movement};
+    if (map.id===hubId && target.id!==hubId && !jungle) {
+      parked={actor:{...actor},movement};
+      const exhibit=target.cabinetExhibit;
+      // Keep the approach snapshot independent from the visiting body.
+      if(target.id===TUTORIAL_ID && target.engineTutorial===true)parked.tutorialBody=actor;
+      if(exhibit?.device==='subgame-0' && exhibit.destinationCampaign==='Subgame Zero')parked.zeroBody=actor;
+      if(exhibit?.device==='subgame-2' && exhibit.destinationCampaign==='Rat Race' && hub.sharedJungle)parked.racePill=actor;
+    }
     // A race launch starts a fresh plan even on the same course. A cabinet
     // approach or a released direction cannot choose the first movement.
     // A continuing fall on the same map still keeps the current inputs.
@@ -886,12 +901,19 @@ export function createPlateGame(canvas, options={}) {
     if(jungle){
       // The cabinet starts a run at the registered point on the World.
       // An in-place phase switch never resets the body.
+      const fromRacePill=parked?.racePill===actor;
       if(parked)movement=parked.movement;
       parked=null;
-      actor=spawnPlateBody(...target.spawn,target);
+      if(fromRacePill)initializePlateBody(actor,...target.spawn,target);
+      else actor=spawnPlateBody(...target.spawn,target);
       switchRacePhase(true);
     }else if (map.id===hubId && parked) {
-      actor=parked.actor;
+      const rider=parked.zeroBody??parked.racePill??(parked.tutorialBody===actor?actor:null);
+      if (rider) {
+        actor=rider;
+        for (const key of Object.keys(actor)) delete actor[key];
+        Object.assign(actor,parked.actor);
+      } else actor=parked.actor;
       actor.voidTrail=null;
       movement=parked.movement;
       resetPlateMotion(actor);
@@ -899,7 +921,10 @@ export function createPlateGame(canvas, options={}) {
     } else {
       const spawn=entry==='backtrack' && map.exit?[map.exit[0]-46,map.exit[1]]:map.spawn;
       const backZ=entry==='backtrack'?map.exit?.[2]:undefined;
-      if(map===hub)initializePlateBody(actor,...spawn,map,backZ);
+      const zeroVisit=parked?.zeroBody===actor && (map.cabinetExhibit || map.campaign==='Subgame Zero');
+      const racePill=parked?.racePill===actor && map.cabinetExhibit?.device==='subgame-2';
+      const tutorialVisit=parked?.tutorialBody===actor && map.id===TUTORIAL_ID && map.engineTutorial===true;
+      if(map===hub || zeroVisit || racePill || tutorialVisit)initializePlateBody(actor,...spawn,map,backZ);
       else actor=spawnPlateBody(...spawn,backZ==null?map:{...map,space:{...map.space,spawnZ:backZ}});
       if(bonus)restoreEye(map.bonus.points.spawn,true);
     }
@@ -1253,7 +1278,7 @@ export function createPlateGame(canvas, options={}) {
     if(held[action]!==Boolean(down))predictionRevision++;
     if (down && !held[action]){
       edges[action]=true;
-      if(manualDrive())directions.press(action);
+      if(queueDirections())directions.press(action);
       if(action==='switchMode' && race?.components?.size>1){
         const choices=[...race.components];
         const next=choices[(choices.indexOf(movement.id)+1)%choices.length];
@@ -1266,6 +1291,15 @@ export function createPlateGame(canvas, options={}) {
         const analog=(spatial || horizontal) && !left && !right && !forward && !backward ? stick : null;
         dashDirection=left!==right || (spatial && forward!==backward) || analog ?
           {left,right,forward,backward,stick:analog} : null;
+      }
+      const turn=playClock.state;
+      if((action==='jump' || action==='dash') && recordingPresses(turn)){
+        // The submitted pulse already belongs to the script. Only a new
+        // down edge can enter this turn, with the chord at that instant.
+        const event={pressed:tick,action};
+        if(action==='dash')event.direction=dashDirection;
+        (turn.pendingPresses??=[]).push(event);
+        edges[action]=false;
       }
     }
     held[action]=Boolean(down);
@@ -1378,6 +1412,10 @@ export function createPlateGame(canvas, options={}) {
     const script=turnScript();
     if(playClock.state?.phase==='planning')priorRaceMove=null;
     if(usesPressureTurns(raceScene()))script.wire=options.captureTurnWire?.(draft);
+    if(ratRaceActive && playClock.state?.source==='network'){
+      script.startTick=tick;
+      script.presses=[];
+    }
     return script;
   }
   function submitTurn() {
@@ -1450,7 +1488,7 @@ export function createPlateGame(canvas, options={}) {
       {...held,stick:stick??(turnInput?turnStick:null),jump:edges.jump,dive:edges.dive,teleport:edges.teleport,dash:edges.dash,
        jumpHeld:held.jump||edges.jump,diveHeld:held.dive||edges.dive,
        shoot:edges.shoot,shootHeld:held.shoot,switchMode:edges.switchMode};
-    if(controller==='play' && !playbackScript && manualDrive()){
+    if(controller==='play' && !playbackScript && queueDirections()){
       // One chord per accepted blend. A blocked terrain/turn admission
       // reaches neither this point nor the queue. Holding adds no presses.
       if(!actor.motion?.scanLength)admittedChord=canAdmitDirection(actor)?directions.takeChord():null;
@@ -1472,7 +1510,19 @@ export function createPlateGame(canvas, options={}) {
     if(playbackScript){
       const first=appliedScript!==playbackScript;
       if(first)turnOutcome={contact:false,landing:false};
-      input=turnPlateInput(playbackScript,first,reactionChoice(playbackScript.choice,turnOutcome.contact,turnOutcome.landing,playbackScript));
+      const pending=playClock.state?.pendingPresses;
+      if(pending?.length){
+        // Terrain and local admission have passed. A native step has one
+        // bit per action. Keep distinct taps in order, including on step one.
+        const used=first?{...playbackScript.pulses}:{};
+        while(pending.length && !used[pending[0].action]){
+          const event=pending.shift();
+          playbackScript.presses.push({...event,tick});
+          used[event.action]=true;
+        }
+      }
+      const choice=reactionChoice(playbackScript.choice,turnOutcome.contact,turnOutcome.landing,playbackScript);
+      input=turnPlateInput(playbackScript,first,choice,tick);
       appliedScript=playbackScript;
     } else if(input.dash && controller==='play' && !(map.tagPad && cast.active==='spicy' && !actor.grounded)){
       if(dashDirection)Object.assign(input,dashDirection);
@@ -1532,6 +1582,17 @@ export function createPlateGame(canvas, options={}) {
       edges=cleanInput();return;
     }
     const input=takeInput(turnInput);
+    // One ordinary local CMC input. No synthetic button holds, extra body,
+    // displacement writer, or replay of steps that arrived behind a menu.
+    if(localRider && !turnInput && !playbackScript && !parkedMovement && !worldFlight &&
+        movement===gravyPlan && !map.waitRoom){
+      const gait=options.phoneGait?.();
+      if((gait==='walk' || gait==='run') && !Object.values(input).some(Boolean) &&
+         !attachedPlace() && !options.isHaulingFurniture?.(map)){
+        input.forward=true;
+        input.crawl=gait==='walk';
+      }
+    }
     const x=actor.x, y=actor.y, z=actor.z;
     const recall=input.teleport && bodyInVoid(map,actor);
     if (bonus || (map.campaign==='Subgame Zero' && !recall)) input.teleport=false;

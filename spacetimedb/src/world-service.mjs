@@ -1,3 +1,6 @@
+import {issueOpening,receiveOpening} from './r11-opening.mjs';
+import {advanceDriver} from './jungle-drive.mjs';
+import {jungleBooking,endStart} from './jungle-occurrence.mjs';
 import {
   WORLD_HZ, advanceWorldSeat, applyWorldCommand, captureWorldProgress, createWorldSeat,
   parseWorldCommand, parseWorldPose, restoreWorldProgress, worldFrame, worldReleaseAllowed, worldVisitIds
@@ -54,6 +57,7 @@ function storeProgress(db, profileKey, seat) {
 
 function retire(db, row, seat, now) {
   const end=Math.min(now,seat.lastSeen+leaseMs);
+  if(seat.r11Driver)endStart(db.worldJungleStart,row,seat.r11Driver,end,'seat-ended');
   if(seat.plateRun)seat=projectedPlateSeat(seat,end,()=>plateCatalog(db,undefined,end));
   if (!seat.packRace) advanceWorldSeat(seat,end);
   storeProgress(db, row.profileKey, seat);
@@ -87,6 +91,7 @@ function viewOptions(peerCursor = '', packCursor = '') {
   if (peerCursor.startsWith('{')) {
     const view = parseJSON(peerCursor, 512);
     if(view?.pv===2){
+      if(Array.isArray(view.r11))options.r11=view.r11;
       options.peerProtocol=2;
       options.hubPeers=view.hubPeers!==false;
       if(Array.isArray(view.ahead) && view.ahead.length<=2 && view.ahead.every(id=>typeof id==='string' && /^[a-f0-9]{16}$/.test(id)) &&
@@ -166,16 +171,49 @@ export function joinWorld(db, sender, now, rawName, sessionId, poseJSON) {
   const admission = db.worldAdmission.insert({ serial: 0n, sessionKey, profileKey });
   const id = admission.serial.toString(16).padStart(16, '0');
   const seat = createWorldSeat(id, name, now, initialPose);
+  issueOpening(admission,savedRow,seat);
   if (saved) restoreWorldProgress(seat, saved);
   if(saved?.digitalVisit?.back){seat.portalRealm=saved.digitalVisit.realm;seat.portalReturn=saved.digitalVisit.back;}
   const row = db.worldSeat.insert({ id, profileKey, body: '' });
   seats.push(seat);
-  return joined(db, row, seat, seats, now);
+  const result=joined(db, row, seat, seats, now);
+  if(seat.r11Opening)result.r11=1;
+  return result;
+}
+
+// Owner-only projection of a newly committed regular trial. Both rows come
+// from the authenticated sync transaction. A pack entry is local to its
+// seat, not a numbered Jungle reservation or a shared start signal.
+function trialEntry(admission,previous,current,command,frame){
+  const id=admission.serial.toString(16).padStart(16,'0');
+  if(previous?.id!==id || current?.id!==id || previous.profileKey!==admission.profileKey ||
+     current.profileKey!==admission.profileKey)return;
+  const before=JSON.parse(previous.body),after=JSON.parse(current.body);
+  const pack=after.packRace,view=after.packViewBase;
+  if(before.id!==id || after.id!==id || before.epochTick!==after.epochTick ||
+     before.app.room!=='world' || !packParticipant(after) || !after.app.racing ||
+     before.lastSeq+1!==command.seq || after.lastSeq!==command.seq ||
+     after.lastCommand?.action!==command.action || !pack || view?.id!==id ||
+     pack.entry!==(before.packEntries??0)+1 || pack.entry!==after.packEntries ||
+     view.entry!==pack.entry || view.band!==pack.band || frame.packRace?.band!==view.band ||
+     after.app.raceStartTick!==after.tick || view.tick!==after.epochTick+after.tick ||
+     view.tick!==frame.packRace.tick)return;
+  const entry={seatId:id,seq:after.lastSeq,entry:view.entry,band:view.band,tick:view.tick};
+  // Optional provenance only. Never require an opening to enter a trial.
+  const prior=before.r11Receipt;
+  if(prior?.seatId===id && prior.accepted<=before.lastSeq &&
+     JSON.stringify(prior)===JSON.stringify(after.r11Receipt)){
+    entry.opening={epoch:prior.epoch,accepted:prior.accepted,serverTick:prior.serverTick};
+  }
+  return entry;
 }
 
 export function syncWorld(db, sender, now, sessionId, commandJSON, peerCursor, packCursor) {
   if (!uuidV4.test(sessionId)) return invalidSession();
-  const command = parseWorldCommand(parseJSON(commandJSON, 2048));
+  const raw=parseJSON(commandJSON,2048);
+  const drive=raw?.r11Drive;
+  if(drive!==undefined)delete raw.r11Drive;
+  const command = parseWorldCommand(raw);
   if (!command || peerCursor.length > 512 || packCursor.length > 128) return failure(400, 'invalid_input', 'Invalid world control input.');
   const admission = db.worldAdmission.sessionKey.find(sender + '/' + sessionId.toLowerCase());
   if (!admission) return expired();
@@ -204,6 +242,7 @@ export function syncWorld(db, sender, now, sessionId, commandJSON, peerCursor, p
     if(recordedTravel)addSimulatedTravel(db,sender,travel);
   }
   const options=viewOptions(peerCursor,packCursor);
+  const opening=options.r11;delete options.r11;
   options.readPlateCatalog=readPlateCatalog;
   const capabilityChanged=Boolean(seat.spatialWhisper)!==Boolean(options.spatialWhisper) || Boolean(seat.chatEntries)!==Boolean(options.chatEntries);
   if(options.chatEntries) seat.chatEntries=1;
@@ -222,7 +261,8 @@ export function syncWorld(db, sender, now, sessionId, commandJSON, peerCursor, p
   if (racing) advancePackRace(seats, now, advanceWorldSeat);
   if (!applyWorldCommand(seat, command, now, racing)) throw new Error('An admitted control failed World simulation.');
   seat.lastSeen = now;
-  if (!replay && !racing && packParticipant(seat)) placePackRacer(seat, seats);
+  const entering=!replay && !racing && packParticipant(seat);
+  if (entering) placePackRacer(seat, seats);
   if (!packParticipant(seat)) {
     delete seat.packRace;
     delete seat.packViewBase;
@@ -246,11 +286,47 @@ export function syncWorld(db, sender, now, sessionId, commandJSON, peerCursor, p
   if(db.worldWaitRooms&&options.waitVersion!==book.version)frame.waitRooms=waitFrame(db,book,seat,seats);
   const speakers=speechSeats(db,book,seats);
   frame.nearbyPeers = peerDiscovery(db,speakers.find(s=>s.id===seat.id),speakers,now);
+  const pending=seat.r11Opening;
+  const tracking=!!seat.r11Driver;
+  if(pending)receiveOpening(admission,sender,sessionId,rows.get(id),seat,command,frame,replay,options.observe,opening,
+    db.worldJungleStart?.id.find(1));
+  const movement=tracking && advanceDriver(db.worldJungleStart,admission,sender,sessionId,rows.get(id),
+    seat,command,frame,now,drive);
   if(!observing || recordedTravel || capabilityChanged || priorRoster!==seat.peerRoster){
     for (const other of changed) commitSeat(db, rows.get(other.id), other);
+  }else if(pending || tracking){
+    // A read must not commit projected movement or advance the lease.
+    const row=rows.get(id),original=JSON.parse(row.body);
+    delete original.r11Opening;
+    if(seat.r11Receipt)original.r11Receipt=seat.r11Receipt;
+    if(seat.r11Driver)original.r11Driver=seat.r11Driver;
+    else delete original.r11Driver;
+    commitSeat(db,row,original);
   }
+  const checked=pending && seat.r11Receipt ? JSON.parse(db.worldSeat.id.find(id).body).r11Receipt : null;
   const catalog = plateCatalog(db, options.catalogVersion,now);
-  return { accepted: seat.lastSeq, frame, editorVersion:editorVersion(db,admission.profileKey), ...(catalog ? { catalog } : {}) };
+  const entered=entering && trialEntry(admission,rows.get(id),db.worldSeat.id.find(id),command,frame);
+  return { ...(movement?{r11Drive:movement}:{}),...(entered?{trialEntry:entered}:{}),...(opening?{r11:checked}:{}),accepted: seat.lastSeq, frame, editorVersion:editorVersion(db,admission.profileKey), ...(catalog ? { catalog } : {}) };
+}
+
+// Use the same authenticated World seat as syncWorld. A booking never
+// commits a projected pose, moves the seat or refreshes its gameplay lease.
+export function reserveJungle(db,sender,now,sessionId,request,digest){
+  if(!uuidV4.test(sessionId))return invalidSession();
+  const key=sender+'/'+sessionId.toLowerCase();
+  const admission=db.worldAdmission.sessionKey.find(key);
+  if(!admission||admission.sessionKey!==key)return expired();
+  const id=admission.serial.toString(16).padStart(16,'0');
+  const row=db.worldSeat.id.find(id);
+  if(!row||row.id!==id||row.profileKey!==admission.profileKey)return expired();
+  const seat=JSON.parse(row.body);
+  if(seat.id!==id||row.profileKey!==sender+'/'+seat.displayName.toLowerCase()||
+     !Number.isSafeInteger(seat.lastSeen)||now<seat.lastSeen||now-seat.lastSeen>=leaseMs)return expired();
+  const book=db.worldWaitRooms.id.find(1);
+  if(seat.app.room!=='world'||seat.plateRun||seat.portalControl||
+     (seat.portalRealm&&seat.portalRealm!=='world')||(book&&JSON.parse(book.book).locations[id]))
+    return failure(409,'r11_courtyard','Return to the World to check this reservation.');
+  return jungleBooking(db.worldJungleStart,seat,row.profileKey,now,request,digest);
 }
 
 export function editWorldPlate(db, sender, now, sessionId, editJSON) {

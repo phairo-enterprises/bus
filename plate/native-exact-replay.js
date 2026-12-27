@@ -1,8 +1,8 @@
-import {PLATE_HZ,PLATE_SCALE,BASIS_SCALE,GRAVY_PHYSICS_REVISION,MOVEMENT_COMPONENTS,compileMovement,stepPlateBody} from './plate-movement.js';
+import {PLATE_HZ,PLATE_SCALE,BASIS_SCALE,GRAVY_PHYSICS_REVISION,MOVEMENT_COMPONENTS,compileMovement,stepPlateBody,archivedWorldDrive,signedWorldDrive} from './plate-movement.js';
 import {sceneEnvironment} from './scene-environment.js';
-import {priorEnvironments} from './world-drive-history.js';
+import {priorEnvironments,usesWorldDriveProgram,usesSignedGround} from './world-drive-history.js';
 import {replayDigest} from './replay-digest.js';
-import {captureNativeWindow,nativeLayouts,readNativeGeometry,requireNativeWindow,unsupportedNativeDepth} from './native-replay-geometry.js';
+import {captureNativeWindow,nativeGeometry,nativeLayouts,readNativeGeometry,requireNativeWindow,unsupportedNativeDepth} from './native-replay-geometry.js';
 
 const plan=compileMovement(MOVEMENT_COMPONENTS.gravy);
 const abilities={groundJump:true,airJump:true,groundDash:true,airDash:true};
@@ -28,8 +28,25 @@ const stopPrefix='Exact replay stopped at tick ';
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const integer=Number.isSafeInteger;
 const time=n=>integer(n)&&n>=0;
-const supportedBody=body=>body && poseKeys.every(key=>integer(body[key])) &&
-  !body.nookRide && !body.nookCatch && !body.voidTrail && !body.pendingLip;
+// A surveyed uphill jump can carry one face into the next sweep. Inline
+// windows store bounds first, while the admitted collider has these two
+// fields first. Preserve the live body order in the existing step proof.
+const surveyLip=face=>({from:{shape:face.shape,vertices:face.vertices,...face}});
+function matchingFace(body,map){
+  const lip=body.pendingLip,from=lip?.from;
+  if(body.grounded!==false || map?.id!==identity.environment.mapId || !(map.surveyRevision>=8) ||
+      from?.shape!=='triangle' || from.drifting || typeof from.owner!=='string' ||
+      !from.owner.startsWith('s9-') || from.owner.length>100)return null;
+  return map.space.roundSolids?.find(face=>face.shape==='triangle' && !face.drifting &&
+    face.owner===from.owner && same(lip,surveyLip(face)));
+}
+// A normal pose passes directly. Where the next sweep depends on face
+// identity, return the validated window object so the sweep can use it.
+function replaySupport(body,map){
+  if(!body || !poseKeys.every(key=>integer(body[key])) ||
+      body.nookRide || body.nookCatch || body.voidTrail)return false;
+  return body.pendingLip ? matchingFace(body,map) : true;
+}
 
 // A partial seed is missing evidence. Letting the simulator default one of
 // these values could turn missing data into a misleading first difference.
@@ -48,6 +65,7 @@ function requireSeed(body){
   if(body.motion){
     check(body.motion,['speed','gainBlend','gear','retainedSpeed','retainedGear','retentionTicks',
       'dirX','dirZ','remainderX','remainderZ','scanLength','activeCode','retainUntil','nextAdmission','blendLength'],integer,'motion.');
+    if(Object.hasOwn(body.motion,'gradeTarget'))check(body.motion,['gradeTarget'],n=>integer(n)&&n>=0,'motion.');
     check(body.motion,['samples','pending','followup'],Array.isArray,'motion.');
     check(body.motion,['startup','scanStartup','steering'],boolean,'motion.');
     check(body.motion,['sampleStick','activeStick'],stick=>stick===null ||
@@ -102,7 +120,8 @@ export function stepNativeReplay(step,row,body,geometry,inputFromRow,component=p
     if(!trial)component=runner;
     if(component.id===runner.id)skills=spec.abilities;
   }
-  if(!supportedBody(body))throw Error('Missing or unsupported authoritative seed.');
+  const support=replaySupport(body,geometry.map);
+  if(!support)throw Error('Missing or unsupported authoritative seed.');
   if(!row)throw Error('Missing retained input.');
   if(!time(step.frame) || !time(step.worldTick) || typeof step.nookEngage!=='boolean')throw Error('Missing native admission clocks or clutch event.');
   const basis=step.basis;
@@ -114,8 +133,11 @@ export function stepNativeReplay(step,row,body,geometry,inputFromRow,component=p
   input.nookEngage=step.nookEngage;
   requireNativeWindow(geometry,body,input,component,trial);
   const grounded=body.grounded,outcome={contact:false};
+  // Only the retained collision window can supply a physical face.
+  if(body.pendingLip)body.pendingLip={from:support};
   stepPlateBody(body,input,component,geometry.map,geometry.maxX,skills,basis,step.frame,step.worldTick,outcome);
-  if(!supportedBody(body))throw Error('Unsupported rail, lip transfer or void transition.');
+  if(body.pendingLip?.from?.shape==='triangle')body.pendingLip=surveyLip(body.pendingLip.from);
+  if(!replaySupport(body,geometry.map))throw Error('Unsupported rail, lip transfer or void transition.');
   const events={contact:outcome.contact,landing:!grounded && body.grounded};
   if(trial)return events;
   if(typeof step.proof!=='string' || !step.proof)throw Error('Missing authoritative proof.');
@@ -160,7 +182,7 @@ export function nativeExactReplay(saved,details,inputFromRow) {
       else if(program!==planText || JSON.stringify(skills)!==abilityText)
         return {...clocks,boundary:'Unsupported movement component '+component.id+' or abilities.',
           component:{id:component.id,definition:replayDigest(program),abilities:structuredClone(skills)}};
-      if(!supportedBody(actor) || !map.space?.plates || unsupportedNativeDepth(map,actor) || map.slopes?.length)
+      if(!replaySupport(actor,map) || !map.space?.plates || unsupportedNativeDepth(map,actor) || map.slopes?.length)
         return {...clocks,boundary:'Unsupported native interaction, rail, lip transfer or void history.'};
       const {layout,positions}=captureNativeWindow(map,maxX,actor,lastLayout);
       if(layout!==lastLayout?.raw){
@@ -211,7 +233,14 @@ export function nativeExactReplay(saved,details,inputFromRow) {
       retain({tick,boundary:reason,frame,worldTick,basis,nookEngage:Boolean(input.nookEngage),...(component?{component}:{})});
     };
     if(sample.boundary)return boundary(sample.boundary);
-    if(!sample.geometry || !supportedBody(body))return boundary('Unsupported rail, lip transfer or void transition.');
+    let survey;
+    if(body.pendingLip && sample.geometry){
+      try{
+        const layout=sample.geometry.layout??sample.geometry;
+        survey=nativeGeometry(layout.data,identity.environment.mapId).map;
+      }catch{return boundary('Unsupported recorded lip geometry.');}
+    }
+    if(!sample.geometry || !replaySupport(body,survey))return boundary('Unsupported rail, lip transfer or void transition.');
     const {pre,frame,worldTick,basis,geometry}=sample;
     const step={tick,frame,worldTick,basis,nookEngage:Boolean(input.nookEngage),collision:geometry.digest};
     if(sample.component)step.component=sample.component;
@@ -259,7 +288,12 @@ export function nativeExactReplay(saved,details,inputFromRow) {
           throw Error('Native admission clock gap.');
         if(step.seed)requireSeed(step.seed);
         const body=structuredClone(step.seed??prior.body);
-        const events=stepNativeReplay(step,details.get(at),body,geometryFor(step),inputFromRow);
+        // Untagged steps belong to the imported identity. Resumed steps
+        // carry the writer's scene in their proof, including mixed saves.
+        const writer=step.sourceScene??foreign?.identity?.environment?.revision;
+        const earlier=writer!==undefined && !usesWorldDriveProgram(identity.environment.revision,writer);
+        const events=stepNativeReplay(step,details.get(at),body,geometryFor(step),inputFromRow,
+          usesSignedGround(writer)?signedWorldDrive:earlier?archivedWorldDrive:plan);
         const componentId=Object.hasOwn(step,'component')?step.component.id:plan.id;
         verified.set(at,{body,events,componentId,start:step.seed?at:prior.start});
       }catch(error){

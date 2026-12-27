@@ -1717,7 +1717,7 @@ export function createPlateRenderer(canvas, {onCabinet, onLandmark, onScreen, ca
       }
     }
     fields.update(actor,state.tick/PLATE_HZ,camera,scope,volume.radiusMetres(),volume,fields.outerComparison(),false,
-      keepDonutWhole(view,zoom,options,carLens));
+      keepDonutWhole(view,zoom,options,carLens,camera.position.distanceToSquared(volume.origin)>.01,state),Boolean(carLens));
     occupants.update(peers,fields.activePlateSnapshots(),camera,canvas.height*.5*Math.abs(camera.projectionMatrix.elements[5]),fields.outerComparison());
     function anglePortraits(all){
       if(!hub || fields.outerComparison() || !peers.size)return;

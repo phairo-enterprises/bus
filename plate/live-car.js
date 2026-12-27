@@ -1,8 +1,13 @@
+import {createPhoneGhost} from './phone-ghost.js';
 import {COMMA_LIVE_MS as lifetime,commaObservedAt,deliverCommaInput,latestCommaInput,verifiedCommaInput} from './comma-input.js';
 
 // One input path for the title and mounted game. Only an advancing observation
 // can renew the live interval. Stored drives never enter this clock.
-const feeds=new WeakMap(),phones=new WeakMap();
+const feeds=new WeakMap(),phones=new WeakMap(),ghosts=new WeakMap();
+export function phoneGhost(browser){
+  const ghost=ghosts.get(browser);
+  return ghost?.supported?ghost:null;
+}
 // Session-local copy choice only. A prior reply can never grant travel or refresh a sample.
 const familiar=new WeakSet();
 
@@ -13,6 +18,7 @@ export function acceptAndroidPort(browser,event){
      !['/','/index.html'].includes(browser.location.pathname) || browser.maxAndroid ||
      !event.isTrusted || event.source!==null || event.data!=='max.android.v1' || event.ports?.length!==1)return false;
   const [port]=event.ports;
+  const ghost=createPhoneGhost(browser,port);
   const doc=browser.document;
   let current={},wanted='',active='',visit=0,owner;
   // Keep sensitive snapshots out of the title and unrelated gameplay. Scope
@@ -42,6 +48,7 @@ export function acceptAndroidPort(browser,event){
       });
     },
     send(action,args={}){
+      if(action==='ghost.visit')return;
       if(action==='car.watch' || action==='car.permission')port.postMessage(JSON.stringify({action,args}));
       else if(active && action!=='native.view' && action.startsWith('atlas.')===(active==='atlas'))
         port.postMessage(JSON.stringify({action,args,visit}));
@@ -49,6 +56,7 @@ export function acceptAndroidPort(browser,event){
   });
   port.onmessage=({data})=>{
     const next=JSON.parse(data);
+    if(next.ghostReady===true || next.ghost){ghost.receive(next);return;}
     if(next.car){
       // Older detailed replies can carry a private cabin annotation. The
       // transferred JSON is a local copy. No recorder data is rewritten.
@@ -66,6 +74,7 @@ export function acceptAndroidPort(browser,event){
   };
   Object.defineProperty(browser,'maxAndroid',{value:bridge});
   phones.set(browser,bridge);
+  ghosts.set(browser,ghost.control);
   port.postMessage('ready');
   // A fast Initiate press can mount the game before onPageFinished.
   feeds.get(browser)?.connect();

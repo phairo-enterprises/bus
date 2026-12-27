@@ -1,3 +1,22 @@
+/* The opt-in comparison uses the existing rear strip. No separate touch layer. */
+#plate #map-dock #phone-strawmen {
+  display:block;
+  width:min(520px,96%);
+  height:clamp(48px,13dvh,80px);
+  flex:0 1 520px;
+  min-width:0;
+  max-height:100%;
+  box-sizing:border-box;
+  border:1px solid #55778f;
+  border-radius:6px;
+  pointer-events:none;
+}
+#plate[data-view-layout="cinematic"] #map-dock:has(#phone-strawmen) {
+  inset:auto max(4px,env(safe-area-inset-right)) max(4px,env(safe-area-inset-bottom)) max(4px,env(safe-area-inset-left));
+  z-index:2;
+  display:flex;
+  justify-content:center;
+}
 #plate #map-dock {
   position:absolute;
   inset:0;

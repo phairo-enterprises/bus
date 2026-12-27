@@ -48,7 +48,8 @@ const worldLessons = [
   ],'Inspect a furnishing before and after its plate docks. Which position must still change before the recipient can accept it?',['field-custody','world-mobile','world-stack']),
   room('world','world-bots','Resident population',[
     'The sandbox has a register of humans and bots. Only a small selection of nearby residents needs a visible body at once. A resident can have a route, a preferred meal or a period of rest.',
-    'A teaching script can be assigned to a registered bot. Changing the instructor in this room reuses the same script and demonstration.'
+    'A teaching script can be assigned to a registered bot. Changing the instructor in this room reuses the same script and demonstration.',
+    'When every nearby place is occupied, a returning resident must wait. Watch for the same resident after a place opens. A distant image cannot claim a player seat.'
   ],'Change the instructor, then repeat the lesson. Compare the bot identifier and the words it teaches.',['play-teach','world-dining','net-straw']),
   room('world','world-dining','Restaurant stops & routing',[
     'A resident can go from a home position to a restaurant, pause for a meal and return. The resident register records hunger, the chosen food and the activity.',
@@ -79,7 +80,9 @@ const networkLessons = [
   ],'Follow two racers on opposite sides of a pack boundary. Which new observation would confirm a projected overtake?',['net-contact','net-straw','play-rat']),
   room('network','net-contact','Contact & rollback',[
     'One racer can see an overlap that the other racer never claims. Under the pack rule, unilateral contact phases through. Reciprocal claims can trigger reconciliation and rollback.',
-    'A corrected result needs the participating bodies, input history and disputed tick. A screenshot of overlap gives only one view.'
+    'A corrected result needs the participating bodies, input history and disputed tick. A screenshot of overlap gives only one view.',
+    '063.33 · Alder moves right toward Beech. Delay the reply 640 ms, lose one reply and send two duplicate copies. Four deliveries reach the local exercise. Predict how many times Alder should move from that command.',
+    'The command applied once. At tick 428 only Alder claimed a bump and reached 150 mm. At 436 both claimed contact. Alder held at 180 mm and Beech at 420 mm. Follow the connection to 067 to check the replay.'
   ],'Compare two runs at the same corner. In one, a single peer reports contact. In the other, both peers report it. Predict which run needs reconciliation.',['net-packs','net-replay']),
   room('network','net-rings','Proximity & handoff',[
     'The design uses tunable rings to change a remote player’s update and interaction level as distance closes. Two nearby players can exchange the detail needed for a shared event.',
@@ -95,7 +98,9 @@ const networkLessons = [
   ],'Give an outer room one seat. Place one visitor inside a child room and another in the queue. Predict what changes when the first visitor leaves.',['field-wait','net-speech']),
   room('network','net-replay','Replays, Rationalizer & leagues',[
     'A Gravy Glob replay records admitted inputs and timing under an identified physics and terrain revision. Replaying that sequence can establish whether the same contacts occur.',
-    'The wider Rationalizer design compares a claimed history with what the inputs and observations permit. A league can admit a particular ruleset and distinguish a stock run from a custom one.'
+    'The wider Rationalizer design compares a claimed history with what the inputs and observations permit. A league can admit a particular ruleset and distinguish a stock run from a custom one.',
+    '067.33 · From 063, keep the accepted right turn. In the companion test, press Left and Dash during tick 4, then let go. What should happen when the next movement tick accepts input?',
+    'Dash occurred once on tick 5. The next command was neutral. The reopened recording matched all 60 bodies. A late reply for the old seat could not release the new seat’s input. The spectator watched two racers without changing their scores.'
   ],'Hold the input tape fixed and change the movement table. Explain why a different result needs its own ruleset identity.',['move-properties','net-proof','play-globs']),
   room('network','net-proof','Encyclopedia of Proofs',[
     'A source receipt binds a source identity, a version fingerprint and an excerpt to a claim. The excerpt gives another reader a precise place to inspect.',
@@ -116,6 +121,24 @@ const networkLessons = [
   ],'Compare the identity of a racer, the source of a screen and the audience of a broadcast. Identify which record would authorize an official screen.',['play-screens','play-rat','net-proof'])
 ];
 
+// One exercise per existing control path. Source links always name the receiving revision.
+const keyboardSteps=[
+  ['Open the menu','Menu',[['command-board.js',622,662],['command-board.css',135,182],['command-board.css',510,540]],
+    '1. Press S for System, then E for Settings. Or tap the actions. Compare five fixed rows with the shorter System layout. Action labels grow. Letter hints shrink from 16 to 7–9 CSS pixels.'],
+  ['Try Search','Search',[['command-board.js',663,722],['command-board.js',1449,1475],['plate/plate-touch.js',137,155],['plate/plate-touch.js',182,207]],
+    '2. Clear any earlier query. Type R I X and press Backspace. The query should read “ri” and remain open. Clear it, type Settings and press Enter. Exact matches come first. Enter shows results on the keys. Choose a result to run it. Bumper Back goes up one level.'],
+  ['Open Full','Full',[['qwerty-presentation.js',62,70],['command-board.js',461,477],['command-board.js',983,1009]],
+    '3. Tap Keyboard on the bumper to switch between Full and the scene. Full keeps five rows. A cropped face grows its actions. The small arrow moves the board above or below. In Player name or Search, select letters and switch layouts. Type to replace just those letters. Press Enter to play or see results.'],
+  ['Try the bumper','Menu',[['plate/desktop-bumper.js',87,118],['plate/desktop-bumper.js',278,325],['command-board.js',1010,1065]],
+    '4. Drag the middle of the unlocked bumper or a gap between keys. Slide the keyboard past an edge and bring it back. Tap a clear spot to recover a fully parked board. Pinning the bumper stops dragging. The chosen side must stay put.'],
+  ['Try Grid','Menu',[['command-board.js',1066,1100],['command-layout.js',165,269]],
+    '5. In System choose Grid. Drag the frame to move it. Drag its lower corner to zoom in 2% steps. Cancel leaves the original size. Done saves this orientation and layout. Reset restores the default frame. Check a small group and Full after resizing.'],
+  ['Remap menu keys','Remap',[['command-board.js',761,804],['command-board.js',825,854]],
+    '6. To keep a frequent command, choose an empty key, search and select the action. Open Menu and press the assigned key. Choosing two occupied keys swaps them. Try this in a saved layout copy to keep the original.'],
+  ['Try the trackpad','Pointer',[['plate/plate-pointer.js',129,166],['plate/plate-pointer.js',225,241]],
+    '7. Slide to aim, then tap the trackpad to click. Open the keyboard and press Bumper Back. Hide the trackpad with its close control. A click and a drag must have different results.']
+];
+
 const playLessons = [
   room('play','play-teach','Teach a script',[
     'A lesson is a title, a sequence of teaching lines and a practical exercise. The bot supplies the voice and identity. The same lesson can be taught by any selected instructor.',
@@ -123,19 +146,20 @@ const playLessons = [
     'Return to local play. Open Saved work, MAX Studio, Game brief and New brief. Describe loading a van in 60 seconds, choose trunk space and supplies, then select Draft locally.',
     'In Review edits, check the six placements. Choose Swap east and west, then check the new positions. Approve the private fork, press Play, carry an item to the van and Stow. Discard to return to your parked World.'
   ],'Write two lines that distinguish arriving at a porch from handing over a meal. Ask two different bots to teach them.',['world-bots','field-delivery']),
-  room('play','play-input','QWERTY, touch & gamepad',[
+  {...room('play','play-input','QWERTY, touch & gamepad',[
+    ...keyboardSteps.map(step=>step[3]),
     'The command board presents the actions available in the current context. A physical key, a gamepad or a touch control can invoke the same game action.',
     'The input bumper has keyboard and pointer functions. A camera change, a text field and an active lesson change where input should go.',
     'In local play, open Saved work, MAX Studio and Flight. Choose Record, name the flight, then press Rise and Finish recording. Replay from the same view and compare the trace. Back restores your player.'
-  ],'Move in the world, open a lesson and focus its text field. Type a movement key there. Close the lesson and try the movement binding again.',['move-properties','play-title']),
+  ],'Return to the room and use the instructor to continue.',['move-properties','play-title']),keyboardSteps},
   room('play','play-title','Title inside the world',[
-    'Initiate Immersion opens the title experience. Entering the arcade reveals playable cabinets inside World’s Fastest. The same sphere can approach a screen before an online seat exists.',
+    'Choose Initiate Immersion. On Nested QWERTY, type your name or check the saved one. Press Enter for World’s Fastest · Free spawn or Back to see the available destinations.',
     'The outer title also has an artifact-control tutorial for rotation, color and free camera. The physical rooms here teach the engine behind the world.'
   ],'Locate a cabinet’s title while standing in the courtyard. Identify the outer world that still holds the avatar.',['play-cabinets','net-arrival']),
   room('play','play-cabinets','Cabinet portals & loading zones',[
     'A distant cabinet can display a small image. Up close, supported cabinets show the destination through the glass. Moving the viewpoint changes the preview.',
     'Load opens a two-ended pill. The departure end preserves the view from World’s Fastest. The far end shows the selected game’s start. Crossing its green gate removes the pill and begins play. The amber gate leads back.'
-  ],'Load Rat Race, look back at the departure end, then walk across the pill. Compare the terrain at the green gate with the race start.',['world-dev','render-bands','play-screens']),
+  ],'At the upright Rat Race cabinet, load the course and inspect the departure and destination ends before crossing. Look for the same starting terrain at entry. The map walk in Room 089 follows a separate path through the glass.',['world-dev','render-bands','play-screens']),
   room('play','play-screens','Screen feeds & OBS',[
     'A cabinet can display its game feed, inherit a shared source or use a source assigned to that cabinet. Capture resolution belongs to the display separately from the source.',
     'The OBS program view is another observer. What the observer sees, which feed a cabinet uses and who may operate the seat are separate choices.'
@@ -151,8 +175,12 @@ const playLessons = [
   ],'Collect a Glob in Subgame Zero. Trace the replay to its World’s Fastest award and compare the reserve and the player balance.',['net-replay','play-zero']),
   room('play','play-rat','Rat Race & course gates',[
     'The local Jungle trial requires its gates in order. A race feed identifies each racer, gate progress and rank. A spectator can watch those records without becoming a competitor.',
-    'The larger Rat Race design adds the 100-player field and pack interactions. A solo gate trial exercises course ordering with a single body.'
-  ],'In local play open Cabinets → Practice Safe Side Jungle. Press V for Map, choose Levels and its number range, then select 87. Focus the cabinet glass, focus again to drive its map avatar, then enter first person from that same body. Open Map and choose another level without ending the walk: the route changes from where your avatar is standing. Use Map and Backspace to step back through the views; leave the cabinet to return to the parked World player. A walk does not award race wins or secret-mission credit. In the separate Jungle trial, compare skipping a gate with taking them in order.',['net-packs','net-spectate','net-contact']),
+    'The larger Rat Race design adds the 100-player field and pack interactions. A solo gate trial exercises course ordering with a single body.',
+    'Exercise 89.1 · From Enter Game choose Rat Race and enter a practice name. Watch seat 7 and four other riders. Choose Map (V), then Steal control. Wait, then move forward. Use Map again to Hand back to bot. Watch the same rider continue. Map → Return to World’s Fastest leaves the race.',
+    'In the controller exercise, compare the ordinary and paid lines at seat 7. Count the gates and both dash fees. Then hold the plank release eight ticks longer at seat 100. Which rider reaches the finish first? Who has to run back from 99?',
+    'Book Level One from Race tickets. Stand on your assigned block. When the countdown offers Use to lock, press Use once. Stay inside until Go. What happens if you step out and return?',
+    'Leaving the block or jumping breaks a lock for that start. Returning before Go still forfeits the ticket. Try again without pressing Use. An ordinary ticket checks your feet only at Go.'
+  ],'In local World without an active ticket, choose Cabinets → Practice Safe Side Jungle, then Rat Race map. Open Levels → 81–90 → 87. Use advances from glass to solid, to the map avatar, then to first person. Move forward. From Rat Race map choose level 1 during the same walk. Look for a changed route and an unchanged position. Choose End this walk, End the walk and Leave the cabinet. The walk awards no race credit. Compare gate order in a separate trial.',['net-packs','net-spectate','net-contact']),
   room('play','play-revive','MAX! Level Revive',[
     'Subgame Zero, Rat Race and MAX! Level Revive share the creator district’s starting ground.',
     'The Revive cabinets are exhibits. A visit leaves the player in World’s Fastest.'
@@ -163,6 +191,9 @@ const playLessons = [
   ],'Find Hollow Soul on the creator-area edge. Compare its starting ground with the shared Subgame Zero, Rat Race and Revive start.',['play-cabinets','world-dev'])
 ];
 
-const lessons = [...engineSystemLessons,...worldLessons,...networkLessons,...engineFieldLessons,...playLessons];
+// Keep the original atlas order. IDs remain the saved-script keys. The sequence
+// test pins the first 91 IDs so a new lesson cannot renumber an existing room.
+const lessons = [...engineSystemLessons,...worldLessons,...networkLessons,...engineFieldLessons,...playLessons]
+  .map((lesson,index)=>({...lesson,number:String(index+1).padStart(3,'0')}));
 const byId = new Map(lessons.map(lesson => [lesson.id, lesson]));
 export const EngineLessons = {categories, lessons, byId};

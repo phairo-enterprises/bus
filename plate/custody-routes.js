@@ -69,7 +69,7 @@ export async function chooseCustodyRoute(ctx,history,confirm,back) {
   const active = ctx.currentVisit();
   const {readRouteEntry} = await import('./traversal-catalog.js');
   if (!active()) return;
-  const routes = await readRouteEntry('routes');
+  const routes = (await readRouteEntry('routes')).filter(row => !row.combined);
   if (!active()) return;
   const browse = () => chooseCustodyRoute(ctx,history,confirm,back);
   const actions = routes.map(row => item('route-'+row.id,row.filename+' · '+row.id.slice(-12),async () => {

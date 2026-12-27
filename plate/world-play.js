@@ -1,3 +1,4 @@
+import {replayDigest} from './replay-digest.js';
 import {entryName,sameGuest} from './game-entry.js';
 import {createLocationTranscript} from './location-transcript.js';
 import {createStrawmanRoom} from './strawman-room.js';
@@ -17,6 +18,9 @@ import {createWorldOnline} from './world-online.js?v=void-20261202-1';
 import {createActivityPractice,activityMapId,activityPose,activityCoordinates,activitySummary,activityActions,houseResults} from './activities-world.js?v=local-world-20261202-2';
 import {BASIS_SCALE,PLATE_SCALE,PLATE_HZ,WORLD_TOP_SPEED,restsOnSurface} from './plate-movement.js?v=void-20261202-1';
 import {TERRAIN_BOUNDS} from './courtyard-catalog.js';
+import {localR11Origin} from './r11-free-spawn.mjs';
+import {localDrive} from './r11-driver.mjs';
+import {beginR11JoinHistory} from './r11-join-history.mjs';
 import {nativeMovementHistory} from './native-movement-history.js';
 import {createRehearsals} from './rehearsal-store.js';
 import {createLocalCadence,localConditions,localLinks,destinationLoads,sharedRates} from './local-cadence.js?v=local-world-20261202-2';
@@ -303,7 +307,74 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     }));
   }
   let raceVisit=null;
-  const seat=createWorldOnline({browser,readPlayTurn:()=>game.networkTurn,onFrame(next,roster){
+  // Observe the very first local admission only. Keep the original recorder
+  // and its normal save rules. Neither a caller nor a wire frame supplies steps.
+  let opening=null,joinHistory=null,driver=null;
+  function cancelOpening(){
+    opening?.pending?.cancel();
+    opening=null;
+  }
+  function observeJoin(){
+    const visit=opening;
+    if(!visit || snapshotSource || parkedHistory || !recordingLocal() ||
+       movementHistory!==visit.recorder || game.driving?.manual===false)return;
+    const requestTick=state().tick;
+    try{visit.pending=beginR11JoinHistory(movementHistory,requestTick);}
+    catch{cancelOpening();return;}
+    return (seatId,database,offer,epoch)=>{
+      if(opening!==visit)return;
+      if(database!=='http://127.0.0.1:3180/v1/database/backup-strats-world' ||
+         typeof seatId!=='string' || !/^[0-9a-f]{16}$/.test(seatId)){
+        cancelOpening();return;
+      }
+      const origin={seatId,...visit.origin};
+      if(offer && Number.isSafeInteger(epoch))try{
+        const prefix=movementHistory.save(),steps=prefix.exact.steps;
+        const layout=steps.findIndex(step=>step.collision!==steps[0].collision);
+        if(layout>0)offer([layout,requestTick,replayDigest(JSON.stringify([epoch,prefix]))]);
+      }catch{offer=null;}
+      return (ownerId,accepted,serverTick,attach)=>{
+        if(opening!==visit)return;
+        try{
+          const ackTick=state().tick;
+          if(parkedHistory || snapshotSource || visit.actor.logicTick!==ackTick)return;
+          const recording=visit.pending.finish(movementHistory,ackTick,origin,ownerId);
+          joinHistory={origin,requestTick,ackTick,accepted,serverTick,recording};
+          if(offer){
+            const hash=replayDigest(JSON.stringify([epoch,joinHistory]));
+            if(attach){
+              driver=localDrive(visit,ackTick,hash);
+              attach(driver);
+            }
+            return [seatId,accepted,serverTick,ackTick,hash];
+          }
+        }catch{ /* A missing observation cannot veto a valid seat. */ }
+        finally{cancelOpening();}
+      };
+    };
+  }
+  function prepareSample(...args){
+    const [actor,plan,map,limit,,,frame,tick]=args;
+    if(opening && (opening.actor!==actor || opening.plan!==plan || opening.recorder!==movementHistory))
+      cancelOpening();
+    if(recordingLocal()){
+      if(frame===0 && tick===1 && browser.location?.origin==='http://127.0.0.1:3181' &&
+         !snapshotSource && !parkedHistory && seat.state().mode==='idle'){
+        try{opening={origin:localR11Origin(actor,plan,map,limit),actor,plan,recorder:movementHistory};}
+        catch{cancelOpening();}
+      }
+      return movementHistory.prepare(...args);
+    }
+    if(opening?.pending){
+      try{return opening.pending.prepare(...args);}catch{cancelOpening();}
+    }
+    if(driver&&!driver.stopped){
+      if(parkedHistory||snapshotSource||game.driving?.manual===false||!seat.jungleStart)return driver.stop();
+      try{return driver.prepare(...args);}catch{driver.stop();}
+    }
+    return false;
+  }
+  const seat=createWorldOnline({browser,observeJoin,readPlayTurn:()=>game.networkTurn,onFrame(next,roster){
     applyingReceipt=true;
     try {applyFrame(next,roster);} finally {applyingReceipt=false;}
   },
@@ -360,6 +431,8 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     },
     restorePose:pose=>game.placeActor(mapPose('world',pose),{arrival:true,wireMillimetres:true}),
     onStatus(status){
+    if(status.mode!=='joining' || status.connection==='retrying')cancelOpening();
+    if(status.mode!=='live'){joinHistory=null;driver?.stop();driver=null;}
     const sharedScene=status.mode==='live' || status.mode==='interrupted' || status.holdScene;
     // Keep the held layout, but invalidate callbacks from the retired seat.
     if(status.mode==='interrupted')sharedSession=null;
@@ -601,7 +674,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
   const localPlateMode=()=>['idle','local','error'].includes(seat.state().mode);
   const jungle=localJungleSession(game,()=>localPlateMode() && !seat.state().holdScene &&
     !localRoom && !activePlate && !waitRooms.state().currentRoom,
-    notify,(result,tick=sceneTick())=>practice.registerJungle(result,tick),practice.snapshotApp,sceneTick);
+    notify,(result,tick=sceneTick())=>practice.registerJungle(result,tick),practice.snapshotApp,sceneTick,()=>Boolean(playerName));
   if(jungle)game.setLocalJungle(jungle);
   const recordingLocal=()=>localPlateMode() && !localRoom && !activePlate;
   let rehearsals;
@@ -625,18 +698,33 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
       // An armed local branch may release its controls at this exact tick,
       // even when the next paint will consume several movement steps.
       if(parkedHistory && branchSample)branchSample(movementHistory.inspect(at));
-    }else if(parkedHistory && branchSample)branchSample(null);
-  },(...args)=>recordingLocal() && movementHistory.prepare(...args));
+    }else{
+      if(opening?.pending){
+        try{opening.pending.record(tick,actor,input,sample);}catch{cancelOpening();}
+      }
+      if(driver&&!driver.stopped){
+        try{driver.record(tick,actor,input,sample);}catch{driver.stop();}
+      }
+      if(parkedHistory && branchSample)branchSample(null);
+    }
+  },prepareSample);
   function returnFromBranch() {
     if(!parkedHistory)return false;
-    const prior=privateFlight;
+    const prior=privateFlight,branch=movementHistory;
     movementHistory=parkedHistory;parkedHistory=null;branchSample=null;privateFlight=null;
     let restored;
     try{if(prior)game.setWorldFlight(prior.enabled);}
-    finally{restored=game.returnMovement();}
+    finally{
+      restored=game.returnMovement();
+      recorder.traversalScene?.resume(
+        branch,restored?game.getState():null
+      );
+    }
     return restored;
   }
   const recorder={
+    get clockDomain(){return movementHistory;},
+    get joinHistory(){return joinHistory && live()?structuredClone(joinHistory):null;},
     get history(){movementHistory.expire(sceneTick());return movementHistory;},get frozen(){return Boolean(parkedHistory);},get running(){return game.runningMovementBranch;},
     available(){return localPlateMode() && !localRoom && !activePlate &&
       state().mapId===hub && state().mode==='play' && Boolean(parkedHistory || (game.canFreezeMovement?.()??game.freezeMovement));},
@@ -646,6 +734,9 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
       parkedHistory=movementHistory;
       try {
         movementHistory=nativeMovementHistory(parkedHistory.save());
+        recorder.traversalScene?.suspend(
+          movementHistory,game.getState(),parkedHistory
+        );
         if(flight)privateFlight={enabled:state().worldFlight};
       }
       catch(error){returnFromBranch();throw error;}
@@ -754,7 +845,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
   function clear() {
     practice.clearInput();coursePresses.clear();held.clear();keys.clear();stickX=stickY=0;stickKey=null;seat.clearInput();
   }
-  function wireMotion(plateMove) {
+  function wireMotion(plateMove,edge) {
     if (!live()) return;
     const local=state(),room=frame?.app.room;
     const racing=room==='rat' && local.ratRaceActive;
@@ -770,7 +861,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     // Quantize the camera-relative vector to the gateway's eight directions.
     const threshold=Math.max(Math.abs(dx),Math.abs(dz))*.41421356237;
     const x=Math.abs(dx)>threshold?Math.sign(dx):0,z=Math.abs(dz)>threshold?Math.sign(dz):0;
-    seat.input({x,z,...(plateMove==='dive' || (plateMove==='dash' && (x || z))?{plateMove}:{}),
+    seat.input({x,z,edge,...(plateMove==='dive' || (plateMove==='dash' && (x || z))?{plateMove}:{}),
       jump:held.has('jump'),clutch:Boolean(frame?.plateId && (held.has('clutch') || local.actor.clutchForced))});
   }
   function liveCourseMotion(now) {
@@ -816,7 +907,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
         if (!down) coursePresses.delete(dir);
         liveCourseMotion(now);
       }
-    } else wireMotion();
+    } else wireMotion(null,down && (dir?'move':key==='dash'?'dash':null));
   }
   function localFrame(next,arrived=false) {
     if (!next) return;
@@ -1420,6 +1511,7 @@ export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox
     setPlayerName,get playerName(){return playerName;},
     recorder,rehearsals,join,leave,waitRooms,disconnect:seat.leave,continueLocally:seat.continueLocally,restore,capture,canCapture,live,input,analog,clear,tick,drives,go,action,interact,nearby,takeOver,view,
     configureLocalConnection,strawmanRoom,scopePeers,jungle,openJungleDevice,
+    get jungleStart(){return !waitRooms.state().currentId?seat.jungleStart:null;},
     get localConnection(){
       const local=state();
       return {link,rate:requestedRate,load:destinationLoad,...sceneConditions(local.map,local.actor)};

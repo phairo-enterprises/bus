@@ -195,7 +195,9 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
       const {x,y,w,h}=selected.box;
       readout.textContent=selected.label+' · '+Math.round(w*bounds.w)+' × '+Math.round(h*bounds.h);
       editor.dataset.selected=selected.id;
-      tools.panel.toggleAttribute('data-bottom',y<.5);
+      // Keep Done clear of the right-hand grip without moving Cancel over a left-hand grip.
+      const nearDone=x+w/2>=.5&&y+h/2>=.5;
+      tools.panel.toggleAttribute('data-bottom',y<.5&&!nearDone);
       preview(frames,bounds);
     }
     function update(next){
@@ -260,7 +262,12 @@ window.MAXControlLayout = function({doc,mount,prefs,save,finish,labelFor,extraKe
     for(const [code,{cap,name}] of tools.caps){
       const [label,run]=editCommands.get(code);
       name.textContent=label;cap.setAttribute('aria-label',label);
-      cap.addEventListener('click',run);
+      // A touch click can land on a newly mounted tool or be lost after a drag.
+      cap.addEventListener('pointerdown',e=>{if(e.button===0)cap.setPointerCapture(e.pointerId);});
+      cap.addEventListener('pointerup',e=>{
+        if(cap.hasPointerCapture(e.pointerId)&&doc.elementFromPoint(e.clientX,e.clientY)?.closest('button')===cap)run();
+      });
+      cap.addEventListener('click',e=>{if(!e.detail)run();});
     }
     for(const [code,axis,delta] of [['ArrowLeft','x',-.02],['ArrowRight','x',.02],['ArrowUp','y',-.02],['ArrowDown','y',.02],
       ['F5','w',-.02],['F6','w',.02],['F7','h',-.02],['F8','h',.02]]){

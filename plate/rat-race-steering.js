@@ -35,7 +35,14 @@ function turnStrength(state,dx,dz,target,next){
 
 export function raceDriver(map,windowAt){
   const course=map.sharedJungle;
-  const move=(r,input,tick,basis)=>stepPlateBody(r.body,input,plan,windowAt(r.body),map.space.width*S,skill,basis??base,tick-1,tick);
+  function move(r,input,tick,basis,reading){
+    const axes=basis??base,frame=tick-1;
+    if(reading){
+      reading.frame=frame;reading.worldTick=tick;
+      reading.rightX=axes.rightX;reading.rightZ=axes.rightZ;reading.invertedPitch=axes.invertedPitch;
+    }
+    return stepPlateBody(r.body,input,plan,windowAt(r.body),map.space.width*S,skill,axes,frame,tick);
+  }
   function route({z,number}){
     const side=number%2?1:-1,bend=14*side,entry=20*side;
     const targets=number>12?galleryTurns(course.lineup,number):[];
@@ -124,5 +131,13 @@ export function raceDriver(map,windowAt){
     move(state,intent(state,path,tick),tick);
     observe(state,p);
   }
-  return {route,move,advance,intent,observe,aim};
+  // Stand on the block without carrying a downhill roll into the next rider.
+  function approachSeat(body,seat,basis){
+    const p=feet(body),dx=seat.x-p.x,dz=seat.z-p.z,d=Math.hypot(dx,dz);
+    if(d<=13)return {};
+    const input=aim(dx,dz,basis,.76);
+    if(d<40)input.crawl=true;
+    return input;
+  }
+  return {approachSeat,route,move,advance,intent,observe,aim};
 }

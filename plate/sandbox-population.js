@@ -99,6 +99,11 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
   if(!Number.isSafeInteger(flightPaceSince)){flightPaceSince=activeClock;write('flightPaceSince',flightPaceSince);}
   let nearest=[],previousCell,previousX,previousY,previousZ,previousFrame=-Infinity,lastSeen=new Set(),onlineHumans=1,knownBots=0;
   let visibleEntries=[],lastArrival=-Infinity,arrivalX,arrivalY,arrivalZ;
+  // Reserve the direction in which a local was last seen. A second route
+  // entering that direction cannot replace the first at a distant crossing.
+  const crossings=new Map();
+  const bearing=(dx,dz)=>Math.floor((Math.atan2(dz,dx)+Math.PI)*4/Math.PI)%8;
+  const returning=e=>crossings.get(e.lastBearing)===e;
   const witnessed=new Map();
   let writerGeneration=0;
   function reload(){
@@ -448,7 +453,14 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
       const resident=residents.get(e.id);
       // Space newly visible residents apart. Those already on screen finish their
       // route even when the player walks past or two residents cross paths.
-      if(d>radius2 || (!retained && !resident && d<(atTable?32:clearance)**2) ||
+      if(d>radius2){
+        // Hand off on this frame, even between the one-second sector samples.
+        if(retained && crossings.size<nearbyLimit && !crossings.has(e.lastBearing)){
+          crossings.set(e.lastBearing,e);farAt=-Infinity;
+        }
+        return false;
+      }
+      if((!retained && !resident && d<(atTable?32:clearance)**2) ||
         realNearby.some(r=>(r.x-p.x)**2+(r.z-p.z)**2+(r.y-p.y)**2<200**2))return false;
       if(!retained && local.some(a=>(a.x-p.x)**2+(a.y-p.y)**2+(a.z-p.z)**2<64**2))return false;
       const name=e.isHuman?humanName(e.ordinal):botName(e.ordinal);
@@ -458,14 +470,29 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
         ...(reader?{newsVisit:reader}:{}),
         ...(dining?{dining}:{})});
       if(!e.isHuman){lastSeen.add(e.ordinal);if(sharedSeed===null)witnessed.set(e.ordinal,{tick:activeClock,x:p.x,y:Math.round(p.y),z:p.z});}
+      if(returning(e))crossings.delete(e.lastBearing);
+      e.lastBearing=bearing(p.x-actor.x,p.z-actor.z);
       next.push(e);return true;
     }
     // Finish a visible journey even when another traveller cuts across it.
     // Re-evaluate immediately on relocation and always give admitted seats priority.
     const arriving=lastArrival===-Infinity || travelled>=vicinity;
-    if(!arriving)for(const e of visibleEntries){
+    if(arriving)crossings.clear();
+    else for(const e of visibleEntries){
       if(local.length>=limit)break;
       include(e,true);
+    }
+    // Follow a bend into an unclaimed direction. A covered seat or actual
+    // departure from the world ends the handoff.
+    for(const [previous,e] of crossings){
+      const covered=(e.isHuman?coveredHumans:coveredBots).has(e.ordinal);
+      const p=covered?null:position(e);
+      const sector=p && bearing(p.x-actor.x,p.z-actor.z);
+      if(sector===previous)continue;
+      crossings.delete(previous);
+      if(p && !crossings.has(sector)){
+        e.lastBearing=sector;crossings.set(sector,e);
+      }
     }
     const movedSinceArrival=Math.max(Math.abs(actor.x-arrivalX),Math.abs(actor.y-arrivalY),Math.abs(actor.z-arrivalZ));
     if(local.length<limit && (arriving || activeClock-lastArrival>=arrivalInterval || movedSinceArrival>=200)){
@@ -475,7 +502,10 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
         const e=entries[humans-1+r.ordinal]??housed.get(r.id);
         if(e?.id===r.id)candidates.push({e,distance:Math.hypot(r.x-actor.x,r.z-actor.z,r.y-actor.y)});
       }
-      if(residents.size)candidates.sort((a,b)=>a.distance-b.distance);
+      // Give a returning route the next normal vacancy. Keep the arrival
+      // clock, clearance checks and priority of real seats unchanged.
+      if(residents.size || crossings.size)candidates.sort((a,b)=>
+        Number(returning(b.e))-Number(returning(a.e)) || a.distance-b.distance);
       for(const {e} of candidates){
         if(next.includes(e) || !include(e,false))continue;
         lastArrival=activeClock;arrivalX=actor.x;arrivalY=actor.y;arrivalZ=actor.z;
@@ -499,12 +529,12 @@ export function createSandboxPopulation(browser=globalThis,canWrite=()=>true,sha
         const dx=p.x-actor.x,dy=p.y-actor.y,dz=p.z-actor.z;
         const distance=Math.hypot(dx,dy,dz);
         if(distance>=distantStart){
-          const sector=Math.floor((Math.atan2(dz,dx)+Math.PI)*4/Math.PI)%8;
+          const sector=bearing(dx,dz);
           const band=Math.floor(Math.log2(distance/distantStart));
           const cell=band*8+sector,prior=bodies.get(cell);
-          // A stable priority avoids swapping the visible resident when two
-          // close routes overtake each other in the same observation cell.
-          if(!prior || e.phase<prior.phase)bodies.set(cell,e);
+          // Keep one body per cell. Elsewhere retain the stable phase order.
+          const incumbent=crossings.get(sector);
+          if(!prior || e===incumbent || (prior!==incumbent && e.phase<prior.phase))bodies.set(cell,e);
         }
       }
       distantRoster=[...bodies.values()];

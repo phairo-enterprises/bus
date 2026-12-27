@@ -24,7 +24,7 @@ export function entryDestinations(state,{shared,practice,race}){
 
 // The keyboard owns Back and the text field. The live World owns admission.
 // Cancelled pages must never open a cabinet from a late host reply.
-export function openGameEntry(ctx,{world,shared,destinations,initialName,prepare,enter,back,report}){
+export function openGameEntry(ctx,{world,shared,destinations,initialDestination,initialName,prepare,enter,back,report}){
   let pending=null;
   function select(){
     const items=destinations().map(item=>({...item,run:()=>ask(item)}));
@@ -97,6 +97,8 @@ export function openGameEntry(ctx,{world,shared,destinations,initialName,prepare
       return refresh();
     }catch(error){failed(request,error.message);}
   }
-  select();
+  const item=initialDestination && destinations().find(d=>d.id===initialDestination);
+  if(item)ask(item);
+  else select();
   return {refresh};
 }

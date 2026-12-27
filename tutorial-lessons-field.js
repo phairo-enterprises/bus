@@ -23,10 +23,14 @@ export const engineFieldLessons = [
   {
     id: 'field-traversal', category: 'field', title: 'Vector Traversal',
     script: [
-      'A traversal describes a mover going from one point to another. Keep the order of the points, travel mode and available observations. A person walking to the side porch and a bike crossing the same street can use the same representation.',
-      'Under Restaurants & routing, Real-world GPX routes accepts recorded tracks and planned routes. The reader keeps track segments apart and estimates surface distance between successive samples.'
+      'A plan describes a route. A recording preserves observations. In local World, open Vector Traversal → Import Android walk/run or Car + Foot. Use an Android walk you control for the itinerary and keep two saved drives available.',
+      'Exercise 74.1 · For a combined Car + Foot history, choose Next Car → Foot and Next coverage gap. Read the trip time and session time separately. A missing sample leaves an interval of uncertainty. Export original keeps the file. This history plays on a timeline and stays out of the itinerary picker.',
+      'For the separate walk, open Drive and walk itineraries and choose New itinerary. Append drive, Append phone segment, then Append drive again. Reopen the itinerary and read the source and clock of each leg. The order alone cannot fill a gap or prove a handoff.',
+      'Open the saved walk. Choose Place replay in local scene and confirm its anchor. Watch the ghost during the walk. A car interval leaves a gap. Local traversal replay → Remove replay clears the scene and keeps the recording for another visit.',
+      'Try the same drive on both sides of a walk. Select the phone leg. In Align clocks and Register coordinates, 1 and 3 identify the two occurrences. Move one earlier. The numbers follow the new order and each match stays with its own occurrence.',
+      'Place a walking replay again. In Saved work → Courtyard movement recorder, choose Freeze current sphere, then Step branch. The ghost waits during the trial. Return to parked player to resume the original clock. An unexpected rewind stops the replay.'
     ],
-    exercise: 'Consider a route file drawn from the restaurant to the porch and a recorded walk along it. Which one describes a plan? Which contains observations from the walk? An intact meal at the porch takes a separate receipt.',
+    exercise: 'Follow the three legs in order. Which observations are stored? Which connection is unknown? Place the saved walk again after removing it. The itinerary keeps references to separate legs. A single continuous three-leg ghost is still unverified.',
     related: ['field-delivery', 'field-custody', 'field-passapp', 'field-footprint'], status: 'engine'
   },
   {

@@ -1,5 +1,5 @@
 import {appendScenery,indexScenery,moveProp,propMotion,sameScenerySource,sceneryDetail,sceneryRangeSq,tileSources} from './scenery-lod.js';
-import {avatarCrownHeight,hasFollowHeight} from './plate-camera.js';
+import {atAvatarEye,avatarCrownHeight,hasFollowHeight} from './plate-camera.js';
 import {cubeFaces} from './avatar-depth.js';
 
 // Flat triangles on a fixed angular grid. The texture coordinate is the
@@ -347,8 +347,20 @@ export function createSkyTiles(T,renderer,stage,roots,lights,submit,nearLayer){
   });
 }
 
-export function keepDonutWhole(view,zoom,options,carLens){
-  return zoom<1 && hasFollowHeight(view) && !carLens && !options.program && !options.scoped && !options.compareFrame;
+export function keepDonutWhole(view,zoom,options,carLens,detached=false,state){
+  if(options.program || options.scoped || options.compareFrame)return false;
+  if(carLens){
+    // View Car moves the upper Follow lens to the LA car while the tile
+    // capture stays at the resident. Keep the shelf and basin on their
+    // surveyed planes. Other car views retain the existing split.
+    if(carLens.view!=='follow' || !state?.map?.laCabinet || state.mode!=='play' || state.demoSource ||
+       state.drivingBodies?.mounted!==false || options.openingCamera || atAvatarEye(view,zoom))return false;
+  }else if(zoom<1 && hasFollowHeight(view))return true;
+  // The benchmark uses source planes for ordinary third-person Follow.
+  // Even at 100% its lens leaves the capture eye. The default upper fill
+  // supplies drawBackdrop alone. A selected map or dock supplies drawMap.
+  return detached && view==='follow' && !options.opticalEye && !options.newsroomExpanded &&
+    !options.drawMap && (!options.projection || Boolean(options.drawBackdrop));
 }
 
 // Bind only to a mounted display. A survey, a second observer or the paired
@@ -365,14 +377,14 @@ export function withSkyTiles(T,renderer,stage,fields,lights,submit,nearLayer,uni
       if(roots && renderer.capabilities.isWebGL2 && renderer.capabilities.maxCubemapSize && renderer.setRenderTarget)
         tiles=createSkyTiles(T,renderer,stage,roots,lights,submit,nearLayer);
     },
-    update(actor,time,camera,scope,wall,view=volume,reference=fields.outerComparison(),lock=false,wholeDonut=false){
+    update(actor,time,camera,scope,wall,view=volume,reference=fields.outerComparison(),lock=false,wholeDonut=false,carView=false){
       fields.update(actor,time,camera,scope,wall,view,reference,lock);
       if(!tiles)return;
       origin.set(actor.x,16-actor.y,actor.z??0);
       if(view?.opticalEye)eye.copy(view.opticalEye);
       else eye.set(actor.x,avatarCrownHeight-actor.y,actor.z??0);
       tiles.prepare(origin,eye,fields.centerProjection().radius,fields.farStartMetres()*unit,
-        fields.farResolution(),Boolean(camera && !reference && !scope),wholeDonut);
+        fields.farResolution(),Boolean(camera && !reference && !scope),wholeDonut,carView);
     },
     centerProjection(){
       const projection=fields.centerProjection();
@@ -448,7 +460,7 @@ export function createTileField(T,stage,roots,nearLayer,makeBackend){
     generation++;lastCapture=frame;invalid=false;
     side=next.size;outerRadius=next.outer;anchor.copy(next.eye);
   }
-  function prepare(origin,eye,center,outer,resolution,enabled=true,wholeDonut=false){
+  function prepare(origin,eye,center,outer,resolution,enabled=true,wholeDonut=false,carView=false){
     frame++;active=false;display.length=0;
     // In the benchmark the main follow view draws the original world
     // meshes. At pullback the camera leaves the capture eye. Even a
@@ -456,7 +468,9 @@ export function createTileField(T,stage,roots,nearLayer,makeBackend){
     // spherical shell. Return all roots to the normal field selection
     // together, including glass, props and the far ends of long decks.
     // Both backends consult active before submitting any cached image.
-    if(wholeDonut)return;
+    if(wholeDonut && !carView)return;
+    // LA Follow keeps only crossing stone and glass whole, as in #313.
+    // Wholly distant surfaces still supply the original sky and palette.
     if(!enabled || failed || !Number.isFinite(outer) || !(outer>center && center>0))return;
     const size=Math.min(resolution||256,backend.limit);
     if(!(size>=16))return;
@@ -480,7 +494,10 @@ export function createTileField(T,stage,roots,nearLayer,makeBackend){
       if(prop.far!==far){prop.far=far;changed=true;}
     }
     const shift=anchor.distanceToSquared(eye);
-    const must=invalid || changed || side!==size || outer!==outerRadius;
+    // Change the live planes and all six cached faces together.
+    const recut=(coverage?.wholeDonut??wholeDonut)!==wholeDonut ||
+      (pending?.coverage.wholeDonut??wholeDonut)!==wholeDonut;
+    const must=invalid || changed || side!==size || outer!==outerRadius || recut;
     const moved=shift>(outer*captureShift)**2;
     const due=frame-lastCapture>=6 || shift>(outer*.35)**2;
     if(must || pending && pending.eye.distanceToSquared(eye)>(outer*.65)**2)pending=null;
@@ -492,7 +509,7 @@ export function createTileField(T,stage,roots,nearLayer,makeBackend){
           p.live!==(sceneryRangeSq(p,origin)<outer*outer)){refresh=true;break;}
     }
     if(refresh){
-      const range={origin:origin.clone(),outside:[],clearance:Infinity,edge:Infinity};
+      const range={origin:origin.clone(),outside:[],clearance:Infinity,edge:Infinity,wholeDonut};
       const liveEdge=outer*(1+captureShift);
       pending={eye:eye.clone(),size,outer,local:[],cuts:{},counts:[0,0,0,0],triangles:0,coverage:range};
       if(backend.affine){
@@ -513,7 +530,7 @@ export function createTileField(T,stage,roots,nearLayer,makeBackend){
         part.live=!source.owner && distance<outer;
         if(part.live){
           pending.local.push(part);
-          splitSkin(part,origin,eye,liveEdge,pending);
+          if(!wholeDonut)splitSkin(part,origin,eye,liveEdge,pending);
           continue;
         }
         if(!source.owner){

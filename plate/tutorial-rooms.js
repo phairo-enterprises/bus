@@ -21,7 +21,8 @@ export function createTutorialMap(catalog){
     const row={id:category.id,title:category.title,x:38,z,y,color,start:rooms.length,count:lessons.length};
     for(const [column,lesson] of lessons.entries()){
       const x=roomX(column);
-      const room={id:lesson.id,title:lesson.title,category:category.id,color,x,y,z,row:index,column,
+      const title=lesson.number?lesson.number+' · '+lesson.title:lesson.title;
+      const room={id:lesson.id,title,category:category.id,color,x,y,z,row:index,column,
         station:lesson.station==='movement',property:lesson.property??null,related:lesson.related??[]};
       rooms.push(room);
       if(room.station)for(const lane of [-1,0,1]){

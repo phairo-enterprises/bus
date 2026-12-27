@@ -72,6 +72,12 @@ async function ensureDatabase() {
   const currentId=current.ok ? (await current.text()).trim().replace(/^"|"$/g,'') : null;
   if (!current.ok && current.status!==404) throw new Error('World lookup returned HTTP '+current.status+'.');
   if (previous && currentId!==previous.identity) throw new Error('The saved world identity differs from the running database. Check the game data directory.');
+  // A private, one-time practice signal on a new loopback World only.
+  // Only the existing database publisher supplies this absolute World tick.
+  const go=process.env.MAX_R11_REHEARSAL_GO;
+  if(go!==undefined && (!process.argv.includes('--local-title') || !process.env.MAX_WORLD_DATA ||
+     previous || currentId || !/^[1-9][0-9]*$/.test(go) || !Number.isSafeInteger(Number(go))))
+    throw Error('Set a valid R11 practice tick on a new private local World.');
   if (previous?.digest===digest && currentId) return;
   let owner=await readRecord('publisher.json');
   if (!owner) {
@@ -83,7 +89,7 @@ async function ensureDatabase() {
     await writeRecord('publisher.json',owner);
   }
   const res=await fetchLocal(base+'?host_type=Js',{method:'PUT',headers:{Authorization:'Bearer '+owner.token,
-    'Content-Type':'application/octet-stream'},body:bundle});
+    'Content-Type':'application/octet-stream',...(go?{'spacetime-environment':'R11_REHEARSAL_GO='+go}:{})},body:bundle});
   if (!res.ok) throw new Error('SpacetimeDB could not publish the world (HTTP '+res.status+'). '+(await res.text()).slice(0,500));
   const result=await res.json();
   const identity=result?.Success?.database_identity;

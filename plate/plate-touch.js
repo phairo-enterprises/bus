@@ -184,7 +184,11 @@ function createFullKeyboard(host, {getField, getGameTarget, onClose, onSubmit, k
     if (held.has(token) || panel.hidden) return;
     followFocus();
     if (id==='CapsLock') {if(toggles.has(id))toggles.delete(id);else toggles.add(id);updateKeys();return;}
-    if (keyGrid && !editable(field)) {dismiss();return;}
+    if (keyGrid && !editable(field)) {
+      // Backspace has no navigation action.
+      if (id!=='Erase') dismiss();
+      return;
+    }
     if (field && !editable(field)) setField(null);
     const mod=['Shift','Control','Alt'].includes(id);
     const target=field?null:(getGameTarget?.()||doc.querySelector('canvas')||doc.body);

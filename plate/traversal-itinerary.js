@@ -102,7 +102,7 @@ export async function itineraryMenu(ctx,home){
               if(next)saved.matches.push(next);
               return saved;
             });
-            return item(drive.id,summary(drive)+(prior?' · '+prior.anchors.length+' matches':''),
+            return item(drive.id,(legs.indexOf(drive)+1)+'. '+summary(drive)+(prior?' · '+prior.anchors.length+' matches':''),
               ()=>alignmentPage(ctx,leg,drive,prior,replace,()=>legPage(leg,index),kind));
           }),()=>legPage(leg,index))));
       }

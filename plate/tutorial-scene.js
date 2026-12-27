@@ -32,7 +32,7 @@ export function createTutorialCaptions(root){
   };
 }
 
-function sign(T,own,stage,doc,text,x,y,z,width,height,color){
+function sign(T,own,stage,doc,text,x,y,z,width,height,color,roomTitle=false){
   const surface=doc.createElement('canvas');surface.width=384;surface.height=80;
   const paint=surface.getContext('2d',{willReadFrequently:true});
   const texture=own(new T.CanvasTexture(surface));
@@ -41,12 +41,13 @@ function sign(T,own,stage,doc,text,x,y,z,width,height,color){
   const object=new T.Sprite(material);
   object.position.set(x,y,z);object.scale.set(width,height,1);
   object.userData.hitUv=[0,1,0,1];
+  if(roomTitle)object.userData.tutorialRoomTitle=true;
   function write(value){
     paint.clearRect(0,0,384,80);
     paint.fillStyle='#101c2a';paint.fillRect(0,0,384,80);
     paint.fillStyle=color;paint.fillRect(0,0,5,80);paint.fillRect(0,76,384,4);
     paint.textAlign='center';paint.textBaseline='middle';paint.fillStyle='#fafaf7';
-    const words=value.split(' ');let first='',second='';
+    const maxInk=362,words=value.split(' ');let first='',second='';
     if(value.length<=25)first=value;
     else {
       const midpoint=value.length/2;
@@ -54,9 +55,15 @@ function sign(T,own,stage,doc,text,x,y,z,width,height,color){
         if(first.length<midpoint)first+=(first?' ':'')+word;
         else second+=(second?' ':'')+word;
       }
+      // A Locus advance is six cells. Try the preceding word break before
+      // a long first line forces both rows below two source pixels per cell.
+      if(roomTitle && second && first.length*6*2>maxInk){
+        const split=first.lastIndexOf(' ');
+        if(split>second.length){first=value.slice(0,split);second=value.slice(split+1);}
+      }
     }
     let size=second?33:(value.length<=12?57:40);paint.font='600 '+size+'px monospace';
-    while(size>13 && Math.max(locusText.width(paint,first),locusText.width(paint,second))>362)
+    while(size>13 && Math.max(locusText.width(paint,first),locusText.width(paint,second))>maxInk)
       paint.font='600 '+(--size)+'px monospace';
     locusText.fill(paint,first,194,second?25:40);
     if(second)locusText.fill(paint,second,194,56);
@@ -136,7 +143,7 @@ export function buildTutorialScene(T,stage,own,map,doc){
       parts.push([0,130,-74,175,3,4,r.color]);
     }
     model(r.x,-r.y,r.z,parts).userData.plateId='tutorial-'+r.category;
-    sign(T,own,stage,doc,r.title,r.x,-r.y+(r.station?147:73),r.z-69,108,22,r.color).object.userData.landmarkId='lesson/'+r.id;
+    sign(T,own,stage,doc,r.title,r.x,-r.y+(r.station?147:73),r.z-69,108,22,r.color,true).object.userData.landmarkId='lesson/'+r.id;
     for(const id of r.related){
       const other=byId.get(id);
       if(!other||other===r)continue;

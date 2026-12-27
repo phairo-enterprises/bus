@@ -1,4 +1,4 @@
-import {PLATE_SCALE as unit,MOVEMENT_COMPONENTS,compileMovement,spawnPlateBody,stepPlateBody,
+import {PLATE_SCALE as unit,archivedWorldDrive as gravy,spawnPlateBody,stepPlateBody,
   GRAVY_PHYSICS_REVISION,forecastWorldDrive} from './plate-movement.js';
 import {feet,registeredFooting} from './runner-forecast.js';
 import {sceneEnvironment} from './scene-environment.js';
@@ -6,12 +6,13 @@ import {surveyedTerrain} from './recovered-terrain.js';
 import {replayDigest} from './replay-digest.js';
 import {controls,commandAt,variant,waitForScan,steeringTable} from './demo-steering.js';
 
-const gravy=compileMovement(MOVEMENT_COMPONENTS.gravy);
+// The retired routes describe the measured drive, not the live slope program.
+import {measuredScene} from './world-drive-history.js';
 // Retain the authored spacing of the marks, independent of the drive speed.
 export const stride=11*unit/4;
 export const sameFoot=(a,b)=>a.x===b.x&&a.y===b.y&&a.z===b.z&&a.grounded===b.grounded;
 export function registration(map){
-  return {scene:sceneEnvironment(map.id).revision,map:map.id,terrain:surveyedTerrain().digest,
+  return {scene:measuredScene(sceneEnvironment(map.id)),map:map.id,terrain:surveyedTerrain().digest,
     revision:map.surveyRevision,component:gravy.id,physics:GRAVY_PHYSICS_REVISION,
     script:replayDigest(JSON.stringify(gravy)),steering:replayDigest(JSON.stringify(steeringTable))};
 }

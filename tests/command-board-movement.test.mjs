@@ -60,8 +60,8 @@ class Element extends Events {
   releasePointerCapture(id){this.captures.delete(id);}
 }
 const largeLayout=()=>new Map([['max.command-board.v1',JSON.stringify({extended:true})]]);
-function fixture(memory=new Map(),onControl,apps=[],discover,extraActions=[]) {
-  const win=new Events(), doc=new Events();
+function fixture(memory=new Map(),onControl,apps=[],discover,extraActions=[],win=new Events()) {
+  const doc=new Events();
   Object.assign(win,{innerWidth:390,innerHeight:844,localStorage:{
     getItem:key=>memory.get(key)||null,setItem:(key,value)=>memory.set(key,value)
   },setTimeout:()=>0,clearTimeout(){},matchMedia:()=>({matches:true})});
@@ -527,6 +527,12 @@ function bumperFixture(memory=new Map()){
     URLSearchParams,location:{search:''},Event,
     setTimeout:fn=>{const id=Symbol();timers.set(id,fn);return id;},clearTimeout:id=>timers.delete(id)
   });
+  // The dock now samples the panel's fitted rectangle on first drag. Report
+  // the layout the board wrote, just as the bumper fixture does for its bar.
+  f.panel.getBoundingClientRect=()=>{
+    const [left,top,width,height]=['left','top','width','height'].map(k=>parseFloat(f.panel.style[k])||0);
+    return {left,top,width,height,right:left+width,bottom:top+height};
+  };
   const bar=root.querySelector('.cave-bumper');
   bar.offsetWidth=172;bar.offsetHeight=70;
   bar.getBoundingClientRect=()=>{
@@ -731,27 +737,30 @@ test('an automatic World wake near a cabinet opens the whole keyboard on a narro
   }
 });
 
-test('window resize keeps the active view dock after moving a different view to the other side',()=>{
+for(const [wakeX,expectedAnchor] of [[26,119/800],[547,.5]])
+test('window resize keeps the active view dock and fitted anchor after another view moves · wake '+wakeX,()=>{
   const f=bumperFixture();
   f.doc.querySelectorAll=selector=>f.root.querySelectorAll(selector);
   resizeBumper(f,1280,720);
-  f.wake(26,460,'mouse');
+  f.wake(wakeX,460,'mouse');
   const handle=f.find('handle'),view=mode=>{f.win.ObservationMap={mode};f.board.refresh(true);};
   const move=dx=>{
     handle.emit('pointerdown',{pointerId:7,clientX:0,clientY:0});
     handle.emit('pointermove',{pointerId:7,clientX:dx,clientY:0});
     handle.emit('pointerup',{pointerId:7});
   };
-  view('second');move(900);
   const center=()=>parseFloat(f.bar.style.left)+f.bar.offsetWidth/2;
+  const anchor=()=>{const {left,width}=f.panel.getBoundingClientRect();return (center()-left)/width;};
+  view('second');assert.equal(anchor(),expectedAnchor);
+  move(900);assert.equal(anchor(),expectedAnchor);
   const right=center();assert.ok(right>960);
-  view('cinematic');move(-800);assert.ok(center()<320);
+  view('cinematic');move(wakeX===26?-800:-900);assert.ok(center()<320);
   view('second');assert.equal(center(),right);
   const before=[...f.memory];
   for(const width of [990,1280]){
     resizeBumper(f,width,610);
     assert.ok(Math.abs(center()-right*width/1280)<.001,'Active dock switched to the other view');
-    assert.equal(parseFloat(f.panel.style.left)+parseFloat(f.panel.style.width)/2,center());
+    assert.equal(anchor(),expectedAnchor);
   }
   assert.deepEqual([...f.memory],before);
 });
@@ -1592,6 +1601,16 @@ test('field editing stops repeat on Tab and returns to the focused field in the 
   assert.deepEqual(f.keys,[]);
 });
 
+test('Backspace cannot dismiss an editor after its target stops accepting input',()=>{
+  for(const change of [el=>el.remove(),el=>{el.readOnly=true;},el=>{el.disabled=true;}]){
+    const f=fieldFixture(),el=f.field('rix');
+    f.board.openField(el);change(el);f.tap('Backspace');
+    assert.equal(f.panel.dataset.view,'field');
+    assert.equal(el.value,'rix');assert.deepEqual(el.events,[]);assert.deepEqual(f.keys,[]);
+    bumperBack(f);assert.equal(f.board.pageId,'nested');
+  }
+});
+
 test('field editing stops repeat when its target disappears or loses editability',()=>{
   for(const change of [el=>el.remove(),el=>{el.readOnly=true;},el=>{el.disabled=true;}]){
     const f=fieldFixture(),el=f.field('abcd');f.board.openField(el);
@@ -1720,7 +1739,7 @@ function ticketBoard(kind,modal=false){
   const tick=runInNewContext([
     section('const tex =','function makeSelect('),section('const labelOf =','function focusDialogCommand('),
     section('function showDialogKeys(', 'let drivingSession='),section('function canBookJungle(', 'function openLinkPlates('),
-    section("let announcedStart='';",'function updateRaceLine('),
+    section("let announcedStart='',offeredStart=null;",'function updateRaceLine('),
     `buildJungleTickets((id,name,...nodes)=>{
        panelBody.replaceChildren(...nodes);$('panel-title').textContent=name;
        if(commandBoard)showDialogKeys(id,name);
@@ -3751,4 +3770,69 @@ test('a phone launch ignores a stale tour and starts compact even with a saved d
   }
   const desktop=fixture(memory);desktop.board.openFull();
   assert.ok(!desktop.cap('Digit5').hidden&&!desktop.cap('F1')&&!desktop.cap('Escape'));
+});
+
+const routeResult=(f,label,id)=>{
+  f.board.openSearch();
+  const input=f.root.querySelector('.cb-search');
+  input.value=label;input.emit('input');
+  assert.ok(choices(f).every(key=>!key.dataset.route));
+  tapKey(f,f.cap('Enter'));
+  const cap=f.command(id);
+  assert.ok(cap,id);
+  return cap;
+};
+
+test('Route lesson follows the active layout at every depth without invoking page actions',()=>{
+  let calls=0;
+  const open=()=>calls++,child=()=>calls++;
+  const first={open,scope:'page.plate-settings',items:[
+    {id:'child',label:'Child',menuId:'app.page.settings.child',menuAction:child}
+  ]};
+  const second={open:child,scope:'page.plate-child',items:[
+    {id:'target',label:'Target',menuId:'app.page.child.target',destination:'app.alias'},
+    {id:'cycle',label:'Settings',menuId:'app.page.child.cycle',menuAction:open}
+  ]};
+  const discover=()=>[first,second].flatMap(menuPage=>menuPage.items.map(item=>({
+    menuPage,id:item.menuId.slice(4),label:item.label,searchOnly:true,run:()=>calls++
+  })));
+  const layouts={apps:{'board.reformat':'KeyB'},reformat:{'app.settings':'KeyX'},
+    'page.plate-settings':{child:'KeyK'},'page.plate-child':{target:'KeyU'}};
+  const keyPages={apps:{active:1,copies:[{name:'Alternate',bindings:{'board.reformat':'KeyP'}}]}};
+  const memory=new Map([['max.command-board.v1',JSON.stringify({layouts,keyPages})]]);
+  const f=fixture(memory,undefined,[{id:'settings',label:'Settings',run:open},
+    {id:'alias',label:'Alias',searchOnly:true,run:()=>calls++}],discover);
+  assert.equal(routeResult(f,'Alias','app.alias').dataset.route,'~ › P › X › K › U');
+  const result=routeResult(f,'target','app.page.child.target');
+  assert.equal(result.dataset.route,'~ › P › X › K › U');
+  assert.match(result.getAttribute('aria-label'),/P \(System\).*X \(Settings\).*K \(Child\).*U \(Target\)/);
+  assert.equal(calls,0);
+  tapKey(f,result);
+  assert.equal(calls,1);
+  f.board.toggleMenu();
+  assert.ok(choices(f).every(key=>!key.dataset.route));
+  const direct=fixture(new Map([['max.command-board.v1',JSON.stringify({layouts:{
+    apps:{'app.page.child.target':'KeyG'},'play.arcade':{'app.page.child.target':'KeyY'}
+  }})]]),undefined,[{id:'settings',label:'Settings',run:open}],discover);
+  assert.equal(routeResult(direct,'target','app.page.child.target').dataset.route,'Y');
+  assert.equal(calls,1);
+});
+
+test('Route lesson respects the pager, retained shortcuts and unbound results',()=>{
+  const apps=Array.from({length:30},(_,i)=>({id:'item-'+i,label:'Option '+i,run:()=>assert.fail()}));
+  apps.push({id:'private',label:'Find only',searchOnly:true,run:()=>assert.fail()});
+  const make=bindings=>sizeBoard(fixture(new Map([['max.command-board.v1',
+    JSON.stringify({layouts:{apps:bindings}})]]),undefined,apps));
+  const normal=make({});
+  assert.equal(routeResult(normal,'System','board.reformat').dataset.route,'~ › S');
+  const route=routeResult(normal,'Option 20','app.item-20').dataset.route;
+  assert.match(route,/^~ › PgDn › /);
+  normal.board.back();
+  normal.win.emit('keydown',{code:'PageDown',target:normal.canvas});
+  const target=normal.command('app.item-20');
+  assert.equal(route,'~ › PgDn › '+(target.dataset.source||target.dataset.code).replace('Key',''));
+  const pinned=make({'app.item-20':'KeyW','app.item-0':'PageDown'});
+  assert.equal(routeResult(pinned,'Option 20','app.item-20').dataset.route,'~ › W');
+  assert.equal(routeResult(pinned,'Option 21','app.item-21').dataset.route,undefined);
+  assert.equal(routeResult(pinned,'Find only','app.private').dataset.route,undefined);
 });
