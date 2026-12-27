@@ -1,5 +1,6 @@
 import { schema, table, t } from 'spacetimedb/server';
-import { joinWorld, syncWorld, leaveWorld, editWorldPlate, spectateWorld } from './world-service.mjs';
+import {initializeJungle} from './jungle-occurrence.mjs';
+import { joinWorld, syncWorld, leaveWorld, editWorldPlate, spectateWorld, reserveJungle } from './world-service.mjs';
 import { signalWorldPeer } from './world/peer-rendezvous.mjs';
 import {localDemoCheckpoint} from './local-demo.mjs';
 import {exchangeLighting} from './world-lighting.mjs';
@@ -31,6 +32,12 @@ const worldSeat = table({ name: 'world_seat' }, {
   id: t.string().primaryKey(),
   profileKey: t.string(),
   body: t.string(),
+});
+
+// A single private occurrence in this existing World, with no seat registry of its own.
+const worldJungleStart=table({name:'world_jungle_start',public:false},{
+  id:t.u8().primaryKey(),course:t.string(),terrain:t.string(),grid:t.string(),occurrence:t.string(),
+  opened:t.u64(),go:t.u64(),entries:t.string()
 });
 
 const worldProfile = table({ name: 'world_profile' }, {
@@ -77,12 +84,21 @@ const editorCatalog=table({name:'editor_catalog'},{id:t.u8().primaryKey(),count:
 const editorReader=table({name:'editor_reader'},{owner:t.string().primaryKey(),version:t.u64(),choices:t.string()});
 const editorPlate=table({name:'editor_plate'},{id:t.string().primaryKey(),ordinal:t.u32().unique(),owner:t.string(),
   name:t.string(),revision:t.u32(),items:t.string(),document:t.string()});
-const world = schema({ ...communityPlateTables, worldAdmission, worldSeat, worldProfile, worldLocalDemo, worldCatalog, worldLink, worldCityDrift, worldCityMotion, worldCityWorkshop, worldNewsDesk, worldNewsWalk, worldPeerLink,
+const world = schema({ ...communityPlateTables, worldAdmission, worldSeat, worldJungleStart, worldProfile, worldLocalDemo, worldCatalog, worldLink, worldCityDrift, worldCityMotion, worldCityWorkshop, worldNewsDesk, worldNewsWalk, worldPeerLink,
   editorCatalog,editorReader,editorPlate,worldWaitRooms,worldWorkRecord,worldLightTile,reviveRoom,reviveAdmission,...portalTables,...globTables,...currencyTables,...axiomTables }, {
-  env:{WAIT_ROOM_PLATE_TERMS:t.option(t.string()),GLOB_FUNDING_ISSUER:t.option(t.string()),GLOB_PRINT_ISSUER:t.option(t.string()),
+  env:{R11_REHEARSAL_GO:t.option(t.string()),WAIT_ROOM_PLATE_TERMS:t.option(t.string()),GLOB_FUNDING_ISSUER:t.option(t.string()),GLOB_PRINT_ISSUER:t.option(t.string()),
     WORLD_OBJECTIVE_VERIFIER:t.option(t.string()),GLOB_PLAY_VERIFIER:t.option(t.string()),NETWORK_COST_POLICY:t.option(t.string())}
 });
 export default world;
+
+const digestStart=(text:string)=>bytesToHex(sha256(utf8ToBytes(text)));
+export const init=world.init(tx=>initializeJungle(tx,digestStart));
+export const world_jungle_start=world.procedure(
+  {sessionId:t.string(),request:t.string()},t.string(),
+  (ctx,{sessionId,request})=>ctx.withTx(tx=>JSON.stringify(
+    reserveJungle(tx.db,tx.sender.toHexString(),Number(tx.timestamp.microsSinceUnixEpoch/1000n),sessionId,request,digestStart)
+  ))
+);
 
 export const world_lighting=world.procedure({packet:t.string()},t.string(),(ctx,{packet})=>
   ctx.withTx(tx=>JSON.stringify(exchangeLighting(tx.db.worldLightTile,packet,Number(tx.timestamp.microsSinceUnixEpoch/1000n)))));
@@ -173,7 +189,10 @@ export const world_join = world.procedure(
   { displayName: t.string(), sessionId: t.string(), poseJSON: t.string() }, t.string(),
   (ctx, { displayName, sessionId, poseJSON }) => ctx.withTx(tx => {
     const result=joinWorld(tx.db,tx.sender.toHexString(),Number(tx.timestamp.microsSinceUnixEpoch/1000n),displayName,sessionId,poseJSON);
-    return JSON.stringify({...result,networkTariff:meteringPolicy(tx)});
+    const start='frame' in result && tx.db.worldJungleStart.id.find(1);
+    const rehearsal=start?{jungleStart:{occurrence:start.occurrence,course:start.course,
+      terrain:start.terrain,grid:start.grid,go:Number(start.go)}}:{};
+    return JSON.stringify({...result,...rehearsal,networkTariff:meteringPolicy(tx)});
   })
 );
 

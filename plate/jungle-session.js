@@ -1,11 +1,12 @@
 import {jungleDevice} from './jungle-device.js';
 import {createJungleSchedule} from './jungle-schedule.js';
 import {prepareJungleRivals,jungleRivals} from './jungle-rivals.js';
-import {PLATE_HZ,PLATE_SCALE as scale} from './plate-movement.js';
+import {PLATE_HZ} from './plate-movement.js';
+import {feet} from './runner-forecast.js';
 
 // Local schedules use the mounted game's fixed steps. No browser timer,
 // network receipt or spectator sample can signal a start or a finish.
-export function localJungleSession(game,available,notify,onResult,house,sceneTick){
+export function localJungleSession(game,available,notify,onResult,house,sceneTick,named=()=>false){
   const hub=game.courtyardMap,course=hub?.sharedJungle;
   if(!hub?.worldFoundation || !course?.lineup)return null;
   let schedule=createJungleSchedule(course),ticket=null;
@@ -134,8 +135,21 @@ export function localJungleSession(game,available,notify,onResult,house,sceneTic
     if(!persist())return false;
     return resumePlayer(matchingPlayer) || resumeScene(held);
   }
+  // Only the mounted runtime supplies the body, after a committed move.
+  // A validated restore rebinds it on its first step, retaining the lock.
+  let approachBody,approachTick;
   function assemble(point){
+    approachBody=approachTick=null;
     field=underway()?jungleRivals(profile??=prepareJungleRivals(hub),ticket,point,schedule.rivalBalances()):null;
+  }
+  function lockStart(id){
+    if(!named() || !active() || blocked || held || !approachBody || ticket?.id!==id)return false;
+    const state=game.getState();
+    if(state.map!==game.courtyardMap || state.mode!=='play' || !state.ratRaceActive || state.tick!==approachTick ||
+        game.runningMovementBranch || !schedule.lockStart(id,state.map.space,feet(approachBody)))return false;
+    ticket=schedule.ticket;
+    persist();
+    return true;
   }
   async function preparePeaks(level){
     if(level.id!==course.next || !level.platforms || level.campaign!=='Rat Race')
@@ -224,19 +238,32 @@ export function localJungleSession(game,available,notify,onResult,house,sceneTic
   }
   function step(map,connected,body,tick){
     if(!active())return;
-    if(ticket?.phase==='racing'){field.step();return;}
+    if(ticket?.phase==='racing'){
+      field.step(connected && map===game.courtyardMap?tick:undefined);
+      return;
+    }
     if(ticket?.phase!=='reserved')return;
-    // During the countdown only the clock matters. Check body and contact
-    // once, on the signal, at the original native fixed-point coordinate.
     if(ticket.remaining===1 && ticket.kind!=='race'){
       if(map===game.courtyardMap)admit();
       return;
     }
-    const present=ticket.remaining===1 && map===game.courtyardMap;
-    const pose=present?{x:body.x/scale,y:body.y/scale,z:body.z/scale,grounded:body.grounded}:null;
-    const event=schedule.advance(map.space,pose);
+    // A restored World can replace its courtyard while retaining the registered
+    // course. Only its current map supplies the rider and collision space.
+    const here=map===game.courtyardMap;
+    if(ticket.kind==='race' && here){
+      approachBody??=body;
+      approachTick=body===approachBody?tick:null;
+    }
+    const locked=ticket.startLock==='held';
+    const present=here && (locked?body===approachBody:ticket.remaining===1);
+    const event=schedule.advance(map.space,present?feet(body):null);
     ticket.remaining--;
+    if(locked && !event && schedule.startLock==='broken'){
+      ticket.startLock='broken';
+      persist();
+    }
     if(!event)return;
+    approachBody=approachTick=null;
     ticket=event;
     if(event.phase==='racing')notify('Go');
     if(event.phase==='forfeit'){
@@ -310,7 +337,13 @@ export function localJungleSession(game,available,notify,onResult,house,sceneTic
       if(fromDevice)field=null;else assemble(checkpoint);
     };
   }
-  return {step,request,hold,finish,finishPeaks,read,active,actors,prepare,openDevice,persist,resume,resumePlayer,
+  return {step,request,lockStart,hold,finish,finishPeaks,read,active,actors,prepare,openDevice,persist,resume,resumePlayer,
+    rivalInput(id,driver){
+      if(!field || ticket?.phase!=='racing' || ticket.id!==id || !active() || game.runningMovementBranch)return null;
+      const state=game.getState();
+      if(state.mode!=='play' || !state.ratRaceActive || state.map!==game.courtyardMap)return null;
+      return field.rivalInput(driver,state.tick);
+    },
     get canSavePlayer(){return !device || device.currentPair;},
     get pendingResume(){return Boolean(held);},
     get fieldReady(){return Boolean(profile);},

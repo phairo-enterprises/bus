@@ -4,6 +4,7 @@ import {guestDisplayName, isGraylistedWorldJoin, writeGuestName} from './online-
 import {createSpacetimeWorld} from './spacetime-world.js?v=void-20261202-1';
 import {applyPackDelta, displayPack} from './online-pack.js';
 import {readSector} from './peer-sector.js';
+import {recordingPresses} from './strawman-turn.js';
 import {createMotionReplay} from './session-motion-replay.js';
 import {createNearbyPeers} from './nearby-peers.js';
 import {updateEditorConnection} from './editor-network.js';
@@ -26,7 +27,7 @@ function joinMessage(error) {
 const samePose = (a,b) => a?.x===b?.x && a?.y===b?.y && a?.z===b?.z;
 const legacyVisitPlaces=['spiral','rat','house','peer','halo','gears'];
 
-export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()=>{}, readPlayTurn=()=>null,
+export function createWorldOnline({observeJoin,onStatus=()=>{}, onFrame=()=>{}, onCatalog=()=>{}, readPlayTurn=()=>null,
     readPose=()=>null, readSpeechPose, visitForUtterance, hearUtterance, saidUtterance, readScopeYaw=()=>null, readPeerVision=()=>null, restorePose=()=>{}, browser=globalThis}={}) {
   const transport = createSpacetimeWorld(browser,(token,error)=>{
     // Initial confirmation retains its own admission and fallback rules.
@@ -56,7 +57,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
   let reconnectNotBefore = 0;
   let timer, command, acknowledgedRest, seq, nextSync, retryUntil, retryMs, busy;
   let requestStarted=0,slowReceiptUntil=0,lastLatency=0,lastTurnSent=null;
-  let pendingTurnWire=null;
+  let pendingTurnWire=null,turnJump=false,turnDash=false;
   let motion, tap, jumped, actions, cursor, room, retainedPack, packView, reportedPose, actionReady;
   let poseReceipts, lastPoseSeq, plateMove, plateClutch, freeDestination;
   let catalogVersion=null;
@@ -77,7 +78,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     browser.clearTimeout(timer);
     nextSync = retryUntil = 0;
     requestStarted=slowReceiptUntil=lastLatency=0;lastTurnSent=null;
-    pendingTurnWire=null;
+    pendingTurnWire=null;turnJump=turnDash=false;
     retryMs = 200;
     busy = false;
     command = acknowledgedRest = tap = null;
@@ -297,7 +298,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
       }
     }
     actionReady=false;
-    const jump = jumped || motion.jump;
+    const jump = jumped || (motion.jump && !turnJump);
     const action = actions.shift() || '';
     const move=seat.plateId && !action && plateMove;
     const dir=move?.kind==='dash'?move:(motion.x || motion.z ? motion : tap || motion);
@@ -312,7 +313,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     if(!seat || nearby.turns?.active)return null;
     const direction=motion.x || motion.z?motion:tap??motion;
     const sign=choice==='reverse'?-1:choice==='stop'?0:1;
-    return {x:sign*direction.x,z:sign*direction.z,jump:ability==='jump' || ability==='input' && (jumped || motion.jump),action:actions[0]??'',
+    return {x:sign*direction.x,z:sign*direction.z,jump:ability==='jump' || ability==='input' && (jumped || (motion.jump && !turnJump)),action:actions[0]??'',
       ...(seat.plateId && ability==='dash'?{plateMove:'dash'}:{}),...(plateClutch?{clutch:true}:{})};
   }
   function makeTurnCommand(turn) {
@@ -322,6 +323,10 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     const first=turn!==lastTurnSent;
     lastTurnSent=turn;
     const wire=turn.script?.wire??rest();
+    if(first && recordingPresses(turn)){
+      turnJump=motion.jump;
+      if(turn.script.pulses.dash && (motion.x || motion.z))turnDash=true;
+    }
     if(first){jumped=false;tap=null;plateMove=null;if(wire.action && wire.action===actions[0])actions.shift();}
     return {seq:seq++,x:wire.x,z:wire.z,jump:first && wire.jump,action:first?wire.action||'':'',
       ...(first && wire.plateMove?{plateMove:wire.plateMove}:{}),...(wire.clutch?{clutch:true}:{})};
@@ -344,12 +349,45 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
       const observe=packet===acknowledgedRest && Boolean(packet.pose) && room==='world';
       const vision=readPeerVision();
       const yaw=vision?.hubPeers===false?null:readScopeYaw();
-      const data = await transport.sync(owner.token,packet,cursor,retainedPack?.delta?.cursor,catalogVersion,yaw,observe,owner.waitView?.version,vision);
+      const witness=owner.r11;delete owner.r11;
+      // Keep retry bytes stable even when the gateway reuses an idle pose
+      // sequence. The native tape advances on its own consecutive logic ticks.
+      if(owner.driverReady && !owner.drivePacket && !owner.driver.stopped){
+        const start=currentStart();
+        if(!start || !packet.pose || packet.action)owner.driver.stop();
+        else{
+          const run=owner.driver.take(start.occurrence,start.view?.booking?.mark.number??0);
+          if(run && owner.lockPulse)run.push(owner.lockPulse);
+          if(run && JSON.stringify({...packet,r11Drive:run}).length<=2048)owner.drivePacket=run;
+          else owner.driver.stop();
+        }
+      }
+      const drive=owner.drivePacket;
+      const data = await transport.sync(owner.token,drive?{...packet,r11Drive:drive}:packet,cursor,
+        retainedPack?.delta?.cursor,catalogVersion,yaw,observe,owner.waitView?.version,vision,witness);
       if (seat !== owner) return;
       if (!validFrame(data?.frame) || data.accepted !== packet.seq ||
             (packet.pose && (data.frame.app.room!=='world' || (!samePose(data.frame.actor,packet.pose) &&
               !data.frame.portals?.control && data.frame.portals?.cross?.seq!==packet.seq)))) {
         throw Object.assign(new Error('The game server returned an invalid movement acknowledgement.'),{protocol:true});
+      }
+      if(witness?.length===5 && owner.driver){
+        if(data.r11?.hash===witness[4] && data.r11.seatId===owner.id)owner.driverReady=true;
+        else owner.driver.stop();
+      }
+      if(drive){
+        const ack=data.r11Drive;
+        delete owner.drivePacket;
+        if(!ack || ack.seatId!==owner.id || ack.occurrence!==drive[0] || ack.mark!==drive[1] ||
+           ack.from!==drive[2] || ack.to!==drive[3] || ack.seq!==packet.seq || ack.proof!==drive[5] ||
+           (drive.length===7 && ack.commitment?.press!==drive[6][0]) ||
+           (owner.arrival?.commitment && owner.arrival.commitment.press!==ack.commitment?.press)){
+          owner.driver.stop();
+        }else{
+          owner.arrival=ack;
+          if(ack.commitment?.end?.reason==='signal')owner.driver.stop();
+          if(drive.length===7)delete owner.lockPulse;
+        }
       }
       command = null;
       if (packet.pose && packet.seq!==lastPoseSeq) {
@@ -364,6 +402,14 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
       slowReceiptUntil=lastLatency>=350?now()+Math.min(2000,lastLatency):0;
       retryMs = 200;
       retryUntil = 0;
+      // The callback belongs to this admitted seat only, after its private
+      // connection and exact first pose have passed the ordinary sync checks.
+      if(owner.firstReceipt){
+        const received=owner.firstReceipt;delete owner.firstReceipt;
+        if(current.mode==='joining' && current.connection==='confirming' &&
+           packet.seq===1 && packet.pose && samePose(data.frame.actor,packet.pose) && !data.frame.plateId)
+          owner.r11=received(owner.id,data.accepted,data.frame.tick,owner.start?driver=>{owner.driver=driver;}:null);
+      }
       if (current.connection !== 'connected') publish('live',owner.name,owner.name+' · Online',
         {connection:'connected',profileStatus:owner.profileStatus});
       if (owner.resumePose) {
@@ -417,6 +463,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     const name = guestDisplayName(rawName);
     if (!name) return Promise.resolve(publish('error','','Enter a name of 1–20 letters, numbers, spaces, underscores, or hyphens.'));
     const attempt = ++generation;
+    const observation=manual && position && !background && current.mode==='idle' ? observeJoin?.() : null;
     const previous = pendingJoin;
     const holdScene=current.mode==='interrupted';
     if (!background) {
@@ -441,6 +488,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
             courtyardPose:joined.courtyardPose===1,plateParticipation:joined.plateParticipation===1,plateClutch:joined.plateClutch===1,
             plateSeq:joined.plateSeq ?? 0,editing:false,networkTariff:joined.networkTariff,
             visitPlaces:new Set(Array.isArray(joined.visitPlaces)?joined.visitPlaces:legacyVisitPlaces)};
+        seat.start=sharedStart(seat,joined.jungleStart);
         acceptCatalog(joined.catalog);
         // Confirm the saved server position on the wire first. Until its
         // receipt arrives, the local character can keep playing on its plate.
@@ -450,6 +498,9 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
         }
         // A redelivered join may already carry an acknowledged motion sequence.
         seq = (joined.frame.motionReceipt?.seq ?? 0) + 1;
+        if(observation && seq===1 && joined.accepted===0)
+          seat.firstReceipt=observation(seat.id,transport.publicDatabase(seat.token),
+            joined.r11===1?offer=>{seat.r11=offer;}:null,joined.frame.population?.tick);
         writeGuestName(seat.name,browser);
         room=joined.frame.app.room;
         publish('joining',seat.name,'Waiting for the first server acknowledgement…',{connection:'confirming',holdScene});
@@ -507,9 +558,14 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
       plateMove={kind:value.plateMove,x,z};schedule();
     }
     const jump = Boolean(value.jump);
+    // A script-owned jump and dash chord must not leak into the next
+    // command. Releasing one axis of a diagonal is not a new direction.
+    const timed=room==='rat' && recordingPresses(readPlayTurn());
+    if((!x && !z) || value.edge==='move')turnDash=false;
+    else if(timed && value.edge==='dash'){turnDash=true;tap=null;}
     if (x === motion.x && z === motion.z && jump === motion.jump) return;
-    if (jump && !motion.jump) jumped = true;
-    if (x || z) tap = {x,z};
+    if(jump && !motion.jump){turnJump=timed;jumped=!timed;}
+    if((x || z) && !turnDash)tap={x,z};
     motion = {x,z,jump};
     nearby.input(motion);
     schedule();
@@ -519,7 +575,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     plateClutch=false;
     motion = rest();
     nearby.input(motion);
-    jumped = false;
+    jumped = false;turnJump=turnDash=false;
     tap = null;
     schedule();
   }
@@ -593,6 +649,64 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     if(!seat||current.mode!=='live')throw new Error('Connect to the shared World to mine Gravy Globs.');
     return transport.collectGlobSet(seat.token,completionId);
   }
+  // The join offer has no authority by itself. Keep every action on the
+  // original live connection, including a response arriving after a reconnect.
+  function currentStart(){
+    return current.mode==='live' && room==='world' && seat && !seat.plateId &&
+      !seat.portals?.control && (!seat.portals?.realm||seat.portals.realm==='world')
+      ?seat.start:null;
+  }
+  function sharedStart(owner,offer){
+    if(offer?.course!=='rat-001/super-s9-r11-1'||!Number.isSafeInteger(offer.go)||
+       ![offer.occurrence,offer.terrain,offer.grid].every(v=>typeof v==='string'&&/^[0-9a-f]{64}$/.test(v)))return;
+    let view=null,busy=false;
+    const handle={course:offer.course,go:offer.go,occurrence:offer.occurrence,terrain:offer.terrain,get view(){return view;},
+      get lockId(){
+        const booking=view?.booking,report=owner.arrival;
+        if(currentStart()!==handle || current.connection!=='connected' || !booking || view.closed ||
+           view.commitment || owner.lockPulse || owner.driver?.stopped || !owner.driverReady ||
+           report?.commitment || !report?.onMark || report.mark!==booking.mark.number ||
+           report.worldTick>=offer.go || report.support!==booking.mark.support)return null;
+        return [offer.occurrence,owner.id,booking.at,booking.mark.number].join('/');
+      },
+      lockStart(id){
+        if(!id || id!==handle.lockId)return false;
+        const pulse=owner.driver.press();
+        if(!pulse)return false;
+        owner.lockPulse=pulse;
+        nextSync=now();schedule();
+        return true;
+      },
+      get lockStatus(){
+        const event=owner.arrival?.commitment?.end??view?.commitment?.end;
+        if(event?.reason==='departure')return 'Left block · Departure recorded';
+        if(view?.closed || event?.reason==='signal' || owner.arrival?.commitment?.boundary)return 'Booking ended · Start unconfirmed';
+        if(!view?.booking || !owner.driverReady)return '';
+        if(owner.driver.stopped || event)return 'Start tracking interrupted';
+        if(current.connection!=='connected')return 'Waiting for connection';
+        if(owner.lockPulse)return 'Checking lock';
+        return owner.arrival?.commitment?'Locked · Stay inside':'';
+      },
+      async request(op){
+        if(currentStart()!==handle||busy||!['book','read'].includes(op))throw Error('Check the current reservation.');
+        busy=true;
+        try{
+          const reply=await transport.jungleStart(owner.token,{op,occurrence:offer.occurrence});
+          if(currentStart()!==handle)throw Error('The shared session ended.');
+          const b=reply.booking;
+          if(!['course','terrain','grid','occurrence','go'].every(k=>reply[k]===offer[k])||
+             reply.capacity!==100||!Number.isInteger(reply.count)||reply.count<0||reply.count>100||
+             !Number.isSafeInteger(reply.tick)||reply.closed!==(reply.tick>=reply.go)||
+             (view && (reply.tick<view.tick||reply.count<view.count))||
+             (b && (b.seatId!==owner.id||b.driver!==owner.name||b.owner!==owner.name||
+               !Number.isInteger(b.mark?.number)||b.mark.number<1||b.mark.number>100))||
+             (op==='book'&&!b)||(view?.booking&&JSON.stringify(view.booking)!==JSON.stringify(b)))
+            throw Error('Reservation response changed.');
+          view=reply;
+        }finally{busy=false;}
+      }};
+    return Object.freeze(handle);
+  }
   async function waitRoom(command){
     const owner=seat;
     if(!owner?.waitView||current.mode!=='live')throw Error('Wait 4 Me is unavailable on this host.');
@@ -616,6 +730,7 @@ export function createWorldOnline({onStatus=()=>{}, onFrame=()=>{}, onCatalog=()
     return result;
   }
   return {get publicDatabase(){return seat?transport.publicDatabase(seat.token):null;},
+    get jungleStart(){return currentStart();},
     join,leave,continueLocally,input,clearInput,action,audit,editPlate,waitRoom,get waitView(){return seat?.waitView;},nearby,beginGlobRun,completeGlobRun,globEconomy,creatorCurrency,axiomGauge,collectGlobSet,state:()=>current,
     networkPressure,captureTurnWire,admitTurnWire(turn){
       if(!seat || !turn.script?.wire)return;

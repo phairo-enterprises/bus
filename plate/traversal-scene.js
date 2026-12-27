@@ -23,31 +23,75 @@ function scope(state){
 
 // This record never enters the network peer collection or simulation state.
 // Tick-based fit sampling preserves omitted vehicle legs and speed breaks.
-export function createTraversalScene(readScene,driving){
+export function createTraversalScene(readScene,driving,recorder){
   // An observation lens keeps the resident pose and replay clock.
   // Boarding attaches the avatar to a seat and ends the original visit.
   const readLocal=state=>driving && !driving.manual?null:readScene(state);
-  let replay=null;
+  let replay=null,lastTick,domain,hold=null;
+
+  function stop(){
+    if(replay && !replay.stopped){
+      replay.stopped=true;
+      replay.status='Stopped · scene or clock changed';
+    }
+    return null;
+  }
+
+  function sameVisit(state,clock=recorder?.clockDomain){
+    return state && scope(state)===replay.revision &&
+      state.arrival===replay.arrival &&
+      Number.isSafeInteger(state.tick) && state.tick>=lastTick &&
+      clock===domain;
+  }
+
+  // A detached movement history must return to its own parked tick.
+  // A matching tick on another branch is not evidence of that return.
+  function suspend(branch,state,original){
+    if(!replay || replay.stopped)return;
+    if(hold || !recorder?.frozen || !branch ||
+       branch===domain || branch!==recorder.clockDomain ||
+       !original || !sameVisit(state,original))return stop();
+    hold={branch,projection:replay,tick:state.tick};
+  }
+
+  function resume(branch,state){
+    const parked=hold;
+    hold=null;
+    if(!replay || replay.stopped)return;
+    if(!parked)return;
+    if(parked.projection!==replay || parked.branch!==branch ||
+       recorder?.frozen || !sameVisit(state) ||
+       state.tick!==parked.tick)return stop();
+    lastTick=parked.tick;
+  }
+
   function begin(){
+    if(hold || recorder?.frozen)
+      throw Error('Return from the movement branch before placing a replay.');
     const scene=readLocal(),revision=scope(scene);
     if(!revision)throw Error('Start local courtyard play before placing a replay.');
     const {x,y,z}=scene.actor;
     return {revision,arrival:scene.arrival,initial:[Math.round(x+64),Math.round(court.floor-y),Math.round(z),0].join(' ')};
   }
   function install(visit,row,segment,index,anchor){
+    if(hold || recorder?.frozen)
+      throw Error('Return from the movement branch before placing a replay.');
     const scene=readLocal();
     if(!visit.revision || scope(scene)!==visit.revision || scene.arrival!==visit.arrival)
       throw Error('Scene changed. Choose an anchor in the current courtyard.');
     if(!segment.legs.some(leg=>!leg.skip))throw Error('No fitted walking interval in the selected segment.');
+    lastTick=scene.tick;
+    domain=recorder?.clockDomain;
     replay={id:row.id,index,segment,anchor,revision:visit.revision,arrival:visit.arrival,
       tick:scene.tick,status:'Ready',time:segment.firstT};
   }
   function sample(state){
     const r=replay;
     if(!r || r.stopped)return null;
-    if(!readLocal(state) || scope(state)!==r.revision || r.arrival!==state.arrival || state.tick<r.tick){
-      r.stopped=true;r.status='Stopped · scene or clock changed';return null;
-    }
+    if(hold)return null;
+    if(recorder?.frozen)return stop();
+    if(!readLocal(state) || !sameVisit(state))return stop();
+    lastTick=state.tick;
     const {segment,anchor}=r,{legs,firstT,lastT}=segment;
     const time=firstT+(state.tick-r.tick)*1000/PLATE_HZ;
     r.time=Math.min(lastT,Math.round(time));
@@ -71,7 +115,8 @@ export function createTraversalScene(readScene,driving){
     const {segment,anchor,...summary}=replay;
     return {...summary,anchor:{...anchor},errorMm:segment.maxError};
   }
-  return {begin,install,sample,inspect,remove(){replay=null;}};
+  return {begin,install,sample,inspect,suspend,resume,
+    remove(){replay=null;hold=null;domain=null;}};
 }
 
 export function placeTraversal(ctx,row,segment,index,back,onClose){

@@ -581,3 +581,52 @@ for(const mode of ['Spring Step','World flight']){
     assert(menu.use());assert(menu.use());assert(c.ratLens.walker);
   });
 }
+
+// The existing name picker, command board and live field run unchanged.
+// These exercises observe the trial independently of the archived timed routes.
+async function namedPractice(t){
+  const {c,menu,game,pick,submit}=mounted(t);
+  const before=game.getState().actor;
+  pick('rat');await submit('Ria');
+  await t.waitFor(()=>assert(c.ratLens));
+  const lens=c.ratLens,{heat}=lens,owner=heat.players.get('Ria');
+  assert.equal(lens.id,'drive-rat-race');assert.equal(lens.layer,'inside');
+  assert.equal(lens.display(c.world.view(game.getState())).actor.name,'Ria');
+  assert.deepEqual([...heat.players.values()].map(r=>r.number),[7,26,51,75,100]);
+  assert.equal(lens.trial.bots.status().owner,'Ria');
+  function leave(){
+    assert.equal(heat.players.get('Ria'),owner);
+    menu.leave();assert.equal(c.ratLens,null);
+    assert.deepEqual(c.world.view(game.getState()).actor,{...before,name:'Ria'});
+  }
+  return {lens,heat,owner,leave};
+}
+test('089 · watch a named rider and four peers finish the three gates, then return',async t=>{
+  const {lens,heat,owner,leave}=await namedPractice(t);
+  const riders=[...heat.players.values()];
+  for(let i=0;i<40000 && riders.some(r=>r.phase==='running');i++){
+    assert.equal(lens.heat,heat);lens.tick();
+  }
+  for(const rider of riders){
+    assert.equal(rider.phase,'finished');
+    assert.equal(rider.gate,3);
+  }
+  assert.equal(owner.place,1);
+  t.diagnostic(JSON.stringify({ticks:heat.clock,seats:riders.map(r=>[r.number,r.gate,r.elapsed,r.place])}));
+  leave();
+});
+test('089 · take the controls, move and release the same named rider while peers continue',async t=>{
+  const {lens,heat,owner,leave}=await namedPractice(t);
+  const bots=lens.trial.bots,peer=heat.players.get('Seat 26'),body=owner.body;
+  const pos=r=>[r.body.x,r.body.z],start=pos(owner),peerStart=pos(peer);
+  const run=n=>{while(n--)lens.tick();};
+  assert.ok(bots.pilot(true));run(24);
+  assert.deepEqual(pos(owner),start);assert.notDeepEqual(pos(peer),peerStart);
+  const neutral=pos(owner),peerMoved=pos(peer);
+  lens.hold('forward',true);run(12);lens.hold('forward',false);
+  const forward=pos(owner);assert.notDeepEqual(forward,start);
+  assert.ok(bots.pilot(false));run(80);
+  assert.equal(owner.body,body);assert.equal(bots.status().manual,false);
+  t.diagnostic(JSON.stringify({start,neutral,peerStart,peerMoved,forward,handback:pos(owner)}));
+  leave();
+});

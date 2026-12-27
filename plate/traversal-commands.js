@@ -1,4 +1,5 @@
 import {replayMenu} from './traversal-scene.js';
+import {phonePanelTitle,showPhonePanel} from './phone-strawmen.js';
 import {itineraryMenu} from './traversal-itinerary.js';
 import {inspectGpx} from './gpx-view.js';
 import {parseGpx} from './route-import-panel.js';
@@ -57,8 +58,8 @@ export function traversalApp(ctx) {
         if(!active())return;
         let row;
         const recording=await decodePhoneSource(source,undefined,{current:active,
-          async retain(id,points,original){
-            row=await storeTraversal({kind:'phone',id,source:original,filename:file.name,savedAt:Date.now(),points});
+          async retain(id,points,original,combined){
+            row=await storeTraversal({kind:'phone',...(combined?{combined:true}:{}),id,source:original,filename:file.name,savedAt:Date.now(),points});
           }});
         if(active())openPhoneTraversal(ctx,row,recording,home);
       }catch(error){if(active())ctx.toast(error.message);}
@@ -163,6 +164,21 @@ export function traversalApp(ctx) {
       }
     }catch(error){if(active())ctx.toast(error.message);}
   }
+  function showRoutes(items,description){
+    const phone=ctx.phoneVisit?.phone;
+    const controls=[];
+    if(phone?.active){
+      if(['denied','off','busy','unavailable'].includes(phone.status))
+        controls.push(item('ghost-on','Enable phone ghost',()=>phone.enable(true)));
+      if(phone.status!=='off')
+        controls.push(item('ghost-off','Stop phone ghost',()=>phone.enable(false)));
+    }
+    if(phone?.interval)controls.push(item('phone-strawmen',phonePanelTitle,()=>showPhonePanel(ctx,home)));
+    const release=phone?.watch(()=>{if(ctx.isPage(id))showRoutes(items,description);});
+    const motion=phone?.description ?? (ctx.phoneVisit?'Phone ghost unavailable · Requires a compatible MAX Android build.':'');
+    ctx.show({id,title,items:[...controls,...items],back:ctx.back,
+      description:[motion,description].filter(Boolean).join('\n'),onClose:release});
+  }
   async function home() {
     // Retire playback before the read. Search or Remap can cover the page
     // during storage access, so leave a usable retry after a discarded reply.
@@ -172,22 +188,23 @@ export function traversalApp(ctx) {
     let rows;
     try{rows=await read('routes');}
     catch(error){
-      if(active())ctx.show({id,title,description:error.message,items:[retry],back:ctx.back});
+      if(active())showRoutes([retry],error.message);
       return;
     }
     if(!active())return;
     const items=[item('capture','Record or resume route',resume),item('import','Import GPX',importTrack),
       ...(ctx.openAndroidRecorder?[item('android','Android walking and running',()=>ctx.openAndroidRecorder(home))]:[]),
-      item('import-phone','Import Android walk/run',importPhone),
+      item('import-phone','Import Android walk/run or Car + Foot',importPhone),
       item('itineraries','Drive and walk itineraries',()=>itineraryMenu(ctx,home))];
     if(ctx.traversalScene?.inspect())items.push(item('replay','Local traversal replay',()=>replayMenu(ctx,home)));
     rows.sort((a,b)=>b.savedAt-a.savedAt);
     for(const row of rows){
-      const label=row.filename+' · '+row.points+' points';
+      const label=row.filename+' · '+row.points+(row.combined?' events · Car + Foot':' points');
       const identity=row.kind==='phone'?' · Android · '+row.id.slice(6,14):'';
       items.push(item(row.id,label+identity,()=>reopen(row)));
     }
-    ctx.show({id,title,items,back:ctx.back,description:rows.length ? '' : 'No saved routes on this device.'});
+    showRoutes(items,ctx.phoneVisit?.phone?'Find phone ghosts in Android walking and running.':
+      rows.length ? '' : 'No saved routes on this device.');
   }
   return {...item(id,title,home),keywords:'route GPX location points traversal Android phone walk run'};
 }

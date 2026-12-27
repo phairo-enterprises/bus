@@ -43,6 +43,10 @@ export function readBotBody(raw,plan,map,player=false) {
         !validStick(m.activeCode,m.activeStick) || !validStick(m.samples.includes(10)?10:0,m.sampleStick) ||
         !list(m.pending,5,v=>v && natural(v.at) && validCode(v.code) && [2,3,4].includes(v.length) && validStick(v.code,v.stick)))return null;
     body.motion=Object.fromEntries([...motionNumbers,...bits].map(k=>[k,m[k]]));
+    if(Object.hasOwn(m,'gradeTarget')){
+      if(!plan.worldDrive || !natural(m.gradeTarget))return null;
+      body.motion.gradeTarget=m.gradeTarget;
+    }
     for(const key of ['lineX','lineZ','straight','spinTravel'])if(Object.hasOwn(m,key)){
       if(!integer(m[key]))return null;
       body.motion[key]=m[key];
@@ -58,7 +62,17 @@ export function readBotBody(raw,plan,map,player=false) {
         !Array.isArray(samples) || samples.length!==capacity*4 || !samples.every(integer))return null;
     body.voidTrail={first,count,samples:Float64Array.from(samples)};
   }
-  if(raw.pendingLip){
+  if(raw.pendingLip?.face!==undefined){
+    // Restore the exact stationary survey face by value, never by array
+    // offset. The file supplies an identity, not a new collision surface.
+    const {owner,face}=raw.pendingLip;
+    if(!plan.worldDrive || raw.grounded || !(map.surveyRevision>=8) ||
+        typeof owner!=='string' || !owner || typeof face!=='string')return null;
+    const from=map.space?.roundSolids?.find(f=>f.owner===owner && f.shape==='triangle' &&
+      !f.drifting && JSON.stringify(f.vertices)===face);
+    if(!from)return null;
+    body.pendingLip={from};
+  }else if(raw.pendingLip){
     const {edge,direction,axis,plate,slope,rolling}=raw.pendingLip;
     if(!integer(edge) || ![1,-1].includes(direction) || !['x','z'].includes(axis) || typeof rolling!=='boolean' ||
         (slope!=null && (!list(slope,4,Number.isFinite) || slope.length<3)))return null;
@@ -88,7 +102,9 @@ export function readAttractBot(browser,map,plans,routeLength) {
 export function writeBotBody(body){
   const copy={...body}, trail=body.voidTrail, lip=body.pendingLip;
   if(trail)copy.voidTrail={first:trail.first,count:trail.count,samples:Array.from(trail.samples)};
-  if(lip)copy.pendingLip={edge:lip.edge,direction:lip.direction,axis:lip.axis,rolling:lip.rolling,
+  if(lip?.from?.shape==='triangle')
+    copy.pendingLip={owner:lip.from.owner,face:JSON.stringify(lip.from.vertices)};
+  else if(lip)copy.pendingLip={edge:lip.edge,direction:lip.direction,axis:lip.axis,rolling:lip.rolling,
     plate:lip.from?.id??null,slope:lip.fromCourse??null};
   return copy;
 }

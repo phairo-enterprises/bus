@@ -11,6 +11,21 @@ const prepared=new WeakMap();
 const near=(p,m,w,h)=>Math.abs(p.x-m.x)<=w&&Math.abs(p.y-m.y)<=h&&Math.abs(p.z-m.z)<=20;
 const invalid=()=>{throw Error('Invalid Jungle field.');};
 
+// Copy numbers into reusable field-local slots. Keep no pilot, body or
+// movement references and allocate detached, frozen values only on read.
+function copyStick(out,stick){
+  out.x=stick?.x;out.z=stick?.z;out.strength=stick?.strength;
+}
+function copyBody(out,b){
+  out.x=b.x;out.y=b.y;out.z=b.z;out.vx=b.vx;out.vy=b.vy;out.vz=b.vz;
+  out.lookX=b.lookX;out.lookZ=b.lookZ;out.grounded=b.grounded;
+  out.activeCode=b.motion?.activeCode??null;
+  out.steering=b.motion?.steering??null;
+  copyStick(out.activeStick,b.motion?.activeStick);
+}
+const readStick=s=>s.x===undefined?null:Object.freeze({...s});
+const readBody=b=>Object.freeze({...b,activeStick:readStick(b.activeStick)});
+
 export function prepareJungleRivals(map){
   if(prepared.has(map))return prepared.get(map);
   const course=map.sharedJungle,seats=course.lineup.seats;
@@ -71,12 +86,45 @@ export function jungleRivals(profile,ticket,point,balances=new Map()){
       pilot.release(racer);
     }
   }
-  function step(){
+  const latest=new Map();
+  function rivalInput(driver,sceneTick){
+    const row=latest.get(driver);
+    if(!row || row.fieldTick!==tick || row.sceneTick!==sceneTick)return null;
+    const {id,source,number,owner,defender,absent}=ticket;
+    const {rightX,rightZ,invertedPitch,frame,worldTick,fieldTick}=row;
+    const command={};
+    if(row.stick.x!==undefined)command.stick=readStick(row.stick);
+    if(row.jump)command.jump=true;
+    return Object.freeze({
+      ticket:Object.freeze({id,source,number,owner,defender,absent}),
+      driver,owner:row.owner,seat:row.seat,sceneTick,fieldTick,frame,worldTick,
+      command:Object.freeze(command),basis:Object.freeze({rightX,rightZ,invertedPitch}),
+      before:readBody(row.before),after:readBody(row.after)
+    });
+  }
+  // Only the mounted racing call supplies a scene tick. Rebuilding a saved
+  // position below runs the identical simulation without publishing inputs.
+  function step(sceneTick){
     tick++;
     for(const racer of racers){
       if(racer.finish)continue;
       const p=feet(racer.body),input=pilot.input(racer,tick);
-      movement.move(racer,input,tick);
+      let row;
+      if(sceneTick!==undefined){
+        row=latest.get(racer.driver);
+        if(!row){
+          row={owner:racer.owner,seat:racer.number,stick:{},before:{activeStick:{}},after:{activeStick:{}}};
+          latest.set(racer.driver,row);
+        }
+        copyBody(row.before,racer.body);
+        copyStick(row.stick,input.stick);
+        row.jump=input.jump===true;
+      }
+      movement.move(racer,input,tick,undefined,row);
+      if(row){
+        copyBody(row.after,racer.body);
+        row.sceneTick=sceneTick;row.fieldTick=tick;
+      }
       movement.observe(racer,p);
       score(racer,feet(racer.body));
     }
@@ -107,7 +155,7 @@ export function jungleRivals(profile,ticket,point,balances=new Map()){
     }
     if(index!==ledger.length)invalid();
   }
-  return {step,view,order,collect,
+  return {step,view,order,collect,rivalInput,
     balances:()=>new Map(racers.map(r=>[r.owner,r.bank])),
     has:i=>taken.has(i),pickups:()=>contacts.map(entry=>entry.slice()),racers};
 }

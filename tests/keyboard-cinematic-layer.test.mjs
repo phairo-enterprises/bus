@@ -12,7 +12,7 @@ const draw=runInNewContext(`({renderer,root,panel,commandsBlocked,lessonOpen,sco
     openingCamera,state,newsroom,extraViewVisible,ObservationMap,observationMap})=>{
   const regularCourt=!program && state.mapId==='backup-strats' && state.mode==='play';
   const obscured=panel.open || commandsBlocked;
-  const local=state,game={ratLens:null};
+  const local=state,game={ratLens:null},world={recorder:{}};
   ${source.slice(world,camera)}
   let lastPinSample=100,loadoutRepaint=false;
   ${source.slice(begin,end)}

@@ -78,7 +78,7 @@ test('a compact countdown follows the actual simulation second and leaves the Go
   const env={world:{jungle},integrated:true,commandBoard:true,statusVisible:true,$:()=>toast,
     toast:text=>{toast.textContent=text;messages.push(text);}};
   const fn=name=>src.match(new RegExp('function '+name+'\\([^]*?\\n\\}'))[0];
-  const status=runInNewContext("let announcedStart='';\n"+fn('ticketLine')+'\n'+fn('ticketStatus')+'\nticketStatus',env);
+  const status=runInNewContext("let announcedStart='',offeredStart=null;\n"+fn('ticketLine')+'\n'+fn('ticketStatus')+'\nticketStatus',env);
   const state={map:{worldFoundation:true},ratRaceActive:true,race:{elapsedTicks:0}};
   for(let i=0;i<3600;i++){
     jungle.countdown=Math.ceil((3600-i)/120);
@@ -112,8 +112,8 @@ test('a ticket action and the first HUD update announce the same countdown only 
       hubId:state.mapId,demoSave:null,currentDialog:'jungle-tickets',panel:{open:true},panelBody:{contains:()=>true},
       button:(label,click)=>{const b={dataset:{},click};buttons.push(b);return b;},
       closeDialog:()=>{},openWorld:()=>{},list:()=>{},tex:()=>{},toast:msg=>messages.push(msg)};
-    const code=['canBookJungle','ticketLine','buildJungleTickets','ticketStatus'].map(fn).join('\n');
-    const status=runInNewContext("let announcedStart='';\n"+code+'\nbuildJungleTickets(()=>{});ticketStatus',env);
+    const code=['canBookJungle','ticketLine','buildJungleTickets','presentJungleTickets','ticketStatus'].map(fn).join('\n');
+    const status=runInNewContext("let announcedStart='',offeredStart=null;\n"+code+'\nbuildJungleTickets(()=>{});ticketStatus',env);
     await buttons.find(b=>b.dataset.ticketKey===key).click();
     assert.equal(messages.length,1);
     for(let i=0;i<4;i++)assert.equal(status(state),messages[0]);

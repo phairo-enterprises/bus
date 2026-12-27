@@ -220,3 +220,37 @@ export function createMovementExperiment(game,clock=()=>performance.now()){
   }
   return {sync,select,propose,apply,sample,state,proposal,replay(){epoch=clock();}};
 }
+
+// 025. Four temporary bodies on the room's own floor. All take their
+// second jump on the same tick. No powers or inputs go to the player.
+export function compareEarnedDash(map){
+  const room=map?.tutorial?.rooms.find(r=>r.id==='move-cast');
+  if(!room)return null;
+  const plan=compileMovement(MOVEMENT_COMPONENTS.gravy);
+  const start={...map,space:{...map.space,spawnZ:room.z+26}};
+  const runs=[];
+  for(const earned of [true,false])for(const prior of [false,true]){
+    const body=spawnPlateBody(room.x,room.y,start);
+    if(!body.grounded)return null;
+    runs.push({body,prior,access:{...skills,earnedAirDash:earned}});
+  }
+  function tick(input={}){
+    for(const {body,access,prior} of runs){
+      stepPlateBody(body,typeof input==='function'?input(prior):input,plan,map,map.space.width*PLATE_SCALE,access);
+    }
+  }
+  tick({jump:true});tick();
+  tick(prior=>({jump:prior}));
+  if(runs.some(r=>r.body.airJumpSpent!==r.prior))return null;
+  for(let i=0;i<5*PLATE_HZ && runs.some(r=>!r.body.grounded);i++)tick();
+  if(runs.some(r=>!r.body.grounded))return null;
+  tick({jump:true});tick();tick({dash:true});
+  const first=runs[0].body;
+  if(runs.some(({body})=>body.grounded || body.dashTicks ||
+      ['x','y','z','vx','vy','vz','logicTick'].some(k=>body[k]!==first[k])))return null;
+  const x=first.x;
+  tick({right:true,dash:true});
+  return runs.map(({body,prior,access})=>({
+    earned:access.earnedAirDash,prior,dx:(body.x-x)/PLATE_SCALE,remaining:body.dashTicks
+  }));
+}

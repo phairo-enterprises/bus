@@ -76,10 +76,7 @@
     }
     const {panel,inputs,grid,caps}=layout.surface(doc,trim);
     let entryExtended=false;
-    const inline=!trim&&layout.controls(grid,()=>{
-      releaseAll();fieldEditor?.releaseInputs?.();
-      entryExtended=!entryExtended;refresh(true);fieldEditor?.refreshKeys?.();
-    });
+    const inline=!trim&&layout.controls(grid,()=>switchTypingLayout(true));
     // An older saved hardware layout must not shrink a fresh phone visit.
     // Opt in for this visit without rewriting the user's stored layout.
     let phoneExtended=false;
@@ -268,14 +265,14 @@
     }
     // Prefer a page size that leaves off-page shortcuts vacant. A fully saved
     // ordering can occupy every letter, so keep normal pagination if none fits.
-    function compactCapacity(items,scope,skip,limit,bindings){
+    function compactCapacity(items,scope,skip,limit,bindings,layer){
       const saved=bindingsFor(scope),pinned=[];
       for(const [code,item] of bindings){
         if(!item.disabled && layout.essentials.has(code) && (saved[item.id]===code||item.code===code))
           pinned.push(items.indexOf(item));
       }
       // Backspace, the active field, Remap and Search/Type have their own caps.
-      const room=layout.essentials.size-1-skip.size-(view==='page'||view==='search'?2:1);
+      const room=layout.essentials.size-1-skip.size-(layer==='page'||layer==='search'?2:1);
       if(!pinned.length)return limit;
       for(let size=limit;size>0;size--){
         const pages=Math.ceil(items.length/size),hidden=Array(pages).fill(pinned.length);
@@ -302,6 +299,22 @@
       const table=keyLayout(displayed,scope,blocked);
       for(const {code,item} of keep)table.set(code,item);
       return table;
+    }
+    // Rendering and the Search lesson must agree about off-page bindings,
+    // occupied pager keys, and the active copy of a saved layout.
+    function keyPages(items,scope,layer,small,{skip=new Set(),limit=Infinity,remapKeys=false,typing=false}={}){
+      const available=scope==='apps'?rootSlots:scope==='reformat'?systemSlots:slots;
+      let capacity=Math.min(limit,(small?23:available.length)-skip.size);
+      const paged=!remapKeys && items.length>capacity;
+      const bindings=paged&&small&&layer!=='play'?keyLayout(items,scope,skip):null;
+      if(bindings&&!typing)capacity=compactCapacity(items,scope,skip,capacity,bindings,layer);
+      const size=small?capacity:capacity-(paged?2:0);
+      return {paged,size,count:paged?Math.ceil(items.length/size):1,at(index){
+        const displayed=paged?items.slice(index*size,(index+1)*size):items;
+        const table=remapKeys?remap.table:layer==='play'?keyLayout(items,scope,skip):
+          small?pageTable(items,displayed,scope,skip,bindings):keyLayout(displayed,scope,skip);
+        return {displayed,table};
+      }};
     }
     function startHold(token,item) {
       widgetImage=null;held.set(token,item);
@@ -464,14 +477,21 @@
       canvas.focus({preventScroll:true});
     }
     function openFull(){setView('play',{full:true,page:null});}
+    function typingField(){
+      return view==='field'?fieldEditor?.field:typingMode()?searchField:null;
+    }
+    function switchTypingLayout(fromInline=false){
+      const field=typingField();
+      if(fromInline)releaseAll();
+      fieldEditor?.releaseInputs?.();
+      entryExtended=!entryExtended;refresh(true);fieldEditor?.refreshKeys?.();
+      // A button can take focus. Repaint can also close or replace the editor.
+      if(field?.isConnected&&field===typingField())field.focus({preventScroll:true});
+    }
     function toggleKeys(){
       if(hud.editing){hud.toggleKeys();return;}
       if(hud.entries(currentProfile()).keyboard?.removed){openLayout(undefined,'keyboard');return;}
-      if(view==='field'||typingMode()){
-        fieldEditor?.releaseInputs?.();
-        entryExtended=!entryExtended;refresh(true);fieldEditor?.refreshKeys?.();
-        return;
-      }
+      if(view==='field'||typingMode())return switchTypingLayout();
       if(view==='play'&&!full){full=true;revealKeys=false;refresh(true);return;}
       revealKeys=!revealKeys;refresh(true);
     }
@@ -611,12 +631,12 @@
     function applicationItems(includeSearchOnly=false,scope='apps') {
       const items=[...appList()];
       if(options.discover && (includeSearchOnly||Object.keys(bindingsFor(scope)).some(id=>id.startsWith('app.page.')))){
-        discovered??=options.discover();
+        discovered??=options.discover(items);
         items.push(...discovered);
       }
       if(win.ObservationMap?.setSize)items.push({id:'map-size',label:'Map size',keywords:'minimap mini-map radar small medium large',run:()=>openMapSize(openApps)});
       // A display command has no page to launch. Keep the board and held inputs.
-      return items.map(app=>({...app,id:paneCommandId(scope,'app.'+app.id),run:app.inPlace?app.run:()=>launchApp(app)}))
+      return items.map(app=>({...app,id:paneCommandId(scope,'app.'+app.id),menuAction:app.run,run:app.inPlace?app.run:()=>launchApp(app)}))
         .filter(item=>includeSearchOnly||!item.searchOnly||bindingsFor(scope)[item.id]);
     }
     function openSystem(){setView('reformat',{page:null});}
@@ -639,7 +659,7 @@
     function reformatItems() {
       const apps=appList().filter(app=>systemKeys.has(app.id));
       return [
-        ...apps.map(app=>({...app,id:'app.'+app.id,code:systemKeys.get(app.id),run:()=>launchApp(app)})),
+        ...apps.map(app=>({...app,id:'app.'+app.id,code:systemKeys.get(app.id),menuAction:app.run,run:()=>launchApp(app)})),
         ...(win.MAXBumper?[tool('bumper','Configure bumper',()=>win.MAXBumper.configure(openSystem))]:[]),
         tool('menu-remap','Remap menu keys',()=>openRemap('apps')),
         tool('play-remap','Remap play keys',()=>openRemap('play')),
@@ -659,6 +679,51 @@
         }),pressed:!compact()},
         tool('grid','Grid',arrange)
       ];
+    }
+    // Walk actual bindings from play, never Search's temporary ranking keys.
+    // Expanding the shortest prefix first also handles cycles between pages.
+    function menuRoutes(context,entries){
+      const routes=new Map(),links=new Map(),visited=new Set();
+      for(const command of discovered||[]){
+        const page=command.menuPage;
+        if(page)links.set(page.open,page);
+      }
+      const pending=[{...playFace(context),layer:'play',path:[]}];
+      while(pending.length){
+        pending.sort((a,b)=>a.path.length-b.path.length);
+        const {scope,items,layer,path:prefix}=pending.shift();
+        const path=prefix.slice();
+        if(visited.has(scope))continue;
+        visited.add(scope);
+        const enabled=items.filter(item=>!item.disabled);
+        const pages=keyPages(enabled,scope,layer,compact());
+        for(let index=0;index<pages.count;index++){
+          const {table}=pages.at(index);
+          if(layer==='play'&&mode==='cave'&&!table.has('Backquote'))table.set('Backquote',navigation()[0]);
+          for(const [code,item] of table){
+            if(item.id.startsWith('play.')||layer==='play'&&entries[item.id]?.removed)continue;
+            const next=[...path,{code,label:item.label}];
+            const id=item.menuId?paneCommandId('apps',item.menuId):item.id;
+            // A Search-only app may be the same callback as a page button.
+            for(const name of [id,item.destination,layer==='page'&&scope+'.'+item.id]){
+              if(name&&(!routes.has(name)||routes.get(name).length>next.length))routes.set(name,next);
+            }
+            if(item.id==='board.apps'){
+              pending.push({scope:'apps',layer:'apps',items:menuItems(context),path:next});
+            }else if(item.id==='board.reformat'){
+              pending.push({scope:'reformat',layer:'reformat',items:reformatItems(),path:next});
+            }else if(links.has(item.menuAction)){
+              const target=links.get(item.menuAction);
+              if(!visited.has(target.scope))pending.push({scope:target.scope,layer:'page',path:next,
+                items:target.items.map(entry=>({...entry,id:paneCommandId(target.scope,entry.id)}))});
+            }
+          }
+          // A saved PageDown assignment displaces Next to a touch-only cap.
+          if(index+1===pages.count||layer==='play'||table.has('PageDown'))break;
+          path.push({code:'PageDown',label:'Next page'});
+        }
+      }
+      return routes;
     }
     function rankedMatches(items){
       const needle=query.trim().toLowerCase();
@@ -903,6 +968,13 @@
       if(item)cap.dataset.command=item.id;else delete cap.dataset.command;
       cap.toggleAttribute('data-assignable',view==='remap'&&!remap.destination&&!item&&slotSet.has(code));
       name.textContent=text;
+      // Bound caps carry an action first. Size a two-line caption by its longest word.
+      if(text){
+        const words=text.split(/\s+/);
+        const columns=Math.max(...words.map(word=>word.length),Math.ceil(text.length/2),3);
+        name.style.setProperty('--cb-chars',columns);
+        name.toggleAttribute('data-sign',!!icon && icon.length<=2 && text.length>7);
+      }
       if(item?.id.startsWith('play.'))name.dataset.short=shortCaption[item.id.slice(5)]||text;
       else if(item?.id==='board.search')name.dataset.short='Find';else delete name.dataset.short;
       const destination=view==='remap' && !remap.destination && slotSet.has(source);
@@ -1007,6 +1079,49 @@
       inline(symbols,!entryExtended);
       panel.style.setProperty('--cb-actions',symbols?'35px':'0px');
     }
+    // Reuse the original caps, in physical order. Only a cropped action face flows.
+    // Explicit slot edits, Full, remap and held gameplay controls keep their geometry.
+    let fitActions=false,mainCount=0,childCount=0;
+    function fitGrid(node,count,box,band=''){
+      node.toggleAttribute('data-flow',count>0);
+      if(!count)return;
+      const width=box.width,height=box.height;
+      // Balance key width against height, then let a partial row share its free space.
+      const target=Math.sqrt(count*height*1.6/Math.max(width,1));
+      const ideal=Math.ceil(count/Math.max(1,Math.round(target)));
+      // Keep a short menu three to five across. Never squeeze a navigation
+      // strip, a play binding or a deliberately short frame into extra rows.
+      const menu=view!=='play'&&band!=='nav';
+      const single=node.hasAttribute('data-single-match');
+      const limit=view==='search'&&width<400?3:count<=20||width<500?5:ideal;
+      const minColumns=Math.ceil(count/Math.max(1,Math.floor(height/44)));
+      const across=Math.min(count,Math.max(3,minColumns,Math.min(limit,ideal)));
+      const columns=single?count-1:menu?across:ideal;
+      node.style.setProperty('--cb-columns',columns);
+      node.style.setProperty('--cb-rows',single?2:Math.ceil(count/columns));
+      node.dataset.band=band;
+    }
+    // Grid stores each frame independently. A subsequent bumper drag must translate
+    // saved frames too, without committing a resize or moving a different loadout.
+    function savedMotion(){
+      if(hud.editing||panel.hidden)return;
+      const axis=win.innerWidth<win.innerHeight?'portrait':'landscape',profile=currentProfile();
+      const saved=prefs.keyboards?.[axis]?.[profile];
+      const targets=frames.filter(f=>f.box!==f.base&&saved?.[f.id]);
+      if(!targets.length)return;
+      const {w,h}=hud.extent(),origin=mount.getBoundingClientRect();
+      return (dx,dy,commit=false,side=false)=>{
+        if(profile!==currentProfile()||hud.editing)return;
+        for(const {id,box} of targets){
+          const target=saved[id];
+          if(!target)continue;
+          target.x=box.x+dx/w;
+          const dock=side&&win.MAXBumper?.dock(box.w*w,box.h*h);
+          target.y=dock?(dock.top-origin.top)/h+box.h/2:box.y+dy/h;
+        }
+        if(commit)save();
+      };
+    }
     function positionBoard(bounds) {
       if(panel.hidden||hud.editing)return;
       const compact=view==='play'&&!full;
@@ -1014,16 +1129,24 @@
       bounds??=hud.extent();
       const {w:width,h:height}=bounds;
       const box=hud.box(currentProfile(),'keyboard',undefined,bounds);
-      const w=width*box.w,h=height*box.h;
+      const saved=hud.entries(currentProfile()).keyboard;
+      const w=width*box.w;
+      let h=height*box.h;
+      // Only the default menu borrows vertical space. An edited frame still
+      // wins in drawFrames, and docking stays relative to the same bumper.
+      const automatic=!['x','y','w','h'].some(key=>Number.isFinite(saved?.[key])) &&
+        !prefs.board?.[win.innerWidth<win.innerHeight?'portrait':'landscape'];
+      if(automatic&&fitActions&&!child&&view!=='play'&&w<500){
+        const rows=Math.ceil(mainCount/(view==='search'?3:5));
+        h=Math.max(h,Math.min(height*.5,rows*(view==='search'?90:66)));
+      }
       const dock=win.MAXBumper?.dock(w,h);
       const rect=dock && mount.getBoundingClientRect();
       let left=dock?dock.left-rect.left:width*box.x-w/2;
       let top=dock?dock.top-rect.top:height*box.y-h/2;
       // Fit only the default keyboard. A wake tap never repositions the bumper,
       // and explicit placement (including a fully offscreen frame) wins.
-      const saved=hud.entries(currentProfile()).keyboard;
-      if(dock?.autoFit && !['x','y','w','h'].some(key=>Number.isFinite(saved?.[key])) &&
-          !prefs.board?.[win.innerWidth<win.innerHeight?'portrait':'landscape']){
+      if(dock?.autoFit&&automatic){
         left=Math.max(0,Math.min(width-w,left));
         top=Math.max(0,Math.min(height-h,top));
       }
@@ -1049,9 +1172,16 @@
       const main=rect(current[0]);
       apply(panel,main);
       let upper=main.top;
+      const shared=child && current[1] && ['x','y','w','h'].every(k=>current[0].box[k]===current[1].box[k]);
+      const room=shared?Math.min(main.height*.36,Math.max(44,main.height*.23)):0;
+      const field=grid.hasAttribute('data-query-row')?main.height/5:0;
+      grid.style.setProperty('--cb-band',room+'px');
+      fitGrid(grid,fitActions?mainCount:0,{width:main.width,height:room||main.height-field},shared?'nav':'');
       if(child&&current[1]){
         const sub=rect(current[1]);
         apply(child.panel,sub,main.left,main.top);
+        child.grid.style.setProperty('--cb-band',room+'px');
+        fitGrid(child.grid,fitActions?childCount:0,{width:sub.width,height:sub.height-room},shared?'child':'');
         upper=Math.min(upper,sub.top);
       }
       if(!trail.hidden){
@@ -1142,6 +1272,7 @@
       }
       clearChild();faceCodes.clear();painted.clear();inline(false);
       layout.compactGrid(grid,caps,false);
+      for(const attr of ['data-flow','data-letters','data-query-row'])grid.removeAttribute(attr);
       if(panel.parentElement!==host)host.append(panel);
       fieldSlot.replaceChildren();
       panel.hidden=false;panel.dataset.layoutEdit='';panel.dataset.loadout=profile;
@@ -1304,26 +1435,17 @@
       const small=compact()||nested;
       const pageBounds=nested?hud.extent():null;
       const skip=new Set(face.field?['Space']:[]);
-      // Reserve two navigation caps and two utilities, plus the active field.
-      const available=face.scope==='apps'?rootSlots:face.scope==='reformat'?systemSlots:slots;
-      let capacity=small?23-skip.size:available.length-skip.size;
+      // Keep every letter typeable until Results or Enter.
+      let limit=small&&view==='search'&&query.trim()&&!scopedSearch?8:Infinity;
       if(nested){
         const box=hud.box(profile,'keyboard',undefined,pageBounds);
-        const rows=pageBounds.h<420?2:3;
-        capacity=Math.min(capacity,childColumns(box.w*pageBounds.w)*rows);
+        limit=childColumns(box.w*pageBounds.w)*(pageBounds.h<420?2:3);
       }
-      const paged=!remapKeys && items.length>capacity;
-      const bindings=paged&&small&&view!=='play'?keyLayout(items,face.scope,skip):null;
-      if(bindings&&!typingMode())capacity=compactCapacity(items,face.scope,skip,capacity,bindings);
-      // Leave room for two touch pagers. An explicit PageUp or PageDown
-      // assignment still owns the corresponding hardware event.
-      pageCapacity=small?capacity:capacity-(paged?2:0);
-      pageCount=paged?Math.ceil(items.length/pageCapacity):1;
+      const pages=keyPages(items,face.scope,view,small,{skip,limit,remapKeys,typing:typingMode()});
+      const {paged}=pages;
+      pageCapacity=pages.size;pageCount=pages.count;
       pageIndex=Math.min(pageIndex,pageCount-1);
-      const displayed=paged?items.slice(pageIndex*pageCapacity,(pageIndex+1)*pageCapacity):items;
-      // Paging a touch loadout must never remove a live physical play binding.
-      const table=remapKeys?remap.table:view==='play'?keyLayout(items,face.scope,skip):
-        small?pageTable(items,displayed,face.scope,skip,bindings):keyLayout(displayed,face.scope,skip);
+      const {displayed,table}=pages.at(pageIndex);
       const entries=hud.entries(profile);
       const removedCodes=new Set();
       if(view==='play')for(const [code,item] of table)if(entries[item.id]?.removed){removedCodes.add(code);table.delete(code);}
@@ -1390,8 +1512,12 @@
         }
       }
       projectFace({small,nested,face,displayed,table,paged,removedCodes});
+      let positioned=false;
+      const routes=view==='search'&&!typingMode()&&!scopedSearch?menuRoutes(context,entries):null;
+      mainCount=childCount=0;
       for(const code of caps.keys()) {
         const original=caps.get(code),nestedKey=child?.caps.get(code);
+        delete original.cap.dataset.route;
         if(returningFromLayout)delete original.cap.dataset.editCommand;
         const outer=view==='play'&&!full&&table.get(code)?.outerCap;
         const source=sources.get(code)??code;
@@ -1418,25 +1544,42 @@
           paintKey(code,null,typeable(code)?'type':'key',true);
           // Previewing a match must never turn typing into a launch.
           const preview=query.trim()&&code!=='Enter'&&code!=='Backspace'&&table.get(code);
-          if(preview){
+          if(preview&&displayed.includes(preview)){
             key.name.textContent=preview.label;
             cap.title=preview.label;
             cap.setAttribute('aria-label',cap.getAttribute('aria-label')+' · '+preview.label);
           }
         }
         else paintKey(code,faceCodes.has(code)?table.get(source):null,'key',showAll,key,source);
+        const route=!tool&&!cap.disabled&&routes?.get(cap.dataset.command);
+        if(route){
+          cap.dataset.route=route.map(step=>glyph(step.code)).join(' › ');
+          cap.style.setProperty('--cb-route-chars',cap.dataset.route.length-.96*(route.length-1));
+          const lesson='From play, press '+route.map(step=>glyph(step.code)+' ('+step.label+')').join(', then ');
+          cap.title+=' · '+lesson;
+          cap.setAttribute('aria-label',cap.getAttribute('aria-label')+' · '+lesson);
+        }
         if(code==='Space' && field)cap.removeAttribute('data-concealed');
         const geometryId=view==='play'?cap.dataset.command:savedSlots.get(source);
         cap.toggleAttribute('data-loadout-key',!!geometryId);
         if(geometryId){
           const b=placeKey(cap,profile,geometryId,code,bounds);
+          if(b.dx||b.dy||['w','h'].some(axis=>Number.isFinite(entries[geometryId]?.[axis])))positioned=true;
           if(!isExpanded&&!b.visible)cap.setAttribute('data-concealed','');
+        }
+        if(!(code==='Space'&&field)&&!cap.hasAttribute('data-concealed')){
+          if(nestedKey)childCount++;else mainCount++;
         }
         if(code==='Space' && field){
           fieldSlot.toggleAttribute('data-loadout-key',!!geometryId);
           if(geometryId)placeKey(fieldSlot,profile,geometryId,code,bounds);
         }
       }
+      const cropped=small&&isExpanded&&!showAll&&!positioned&&!remapKeys;
+      fitActions=cropped&&!writing;
+      grid.toggleAttribute('data-letters',cropped&&writing);
+      grid.toggleAttribute('data-query-row',fitActions&&!!field);
+      grid.toggleAttribute('data-single-match',fitActions&&view==='search'&&displayed.length===1&&mainCount>=3&&mainCount<=4);
       // A finger may have lifted while the grid had no field keys.
       if(returningFromLayout)fieldEditor?.refreshKeys?.();
       drawWidgets(profile,bounds);
@@ -1719,7 +1862,7 @@
       };
     }
     refresh();
-    return {attach,setMount,bumperCommands,bumperInput,back,openFull,toggleKeys,toggleFull:()=>expanded()?close():openFull(),toggleMenu,openMenu:openApps,openApps,openSearch,openTasks,
+    return {attach,setMount,bumperCommands,bumperInput,savedMotion,back,openFull,toggleKeys,toggleFull:()=>expanded()?close():openFull(),toggleMenu,openMenu:openApps,openApps,openSearch,openTasks,
       openRemap,openPage,openField,locateCommand,openLayout,openMapSize,close,refresh,suspend,ownsCode,releaseInputs:releaseAll,
       get widgetImage(){return currentWidgetImage();},
       get editingField(){return fieldEditor?.field||null;},

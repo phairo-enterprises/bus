@@ -81,12 +81,15 @@ export async function readRouteEntry(store,id) {
 }
 
 export async function listPhoneRoutes(){
-  return (await readRouteEntry('routes')).filter(row=>row.kind==='phone');
+  // Only the original single-frame walk/run format supplies fitted legs.
+  return (await readRouteEntry('routes')).filter(row=>row.kind==='phone' && !row.combined);
 }
 
 export async function readPhoneRoute(id){
   if(!/^phone:[a-f0-9]{64}$/.test(id))throw Error('A retained phone recording ID is required.');
   const row=await readRouteEntry('sources',id);
   if(!row)throw Error('Phone recording unavailable.');
-  return decodePhoneSource(row.source,id);
+  const recording=await decodePhoneSource(row.source,id);
+  if(recording.combined)throw Error('Open combined recordings in Vector Traversal.');
+  return recording;
 }

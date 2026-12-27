@@ -88,11 +88,12 @@
     if(bar.hidden||bar.inert)return null;
     const bounds=bar.getBoundingClientRect();
     return {autoFit:automatic && !Number.isFinite(bumperEntry.x) && !Number.isFinite(bumperEntry.y) && !prefs.side,
-      left:bounds.left+(bounds.width-width)/2,
+      left:bounds.left+bounds.width/2-width*(automatic ? .5 : prefs.anchor?.[orientation()]?.[profile]??.5),
       top:prefs.side==='below'?bounds.bottom:bounds.top-height};
   }
   function placeKeyboard(above){
     prefs.side=above?'above':'below';save();
+    board()?.savedMotion?.()?.(0,0,true,true);
     changed();updateButtons();
   }
   const icons={'board.apps':'☰','board.search':'⚲','board.back':'↶','board.keyboard':'⌨','board.tasks':'▤',
@@ -280,7 +281,13 @@
     const detached=panel && (bar.hidden || bar.inert);
     if(event.button!==0 || drag || (!detached && prefs.locked))return;
     const bounds=(detached?panel:bar).getBoundingClientRect();
-    drag={id:event.pointerId,x:event.clientX,y:event.clientY,left:bounds.left,top:bounds.top,
+    const active=board();
+    const motion=active?.savedMotion?.();
+    const shown=panel||doc.querySelector('.command-board');
+    const rect=!motion && !detached && automatic && shown && !shown.hidden && shown.getBoundingClientRect();
+    // The first movement starts at the fitted position, even near a screen edge.
+    const anchor=rect?.width?(bounds.left+bounds.width/2-rect.left)/rect.width:null;
+    drag={id:event.pointerId,x:event.clientX,y:event.clientY,left:bounds.left,top:bounds.top,motion,anchor,
       panel,detached,moved:false,virtual:event.isTrusted===false};
     // The trackpad forwards events with the same pointer ID as its physical contact.
     if(!drag.virtual)(panel || handle).setPointerCapture(event.pointerId);
@@ -294,7 +301,10 @@
     if(drag?.id!==event.pointerId || drag.virtual!==(event.isTrusted===false) || (!drag.detached && prefs.locked))return;
     const dx=event.clientX-drag.x,dy=event.clientY-drag.y;
     if(!drag.moved && Math.hypot(dx,dy)<4)return;
+    if(!drag.moved && drag.anchor!=null)((prefs.anchor ||= {})[orientation()] ||= {})[profile]=drag.anchor;
     drag.moved=true;
+    drag.dx=dx;drag.dy=dy;
+    drag.motion?.(dx,dy);
     if(drag.detached){
       const panel=drag.panel,mount=panel.parentElement.getBoundingClientRect();
       panel.style.left=(drag.left+dx-mount.left)+'px';
@@ -303,11 +313,13 @@
   }
   function finishDrag(event){
     if(drag?.id!==event.pointerId || drag.virtual!==(event.isTrusted===false))return;
-    const {panel,detached,moved}=drag;
+    const {panel,detached,moved,motion,dx,dy}=drag;
+    if(moved)motion?.(dx,dy,true);
     drag=null;
     if(!panel)suppressedClick=moved || event.type!=='pointerup';
     if(!moved)return;
     if(detached){
+      if(motion){changed();return;}
       const mount=panel.parentElement,bounds=panel.getBoundingClientRect(),origin=mount.getBoundingClientRect();
       window.MAXCommandBoard.changeLoadout('keyboard',{x:(bounds.left+bounds.width/2-origin.left)/mount.clientWidth,
         y:(bounds.top+bounds.height/2-origin.top)/mount.clientHeight});
@@ -345,6 +357,8 @@
       window.MAXCommandBoard.changeLoadout('keyboard',{x:(x-origin.left)/mount.clientWidth,y:(y-origin.top)/mount.clientHeight});
     }else{
       if(bar.hidden)return false;
+      const bounds=bar.getBoundingClientRect();
+      board()?.savedMotion?.()?.(x-bounds.left-bounds.width/2,y-bounds.top-bounds.height/2,true);
       move(x-bar.offsetWidth/2,y-bar.offsetHeight/2);
       saveBumperPosition();
     }

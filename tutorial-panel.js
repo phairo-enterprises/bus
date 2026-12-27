@@ -1,10 +1,14 @@
 import {EngineLessons} from './tutorial-catalog.js';
 import {createMovementLab} from './plate/tutorial-movement.js';
+import {compareEarnedDash} from './plate/tutorial-movement-model.js';
 import {mountDeliveryLesson} from './plate/tutorial-delivery.js';
 import {mountTutorialMacro} from './plate/tutorial-macro.js';
 import {mountContactStudy} from './plate/tutorial-contact.js';
 
 const labs = new WeakMap();
+// Trying a keyboard action closes the modal. Resume only that player's
+// one pending line, without writing any progress into the saved lesson.
+const practiceReturn = new WeakMap();
 let active = null;
 function movementLab(game) {
   if (!labs.has(game)) labs.set(game,createMovementLab(game));
@@ -56,8 +60,9 @@ function open(id, options) {
   if (!lesson) return false;
   if (active) close();
   const category = EngineLessons.categories.find(c => c.id === lesson.category);
-  const siblings = EngineLessons.lessons.filter(l => l.category === category.id);
-  const position = siblings.indexOf(lesson);
+  const sequence = EngineLessons.lessons;
+  const position = sequence.indexOf(lesson);
+  const caption = room => room.number+' · '+room.title;
   const dialog = element('dialog');
   dialog.id = 'engine-lesson-panel';
   dialog.dataset.room = id;
@@ -68,7 +73,7 @@ function open(id, options) {
   const exit = button('Back to room',close,'lesson-back');
   const top = element('header',undefined,'lesson-head');
   const location = element('div',undefined,'lesson-location');
-  location.append(element('span',category.title),element('span','Room '+(position+1)+' / '+siblings.length));
+  location.append(element('span',category.title),element('span','Room '+lesson.number+' / '+sequence.length));
   top.append(location,heading,exit);
   const main = element('div',undefined,'lesson-scroll');
   const teaching = element('section',undefined,'lesson-script');
@@ -117,9 +122,10 @@ function open(id, options) {
   teaching.append(byline,showing,line,reading);
   const labHolder = element('div');
   const lab = lesson.station === 'movement' ? movementLab(options.game) : null;
+  let dashTrial;
   function drawScript() {
     teacher.textContent = 'Instructor '+instructor;
-    step.textContent = 'Line '+(index+1)+' of '+script.script.length;
+    step.textContent = (script===lesson?lesson.number+'.'+String(index+1).padStart(2,'0')+' · ':'')+'Line '+(index+1)+' of '+script.script.length;
     showing.hidden = script === lesson;
     if (!showing.hidden) showing.textContent = script.title;
     line.textContent = script.script[index];
@@ -128,7 +134,42 @@ function open(id, options) {
     prev.hidden = next.hidden = script.script.length === 1;
     voice.textContent = speaking ? 'Stop reading' : 'Read aloud';
     exerciseText.textContent = script.exercise;
+    if(id==='move-cast' && script===lesson && next.disabled){
+      if(dashTrial===undefined)dashTrial=compareEarnedDash(options.game?.getState().map);
+      if(dashTrial){
+        const pairs=dashTrial.map(r=>r.dx+' / '+r.remaining);
+        exerciseText.textContent+=' Measured here, travel / ticks left. Earned without a puff '+pairs[0]+
+          ', with a puff '+pairs[1]+'. Direct without a puff '+pairs[2]+', with a puff '+pairs[3]+'.';
+      }else exerciseText.textContent+=' The practice launches did not match. Return to room 025 and try again.';
+    }
     tryIt.hidden = !script.exercise;
+    if(lesson.keyboardSteps){
+      tryIt.replaceChildren(tryIt.firstElementChild,exerciseText);
+      const step=script===lesson&&lesson.keyboardSteps[index];
+      if(!step)return;
+      const [caption,action,refs]=step;
+      const row=element('div',undefined,'lesson-actions');
+      row.append(button(caption,()=>{
+        // Closing relinquishes modal input before requesting the very same game keyboard.
+        practiceReturn.set(options.game,{id,index});
+        close();
+        const board=window.MAXCommandBoard?.current(document);
+        if(action==='Pointer')window.dispatchEvent(new Event('max:toggle-pointer'));
+        else if(action==='Remap')board?.openRemap('apps');
+        else if(action==='Full')board?.openFull();
+        else if(action==='Search')board?.openSearch();
+        else board?.openApps();
+      }));
+      const base='https://github.com/phairo-enterprises/bus/blob/4aa7058fe3d945d4324c1fab774505ad6a9728b3/';
+      for(const [file,first,last] of refs){
+        const link=element('a','#322 · '+file+' L'+first+'–'+last);
+        link.href=base+file+'#L'+first+'-L'+last;
+        link.target='_blank';link.rel='noopener noreferrer';
+        link.style.color='var(--lesson-ink)';
+        row.append(link);
+      }
+      tryIt.insertBefore(row,exerciseText);
+    }
   }
   const guide = element('details');
   guide.append(element('summary','Change instructor'));
@@ -184,7 +225,7 @@ function open(id, options) {
   links.append(element('h3','Connected rooms'));
   for (const target of lesson.related) {
     const other = EngineLessons.byId.get(target);
-    if (other) links.append(button(other.title,()=>travel(other.id)));
+    if (other) links.append(button(caption(other),()=>travel(other.id)));
   }
   const route=element('details');
   route.append(element('summary','All lesson rooms'));
@@ -192,7 +233,7 @@ function open(id, options) {
   for(const wing of EngineLessons.categories){
     const group=element('optgroup'); group.label=wing.title;
     for(const room of EngineLessons.lessons.filter(l=>l.category===wing.id)) {
-      group.append(new Option(room.title,room.id));
+      group.append(new Option(caption(room),room.id));
     }
     select.append(group);
   }
@@ -201,9 +242,10 @@ function open(id, options) {
   routeRow.append(label('Lesson room',select),button('Enter room',()=>travel(select.value)));
   route.append(routeRow);
   const along=element('nav',undefined,'lesson-along');
-  along.setAttribute('aria-label','Category route');
-  if(position>0) along.append(button('← '+siblings[position-1].title,()=>travel(siblings[position-1].id)));
-  if(position+1<siblings.length) along.append(button(siblings[position+1].title+' →',()=>travel(siblings[position+1].id)));
+  along.setAttribute('aria-label','Lesson sequence');
+  const before=sequence[position-1],after=sequence[position+1];
+  if(before) along.append(button('← '+caption(before),()=>travel(before.id)));
+  if(after) along.append(button(caption(after)+' →',()=>travel(after.id)));
   main.append(teaching,labHolder,tryIt,links,along,route,guide,author);
   dialog.append(top,main);
   (document.fullscreenElement || document.body).append(dialog);
@@ -212,7 +254,11 @@ function open(id, options) {
   // in their native controls, including when the teaching script is being edited.
   for(const type of ['keydown','keyup']) dialog.addEventListener(type,event=>event.stopPropagation());
   active={dialog,lab,stopSpeech,onClose:options.onClose};
-  teach(lesson); dialog.showModal();
+  const resume=practiceReturn.get(options.game);
+  practiceReturn.delete(options.game);
+  teach(lesson);
+  if(resume?.id===id && lesson.keyboardSteps?.[resume.index])changeLine(resume.index);
+  dialog.showModal();
   if(lab) lab.mount(labHolder,lesson.property);
   if(id==='move-macros') active.endPractice=mountTutorialMacro(labHolder,options.game);
   if(id==='net-textme' && options.openGauge){

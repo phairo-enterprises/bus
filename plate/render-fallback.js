@@ -1368,7 +1368,10 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       if(item.object && !borders.admits(item.object))return;
       item.centerField=!usingSource && distance<centerDistance;
       if(item.centerField){
-        item.centerPitch=item.object?.userData.newsroomDetail?1:centerRasterPitch(corePitches[owner],distance/centerDistance);
+        // Preserve the Locus cells on lesson titles just like the open chart.
+        // Keep the same field, clip, projected rectangle and painter order.
+        const data=item.object?.userData;
+        item.centerPitch=data?.newsroomDetail || data?.tutorialRoomTitle?1:centerRasterPitch(corePitches[owner],distance/centerDistance);
         item.surfaceOwner=null;
         if(item.object && item.centerPitch>1){
           const {min,max}=item.bounds,origin=origins[owner],radius=centerDistance*unit;
@@ -1423,7 +1426,7 @@ export function createFallbackRenderer(canvas,{onCabinet,onScreen,onLandmark,can
       if(opticalEye)tileEye.copy(opticalEye);else tileEye.set(a.x,avatarCrownHeight-a.y,a.z??0);
       tiles?.prepare(tileOrigin,tileEye,centerDistance*unit,middle*unit,panorama.farResolution(),
         !optic && !usingSource && !capturePair && !mapScope && (!shared || exteriorVisible),
-        keepDonutWhole(view,zoom,options,carLens));
+        keepDonutWhole(view,zoom,options,carLens,camera.position.distanceToSquared(volume.origin)>.01,state),Boolean(carLens));
       tiles?.forEachLocal((mesh,ids,group)=>live.push(localMesh(mesh,ids,group)));
       for(const item of live.length?[...all,...live]:all) {
         const {object,id}=item;

@@ -246,17 +246,23 @@ export function createSpacetimeWorld(browser,onSeatExpired) {
     if (!seat) throw Object.assign(new Error('World seat expired.'),{status:401});
     return seat;
   }
-  function sync(id,command,peerCursor,packCursor,catalogVersion,scopeYaw,observe=false,waitVersion,vision) {
+  function sync(id,command,peerCursor,packCursor,catalogVersion,scopeYaw,observe=false,waitVersion,vision,witness) {
     const seat=connection(id);
-    const cursor=JSON.stringify({cursor:peerCursor || '',catalogVersion,waitVersion,
+    const options={cursor:peerCursor || '',catalogVersion,waitVersion,
       ...(typeof browser.RTCPeerConnection==='function'?{spatialWhisper:1,chatEntries:1}:{}),...(observe?{observe:true}:{}),
-      ...(seat.sectorView ? {pv:2,...vision} : Number.isFinite(scopeYaw)?{scopeYaw}:{})});
+      ...(seat.sectorView ? {pv:2,...vision} : Number.isFinite(scopeYaw)?{scopeYaw}:{})};
+    let cursor=JSON.stringify(options);
+    if(witness && seat.sectorView){
+      const withOpening=JSON.stringify({...options,r11:witness});
+      if(withOpening.length<=512)cursor=withOpening;
+    }
     return afterCooldown(seat.base+'/call/world_sync',()=>call(seat,'world_sync',[id,JSON.stringify(command),cursor,packCursor || '']));
   }
   function editPlate(id,command) {
     const seat=connection(id);
     return afterCooldown(seat.base+'/call/world_plate_edit',()=>call(seat,'world_plate_edit',[id,JSON.stringify(command)]));
   }
+  function jungleStart(id,request){return call(connection(id),'world_jungle_start',[id,JSON.stringify(request)]);}
   function waitRoom(id,command){return call(connection(id),'world_wait_room',[id,JSON.stringify(command)]);}
   function portalCommand(id,command){return call(connection(id),'world_portal',[id,JSON.stringify(command)]);}
   function editorLibrary(id,packet){
@@ -332,5 +338,5 @@ export function createSpacetimeWorld(browser,onSeatExpired) {
   }
   function workRecord(id,packet){return call(connection(id),'world_work_record',[id,JSON.stringify(packet)]);}
   return {publicDatabase:id=>connection(id).base,
-    join,sync,leave,spectate,workRecord,revive:(id,packet)=>call(connection(id),'world_revive',[id,JSON.stringify(packet)],packet.action==='leave'),editPlate,waitRoom,portalCommand,editorLibrary,peerSignal,beginGlobRun,completeGlobRun,globEconomy,creatorCurrency,axiomGauge,collectGlobSet};
+    join,sync,leave,spectate,workRecord,revive:(id,packet)=>call(connection(id),'world_revive',[id,JSON.stringify(packet)],packet.action==='leave'),editPlate,waitRoom,jungleStart,portalCommand,editorLibrary,peerSignal,beginGlobRun,completeGlobRun,globEconomy,creatorCurrency,axiomGauge,collectGlobSet};
 }

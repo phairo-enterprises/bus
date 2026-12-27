@@ -4,6 +4,7 @@ import {createTraversalScene} from './traversal-scene.js';
 import {EngineLessons} from '../tutorial-catalog.js';
 import {createPinMapFrame} from './pin-map-frame.js';
 import {createDockViews,rearDeckHeight} from './dock-views.js';
+import {phonePanelTitle,showPhonePanel,createPhoneDock} from './phone-strawmen.js';
 import {eyeHeading,eyeManeuvers} from './avatar-eye.js';
 import {hasAvatarHudProjection} from './avatar-hud.js';
 import {createPlayTurnClock} from './play-turn-clock.js';
@@ -60,6 +61,7 @@ import {createFocusedGamepadReader,sampleStandardGamepad} from './gamepad-input.
 import {cabinetExhibit,exhibitGate,freezeCabinetScreens,setExhibitDestination} from './cabinet-exhibit.js';
 import {MAP_CATALOG as PLATE_MAPS,loadCourse,canPrefetchCourse} from './map-stream.js';
 import {sharedJungleWorld} from './shared-jungle-world.js';
+import {occupiesStartingBlock} from './jungle-lineup.js';
 import {WORLD_PLACES} from './world-landmarks.js?v=void-20261202-1';
 import {creatorCourses,creatorLocation,hollowDoorways} from './creator-atlas.js';
 import {openBonusMap} from './bonus-map-panel.js';
@@ -88,7 +90,7 @@ import {createRestaurantOrders} from './restaurant-orders.js';
 import {createFoodCustodyPanel} from './food-custody-panel.js';
 import {createDrivingSession, liveMotionReading} from './comma-trail-session.js';
 import {attachCommaInput,isCommaLocalOrigin,COMMA_DIRECT_ORIGIN} from './comma-input.js';
-import {watchLiveCar,carShortcut,carSignalText,directCarGuidance} from './live-car.js';
+import {watchLiveCar,carShortcut,carSignalText,directCarGuidance,phoneGhost} from './live-car.js';
 import {createCarVisit} from './driving-avatars.js';
 import {discoverPairedCar} from './pass-app-connection.js';
 import {createRouteImportPanel} from './route-import-panel.js';
@@ -279,10 +281,12 @@ const tex = (tag, value, className='') => {
   if (className) element.className = className;
   return element;
 };
+const buttonActions=new WeakMap();
 function button(label, action, className='panel-option') {
   const element = tex('button', label, className);
   element.type = 'button';
   element.addEventListener('click', action);
+  buttonActions.set(element,action);
   return element;
 }
 function link(label, href) {
@@ -494,6 +498,10 @@ function openAdvancedWorkshop(){
   backgroundWorkshopRead();
 }
 const game = createPlateGame(canvas, {
+  phoneGait:()=>phoneVisit.entered && phoneVisit.phone?.active && !panel.open && !controlsBlocked() && shellActive() && !document.hidden &&
+    !world.live() && !world.watching && !world.savedEnvironment && !world.recorder.frozen &&
+    !world.recorder.privateFlight && !savedSceneHolds.size && !game.ratLens && !freeFlight() &&
+    phoneVisit.phone?.mode(),
   onCopyEvidenceRequired(gameId, message, retryEntry) {
     if (touchDeck && shellActive()) openCopyEvidence(gameId, retryEntry);
     toast(message);
@@ -746,8 +754,9 @@ function focusDialogCommand(pageId,id){
   target.focus();return true;
 }
 // The same page builders supply detached descriptions and the live keyboard.
-// Discovery retains only identifiers and labels. Selection rebuilds the live page.
-function discoverPlatformPages(){
+// Connect only real keyboard pages by opener identity, never translated labels.
+// Keep no detached controls or their callbacks. Selection rebuilds the live page.
+function discoverPlatformPages(apps=[]){
   const builders=[buildMenuPage,buildMapSettingsPage,buildInstrumentsPage,buildScreensPage,buildHelpPage,present=>openGlobs(null,present)];
   if(renderer)builders.push(buildCameraViewsPage,buildGraphicsSettingsPage);
   if(!isHollowSoul()){
@@ -766,18 +775,41 @@ function discoverPlatformPages(){
     }
     if(!game.getState().map.worldActivity)builders.push(buildCreatorAreaPage,buildInactiveCompilationsPage);
   }
+  const openers=new Map([
+    [buildMenuPage,openMenu],[buildInstrumentsPage,openInstruments],[buildHelpPage,openHelp],
+    [buildCameraViewsPage,openCameraViews],[buildGraphicsSettingsPage,openGraphicsSettings],
+    [buildWorldMenuPage,openWorld],[buildLocalConnectionPage,openLocalConnection],
+    [buildCreatorAreaPage,openCreatorArea],[buildInactiveCompilationsPage,openInactiveCompilations]
+  ]);
+  if(!program)openers.set(buildScreensPage,openScreens);
+  if(!ratLens||activeRatPlayer())openers.set(buildMapSettingsPage,openMapSettings);
+  const links=new Set(openers.values());
+  const destinations=new Map(apps.filter(app=>!app.disabled&&app.run).map(app=>[app.run,'app.'+app.id]));
   const commands=discoverLocalPlayCommands();
   for(const build of builders){
     build((pageId,title,...children)=>{
       const page=document.createDocumentFragment();
       page.append(...children);
+      const open=pageId!=='bonus-menu'&&openers.get(build);
+      const menuPage=open&&{open,scope:'page.plate-'+pageId,items:[]};
       for(const {control,id} of dialogEntries(page)){
         const label=labelOf(control);
         const values=control.tagName==='SELECT'?[...control.options].map(option=>option.text):[];
-        commands.push({id:'page.'+pageId+'.'+id,label:label+' · '+title,
-          keywords:[title,label,...values].join(' '),searchOnly:true,disabled:control.disabled||Boolean(control.closest('[hidden]')),
+        const disabled=control.disabled||Boolean(control.closest('[hidden]'));
+        const commandId='page.'+pageId+'.'+id;
+        if(menuPage&&!disabled){
+          const action=buttonActions.get(control);
+          menuPage.items.push({id,label,menuId:'app.'+commandId,destination:destinations.get(action),
+            menuAction:links.has(action)?action:undefined});
+        }
+        commands.push({id:commandId,label:label+' · '+title,menuPage,
+          keywords:[title,label,...values].join(' '),searchOnly:true,disabled,
           run:()=>{build(openDialog);focusDialogCommand(pageId,id);}
         });
+      }
+      // Numeric editors occupy slots too, even though they aren't Search results.
+      if(menuPage)for(const [i,input] of page.querySelectorAll('input[type="number"]').entries()){
+        if(!input.disabled&&!input.closest('[hidden]'))menuPage.items.push({id:'number-'+i});
       }
     });
   }
@@ -1537,7 +1569,7 @@ function sessionPeerLabel(world) {
   const count=pack?pack.racers.length+pack.strawmen.length:world.peerCount;
   return count+' other '+(pack?'racer':'player')+(count===1?'':'s');
 }
-function chooseDestination(){
+function chooseDestination(initialDestination){
   releaseInputs();
   const shared=!!currentWorldHost();
   const back=()=>{entryVisit=null;closeDialog();$('close-game').click();};
@@ -1547,7 +1579,7 @@ function chooseDestination(){
     return entryDestinations(s,{shared,practice:ratPracticeAvailable(s),
       race:!!s.map.sharedJungle && knownMaps.has('rat-001')});
   };
-  entryVisit=openGameEntry(ctx,{world,shared,destinations,back,report:toast,initialName:readWorldGuestName(),
+  entryVisit=openGameEntry(ctx,{world,shared,destinations,initialDestination,back,report:toast,initialName:readWorldGuestName(),
     async prepare(id,name){
       if(!destinations().some(item=>item.id===id))throw Error('This destination is unavailable.');
       if(shared && world.frame?.app.room!=='world')throw Error('Return to World’s Fastest before entering a cabinet.');
@@ -1575,6 +1607,7 @@ function chooseDestination(){
       writeGuestName(name);
       entryVisit=null;
       choosingEntry=false;
+      if(ctx.phoneVisit)ctx.phoneVisit.entered=id==='free' && !shared;
       closeDialog();
       takeControl();
       if(id==='rat'){
@@ -1931,14 +1964,45 @@ function buildWorldMenuPage(present) {
   present('world','World’s Fastest',...(world.summary?[tex('p',world.summary)]:[]),list(...choices));
 }
 function canBookJungle(state){
-  return state.mode==='play' && state.map.worldFoundation && state.mapId===hubId && world.jungle?.active();
+  if(state.mode!=='play'||!state.map.worldFoundation||state.mapId!==hubId)return false;
+  const start=world.jungleStart;
+  return world.jungle?.active() || !!(start && state.map.sharedJungle?.raceRecordId===start.course &&
+    state.map.space.terrainRevision===start.terrain && !game.runningMovementBranch && !world.recorder.frozen);
+}
+// Play → Use has a start target only on the rider's actual assigned support.
+// This is a read-only offer. The committed rider and tick belong to lockStart.
+function startUseTarget(state){
+  if(state.mode!=='play' || state.map!==game.courtyardMap || !state.map.worldFoundation ||
+     !game.driving.manual || !world.playerName || game.runningMovementBranch || world.recorder.frozen)return null;
+  const shared=world.jungleStart,session=world.jungle;
+  let ticket=session?.ticket;
+  if(shared){
+    const id=shared.lockId,mark=shared.view?.booking?.mark;
+    if(!id || !mark || !canBookJungle(state) || state.ratRaceActive ||
+       JSON.stringify(mark)!==JSON.stringify(state.map.sharedJungle.lineup.seats[mark.number-1]))return null;
+    ticket={id,number:mark.number,shared};
+  }else if(!state.ratRaceActive || ticket?.kind!=='race' || ticket.phase!=='reserved' || ticket.startLock ||
+     session.blocked || session.pendingResume || !session.active())return null;
+  const seat=state.map.sharedJungle.lineup.seats[ticket.number-1];
+  if(seat?.number!==ticket.number || !occupiesStartingBlock(state.map.space,seat,state.actor))return null;
+  // An existing interaction owns its press even if the interaction fails.
+  if(ratLens || program || raceSpectator || world.watching || freeFlight() || isHollowSoul() ||
+     (world.portalState?.realm && world.portalState.realm!=='world') || state.map.waitRoom ||
+     state.map.cabinetExhibit || state.map.worldActivity || state.map.engineTutorial ||
+     state.nearDeviceId || state.arcadeRide || state.bonus || state.monkey?.canUse ||
+     state.passage || state.storyPad || nearbyRoom || world.waitRooms.state().currentId ||
+     districtServiceAt(state,true) || atBonusEntrance(state.actor) || atRestaurant() ||
+     world.nearby(state.actor))return null;
+  return ticket;
 }
 function ticketLine(ticket){
   if(!ticket)return '';
   if(ticket.phase==='reserved'){
     const place=ticket.kind==='race'?'Level One · Block '+ticket.number:
       ticket.kind==='advance'?'Level Two · Peaks · Race':'Level Two · Peaks · Spectator';
-    return place+' · Go in '+world.jungle.countdown+' s';
+    const lock=ticket.startLock==='held'?' · Locked · Stay inside':
+      ticket.startLock==='broken'?' · Lock broken':ticket.id===offeredStart?' · Use to lock':'';
+    return place+lock+' · Go in '+world.jungle.countdown+' s';
   }
   if(ticket.phase==='forfeit')return 'False start · Entry void · Ticket forfeited';
   if(ticket.kind==='advance' && ticket.phase==='finished')
@@ -1947,9 +2011,56 @@ function ticketLine(ticket){
     (ticket.full && ticket.place===1?' · Level Two pass':'');
   return ticket.phase==='racing'?'Level One · Racing':'';
 }
+// Discovery builds detached keyboard pages. Only a mounted button may
+// request a read or booking from the original admitted connection.
+function sharedJungleTickets(start){
+  const view=start.view,booking=view?.booking,choices=[];
+  let readLabel=view?'Check '+view.count+'/'+view.capacity:'Check ticket';
+  const notes=['Private Level One rehearsal','GO tick '+start.go];
+  if(booking && start.lockStatus)notes.push(start.lockStatus);
+  if(view)notes.push(view.count+' of '+view.capacity+' reserved');
+  if(booking){
+    const mark=game.courtyardMap.sharedJungle.lineup.seats[booking.mark.number-1];
+    if(JSON.stringify(mark)!==JSON.stringify(booking.mark)){
+      notes.push('The registered mark differs. Check the World version.');
+      readLabel='Check version';
+    }else{
+      notes.push('Block '+mark.number+' · Owner '+booking.owner+' · Driver '+booking.driver);
+      readLabel='Check block '+mark.number;
+    }
+  }
+  if(view?.closed)notes.push('Booking ended.');
+  let pending=false;
+  function action(label,key,op){
+    const control=button(label,async()=>{
+      const mounted=()=>currentDialog==='jungle-tickets' && panelBody.contains(control) &&
+        (panel.open || touchDeck?.pageId==='plate-jungle-tickets') &&
+        world.jungleStart===start && canBookJungle(game.getState());
+      if(pending||!mounted())return;
+      pending=true;
+      try{
+        await start.request(op);
+        if(mounted())buildJungleTickets(openDialog);
+      }catch{
+        if(mounted())toast('Booking not confirmed. Check your ticket.');
+      }finally{pending=false;}
+    });
+    control.dataset.ticketKey=key;
+    // Nested QWERTY renders the key label. Keep the remapped command stable.
+    if(op==='read')control.dataset.bindingLabel='Check ticket';
+    choices.push(control);
+  }
+  if(!booking&&!view?.closed&&(!view||view.count<view.capacity))action('Reserve block','KeyU','book');
+  action(view?.closed&&!booking?'Booking ended':readLabel,'KeyI','read');
+  return {choices,notes};
+}
 function buildJungleTickets(present){
   const jungle=world.jungle;
   if(!canBookJungle(game.getState()))return;
+  if(world.jungleStart){
+    const {choices,notes}=sharedJungleTickets(world.jungleStart);
+    return presentJungleTickets(present,choices,notes,-1);
+  }
   const {globs,banked,claims,ticket,holder,winner,peaks}=jungle.status;
   const notes=[globs+(globs===1?' Glob':' Globs')+' · Banked '+banked+' · Level Two passes '+claims];
   if(holder)notes.push('Jungle Skybox · '+holder+(winner?' · Winner '+winner:''));
@@ -1994,6 +2105,9 @@ function buildJungleTickets(present){
     if(claims)reserve('advance','Level Two · Use pass');
     reserve('spectator','Level Two · Spectator');
   }
+  presentJungleTickets(present,choices,notes,clock);
+}
+function presentJungleTickets(present,choices,notes,clock){
   const back=button('Back to destinations',openWorld),play=button('Back to play',closeDialog);
   back.dataset.ticketKey='KeyP';play.dataset.ticketKey='KeyL';
   choices.push(back,play);
@@ -2437,7 +2551,10 @@ function interact() {
     if(room){teachLesson(room.id);return true;}
     if(junction){visitJunction(junction);return true;}
     if(atTutorialExit(state.map,state.actor)){
-      if(enter(hubId) && !world.live())game.placeActor({...TUTORIAL_GATE,z:TUTORIAL_GATE.z+32,lookX:0,lookZ:-1024},{arrival:true});
+      // The registered World restores its parked body on entry. Its ground
+      // has no legacy tutorial terrace at the old door coordinates.
+      if(enter(hubId) && !world.live() && !game.getState().map.worldFoundation)
+        game.placeActor({...TUTORIAL_GATE,z:TUTORIAL_GATE.z+32,lookX:0,lookZ:-1024},{arrival:true});
       return true;
     }
   }
@@ -2454,7 +2571,9 @@ function interact() {
   }
   if (nearbyRoom && world.waitRooms.available()){openChat(nearbyRoom.id);return true;}
   if (local.map.worldActivity) {openWorld();return true;}
-  return false;
+  const target=startUseTarget(local);
+  if(!target || target.id!==offeredStart)return false;
+  return (target.shared??world.jungle).lockStart(target.id);
 }
 function message(title, text) {
   openDialog('message', title, tex('p', text), button('Back to play', closeDialog));
@@ -3770,12 +3889,15 @@ function drawTurnControls(turn,state) {
   controls.addEventListener('keydown',event=>event.stopPropagation());
   turnNotice.append(controls);
 }
-let announcedStart='';
+let announcedStart='',offeredStart=null;
 function ticketStatus(state){
   const ticket=state.map.worldFoundation && world.jungle?.active()?world.jungle.ticket:null;
   // The command board hides the location panel. Use the existing status
   // output for the real simulation countdown, once per displayed second.
-  const countdown=ticket?.phase==='reserved'?ticketLine(ticket):'';
+  const shared=world.jungleStart;
+  const status=shared?.lockStatus || (shared?.lockId && shared.lockId===offeredStart?'Use to lock':'');
+  const countdown=ticket?.phase==='reserved'?ticketLine(ticket):
+    status && shared.view?.booking?'Block '+shared.view.booking.mark.number+' · '+status:'';
   const shown=(integrated || commandBoard) && statusVisible?countdown:'';
   if(shown!==announcedStart){
     if(shown)toast(shown);
@@ -3829,6 +3951,7 @@ function updateHud(state) {
   drawTurnControls(turn,state);
   if (currentDialog==='link-plates') refreshLinkOptions?.();
   const hub = state.mapId === hubId;
+  offeredStart=startUseTarget(state)?.id??null;
   const ticket=ticketStatus(state);
   if(currentDialog==='jungle-tickets')refreshTicketPage(state,ticket);
   updateRaceLine(state,hub && !state.ratRaceActive,ticket,world.jungle?.peaksStart!=null,
@@ -3856,7 +3979,7 @@ function updateHud(state) {
     if (lastNotice.endsWith(' acquired') || lastNotice.endsWith(' gained speed') || lastNotice.endsWith(' activated') || lastNotice.includes(' joined the party') || lastNotice.startsWith('Find the matching') || lastNotice.startsWith('Fell to') ||
       lastNotice.startsWith('Seated.') || lastNotice.startsWith('Propeller ride')) toast(lastNotice);
   }
-  const controls=fingerprint+(state.monkey?.prompt??'')+[bonusGate,state.bonus?.objective,state.bonus?.notice,state.bonus?.canUse].join('/');
+  const controls=fingerprint+(state.monkey?.prompt??'')+[offeredStart,bonusGate,state.bonus?.objective,state.bonus?.notice,state.bonus?.canUse].join('/');
   if (controls === previousHud) return;
   previousHud = controls;
   if(currentDialog==='gravy-globs')panelBody.querySelector('.glob-trial')?.refresh(state);
@@ -3869,7 +3992,7 @@ function updateHud(state) {
   pushMuseumButton.hidden=!museum;
   $('use').hidden = (!hub && !state.passage && !state.storyPad);
   if (nearPlace || tutorialStop || state.map.worldActivity || state.monkey?.canUse) $('use').hidden=false;
-  $('use').disabled = !service && !tutorialStop && !nearPlace && !state.map.waitRoom && !state.map.worldActivity && !state.nearDeviceId && !state.storyPad && !state.passage && !state.map.cabinetExhibit; $('dashpad').hidden = !state.hasDash;
+  $('use').disabled = offeredStart===null && !service && !tutorialStop && !nearPlace && !state.map.waitRoom && !state.map.worldActivity && !state.nearDeviceId && !state.storyPad && !state.passage && !state.map.cabinetExhibit; $('dashpad').hidden = !state.hasDash;
   $('dashpad').textContent=state.castMember==='tangy'?'Glide / Dash':state.castMember==='spicy'?'Dash / Swing':'Dash';
   if(state.monkey?.canUse)$('use').disabled=false;
   if(bonusGate || state.bonus?.canUse){$('use').hidden=false;$('use').disabled=false;}
@@ -4254,12 +4377,43 @@ function localReplayState(display){
   const state=display??world.view(game.getState());
   return localCourtyard(state,world.status())?state:null;
 }
-const traversalScene=createTraversalScene(localReplayState,game.driving);
+const traversalScene=createTraversalScene(
+  localReplayState,game.driving,world.recorder
+);
+world.recorder.traversalScene=traversalScene;
+// The ordinary local Free spawn admission owns this visit, including when
+// Android's port arrives after the player has chosen their name.
+const phoneVisit={entered:false,get phone(){return phoneGhost(window);},sync:syncPhoneGhost};
+world.recorder.phoneVisit=phoneVisit;
+let observedPhone;
+function syncPhoneGhost(){
+  if(!phoneVisit.entered && (!choosingEntry || !shellActive() || document.hidden))return;
+  const phone=phoneVisit.phone;
+  if(!phone)return;
+  if(phone!==observedPhone){
+    observedPhone=phone;
+    if(!currentWorldHost())toast(phone.enabled?
+      phone.interval?'Google activity and steps move Gravy Guy and save a phone ghost. Stop in Vector Traversal.':
+      'World’s Fastest uses physical activity to move Gravy Guy and save a local ghost. Stop in Vector Traversal.':
+      'Phone ghost off · Enable in Vector Traversal');
+    phone.watch(({status,description},before)=>{
+      if(status!==before && !featureKeyboard.active && ['recording','denied','unavailable','off','busy'].includes(status))
+        toast(status==='recording'?'Phone ghost on · Stop in Vector Traversal':description);
+    });
+  }
+  phone.visit(Boolean(phoneVisit.entered && shellActive() && !document.hidden && !choosingEntry && !game.ratLens && !isHollowSoul() &&
+    !raceSpectator && !courtyardTour?.active && !cardTable && !laVisit && !savedSceneHolds.size &&
+    !world.watching && !world.savedEnvironment && !world.recorder.frozen && !world.recorder.privateFlight &&
+    !world.jungle?.reservedOrRacing && !world.live() && !world.status().holdScene &&
+    !world.recorder.running && !game.archiveDependency && world.recorder.available()));
+  if(!phone.active || !shellActive() || document.hidden)phoneVisit.dock?.hide();
+}
+window.addEventListener('pagehide',()=>phoneVisit.phone?.visit(false));
 function startFeature(title,instance,options){
   const ctx=featureKeyboard.begin(title,instance,options);
   if(window.maxAndroid)ctx.openAndroidRecorder=back=>openAndroidRecorder({...ctx,renderer,
     invalidate:()=>{settingsFrame=null;}},window.maxAndroid,showAndroidWorld,back);
-  return Object.assign(ctx,{game,world,toast,traversalScene,releaseInputs,navigation:textNavigation,parkSavedScenePlayback,openLATrail,
+  return Object.assign(ctx,{game,world,toast,phoneVisit:world.recorder?.phoneVisit,traversalScene,releaseInputs,navigation:textNavigation,parkSavedScenePlayback,openLATrail,
     returnTo3D:closeDialog,pinsAvailable:()=>extraViewVisible,
     renderingAllocations:()=>renderingResources.inspect(visit=>{
       ObservationMap.allocations(observationMap.parentElement.children,visit,canvas);
@@ -4356,6 +4510,9 @@ if (commandBoard) {
   touchDeck=commandBoard.create({root,canvas,actions,discover:discoverPlatformPages,
     onMapSizeChange:refreshMapPresentation,apps:()=>[...apps.filter(app=>extraViewVisible || app.id!=='minimap'),
       ...(hasMinimap()?mapTurns:[]),
+      ...(world.recorder?.phoneVisit?.phone?.interval?[{id:'phone-strawmen',label:phonePanelTitle,
+        keywords:'bottom panel strawman motion walking running google raw steps compare sync delay',
+        searchOnly:true,run:()=>showPhonePanel(startFeature(phonePanelTitle))}]:[]),
       {id:'resume',label:'Resume',code:'Enter',keywords:'play world',
         run:()=>canvas.focus({preventScroll:true})},
       {id:'status',label:'Current location',keywords:'status campaign objective race session',run:()=>{
@@ -4404,7 +4561,7 @@ if (commandBoard) {
       if(state.hasCrawl) keys.push('crawl');
       if(state.equipment?.gun)keys.push('shoot');
       if(canSwitchMode(state))keys.push('switchMode');
-      if(state.map.waitRoom || !hub || districtServiceAt(state,game.driving.manual) || state.nearDeviceId || atRestaurant() || world.nearby(state.actor) || nearbyRoom) keys.push('use');
+      if(state.map.waitRoom || !hub || districtServiceAt(state,game.driving.manual) || state.nearDeviceId || atRestaurant() || world.nearby(state.actor) || nearbyRoom || startUseTarget(state)) keys.push('use');
       keys.push('camera','zoomIn','zoomOut');
       if(extraViewVisible && state.mode==='play')keys.push('mapFocus','mapVisibility');
       if(world.nearbyMuseum(state))keys.push('pushMuseum');
@@ -4417,7 +4574,7 @@ if (commandBoard) {
   new MutationObserver(()=>touchDeck.refresh()).observe(panel,{attributes:true,attributeFilter:['open']});
   document.addEventListener('max-platform-menu',()=>{
     if(!shellActive())return;
-    if(choosingEntry)chooseDestination();
+    if(choosingEntry)chooseDestination('free');
   });
   document.addEventListener('shellgamekeyboard',()=>{if(shellActive() && !choosingEntry){if(panel.open)dialogSearch.toggle();else touchDeck.toggleMenu();}});
 }
@@ -4432,15 +4589,19 @@ function hollowControlContext() {
 }
 
 const observationMap = $('observationMap');
+phoneVisit.dock=createPhoneDock(observationMap.parentElement);
 let preparePinMap,lastPinSample;
 function paintObservationPanes(snapshot,options,compact,opacity){
   const dock=observationMap.parentElement;
   const sizes=compact?options.paneSizes:['full'];
-  while(dock.children.length>sizes.length)dock.lastElementChild.remove();
-  while(dock.children.length<sizes.length){
+  const motion=dock.lastElementChild?.id==='phone-strawmen'?dock.lastElementChild:null;
+  const count=sizes.length+Number(!!motion);
+  while(dock.children.length>count)(motion?.previousElementSibling??dock.lastElementChild).remove();
+  while(dock.children.length<count){
     const canvas=document.createElement('canvas');
     canvas.className='observation-map';canvas.setAttribute('role','img');
-    dock.append(canvas);
+    if(motion)dock.insertBefore(canvas,motion);
+    else dock.append(canvas);
   }
   // Reveal the entire row before measuring. Keep the lens proportions even
   // when the remaining panes shrink to share the available width.
@@ -4550,6 +4711,7 @@ function syncDisplayLoadout(){
     preparePinMap=null;lastPinSample=null;paintedPinRevision=-1;loadoutRepaint=true;
     if(!extra){
       const dock=observationMap.parentElement;
+      world.recorder?.phoneVisit?.dock?.hide();
       while(dock.children.length>1)dock.lastElementChild.remove();
       // A fresh pin selector starts numbering revisions from the beginning.
       ObservationMap.hide(observationMap,true);
@@ -4609,6 +4771,7 @@ function frame(time) {
   displayFrame=null;
   if(savedSceneHolds.size || !shellActive() || document.hidden) return;
   entryVisit?.refresh();
+  world.recorder?.phoneVisit?.sync();
   carFeed?.expireIfDue();
   advanceCabinetTurn(time);
   if(currentDialog==='comma' && panel.open){
@@ -4748,6 +4911,15 @@ function frame(time) {
   const showMap=!dockOff && viewMode!=='cinematic' && hologram>0;
   // A dimmed or hidden forward layer cannot promote a dock into a projection.
   const layout=showMap?viewMode:'cinematic';
+  // Share only the lower display. Never select or resize a saved map, or
+  // put the comparison in a projection, menu, programme or remote feed.
+  const phoneScreen=world.recorder?.phoneVisit;
+  if(phoneScreen?.dock){
+    const visible=regularCourt && mapAvailable && worldView && !program && !scoped && !obscured &&
+      !lessonOpen && !newsroom.expanded && !pendingFrameComparison && !courtyardTour?.active &&
+      extraViewVisible && !dockOff && layout!=='projection' && !commandBoard?.editing;
+    phoneScreen.dock.draw(visible?phoneScreen.phone:null,time,reducedMotion.matches);
+  }
   // Keep the pin strip and actor vision independent. World only, regular
   // only, hologram only, scope and disabled docks retain the chosen layer.
   const forwardLayer=normal>0 && !scoped && !lessonOpen && !newsroom.expanded;
@@ -4996,6 +5168,7 @@ function syncShell() {
   const atTitle=choosingEntry && !document.hidden && !document.body.classList.contains('paused');
   const cabinetPaused=game.ratLens && (!game.ratLens.drivesMain || panel.open || controlsBlocked());
   game.setPaused(!(active || atTitle) || !!cabinetPaused || savedSceneHolds.size>0 || (isHollowSoul() && !isMapWalk()) || !!raceSpectator || !!cardTable || !!courtyardTour?.active);
+  world.recorder?.phoneVisit?.sync();
   if(!active) {
     turnRendering?.reset();
     reviveOptics?.hide();

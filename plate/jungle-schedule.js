@@ -40,6 +40,8 @@ function read(saved,course){
         (t.defender!==null && !actorId(t.defender)) || typeof t.absent!=='boolean' ||
         t.number!==(t.defender && t.defender!==junglePlayer?2:1) : t.number!==0 || t.owner!==null ||
         !['reserved','admitted'].includes(t.phase) && !(t.kind==='advance' && t.phase==='finished')))invalid();
+    if(t.startLock!==undefined && (t.kind!=='race' || t.phase!=='reserved' ||
+        !['held','broken'].includes(t.startLock)))invalid();
     if(t.kind==='advance' && t.phase==='finished' && (!s.peaks || t.full!==true ||
         (s.peaks.winner===junglePlayer)!==(t.place===1)))invalid();
     if(t.phase==='finished' && (!whole(t.place) || t.place<1 || t.place>100 || !whole(t.ticks) || !t.ticks))invalid();
@@ -70,9 +72,15 @@ export function awardJungleHouse(state,winner){
   state.away=false;
 }
 
-export function createJungleSchedule(course,saved){
+// Both the device schedule and a World owner must use the registered grid.
+// Inspecting it does not start a countdown or create a local ticket.
+export function jungleGrid(course){
   if(course?.id!==first || course.next!==second || course.lineup?.seats?.length!==100 || !course.raceRecordId)
     throw Error('Unregistered Jungle starting grid.');
+  return course.lineup.seats;
+}
+export function createJungleSchedule(course,saved){
+  jungleGrid(course);
   const state=read(saved,course);
   const snapshot=()=>structuredClone(state);
   // The reservation owns the opening amounts until settlement. Legacy fields
@@ -112,12 +120,27 @@ export function createJungleSchedule(course,saved){
     }
     return {...state.ticket};
   }
+  function onBlock(t,space,actor){
+    const seat=course.lineup.seats[t.number-1];
+    return seat.number===t.number && occupiesStartingBlock(space,seat,actor);
+  }
+  function lockStart(id,space,actor){
+    const t=state.ticket;
+    if(t?.kind!=='race' || t.phase!=='reserved' || t.id!==id || t.startLock || !onBlock(t,space,actor))return false;
+    t.startLock='held';
+    return true;
+  }
   function advance(space,actor){
     const t=state.ticket;
-    if(t?.phase!=='reserved' || --t.remaining)return;
+    if(t?.phase!=='reserved')return;
+    // A committed departure cannot be undone by returning to the mark.
+    // Unlocked reservations keep the original signal-only contact rule.
+    if(t.startLock==='held' && !onBlock(t,space,actor))t.startLock='broken';
+    if(--t.remaining)return;
     if(t.kind==='race'){
-      const seat=course.lineup.seats[t.number-1];
-      t.phase=seat.number===t.number && occupiesStartingBlock(space,seat,actor)?'racing':'forfeit';
+      const admitted=t.startLock ? t.startLock==='held' : onBlock(t,space,actor);
+      delete t.startLock;
+      t.phase=admitted?'racing':'forfeit';
     }else{
       if(t.kind==='advance'){
         if(!whole(state.banked+state.globs))invalid();
@@ -184,5 +207,7 @@ export function createJungleSchedule(course,saved){
     Object.assign(t,{phase:'finished',place:order.length,ticks,full:true});
     return {...t};
   }
-  return {snapshot,request,rivalBalances,advance,finish,finishPeaks,updateHouse,get ticket(){return state.ticket?{...state.ticket}:null;}};
+  return {snapshot,request,lockStart,rivalBalances,advance,finish,finishPeaks,updateHouse,
+    get startLock(){return state.ticket?.startLock;},
+    get ticket(){return state.ticket?{...state.ticket}:null;}};
 }

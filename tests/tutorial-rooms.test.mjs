@@ -69,3 +69,24 @@ test('distance-band room links the chosen view and snapshot exercises', () => {
   assert.ok(room.related.includes('render-camera'));
   assert.ok(room.related.includes('render-far'));
 });
+
+test('World, Exercise 21.1 and the keyboard instructor share one board and the actor walks home',async()=>{
+  const {visitExercise21}=await import('./tutorial-visit.mjs');
+  const run=await visitExercise21();
+  assert.deepEqual(run.rows.map(r=>r.id),['move-brake','move-lip','play-input']);
+  assert.deepEqual(run.keyboard.map(k=>k.returned),[1,2,3,4,5,6,7]);
+  assert.equal(run.returnFloors.length,6);
+  assert.deepEqual(run.start,run.restored);
+});
+
+test('001 → 019, 022 and 025 → cabinet, practice, contact, replay, traversal and the existing board → World',async()=>{
+  const {visitExercise21}=await import('./tutorial-visit.mjs');
+  const run=await visitExercise21({practice:true});
+  assert.deepEqual(run.rows.map(r=>r.id),['move-properties','move-brake','move-lip','move-dash','move-jump','move-cast',
+    'render-screens','play-rat','net-contact','net-replay','field-traversal','play-input']);
+  assert.deepEqual(run.links.slice(2),[['022','019'],['022','025'],['025','022'],['089','063'],['063','067']]);
+  assert.deepEqual(run.keyboard.map(k=>k.returned),[1,2,3,4,5,6,7]);
+  assert.equal(run.returnFloors.length,6);
+  assert.deepEqual(run.restored,run.start);
+  assert.equal(run.idleTicks,600);
+});

@@ -338,8 +338,16 @@ test('old and restored title World files keep their own proofs after admission',
     'be190eff0974d954644b4cfbdfacf56864fb82fdbac134cc672e43e0bf0653bf',
     '30710100b21ab541620c374b74c430ac570c2f3540937ec55683d419e3ecbe8e',
     '87b572d839ca8e113f53a2b1d35c2c43061f96eddeec6b5e5cd96ad3c690921e',
-    '553360cc285d9fa61c6153aa3857d29820d0c97822282951390ea7b26e8f2b1b'
+    '553360cc285d9fa61c6153aa3857d29820d0c97822282951390ea7b26e8f2b1b',
+    'f9b6a5bc6906ed5c24fc6d4a3c8f3af5789ec65e341e52cdc571b4f1e63322bd',
+    '69874af897f8225c0164ed681971339db0e112191485a014c69e2d85b5f53286',
+    '6379c34be76443401942993089ebb695a3310a218c200c9a825adf6ce2288fa2',
+    '405f14df564ef0a9ab5ae8b72d0dec6b5ba2801f3bb05d596fe50a5b0b62ee0e',
+    '10c676a7c6d02ed945b0c8e8f67c264833b4bf8b208aabe2b754be9edecdf3f4',
+    'b3b7799051d6ebdb3669ed99c52ed3dacaf9e98451fbcef3b33364c96cd2b260',
+    'b99553ae8eacb66f06c0dab20cc884e83846ed76b7437059b66291e7ea4ef36b'
   ]);
+  assert.deepEqual(priorEnvironments({...active,mapId:'engine-tutorial'}),[]);
   assert.equal(matchesEnvironment({...active,revision:'unmeasured'},active),false);
   for(const source of revisions){
     assert.equal(matchesEnvironment({...source,mapId:'other'},active),false);
@@ -363,4 +371,154 @@ test('old and restored title World files keep their own proofs after admission',
       assert.ok(invalid.replay(26).dependency);
     }
   }
+});
+
+test('067.33 · signed World program aliases are measured, one-way and World-only',async()=>{
+  const {priorEnvironments,measuredScene,usesWorldDriveProgram}=await import('../plate/world-drive-history.js');
+  const {nativeReplayIdentity}=await import('../plate/native-exact-replay.js');
+  const active=nativeReplayIdentity().environment;
+  const signed='6379c34be76443401942993089ebb695a3310a218c200c9a825adf6ce2288fa2';
+  const timed='405f14df564ef0a9ab5ae8b72d0dec6b5ba2801f3bb05d596fe50a5b0b62ee0e';
+  const parked='10c676a7c6d02ed945b0c8e8f67c264833b4bf8b208aabe2b754be9edecdf3f4';
+  const cabinet='b3b7799051d6ebdb3669ed99c52ed3dacaf9e98451fbcef3b33364c96cd2b260';
+  const combined='b99553ae8eacb66f06c0dab20cc884e83846ed76b7437059b66291e7ea4ef36b';
+  const earlier='69874af897f8225c0164ed681971339db0e112191485a014c69e2d85b5f53286';
+  const site='b09b8d90c6dc896886091c2bcc30d4d65148fdb380df2db618b7b35e737ed4bd';
+  assert.deepEqual(active,{mapId:'backup-strats',revision:site});
+  assert.equal(usesWorldDriveProgram(site,earlier),true);
+  for(const writer of [signed,timed,parked,cabinet,combined,'unmeasured'])
+    assert.equal(usesWorldDriveProgram(site,writer),false);
+  assert.equal(measuredScene(active),earlier);
+  for(const source of [signed,timed,parked]){
+    assert.equal(usesWorldDriveProgram(cabinet,source),true);
+    assert.equal(usesWorldDriveProgram(source,cabinet),false);
+  }
+  for(const source of [signed,timed,parked,cabinet]){
+    assert.equal(usesWorldDriveProgram(combined,source),true);
+    assert.equal(usesWorldDriveProgram(source,combined),false);
+    assert.equal(usesWorldDriveProgram('unmeasured',source),false);
+  }
+  for(const source of ['unmeasured',earlier])assert.equal(usesWorldDriveProgram(combined,source),false);
+  for(const mapId of ['engine-tutorial','phone-runner-plane','safeside-jungle','rat-001']){
+    const scene={...active,mapId};
+    assert.deepEqual(priorEnvironments(scene),[]);
+    assert.equal(measuredScene(scene),site);
+  }
+});
+
+test('Exercise 21.1 retains paid gear, a pending surveyed lip and both World proof programs',async()=>{
+  const {createCourtyardMap}=await import('../plate/plate-runtime.js');
+  const {sharedJungleWorld}=await import('../plate/shared-jungle-world.js');
+  const {standingOn}=await import('../plate/survey-support.js');
+  const {readBotBody,writeBotBody}=await import('../plate/attract-bot-state.js');
+  const {compileMovement,MOVEMENT_COMPONENTS,spawnPlateBody,stepPlateBody,archivedWorldDrive,signedWorldDrive}=await import('../plate/plate-movement.js');
+  const stock=signedWorldDrive,registered=compileMovement(MOVEMENT_COMPONENTS.gravy);
+  assert.equal(registered,compileMovement(MOVEMENT_COMPONENTS.gravy));
+  assert.notEqual(stock,registered);
+  assert.deepEqual(stock,registered);
+  assert.notEqual(stock,archivedWorldDrive);assert.deepEqual(stock,archivedWorldDrive);
+  const map=sharedJungleWorld(createCourtyardMap(null,true)),S=PLATE_SCALE;
+  const [,y]=standingOn(map.space,166,-4544,'s9-basin-04-003');
+  const start=()=>spawnPlateBody(166,y,{...map,space:{...map.space,spawnZ:-4544}});
+  const skills={groundJump:true,airJump:true,groundDash:true,airDash:true};
+  const basis={rightX:1024,rightZ:0,invertedPitch:false};
+  const args=(p,i)=>[p,map,map.space.width*S,skills,basis,i,i+1];
+  const copy=b=>JSON.parse(JSON.stringify(writeBotBody(b)));
+  const open=b=>readBotBody(b,stock,map,true);
+  const powered=start();
+  for(let i=0;i<4;i++)stepPlateBody(powered,{backward:true},...args(stock,i));
+  assert.equal(powered.motion.gradeTarget,6);assert.equal(powered.motion.speed,5);
+  const reopened=open(copy(powered));assert(reopened);
+  assert.equal(open({...copy(powered),motion:{...powered.motion,gradeTarget:-1}}),null);
+  for(let i=4;i<9;i++){
+    for(const b of [powered,reopened]){
+      const z=b.z;
+      stepPlateBody(b,{backward:true},...args(stock,i));
+      const travel=b.z-z;
+      assert.equal(b.vz,travel+Math.round(-588*travel/S),'one supported step at tick '+(i+1));
+    }
+    assert.deepEqual(reopened.motion,powered.motion);
+    assert.equal(reopened.z,powered.z);
+  }
+  assert.equal(powered.motion.gradeTarget,16,'the next input used the requested gear');
+  const jump=Object.assign(start(),{vz:S});
+  stepPlateBody(jump,{clutch:true,jump:true},...args(stock,0));
+  assert(jump.pendingLip?.from?.shape==='triangle');
+  const saved=copy(jump),lip=open(saved);
+  assert.equal(lip.pendingLip.from,jump.pendingLip.from);
+  saved.pendingLip.owner='unknown';assert.equal(open(saved),null);
+  for(const b of [jump,lip])stepPlateBody(b,{clutch:true},...args(stock,1));
+  assert.deepEqual([lip.z,lip.vy,lip.lipJump],[jump.z,jump.vy,jump.lipJump]);
+
+  // The same signed input really diverges at the source boundary.
+  const old=nativeMovementHistory(),actor=Object.assign(start(),{vz:S});
+  function record(h,p,i){
+    const input={clutch:true},a=args(p,i);
+    const sample=h.prepare(actor,...a);assert(!sample.boundary,sample.boundary);
+    stepPlateBody(actor,input,...a);h.record(i+1,actor,input,sample);
+  }
+  record(old,stock,0);assert.equal(actor.vz,3508);
+  const data=old.save(),current=data.exact.identity.environment.revision;
+  assert.ok(nativeMovementHistory(data).replay(1).dependency,'v14 cannot claim a signed proof');
+  data.exact.identity.environment.revision='b99553ae8eacb66f06c0dab20cc884e83846ed76b7437059b66291e7ea4ef36b';
+  const handoff=nativeMovementHistory(data);assert.equal(handoff.replay(1).body.vz,3508);
+  record(handoff,registered,1);assert.equal(actor.vz,3508);
+  const mixed=handoff.save();assert.equal(mixed.exact.steps[1].sourceScene,current);
+  const restored=nativeMovementHistory(JSON.parse(JSON.stringify(mixed)));
+  assert.equal(restored.replay(1).body.vz,3508);assert.equal(restored.replay(2).body.vz,3508);
+  const legacy=nativeMovementHistory(),body=Object.assign(start(),{vz:S}),input={clutch:true};
+  const sample=legacy.prepare(body,...args(archivedWorldDrive,0));
+  stepPlateBody(body,input,...args(archivedWorldDrive,0));legacy.record(1,body,input,sample);
+  assert.equal(legacy.replay(1).body.vz,S);
+  const wrong=legacy.save();wrong.exact.identity.environment.revision=data.exact.identity.environment.revision;
+  assert.ok(nativeMovementHistory(wrong).replay(1).dependency,'a signed writer cannot claim v14');
+});
+
+test('021 / 067 · first jump reopens across a retained stationary survey face and rejects substituted lips',async t=>{
+  // Retained native left, jump and release from the signed writer.
+  const {readFileSync}=await import('node:fs');
+  const saved=JSON.parse(readFileSync(new URL('./fixtures/signed-tee-jump.json',import.meta.url),'utf8'));
+  const actual=new Map(saved.bodies),history=nativeMovementHistory(saved.history);
+  assert.equal(saved.history.exact.identity.environment.revision,'b99553ae8eacb66f06c0dab20cc884e83846ed76b7437059b66291e7ea4ef36b');
+  for(let i=1;i<=59;i++)assert.deepEqual(history.replay(i).body,actual.get(i));
+  const expected=actual.get(56);
+  assert.equal(expected.pendingLip.from.owner,'s9-tee-01-005');
+  assert.equal(actual.get(57).pendingLip,null);
+  const bytes=JSON.stringify(history.save());
+  const reopened=nativeMovementHistory(JSON.parse(bytes));
+  for(const tick of [55,56,57,58,59]){
+    const result=reopened.replay(tick);
+    assert.ok(result.body,result.dependency);
+    assert.deepEqual(result.body,actual.get(tick));
+  }
+  // Retention can leave this one-step reference as the new seed.
+  for(const reader of [history,reopened]){
+    reader.expire(56+reader.seconds*PLATE_HZ);
+    const trimmed=JSON.parse(JSON.stringify(reader.save())),first=trimmed.exact.steps[0];
+    assert.equal(first.tick,57);
+    assert.deepEqual(first.seed,expected);
+    const loaded=nativeMovementHistory(trimmed);
+    assert.deepEqual(loaded.replay(57).body,actual.get(57));
+    assert.deepEqual(loaded.replay(59).body,actual.get(59));
+    for(const change of [
+      b=>b.pendingLip.from.owner='s9-other',
+      b=>b.pendingLip.from.vertices[0][1]++,
+      b=>b.pendingLip.from.halfWidth++,
+      b=>b.pendingLip.from.drifting=true,
+      b=>b.pendingLip={edge:1,axis:'x',direction:1,from:null},
+      b=>b.pendingLip.rolling=true,
+      b=>b.grounded=true,
+      b=>b.nookRide={id:'other'},
+      b=>b.voidTrail={samples:[]}
+    ]){
+      const changed=structuredClone(trimmed);
+      change(changed.exact.steps[0].seed);
+      const bad=nativeMovementHistory(changed).replay(57);
+      assert.ok(!bad.body);assert.match(bad.dependency,/unsupported authoritative seed/i);
+    }
+    const altered=structuredClone(trimmed);
+    altered.exact.steps[0].proof='unverified';
+    assert.match(nativeMovementHistory(altered).replay(57).dependency,/diverged/);
+  }
+  t.diagnostic(JSON.stringify({tick:56,face:expected.pendingLip.from.owner,retained:57,replayed:59}));
 });
