@@ -11,23 +11,12 @@ if (-not (Test-Path -LiteralPath $node)) { $node = (Get-Command 'node.exe' -Comm
 $sourceKey = $null
 $stamp = Join-Path $bin 'world.sources'
 if (Test-Path -LiteralPath (Join-Path $module 'src')) {
-  $sources = @(Get-ChildItem -LiteralPath (Join-Path $module 'src') -Recurse -File)
-  $sources += @(Get-Item -LiteralPath (Join-Path $module 'package.json'), (Join-Path $module 'tsconfig.json'))
-  $sources += Get-Item -LiteralPath (Join-Path $root 'axiom-gauge/community.mjs'), (Join-Path $root 'axiom-gauge/game-lexicon.js')
-  $sources += Get-Item -LiteralPath (Join-Path $root 'axiom-gauge/works-lexicon.js'), (Join-Path $root 'axiom-gauge/works-news.js'), (Join-Path $root 'axiom-gauge/outside-bulletins.js'), (Join-Path $root 'plate/replay-digest.js')
-  foreach ($shared in @(
-    'actor-inks.js','arcade-court.js','arcade-look.js','arcade-palette.js','chamber-collision.js',
-    'dev-spiral-path.js','dev-spiral-strip.js','city-example-layout.js','city-footprint.js','city-steering.js','city-tectonic-entries.js','city-tectonics.js',
-    'community-assembly.js','community-drift.js','community-geometry.js','community-plate-names.js','community-workshop-geometry.js','course-depth.js','digital-portals.js',
-    'editor-document.js','editor-face-contact.js','editor-mesh.js','gauge-city-roster.js','gravy-run.js','museum-anchors.js',
-    'network-tariff.js','newsroom-readers.js','pack-contact.js','plate-materials.js','plate-movement.js',
-    'rat-maps.js','restaurant-sections.js','shared-jungle.js','starting-district.js','tectonic-plates.js','tutorial-rooms.js',
-    'revive/arena-layout.js','revive/combat.js','revive/round-arena.js','revive/reverse-tag.js',
-    'wait-rooms.js','dire-custody.js','textme-records.js','source-receipt.js','workshop-contacts.js','workshop-parts.js','world-coordinates.js','zero-cast.js','zero-jumps.js','zero-maps.js',
-    'courtyard-catalog.js','light-revision.js','light-hub-cells.js','light-votes.js','peer-sector.js',
-    'room-light-catalog.js','strawman-turn.js','course-cell.js','world-movement.mjs','gear-program.mjs'
-  )) {
-    $sources += Get-Item -LiteralPath (Join-Path $root "plate/$shared")
+  $builder = Join-Path $PSScriptRoot 'build-native.mjs'
+  $inputs = & $node $builder --list
+  if ($LASTEXITCODE -ne 0 -or -not $inputs) { throw 'Cannot resolve the native World inputs.' }
+  $sources = @(Get-Item -LiteralPath $builder)
+  foreach ($shared in $inputs) {
+    $sources += Get-Item -LiteralPath (Join-Path $root $shared)
   }
   $sourceKey = ($sources | Sort-Object FullName | ForEach-Object {
     $_.FullName.Substring($root.Length) + ' ' + (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash
@@ -66,7 +55,7 @@ if ($sourceChanged -or -not (Test-Path -LiteralPath $standalone) -or -not (Test-
     # Reconcile it with this release's pinned direct dependencies before building.
     & npm.cmd install --ignore-scripts --no-audit --no-fund
     if ($LASTEXITCODE -ne 0) { throw 'Unable to install the pinned database build dependencies.' }
-    & $cli build --module-path $module
+    & $node $builder $cli
     if ($LASTEXITCODE -ne 0) { throw 'SpacetimeDB could not build the world module.' }
     Copy-Item -LiteralPath (Join-Path $module 'dist/bundle.js') -Destination ($bundle+'.new') -Force
     Move-Item -LiteralPath ($bundle+'.new') -Destination $bundle -Force
