@@ -124,10 +124,12 @@ def resolve_closure(executable,root_package,root_dir,roots,arch,retain=lambda *a
             if dep in selected:
                 assert selected[dep][0]==pkg and selected[dep][1]==target,"Conflicting dependency provider"
                 continue
+            # Retain even the failing exact candidate before asking readelf
+            # or checking SONAME. A rejected provider must remain inspectable.
+            retain(dep,pkg,target)
             dep_report=elf_report(target)
             soname=re.findall(r'\(SONAME\).*?\[([^\]]+)\]',dep_report)
             assert soname==[dep],"Dependency SONAME differs from exact requested filename: "+dep
-            retain(dep,pkg,target)
             selected[dep]=(pkg,target,dep_report);queue.append(dep)
     return selected,edges,system
 

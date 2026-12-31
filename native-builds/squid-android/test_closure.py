@@ -40,6 +40,16 @@ with tempfile.TemporaryDirectory() as tmp:
     duplicate=lib("duplicate.deb")/leaf.name;shutil.copy2(leaf,duplicate)
     reject(lambda:resolve_closure(executable,"squid.deb",roots["squid.deb"],roots,"x86_64"),"Missing or ambiguous")
     duplicate.unlink()
+    # Verify exact rejected provider bytes remain available. Link without
+    # SONAME while retaining the existing requesting DT_NEEDED filename.
+    src.write_text("int leaf(void){return 1;}\n")
+    go(["gcc","-shared","-fPIC","-nostdlib","-Wl,-z,max-page-size=0x4000","-o",str(leaf),str(src)])
+    retained={}
+    reject(lambda:resolve_closure(executable,"squid.deb",roots["squid.deb"],roots,"x86_64",lambda name,pkg,path:retained.update({name:(pkg,path.read_bytes())})),"SONAME differs")
+    assert retained[leaf.name]==("leaf.deb",leaf.read_bytes())
+    # Rebuild with explicit SONAME and verify same strict collector accepts.
+    go(["gcc","-shared","-fPIC","-nostdlib","-Wl,-z,max-page-size=0x4000","-Wl,-soname,"+leaf.name,"-o",str(leaf),str(src)])
+    assert leaf.name in resolve_closure(executable,"squid.deb",roots["squid.deb"],roots,"x86_64")[0]
     leaf.unlink()
     reject(lambda:resolve_closure(executable,"squid.deb",roots["squid.deb"],roots,"x86_64"),"Missing or ambiguous")
     leaf.symlink_to(middle)

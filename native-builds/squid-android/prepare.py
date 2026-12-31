@@ -37,7 +37,18 @@ s=toolchain.read_text()
 line='\t\tLDFLAGS+=" -Wl,-rpath=$TERMUX__PREFIX__LIB_DIR"\n'
 assert s.count(line)==1
 toolchain.write_text(s.replace(line,""),encoding="utf-8",newline="\n")
+# The actual retained ARM64/x86_64 build stopped at libandroid-support.so.
+# Pinned Termux recipe links this shared object without an explicit SONAME;
+# modern Bionic does not permit relying on the old basename fallback.
+# Fix the source link, not the collector's exact SONAME requirement.
+support=root/"packages/libandroid-support/build.sh"
+assert subprocess.check_output(["git","-C",str(root),"hash-object",str(support)],text=True).strip()=="71f45beabeb021f21ec172b0db002ae0aa926542"
+support_text=support.read_text()
+old='\t$CC $LDFLAGS -shared -o ../libandroid-support.so *.o\n'
+new='\t$CC $LDFLAGS -shared -Wl,-soname,libandroid-support.so -o ../libandroid-support.so *.o\n'
+assert support_text.count(old)==1
+support.write_text(support_text.replace(old,new),encoding="utf-8",newline="\n")
 diff=subprocess.check_output(["git","-C",str(root),"diff","--name-only"],text=True).splitlines()
-assert set(diff)=={"packages/squid/build.sh","packages/squid/posix-shm-support.patch","scripts/build/toolchain/termux_setup_toolchain_30.sh"}
+assert set(diff)=={"packages/squid/build.sh","packages/squid/posix-shm-support.patch","scripts/build/toolchain/termux_setup_toolchain_30.sh","packages/libandroid-support/build.sh"}
 subprocess.run(["git","-C",str(root),"diff","--check"],check=True)
-print("Pinned Squid 7.8 + explicit Blocking/UFS selection experiment; three tracked paths and one new exact source patch.")
+print("Pinned Squid 7.8 + explicit Blocking/UFS selection experiment; four tracked paths and one new exact source patch; explicit libandroid-support SONAME.")
