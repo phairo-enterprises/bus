@@ -24,12 +24,12 @@ export function openWaitRoomCommands(ctx,roomId=null){
   const {world}=ctx,rooms=world.waitRooms;
   const root=()=>openWaitRoomCommands(ctx);
   const inspect=id=>openWaitRoomCommands(ctx,id);
-  const text=()=>openWaitTextCommands(ctx);
+  const text=()=>ctx.openTextMe?.();
   const connection=()=>ctx.openConnection(root);
   const signature=()=>JSON.stringify([world.live(),rooms.available(),rooms.state().version,rooms.state().retention,world.chatVersion(),
     world.peerSession?.state().localSpeech,roomId && rooms.nearEntrance(rooms.state().rooms.find(room=>room.id===roomId))]);
   const status=[world.live()?'Shared World':'Device only',world.status().name].filter(Boolean).join(' · ');
-  const base=[action('connection','Shared connection',connection),action('text','Text view',text),
+  const base=[action('connection','Shared connection',connection),action('text','TextMe',text),
     action('3d','Return to 3D',ctx.returnTo3D)];
   if(!rooms.available()){
     observePage(ctx,{id:'wait-rooms',title:'Wait 4 Me',description:status+' · Return to the courtyard or connect to a shared host.',
@@ -138,7 +138,7 @@ export function openWaitRoomCommands(ctx,roomId=null){
       ],back:refresh});
     })));
   }
-  items.push(...saveActions,action('directory','Room directory',root),action('text','Text view',text),action('3d','Return to 3D',ctx.returnTo3D));
+  items.push(...saveActions,action('directory','Room directory',root),action('text','TextMe',text),action('3d','Return to 3D',ctx.returnTo3D));
   observePage(ctx,{id:'wait-room',title:room.name,description:describe.join('\n'),items,back:root},signature,refresh);
 }
 
