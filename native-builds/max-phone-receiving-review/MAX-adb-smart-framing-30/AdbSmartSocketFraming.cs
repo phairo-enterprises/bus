@@ -76,5 +76,63 @@ internal static class AdbSmartSocketFraming {
         if(verifiedNativeTransportId==0)throw new ArgumentOutOfRangeException("verifiedNativeTransportId");
         return Request(stream,"host:transport-id:"+verifiedNativeTransportId.ToString(CultureInfo.InvariantCulture),token);
     }
+    // Forward-free receiving proof. AOSP supports a device localabstract
+    // service after transport selection. scrcpy v5.2 tunnel_forward=true
+    // listens on this exact Android abstract socket and first writes 0.
+    // The caller MUST have verified the current native daemon generation,
+    // USB ownership and the exact launched server before supplying the stream.
+    // No host TCP forward, list/remove race, daemon restart, or arbitrary
+    // device path is needed. The stream remains positioned at video metadata.
+    static bool LowerHex(string value,int length){
+        if(value==null||value.Length!=length)return false;
+        foreach(char c in value)if(!((c>='0'&&c<='9')||(c>='a'&&c<='f')))return false;
+        return true;
+    }
+    static void CheckScid(string nativeScid){
+        if(!LowerHex(nativeScid,8)||nativeScid[0]>'7')throw new ArgumentException("Invalid native scrcpy session identifier.","nativeScid");
+    }
+    internal static async Task OpenScrcpyVideoAsync(Stream stream,ulong verifiedNativeTransportId,string nativeScid,CancellationToken token){
+        CheckScid(nativeScid);
+        await SelectTransportAsync(stream,verifiedNativeTransportId,token);
+        await Request(stream,"localabstract:scrcpy_"+nativeScid,token);
+        if((await ReadExactly(stream,1,token))[0]!=0)throw new InvalidDataException("Missing scrcpy video dummy byte.");
+    }
+    // Separate selected stream for the exact scrcpy server process. No
+    // arbitrary shell arguments/path/command or host subprocess API. Caller
+    // must prove a consented current USB transport and exact pinned JAR upload.
+    // Mock stream proof only: native host/service wiring remains disabled.
+    internal static async Task OpenScrcpyShellAsync(Stream stream,ulong verifiedNativeTransportId,string nativeSessionId,string nativeScid,CancellationToken token){
+        if(!LowerHex(nativeSessionId,32))throw new ArgumentException("Invalid native session.","nativeSessionId");
+        CheckScid(nativeScid);
+        string service="shell,v2,raw:CLASSPATH=/data/local/tmp/max-scrcpy-v52-"+nativeSessionId+".jar app_process / com.genymobile.scrcpy.Server 5.2 scid="+nativeScid+
+            " video=true video_codec=h264 audio=false control=false tunnel_forward=true clipboard_autosync=false power_on=false send_device_meta=false send_dummy_byte=true send_frame_meta=true send_stream_meta=true cleanup=true log_level=warn";
+        await SelectTransportAsync(stream,verifiedNativeTransportId,token);
+        await Request(stream,service,token);
+        // ShellProtocol kIdCloseStdin=4, little-endian zero length.
+        var close=new byte[]{4,0,0,0,0};
+        await stream.WriteAsync(close,0,close.Length,token);token.ThrowIfCancellationRequested();
+    }
+    // Consume bounded shell-v2 stdout/stderr in fixed buffers without retaining
+    // raw device log data. Only a real one-byte Exit packet proves exit status;
+    // disconnection, unknown frame, oversize, or cancellation is not success.
+    internal static async Task<byte> ReadScrcpyShellExitAsync(Stream stream,CancellationToken token){
+        const int MaximumPacket=1024*1024;const long MaximumLogBytes=64L*1024*1024;
+        long total=0;int packets=0;
+        for(;;){
+            if(++packets>65536)throw new InvalidDataException("Shell packet count exceeded its bound.");
+            var header=await ReadExactly(stream,5,token);
+            uint length=(uint)header[1]|((uint)header[2]<<8)|((uint)header[3]<<16)|((uint)header[4]<<24);
+            if(header[0]==3){
+                if(length!=1)throw new InvalidDataException("Invalid shell exit frame.");
+                return (await ReadExactly(stream,1,token))[0];
+            }
+            if(header[0]!=1&&header[0]!=2)throw new InvalidDataException("Unknown shell frame.");
+            if(length>MaximumPacket||total+length>MaximumLogBytes)throw new InvalidDataException("Shell output exceeded its bound.");
+            total+=length;
+            // Ignore rather than expose stdout/stderr. No device logs retained.
+            int remain=(int)length;
+            while(remain>0){int chunk=Math.Min(remain,4096);await ReadExactly(stream,chunk,token);remain-=chunk;}
+        }
+    }
 }
 }

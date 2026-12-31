@@ -37,3 +37,7 @@ jobs:
         shell: powershell
         run: |
           & .\native-builds\max-phone-receiving-review\MAX-adb-smart-framing-30\Run-StreamMock.ps1
+      - name: Verify scoped server upload framing in memory only
+        shell: powershell
+        run: |
+          & .\native-builds\max-phone-receiving-review\MAX-adb-sync-framing-31\Run-SyncMock.ps1

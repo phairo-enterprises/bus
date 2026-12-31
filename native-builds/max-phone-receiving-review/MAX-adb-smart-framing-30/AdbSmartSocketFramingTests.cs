@@ -37,6 +37,34 @@ internal static class AdbSmartSocketFramingTests {
         await Reject<ArgumentOutOfRangeException>(()=>AdbSmartSocketFraming.SelectTransportAsync(new FragmentedDuplex("OKAY"),0,None));
         var cancel=new CancellationTokenSource();cancel.Cancel();var noWrite=new FragmentedDuplex("OKAY");await Reject<OperationCanceledException>(()=>AdbSmartSocketFraming.VerifyVersionAsync(noWrite,cancel.Token));Check(noWrite.Written=="","cancelled before request");
         Console.WriteLine("PASS ADB stream-only fixed service framing, version, fragmented replies, transport-id, bounded failure, malformed length, encoding and cancellation.");
+        var a=new FragmentedDuplex("OKAYOKAY\0h264A");var b=new FragmentedDuplex("OKAYOKAY\0h264B");
+        await Task.WhenAll(AdbSmartSocketFraming.OpenScrcpyVideoAsync(a,42,"01234567",None),AdbSmartSocketFraming.OpenScrcpyVideoAsync(b,43,"76543210",None));
+        Check(a.Written=="0014host:transport-id:42001dlocalabstract:scrcpy_01234567"&&b.Written=="0014host:transport-id:43001dlocalabstract:scrcpy_76543210","two selected stream wire frames");
+        Check(a.Unread==5&&b.Unread==5,"dummy consumed but metadata preserved");
+        byte[] headerA=new byte[5],headerB=new byte[5];for(int i=0;i<5;i++){a.Read(headerA,i,1);b.Read(headerB,i,1);}
+        Check(Encoding.ASCII.GetString(headerA)=="h264A"&&Encoding.ASCII.GetString(headerB)=="h264B","independent streams");
+        foreach(string id in new[]{null,"","1234567","81234567","ABCDEF00","01234;67","012345678","../abcde"}){
+            var invalidId=new FragmentedDuplex("OKAY");
+            await Reject<ArgumentException>(()=>AdbSmartSocketFraming.OpenScrcpyVideoAsync(invalidId,42,id,None));
+            Check(invalidId.Written=="","bad scid wrote no frame");
+        }
+        var selectFail=new FragmentedDuplex("FAIL0004gone");await Reject<InvalidOperationException>(()=>AdbSmartSocketFraming.OpenScrcpyVideoAsync(selectFail,42,"01234567",None));Check(selectFail.Written=="0014host:transport-id:42","selection failure did not request service");
+        var serviceFail=new FragmentedDuplex("OKAYFAIL0004gone");await Reject<InvalidOperationException>(()=>AdbSmartSocketFraming.OpenScrcpyVideoAsync(serviceFail,42,"01234567",None));Check(serviceFail.Unread==0,"service failure returns no stream");
+        await Reject<InvalidDataException>(()=>AdbSmartSocketFraming.OpenScrcpyVideoAsync(new FragmentedDuplex("OKAYOKAYx"),42,"01234567",None));
+        await Reject<EndOfStreamException>(()=>AdbSmartSocketFraming.OpenScrcpyVideoAsync(new FragmentedDuplex("OKAYOKAY"),42,"01234567",None));
+        Console.WriteLine("PASS direct localabstract video framing on two independently selected mock transports, dummy byte and untouched metadata; no host forward/removal operations.");
+        string session=new string('a',32),scid="01234567";
+        var shell=new FragmentedDuplex("OKAYOKAY");await AdbSmartSocketFraming.OpenScrcpyShellAsync(shell,42,session,scid,None);
+        string fixedService="shell,v2,raw:CLASSPATH=/data/local/tmp/max-scrcpy-v52-"+session+".jar app_process / com.genymobile.scrcpy.Server 5.2 scid="+scid+" video=true video_codec=h264 audio=false control=false tunnel_forward=true clipboard_autosync=false power_on=false send_device_meta=false send_dummy_byte=true send_frame_meta=true send_stream_meta=true cleanup=true log_level=warn";
+        Check(shell.Written=="0014host:transport-id:42"+fixedService.Length.ToString("x4")+fixedService+"\u0004\0\0\0\0","fixed shell service and stdin close");
+        var badSession=new FragmentedDuplex("OKAY");await Reject<ArgumentException>(()=>AdbSmartSocketFraming.OpenScrcpyShellAsync(badSession,42,"bad;command",scid,None));Check(badSession.Written=="","bad session did not write");
+        var outputs=new FragmentedDuplex(new byte[]{1,2,0,0,0,88,89,2,1,0,0,0,90,3,1,0,0,0,7});
+        Check(await AdbSmartSocketFraming.ReadScrcpyShellExitAsync(outputs,None)==7&&outputs.Unread==0,"real exit status only; logs skipped");
+        await Reject<InvalidDataException>(()=>AdbSmartSocketFraming.ReadScrcpyShellExitAsync(new FragmentedDuplex(new byte[]{3,2,0,0,0,0,0}),None));
+        await Reject<InvalidDataException>(()=>AdbSmartSocketFraming.ReadScrcpyShellExitAsync(new FragmentedDuplex(new byte[]{1,1,0,16,0}),None));
+        await Reject<InvalidDataException>(()=>AdbSmartSocketFraming.ReadScrcpyShellExitAsync(new FragmentedDuplex(new byte[]{5,0,0,0,0}),None));
+        await Reject<EndOfStreamException>(()=>AdbSmartSocketFraming.ReadScrcpyShellExitAsync(new FragmentedDuplex(new byte[]{1,1,0,0,0,32}),None));
+        Console.WriteLine("PASS exact scrcpy shell-v2 launch grammar, stdin closure, bounded stderr/stdout drain, real exit packet, and fail-closed malformed/truncated streams.");
     }
     public static int Main(){Run().GetAwaiter().GetResult();return 0;}
 }
