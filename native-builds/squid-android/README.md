@@ -16,8 +16,11 @@ actually produce validated native ELF files before any app integration.
   Source graph and patch receipts retained; no public signed APK distribution.
 
 The pinned upstream r30 initializer supports an existing toolchain mount.
-On a runner without FUSE, the review workflow supplies two fresh complete
-NDK copies (API 24 and 29) on job-owned bind mounts; no marker is precreated,
+On a runner without FUSE, the review workflow supplies three fresh complete
+NDK copies (API 24, 28 and 29) on job-owned bind mounts; no marker is precreated,
 no privileges/capabilities/host devices or security relaxation are added.
+The pinned dependency graph for both target architectures declares default API 24,
+termux-exec post-massage API 28, and Squid API 29. The preflight records
+the source paths and fails if the required set changes.
 The runner must prove enough disk, exact copy contents, ordinary upstream
 initialization and actual native output. This is not an APK release.

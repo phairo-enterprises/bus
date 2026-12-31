@@ -36,6 +36,7 @@ jobs:
           test "$(git -C "$src" rev-parse HEAD)" = "$TERMUX_PIN"
           python3 native-builds/squid-android/prepare.py "$src"
           git -C "$src" diff > "$RUNNER_TEMP/squid-review/termux-max-squid.patch"
+          python3 native-builds/squid-android/toolchain-apis.py "$src" "${{ matrix.arch }}" | tee "$RUNNER_TEMP/squid-review/toolchain-apis.txt"
       - name: Build native Squid with the pinned source dependencies
         shell: bash
         env:
@@ -49,7 +50,7 @@ jobs:
           # fresh complete writable NDK copies on ordinary job-owned bind
           # mounts, rather than require FUSE or add container privileges.
           work="$RUNNER_TEMP/squid-toolchains"
-          mkdir -p "$work/_cache/android-r30-api-24-v0" "$work/_cache/android-r30-api-29-v0"
+          mkdir -p "$work/_cache/android-r30-api-24-v0" "$work/_cache/android-r30-api-28-v0" "$work/_cache/android-r30-api-29-v0"
           builder_uid=$(docker run --rm --user builder --entrypoint /usr/bin/id "$BUILDER" -u)
           builder_gid=$(docker run --rm --user builder --entrypoint /usr/bin/id "$BUILDER" -g)
           sudo chown -R "$builder_uid:$builder_gid" "$work"
@@ -57,6 +58,7 @@ jobs:
             --volume "$src:/home/builder/termux-packages" \
             --volume "$work:/work" \
             --volume "$work/_cache/android-r30-api-24-v0:/work/_cache/android-r30-api-24-v0" \
+            --volume "$work/_cache/android-r30-api-28-v0:/work/_cache/android-r30-api-28-v0" \
             --volume "$work/_cache/android-r30-api-29-v0:/work/_cache/android-r30-api-29-v0" \
             --volume "$GITHUB_WORKSPACE/native-builds/squid-android/build-in-container.sh:/max-build.sh:ro" \
             --workdir /home/builder/termux-packages \
