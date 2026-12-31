@@ -486,6 +486,12 @@ def check_native_car_title():
     # record page content or private profile data.
     evidence["carTitleNativeReceipt"] = dict(re.findall(
         r"INSTRUMENTATION_RESULT: (car_title_\w+|storage_check)=([\w-]+)", result))
+    trace = re.search(r"^INSTRUMENTATION_RESULT: car_title_event_trace=(.*)$", result, re.MULTILINE)
+    if trace:
+        try:
+            evidence["carTitleNativeReceipt"]["eventTrace"] = json.loads(trace.group(1))
+        except ValueError:
+            evidence["carTitleNativeReceipt"]["eventTraceParseFailed"] = True
     assert "car_title_fixture=passed" in result and "INSTRUMENTATION_CODE: -1" in result,result
     evidence["carTitleNativeFixture"]="passed"
     print("Real native port fixture: touch key, expiry and disconnect verified; not physical Comma telemetry.",flush=True)

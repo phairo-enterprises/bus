@@ -111,6 +111,11 @@ public final class StorageUpgradeCheck extends Instrumentation {
             carTitleStage = "native-port-present";
             WebMessagePort port=(WebMessagePort)channelField.get(activity);
             if(port==null)throw new AssertionError("Port not available");
+            // Observe the exact native port and title render without intercepting or
+            // altering delivery. The real reader may emit a permission/disconnect
+            // notice while this isolated fixture runs; retain only state labels.
+            String traceSetup="(()=>{const a=[];const rec=(kind,e)=>{const root=document.querySelector('#live-car-entry'),b=root?.querySelector('[data-command=\"app.car.visit\"]'),r=b?.getBoundingClientRect();a.push({kind,state:e?.detail?.state||'',at:Math.round(performance.now()),age:Number.isSafeInteger(e?.detail?.observedAtMs)?Date.now()-e.detail.observedAtMs:null,hidden:document.hidden,present:!!b,height:r?.height||0,hit:!!r&&!!b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))});if(a.length>32)a.shift()};window.addEventListener('max-android-car',e=>rec('native',e));document.addEventListener('max-car-state',e=>rec('car-state',e));window.__maxCarFixtureTrace=()=>{rec('snapshot');return a};return true})()";
+            if(!evalBool(game,traceSetup).equals("true"))throw new AssertionError("Car fixture trace unavailable");
             carTitleStage = "first-native-frame";
             String frame1=frame(1);
             // Native port, not a public-page CustomEvent: positive render proof.
@@ -130,6 +135,7 @@ public final class StorageUpgradeCheck extends Instrumentation {
             visibleUntil=SystemClock.elapsedRealtime()+1300;seen=false;
             while(SystemClock.elapsedRealtime()<visibleUntil&&!seen){seen=evalBool(game,present).equals("true");if(!seen)Thread.sleep(45);}
             result.putBoolean("car_title_second_frame_visible", seen);
+            result.putString("car_title_event_trace", evalBool(game,"window.__maxCarFixtureTrace()"));
             if(!seen)throw new AssertionError("Fresh second native frame did not reopen key");
             carTitleStage = "disconnect-car-key-absent";
             runOnMainSync(()->port.postMessage(new WebMessage("{\"car\":{\"state\":\"disconnected\"}}")));
