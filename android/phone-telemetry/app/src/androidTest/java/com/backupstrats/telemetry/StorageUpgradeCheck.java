@@ -26,6 +26,8 @@ public final class StorageUpgradeCheck extends Instrumentation {
     private static final String CURRENT = "https://backupstrats.com";
     private String mode;
     private WebView view;
+    // Stages are fixed test-only labels; never report WebView or profile data.
+    private String carTitleStage = "preflight";
 
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
@@ -74,6 +76,9 @@ public final class StorageUpgradeCheck extends Instrumentation {
             finish(Activity.RESULT_OK, result);
         } catch (Throwable problem) {
             result.putString("storage_check", mode + "_failed_" + problem.getClass().getSimpleName());
+            if ("car-title".equals(mode)) {
+                result.putString("car_title_stage", carTitleStage);
+            }
             finish(Activity.RESULT_CANCELED, result);
         }
     }
@@ -83,24 +88,30 @@ public final class StorageUpgradeCheck extends Instrumentation {
         if ((getTargetContext().getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) == 0 ||
             !("ranchu".equals(android.os.Build.HARDWARE) || "goldfish".equals(android.os.Build.HARDWARE)))
             throw new AssertionError("Disposable debug emulator required");
+        carTitleStage = "launch-native-activity";
         android.content.Intent intent=new android.content.Intent(getTargetContext(),MainActivity.class);
         intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
         final Activity activity=startActivitySync(intent);
         try {
+            carTitleStage = "resolve-native-fields";
             java.lang.reflect.Field gameField=MainActivity.class.getDeclaredField("game");
             java.lang.reflect.Field channelField=MainActivity.class.getDeclaredField("channel");
             java.lang.reflect.Field connectedField=MainActivity.class.getDeclaredField("connected");
             gameField.setAccessible(true);channelField.setAccessible(true);connectedField.setAccessible(true);
             final WebView game=(WebView)gameField.get(activity);
+            carTitleStage = "wait-real-native-port";
             long until=SystemClock.elapsedRealtime()+45000;
             while(SystemClock.elapsedRealtime()<until && (!connectedField.getBoolean(activity) ||
                 !evalBool(game,"Boolean(window.maxAndroid?.directCar)").equals("true")))Thread.sleep(100);
             if(!connectedField.getBoolean(activity)||!evalBool(game,"Boolean(window.maxAndroid?.directCar)").equals("true"))
                 throw new AssertionError("Real native port missing");
+            carTitleStage = "initial-car-key-absent";
             String absent="!document.querySelector('#live-car-entry [data-command=\"app.car.visit\"]')";
             if(!evalBool(game,absent).equals("true"))throw new AssertionError("Unexpected initial car key");
+            carTitleStage = "native-port-present";
             WebMessagePort port=(WebMessagePort)channelField.get(activity);
             if(port==null)throw new AssertionError("Port not available");
+            carTitleStage = "first-native-frame";
             String frame1=frame(1);
             // Native port, not a public-page CustomEvent: positive render proof.
             runOnMainSync(()->port.postMessage(new WebMessage(frame1)));
@@ -108,17 +119,23 @@ public final class StorageUpgradeCheck extends Instrumentation {
             long visibleUntil=SystemClock.elapsedRealtime()+1300;
             boolean seen=false;
             while(SystemClock.elapsedRealtime()<visibleUntil&&!seen){seen=evalBool(game,present).equals("true");if(!seen)Thread.sleep(45);}
+            result.putBoolean("car_title_first_frame_visible", seen);
             if(!seen)throw new AssertionError("Native frame did not render the actual View Car touch key");
+            carTitleStage = "expiry-car-key-absent";
             Thread.sleep(1650);
             if(!evalBool(game,absent).equals("true"))throw new AssertionError("Stale vehicle key remained");
+            carTitleStage = "second-native-frame";
             String frame2=frame(2);
             runOnMainSync(()->port.postMessage(new WebMessage(frame2)));
             visibleUntil=SystemClock.elapsedRealtime()+1300;seen=false;
             while(SystemClock.elapsedRealtime()<visibleUntil&&!seen){seen=evalBool(game,present).equals("true");if(!seen)Thread.sleep(45);}
+            result.putBoolean("car_title_second_frame_visible", seen);
             if(!seen)throw new AssertionError("Fresh second native frame did not reopen key");
+            carTitleStage = "disconnect-car-key-absent";
             runOnMainSync(()->port.postMessage(new WebMessage("{\"car\":{\"state\":\"disconnected\"}}")));
             Thread.sleep(100);
             if(!evalBool(game,absent).equals("true"))throw new AssertionError("Disconnected vehicle key remained");
+            carTitleStage = "complete";
             result.putString("car_title_fixture","passed");
         }finally{runOnMainSync(activity::finish);}
     }

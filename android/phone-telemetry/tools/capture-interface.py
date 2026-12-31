@@ -454,6 +454,10 @@ def check_car_title():
 def check_native_car_title():
     result=shell("am","instrument","-w","-e","mode","car-title",
                  PACKAGE+".test/"+PACKAGE+".StorageUpgradeCheck")
+    # Keep failure status and fixed stage alongside rendered artifacts; do not
+    # record page content or private profile data.
+    evidence["carTitleNativeReceipt"] = dict(re.findall(
+        r"INSTRUMENTATION_RESULT: (car_title_\w+|storage_check)=([\w-]+)", result))
     assert "car_title_fixture=passed" in result and "INSTRUMENTATION_CODE: -1" in result,result
     evidence["carTitleNativeFixture"]="passed"
     print("Real native port fixture: touch key, expiry and disconnect verified; not physical Comma telemetry.",flush=True)
