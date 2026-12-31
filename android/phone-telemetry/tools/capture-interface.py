@@ -453,6 +453,33 @@ def check_native_car_title():
     print("Real native port fixture: touch key, expiry and disconnect verified; not physical Comma telemetry.",flush=True)
 
 
+def enter_named_game(label):
+    first = wait_for(label + " entry", lambda s: s.get("playing") and s.get("build") and
+                     s.get("screen") in ("field", "apps", "play"), timeout=120)
+    if first["screen"] == "field":
+        # New canonical MAX entry asks for a player name in the Space key.
+        # Use the actual focused field and native emulator input, not a debug
+        # bypass or a synthetic entry-state mutation.
+        info = page.read("""(() => {
+          const f=document.querySelector('.command-board .cb-field input[aria-label^="Player name"]');
+          return f ? {value:f.value,focused:document.activeElement===f,label:f.getAttribute('aria-label')} : null;
+        })()""")
+        assert info and info["focused"] and info["label"].startswith("Player name"), info
+        if not info["value"]:
+            shell("input", "text", "Review")
+            entered = eventually(lambda: page.read("""(() => {
+              const f=document.querySelector('.command-board .cb-field input[aria-label^="Player name"]');
+              return f?.value === 'Review' && document.activeElement === f;
+            })()"""), "Native name entry failed")
+            assert entered
+        else:
+            assert info["value"].isalpha() and len(info["value"])<=20, "Unexpected prefilled player name"
+        shell("input", "keyevent", "66")
+        evidence["actions"].append([label, "native name and Enter"])
+    return wait_for(label + " MAX keyboard", lambda s: s.get("playing") and s.get("build") and
+                    s.get("screen") in ("apps","play"), timeout=120)
+
+
 def exercise():
     wait_for("native bridge", lambda s: s.get("title") and s.get("native") and s.get("privateViews") == [])
     screenshot("01-title")
@@ -463,8 +490,7 @@ def exercise():
     page.sock.settimeout(120)
     check_title("cold")
     activate("#immersion-prompt")
-    keyboard = wait_for("MAX keyboard", lambda s: s.get("playing") and s.get("build") and
-                        s.get("screen") in ("apps", "play"), timeout=120)
+    keyboard = enter_named_game("cold")
     verify_release("cold", keyboard)
     if keyboard["screen"] == "apps":
         key("app.resume")
@@ -665,7 +691,7 @@ try:
     wait_for("reconnected Android port", lambda s: s.get("title") and s.get("native") and s.get("privateViews") == [])
     check_title("warm")
     activate("#immersion-prompt")
-    warm = wait_for("warm mounted MAX", lambda s: s.get("playing") and s.get("build"), timeout=120)
+    warm = enter_named_game("warm")
     verify_release("warm", warm)
     settle("warm")
     screenshot("12-warm")
