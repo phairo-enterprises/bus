@@ -77,7 +77,10 @@ final class SquidCacheProof {
         require(proxyPort>1023&&originPort>1023&&proxyPort!=originPort&&nonce.matches("[0-9a-f]{32}"),"unsafe test scope");
         String w=path(work),d=path(data);
         return "http_port 127.0.0.1:"+proxyPort+"\n"+
-          "visible_hostname max-review.invalid\nworkers 0\n"+
+          // -N still guarantees non-daemon/no-SMP in Squid tools.cc.
+          // The actual 7.8 CollapsedForwarding queue constructor requires
+          // Config.workers > 0 even in the single-process startup path.
+          "visible_hostname max-review.invalid\nworkers 1\n"+
           "acl review_client src 127.0.0.1/32\nacl review_origin dst 127.0.0.1/32\nacl review_port port "+originPort+"\n"+
           "acl review_get method GET\nacl review_path urlpath_regex ^/max-review/"+nonce+"/(cached|uncached)$\n"+
           "http_access allow review_client review_port review_origin review_get review_path\nhttp_access deny all\n"+
