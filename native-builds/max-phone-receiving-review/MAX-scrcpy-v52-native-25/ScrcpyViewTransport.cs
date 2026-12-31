@@ -214,9 +214,9 @@ internal sealed class ViewTransport {
                 // Framework C#5 does not permit await inside a catch clause.
                 // The failure path below still awaits the same owned cleanup.
               }
-              bool clean=await CleanOnce(s);
+              bool failureClean=await CleanOnce(s);
               // Never reveal native arguments, paths, serials or logs.
-              if(!clean)return new ViewReceipt(null,"cleanup-unverified");
+              if(!failureClean)return new ViewReceipt(null,"cleanup-unverified");
               if(start.IsCancellationRequested)return new ViewReceipt(null,"cancelled");
               return new ViewReceipt(null,"error");
             }finally{s.Started.TrySetResult(true);}
