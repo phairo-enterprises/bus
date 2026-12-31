@@ -23,9 +23,13 @@ jobs:
         shell: pwsh
         run: |
           $proof='native-builds/max-phone-receiving-review'
-          node --test "$proof/MAX-scrcpy-v52-transport-24/scrcpy-v52-wire.test.mjs" "$proof/MAX-scrcpy-v52-native-25/native-source-invariants.test.mjs" "$proof/MAX-phone-webcodecs-view-26/phone-frame-view.test.mjs"
+          node --test "$proof/MAX-scrcpy-v52-transport-24/scrcpy-v52-wire.test.mjs" "$proof/MAX-scrcpy-v52-native-25/native-source-invariants.test.mjs" "$proof/MAX-phone-webcodecs-view-26/phone-frame-view.test.mjs" "$proof/MAX-phone-key-renderer-28/phone-key-surface.test.mjs"
           if ($LASTEXITCODE -ne 0) { throw 'Private proof tests failed' }
       - name: Compile isolated Windows native manager and run only deterministic fake lifecycle
         shell: powershell
         run: |
           & .\native-builds\max-phone-receiving-review\MAX-scrcpy-v52-native-25\Run-MockLifecycle.ps1
+      - name: Compile typed host bridge and run fake lifecycle only
+        shell: powershell
+        run: |
+          & .\native-builds\max-phone-receiving-review\MAX-scrcpy-v52-bridge-27\Run-MockLifecycle.ps1
