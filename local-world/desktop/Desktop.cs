@@ -14,6 +14,7 @@ internal sealed class Desktop : Form {
     private readonly WebView2 view = new WebView2();
     private readonly int introHeight;
     private bool closing;
+    private PhoneMirror phone;
 #if MAX_BENCHMARK
     private readonly bool benchmark, background, profileCpu;
     private readonly string report;
@@ -61,7 +62,7 @@ internal sealed class Desktop : Form {
         view.DefaultBackgroundColor = Color.Black;
         Controls.Add(view);
         Shown += async (sender, e) => await StartDesktop();
-        FormClosing += (sender, e) => { closing = true; };
+        FormClosing += (sender, e) => { closing = true; if(phone != null)phone.Dispose(); };
     }
 
     private static bool IsSite(string url) {
@@ -112,6 +113,25 @@ internal sealed class Desktop : Form {
                 if (closing) return;
             }
 #endif
+#if MAX_BENCHMARK
+            if (!benchmark)
+#endif
+            {
+                phone = new PhoneMirror(this, view);
+                core.Settings.IsWebMessageEnabled = true;
+                core.WebMessageReceived += async (sender,e) => {
+                    if (closing || !IsSite(e.Source)) return;
+                    var source = new Uri(e.Source);
+                    if (source.AbsolutePath != "/" && source.AbsolutePath != "/index.html") return;
+                    string command;
+                    try { command = e.TryGetWebMessageAsString(); } catch { return; }
+                    if (command != null && command.Length < 100 && command.StartsWith("max-phone.v1:"))
+                        await phone.Receive(command);
+                };
+                var bridge = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "phone-bridge.js");
+                if (File.Exists(bridge)) await core.AddScriptToExecuteOnDocumentCreatedAsync(File.ReadAllText(bridge));
+                if (closing) return;
+            }
             // Revalidate the entry. The website owns the release and its
             // content-addressed cache, including the first uncached visit.
             core.AddWebResourceRequestedFilter(GameSite.AbsoluteUri, CoreWebView2WebResourceContext.Document);

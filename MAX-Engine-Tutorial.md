@@ -10,7 +10,7 @@ Choose either numbered arrow to continue across wing boundaries. Connected rooms
 
 **Before applying a change**  Replay is a comparison. Apply to player replaces the live component for the session, including on return to World. To keep stock movement, leave the trial unapplied. Test applied changes in a disposable session. The stock World profile and the portable table have different gear behavior.
 
-This website revision `cb1df1aa806c` keeps the same 91 rooms. [Room 083](#room-083) covers changing keyboard layouts at the [Room 084](#room-084) entrance. The full walk and earlier measurements retain their original scope. For a focused check, start with the original [rider](#room-001), [Clutch](#room-006) and [slope](#room-021). Read the [earned dash comparison](#room-025), then try the [cabinet](#room-041), [contact](#room-063), [replay](#room-067), [combined history](#room-074), [keyboard](#room-083) and [Rat Race practice](#room-089). Tests and synthetic examples belong to the separate source handoff.
+This website revision `e5b0d7091099` keeps the same 91 rooms. [Room 083](#room-083) covers changing keyboard layouts at the [Room 084](#room-084) entrance. The full walk and earlier measurements retain their original scope. For a focused check, start with the original [rider](#room-001), [Clutch](#room-006) and [slope](#room-021). Read the [earned dash comparison](#room-025), then try the [cabinet](#room-041), [contact](#room-063), [replay](#room-067), [combined history](#room-074), [keyboard](#room-083) and [Rat Race practice](#room-089). Tests and synthetic examples belong to the separate source handoff.
 
 | Wing | First | Last | Rooms | Cumulative simulation ticks on outward walk |
 | --- | --- | --- | --- | --- |
@@ -3252,15 +3252,15 @@ The first command checks the current manifest. If it is stale, use the projectâ€
 
 | File | SHA-256 |
 | --- | --- |
-| `cave-controls.js` | `53177cdab371cdc6c9c4845046e72bd5a3011e08a5a4b17bbcaa89baa2b32654` |
+| `cave-controls.js` | `1e7b543453bea9669c05cbe0a7fdce3ed1a20293960c2d6b731ea88b3561ba15` |
 | `command-board.css` | `ec44686e4b5b8a82c38b6191e9557db1e97b824591517d7c2d42f824da651d16` |
 | `command-board.js` | `dec4783d6326767ccb64fb3890d947ecbbf042fbe9df1d1a42de6e1a7ca594ee` |
 | `command-layout.js` | `572b35f1459b5896fd20d24aa9e2d31a62ed6b313f99ff3f94a9db6452973e94` |
-| `index.html` | `8c3480af5de92d008d2ad7d45e6908edc1a5e41cd68b551f33f6bd51597f04ec` |
+| `index.html` | `29c10d03c2849dd5fc6c0570ae60ca3f82fcc458f05ad7acac4c9a25e95b356e` |
 | `main.js` | `817e4327cee39a37c5f27698514a05f80666f55ed4b709f5ffb996ea9466037b` |
-| `map-stream-manifest.json` | `e0725aa8be7ca84fd2aad748b00cf1197d0b7e9232ff7f010b8ffb90ecefa8f2` |
-| `map-stream-version.js` | `a7bff7278026e4b85f9703f822d395f47ceb4b1699610b2386cb838dae124abf` |
-| `map-stream-worker.js` | `2b77318b66956834a9403a9788f4816f04f5514471d7265d14c9f23f1755cb9f` |
+| `map-stream-manifest.json` | `7ca7005adc27ac95369124cd7971321b65f45d596e7fd4b8d5d3e4b639fdaf10` |
+| `map-stream-version.js` | `92b859818c83b9cd9940581b4ee8294994c1d26d1c3de6edd96ffca48badc00b` |
+| `map-stream-worker.js` | `db72b725b099cf3831c3cc7b779011dc7e1715a28302a9907568eee13cf6701e` |
 | `plate/arcade-palette.js` | `d5170df8e00cea3f16004fa9e85e7798bae34ab5334687319b0da23cc0bede79` |
 | `plate/attract-bot-state.js` | `25e1131da46d32c236efdc5bbf0101342d63856aad95d2f38c51fb63f5f0c2ae` |
 | `plate/avatar-vision.js` | `08e8887b5b7c6a73fe82e711f8802c0a61610e0f182e672a1d44ff98d8b77959` |
@@ -3280,7 +3280,7 @@ The first command checks the current manifest. If it is stale, use the projectâ€
 | `plate/game-entry.js` | `395e3c496e4344b94286336ff0191839bc4ca470377ef3f73a50238a1e0c27f7` |
 | `plate/gear-program.mjs` | `292af72247fa2ba449bb698a1151d96e9d9a6d3c77b8c44f5f0c3cbf14329ad9` |
 | `plate/housing-demo.js` | `ad16fba1b373c22884993371e93e15adac60bc5cb99286b0fa366f67f9e6b9f0` |
-| `plate/index.html` | `ba438169dba6411919007d21ebcd9919d5745eb03db5b699df1189f991f351c0` |
+| `plate/index.html` | `fd53a4fab20a87b3b5da887a5263fadfff002087229b5da4a77324f99881d824` |
 | `plate/jungle-device.js` | `8ca861cb6ce5e16a583e27a62c797ec85acffe6bc0351d091477d9d4da056269` |
 | `plate/jungle-lineup.js` | `d95a33939bdccc435ef8a629c87eed6124e4a276ede7b9ef8d1c8a0040fc6b1b` |
 | `plate/jungle-pilot.js` | `0c8a7a55496b4e6449904a69c045b61519fa2fee97c5faaeba7f8222c229c2e3` |

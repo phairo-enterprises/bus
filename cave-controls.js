@@ -12,6 +12,74 @@ let caveBoard;
 const isActive = () => (immersionEntry ? !document.body.classList.contains('paused') : document.body.classList.contains('launched')) &&
     !document.body.classList.contains('playing') && !document.body.classList.contains('loading-game') &&
     !document.hidden && !pageSuspended;
+// One command in the existing entry keyboard; only a native host capability
+// (not a user-agent or URL fragment) permits phone access.
+let phoneVisit=0;
+function openPhoneControl(){
+    const visit=++phoneVisit;
+    const native=window.maxWindowsPhone;
+    const valid=()=>visit===phoneVisit && caveBoard?.pageId==='max-phone-control' && isActive();
+    const item=(id,label,run)=>({id,label,run});
+    const close=()=>{++phoneVisit;caveBoard?.close();};
+    let selectedPhones=[];
+    const show=(description,items=[])=>{
+        const field=document.createElement('input');
+        field.type='text';field.readOnly=true;field.className='cb-search';field.value=description;
+        field.setAttribute('aria-label','Phone connection status');
+        caveBoard?.openPage({id:'max-phone-control',title:'Connect to Phone',description,field,
+            items:[...items,item('return','Back',close)],back:close});
+    };
+    if(!native||typeof native.request!=='function'){
+        show('Only available on the Windows binary.');
+        return;
+    }
+    show('Detecting Android phones…');
+    Promise.resolve().then(()=>native.request('devices')).then(result=>{
+        if(!valid())return;
+        if(result?.state!=='ready'){
+            const descriptions={'no-device':'No Android phone detected.','authorization-required':'Android detected. Authorize USB debugging on the phone.',
+                'error':result?.message||'Phone detection error.'};
+            show(descriptions[result?.state]||'Phone connection unavailable.',[item('refresh','Refresh phones',openPhoneControl)]);
+            return;
+        }
+        const devices=Array.isArray(result.devices)?result.devices.filter(d=>/^[a-f0-9]{32}$/.test(d.id)&&typeof d.label==='string'):[];
+        selectedPhones=devices;
+        show(devices.length?'Choose a phone.':'No Android phone detected.',[
+            ...devices.map((device,index)=>item('phone-'+index,device.label,()=>choose(device))),
+            item('refresh','Refresh phones',openPhoneControl),item('console','MAX Console',consoleEntry)]);
+    }).catch(error=>{if(valid())show(error.message,[item('refresh','Refresh phones',openPhoneControl)]);});
+    function consoleEntry(){
+        const field=document.createElement('input');
+        field.type='text';field.className='cb-search';field.autocomplete='off';
+        field.placeholder='phone devices | phone connect 1 | phone external 1';
+        field.setAttribute('aria-label','MAX Console phone command');
+        const submit=()=>{
+            const command=field.value.trim().toLowerCase();
+            if(command==='phone devices')return openPhoneControl();
+            const match=/^phone (connect|external) ([1-9][0-9]?)$/.exec(command);
+            const device=match&&selectedPhones[Number(match[2])-1];
+            if(device)return launch(match[1]==='connect'?'embed':'external',device);
+            show('Unknown or unavailable phone command.',[item('console','MAX Console',consoleEntry),item('phones','Other phones',openPhoneControl)]);
+        };
+        caveBoard?.openPage({id:'max-phone-control',title:'MAX Console',field,items:[item('run','Run phone command',submit)],back:openPhoneControl});
+        caveBoard?.openField(field,openPhoneControl,submit);
+    }
+    function choose(device){
+        show(device.label,[
+            item('full','Connect full screen',()=>launch('embed',device)),
+            item('external','Open standalone screen copy',()=>launch('external',device)),
+            item('phones','Other phones',openPhoneControl)]);
+    }
+    async function launch(mode,device){
+        show('Connecting to '+device.label+'…');
+        try{
+            const result=await native.request(mode+':'+device.id);
+            if(!valid())return;
+            if(result?.state==='embedded'||result?.state==='external')show('Phone display opened.',[item('phones','Other phones',openPhoneControl)]);
+            else show(result?.message||(result?.state==='cancelled'?'Connection cancelled.':'Phone connection unavailable.'),[item('phones','Other phones',openPhoneControl)]);
+        }catch(error){if(valid())show(error.message,[item('phones','Other phones',openPhoneControl)]);}
+    }
+}
 function entryActions() {
     const actions = [];
     const entry = immersionEntry && document.getElementById('immersion-prompt');
@@ -20,6 +88,7 @@ function entryActions() {
     const textWorld = immersionEntry && document.getElementById('enter-text-world');
     if (textWorld) actions.push({id:'cave.text-world',label:'Text world',run:()=>textWorld.click()});
     if (immersionEntry) {
+        actions.push({id:'cave.phone-control',label:'Connect to Phone',run:openPhoneControl});
         actions.push(
             {id:'cave.mouse',code:'KeyM',label:'Mouse',run:()=>window.dispatchEvent(new Event('max:toggle-pointer'))},
             {id:'cave.bar',code:'KeyB',label:'Pin or unpin bumper',run:()=>window.dispatchEvent(new Event('max:toggle-bumper-lock'))}

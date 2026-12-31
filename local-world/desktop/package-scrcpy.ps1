@@ -1,0 +1,34 @@
+[CmdletBinding()]
+param([Parameter(Mandatory)][string]$Destination,[string]$Archive)
+$ErrorActionPreference='Stop'
+$download=$null
+try {
+  if(-not $Archive){
+    $download=Join-Path ([IO.Path]::GetTempPath()) ('max-scrcpy-'+[guid]::NewGuid()+'.zip')
+    $Archive=$download
+    Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/Genymobile/scrcpy/releases/download/v5.2/scrcpy-win64-v5.2.zip' -OutFile $Archive
+  }
+  if((Get-FileHash -LiteralPath $Archive -Algorithm SHA256).Hash -ne 'F5F70ED1F7FA09577F1B6D79743623BFD52F325C5E4D3C37EEC6771D8234E0FA'){throw 'Unexpected scrcpy archive.'}
+  Add-Type -AssemblyName System.IO.Compression.FileSystem
+  $parts=@('disconnected.png','LICENSE.txt','open_a_terminal_here.bat','scrcpy.png','AdbWinApi.dll','scrcpy-noconsole.vbs','libusb-1.0.dll','avcodec-63.dll','avutil-61.dll','avformat-63.dll','scrcpy.exe','SDL3.dll','swresample-7.dll','AdbWinUsbApi.dll','scrcpy-server','adb.exe')
+  $target=New-Item -ItemType Directory -Force (Join-Path $Destination 'scrcpy')
+  $zip=[IO.Compression.ZipFile]::OpenRead([IO.Path]::GetFullPath($Archive))
+  try{
+    $members=@($zip.Entries|Where-Object {$_.Name}|ForEach-Object {$_.FullName})
+    $expected=@($parts|ForEach-Object {"scrcpy-win64-v5.2/$_"})
+    if(Compare-Object $members $expected -CaseSensitive){throw 'Unexpected scrcpy archive members.'}
+    foreach($part in $parts){[IO.Compression.ZipFileExtensions]::ExtractToFile($zip.GetEntry("scrcpy-win64-v5.2/$part"),(Join-Path $target.FullName $part),$true)}
+  }finally{$zip.Dispose()}
+  @'
+MAX bundles the unmodified official Genymobile scrcpy 5.2 Windows distribution.
+Source & release: https://github.com/Genymobile/scrcpy/tree/v5.2
+Archive: https://github.com/Genymobile/scrcpy/releases/tag/v5.2
+Archive SHA256: f5f70ed1f7fa09577f1b6d79743623bfd52f325c5e4d3c37eec6771d8234e0fa
+scrcpy license: LICENSE.txt (Apache 2.0). Upstream build scripts and dependencies:
+https://github.com/Genymobile/scrcpy/tree/v5.2/release
+FFmpeg: https://ffmpeg.org/legal.html and https://github.com/FFmpeg/FFmpeg
+SDL: https://github.com/libsdl-org/SDL
+libusb: https://github.com/libusb/libusb
+Android platform tools: https://developer.android.com/tools/releases/platform-tools
+'@ | Set-Content -LiteralPath (Join-Path $target.FullName 'MAX-UPSTREAM.txt') -Encoding utf8
+}finally{if($download -and (Test-Path -LiteralPath $download)){[IO.File]::Delete($download)}}
