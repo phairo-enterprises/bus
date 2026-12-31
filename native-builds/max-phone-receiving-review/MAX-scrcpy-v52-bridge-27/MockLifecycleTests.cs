@@ -185,7 +185,72 @@ internal static class MockLifecycleTests {
         await bridge.InvalidateAsync();
         Check(ops.Staged.Count==0&&ops.Children.Values.All(c=>c.Closed),"all owned views closed");
     }
+    static string Wire(long sequence,string verb,params string[] fields){
+        return "max-phone-view.v1:"+sequence.ToString(System.Globalization.CultureInfo.InvariantCulture)+":"+verb+":"+String.Join(":",fields);
+    }
+    static void MessageParser(){
+        string id=new string('a',32),permit=new string('b',32);
+        ViewBridgeRequest request;
+        string longest=Wire(9007199254740991L,"start",id,permit);
+        Check(longest.Length==ViewMessageParser.MaximumLength,"exact maximum arity bound");
+        Check(ViewMessageParser.TryParse(longest,out request)&&request.Sequence==9007199254740991L&&request.Verb==ViewVerb.StartView&&request.OfferId==id&&request.GestureCapability==permit&&request.SessionId==null,"largest valid request");
+        Check(ViewMessageParser.TryParse(Wire(1,"discover",permit),out request)&&request.Verb==ViewVerb.Discover&&request.OfferId==null&&request.SessionId==null,"discover fields");
+        Check(ViewMessageParser.TryParse(Wire(2,"read",id),out request)&&request.Verb==ViewVerb.Read&&request.SessionId==id&&request.GestureCapability==null,"read fields");
+        Check(ViewMessageParser.TryParse(Wire(3,"stop",id),out request)&&request.Verb==ViewVerb.Stop&&request.SessionId==id,"stop fields");
+        var rejected=new[]{null,"",new string('x',107),"max-phone.v1:1:read:"+id,"max-phone-view.v1:0:read:"+id,
+            "max-phone-view.v1:01:read:"+id,"max-phone-view.v1:+1:read:"+id,"max-phone-view.v1:-1:read:"+id,
+            "max-phone-view.v1:1.0:read:"+id,"max-phone-view.v1:1e1:read:"+id,"max-phone-view.v1:9007199254740992:read:"+id,
+            "max-phone-view.v1:999999999999999999999999:read:"+id,"max-phone-view.v1:１:read:"+id,
+            "max-phone-view.v1:1:read:"+id.ToUpperInvariant(),"max-phone-view.v1:1:read:"+id.Substring(1),
+            "max-phone-view.v1:1:read:"+id+" ","max-phone-view.v1:1:read:"+id+"\n","max-phone-view.v1:1:read:"+id+"\0",
+            "max-phone-view.v1:1:Read:"+id,"max-phone-view.v1:1:control:"+id,"max-phone-view.v1:1:clipboard:"+id,
+            "max-phone-view.v1:1:discover:true","max-phone-view.v1:1:discover:"+permit+":true",
+            "max-phone-view.v1:1:start:"+id,"max-phone-view.v1:1:start:"+id+":"+permit+":trusted",
+            "max-phone-view.v1:1:read:"+id+":true","max-phone-view.v1:1:stop:"+id+":1",
+            "max-phone-view.v1:1:read:","max-phone-view.v1:1:read:%61"+id.Substring(1)};
+        foreach(string bad in rejected)Check(!ViewMessageParser.TryParse(bad,out request)&&request==null,"reject noncanonical grammar");
+    }
+    static async Task MessageBridge(){
+        var ops=new FakeOps();
+        bool gesture=false,current=true;int prompts=0;
+        var authority=new BridgedGestureAuthority((label,token)=>{prompts++;return Task.FromResult(true);});
+        var host=new ViewTransport(ops,authority);
+        object identity=new object();
+        const string origin="https://backupstrats.com/";
+        var doc=new HostDocumentContext(identity,7,origin,origin,true);
+        var bridge=new TrustedViewBridge(doc,host,authority,c=>current,(c,v,id)=>{bool ok=gesture;gesture=false;return ok;},()=>100);
+        var receiver=new ViewMessageReceiver(bridge);var replies=new List<ViewBridgeReply>();
+        Func<ViewBridgeReply,bool> sink=r=>{replies.Add(r);return true;};
+        var foreign=new HostDocumentContext(identity,7,"https://evil.example/",origin,true);
+        var child=new HostDocumentContext(identity,7,origin,origin,false);
+        var stale=new HostDocumentContext(new object(),6,origin,origin,true);
+        string forged=new string('a',32);long seq=0;
+        Check(!await receiver.ReceiveAsync(foreign,Wire(++seq,"discover",forged),sink),"foreign native origin");
+        Check(!await receiver.ReceiveAsync(child,Wire(++seq,"discover",forged),sink),"child native frame");
+        Check(!await receiver.ReceiveAsync(stale,Wire(++seq,"discover",forged),sink),"stale native navigation");
+        Check(!await receiver.ReceiveAsync(doc,Wire(++seq,"discover",forged,"trusted"),sink),"forged text trust field");
+        Check(ops.Calls.Count==0&&replies.Count==0,"no discovery or reply from rejected routes");
+        Check(await receiver.ReceiveAsync(doc,Wire(++seq,"discover",forged),sink)&&replies.Last().State=="gesture-required","forged capability is not authority");
+        Check(ops.Calls.Count==0,"no discovery without native capability");
+        gesture=true;string permit=bridge.IssueNativeGestureCapability(doc,ViewVerb.Discover);
+        long listed=++seq;Check(await receiver.ReceiveAsync(doc,Wire(listed,"discover",permit),sink)&&replies.Last().State=="devices","valid message discovery");
+        int count=replies.Count;
+        Check(!await receiver.ReceiveAsync(doc,Wire(listed,"discover",permit),sink)&&replies.Count==count,"replayed sequence");
+        DeviceOffer offer=replies.Last().Offers[0];
+        gesture=true;permit=bridge.IssueNativeGestureCapability(doc,ViewVerb.StartView,offer.Id);
+        Check(await receiver.ReceiveAsync(doc,Wire(++seq,"start",offer.Id,permit),sink)&&replies.Last().State=="view"&&prompts==1,"valid native consent from text route");
+        string session=replies.Last().SessionId;
+        Check(await receiver.ReceiveAsync(doc,Wire(++seq,"read",session),sink)&&replies.Last().State=="chunk","bounded encoded bytes");
+        Check(await receiver.ReceiveAsync(doc,Wire(++seq,"stop",session),sink)&&replies.Last().State=="closed","exact stop");
+        Check(await receiver.ReceiveAsync(doc,Wire(++seq,"read",session),sink)&&replies.Last().State=="unknown-session","stopped lease");
+        current=false;count=replies.Count;
+        Check(!await receiver.ReceiveAsync(doc,Wire(++seq,"read",session),sink)&&replies.Count==count,"stale document suppresses reply");
+        await bridge.InvalidateAsync();
+        Check(ops.Staged.Count==0&&ops.Children.Values.All(c=>c.Closed),"owned views closed");
+    }
     static async Task Run(){
+        MessageParser();Console.WriteLine("PASS bounded canonical message grammar");
+        await MessageBridge();Console.WriteLine("PASS message-to-typed bridge trust/replay/gesture/session lifecycle");
         await TypedBridge();Console.WriteLine("PASS typed bridge scope, permits, replay, independent views and navigation");
         await IndependentViews();Console.WriteLine("PASS independent consent, sockets, payload, exact close");
         await RefusalAndChanged();Console.WriteLine("PASS refusal and changed USB transport");

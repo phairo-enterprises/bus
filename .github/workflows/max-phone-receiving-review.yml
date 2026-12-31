@@ -33,3 +33,7 @@ jobs:
         shell: powershell
         run: |
           & .\native-builds\max-phone-receiving-review\MAX-scrcpy-v52-bridge-27\Run-MockLifecycle.ps1
+      - name: Verify fixed ADB framing in memory only
+        shell: powershell
+        run: |
+          & .\native-builds\max-phone-receiving-review\MAX-adb-smart-framing-30\Run-StreamMock.ps1

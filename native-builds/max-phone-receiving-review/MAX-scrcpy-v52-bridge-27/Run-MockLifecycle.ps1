@@ -8,16 +8,17 @@ try {
     $manager = Join-Path $PSScriptRoot 'ScrcpyViewTransport.cs'
     $mocks = Join-Path $PSScriptRoot 'MockLifecycleTests.cs'
     $bridge = Join-Path $PSScriptRoot 'TrustedViewBridge.cs'
+    $message = Join-Path $PSScriptRoot 'ViewMessageReceiver.cs'
     $adapter = Join-Path $PSScriptRoot 'WindowsAdbOperations.cs'
     $exe = Join-Path $stage 'MAX-Transport-Mock.exe'
     $library = Join-Path $stage 'MAX-Transport-CompileOnly.dll'
     # Same Framework64/v4.0.30319/csc.exe and x64/optimize target as current MAX,
     # but a console entry point whose only operations are deterministic mocks.
-    & $Compiler /nologo /langversion:5 /target:exe /platform:x64 /optimize+ "/out:$exe" $manager $bridge $mocks
+    & $Compiler /nologo /langversion:5 /target:exe /platform:x64 /optimize+ "/out:$exe" $manager $bridge $message $mocks
     if ($LASTEXITCODE -ne 0) { throw 'Mock transport source did not compile.' }
     # Separately compile native adapter syntax and Framework dependencies.
     # This DLL is never loaded or executed by the mock executable.
-    & $Compiler /nologo /langversion:5 /target:library /platform:x64 /optimize+ "/out:$library" /reference:System.Windows.Forms.dll /reference:System.Drawing.dll $manager $bridge $adapter
+    & $Compiler /nologo /langversion:5 /target:library /platform:x64 /optimize+ "/out:$library" /reference:System.Windows.Forms.dll /reference:System.Drawing.dll $manager $bridge $message $adapter
     if ($LASTEXITCODE -ne 0) { throw 'Native adapter source did not compile.' }
     & $exe
     if ($LASTEXITCODE -ne 0) { throw 'Private mocked transport lifecycle failed.' }
