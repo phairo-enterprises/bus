@@ -8,7 +8,7 @@ export {PLATE_DEVICES} from './plate-devices.js';
 import {createDrivingAvatars} from './driving-avatars.js';
 import {createPlayTurnClock} from './play-turn-clock.js';
 import {turnChoices,turnPlateInput,reactionChoice,recordingPresses} from './strawman-turn.js';
-import { PLATE_HZ, PLATE_SCALE, BASIS_SCALE, usesWorldDrive, retiredRunner, MOVEMENT_COMPONENTS, compileMovement, spawnPlateBody, initializePlateBody, stepPlateBody, teleportBody, resetPlateMotion, setPlateClutchForced, bodyInVoid, restsOnSurface, wireSlopeContact, canAdmitDirection } from './plate-movement.js?v=void-20261202-1';
+import { PLATE_HZ, PLATE_SCALE, BASIS_SCALE, usesWorldDrive, continuousWorldDrive, retiredRunner, MOVEMENT_COMPONENTS, compileMovement, spawnPlateBody, initializePlateBody, stepPlateBody, teleportBody, resetPlateMotion, setPlateClutchForced, bodyInVoid, restsOnSurface, wireSlopeContact, canAdmitDirection } from './plate-movement.js?v=void-20261202-1';
 import {recordedRunner} from './archived-runner.js';
 import { PLATE_UNITS_PER_METRE } from './plate-fields.js?v=void-20261202-1';
 import {stepFurnitureCarrier} from './furniture-movement.js';
@@ -516,6 +516,13 @@ export function createPlateGame(canvas, options={}) {
   }
   function currentMovement() {
     if(worldFlight)return worldFlightPlan;
+    // Explicit local selection only, on the existing free-roam
+    // Gravy controller. Do not change an active ranked run, archived script,
+    // wait room, activity, or a separately authored character program.
+    const continued=typeof options.continuousWorldDrive==='function'?options.continuousWorldDrive():options.continuousWorldDrive===true;
+    if(continued && movement===gravyPlan && map.id===hubId && !options.externalDriver?.(map) &&
+        !map.tagPad && !ratRaceActive && !map.worldActivity && !map.waitRoom && !playbackScript)
+      return continuousWorldDrive;
     return map.tagPad ? storyMovement(cast.active,abilities) : movement;
   }
   function hasClutch(plan=currentMovement()) {

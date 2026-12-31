@@ -345,7 +345,8 @@ test('old and restored title World files keep their own proofs after admission',
     '405f14df564ef0a9ab5ae8b72d0dec6b5ba2801f3bb05d596fe50a5b0b62ee0e',
     '10c676a7c6d02ed945b0c8e8f67c264833b4bf8b208aabe2b754be9edecdf3f4',
     'b3b7799051d6ebdb3669ed99c52ed3dacaf9e98451fbcef3b33364c96cd2b260',
-    'b99553ae8eacb66f06c0dab20cc884e83846ed76b7437059b66291e7ea4ef36b'
+    'b99553ae8eacb66f06c0dab20cc884e83846ed76b7437059b66291e7ea4ef36b',
+    'b09b8d90c6dc896886091c2bcc30d4d65148fdb380df2db618b7b35e737ed4bd'
   ]);
   assert.deepEqual(priorEnvironments({...active,mapId:'engine-tutorial'}),[]);
   assert.equal(matchesEnvironment({...active,revision:'unmeasured'},active),false);
@@ -383,8 +384,12 @@ test('067.33 · signed World program aliases are measured, one-way and World-onl
   const cabinet='b3b7799051d6ebdb3669ed99c52ed3dacaf9e98451fbcef3b33364c96cd2b260';
   const combined='b99553ae8eacb66f06c0dab20cc884e83846ed76b7437059b66291e7ea4ef36b';
   const earlier='69874af897f8225c0164ed681971339db0e112191485a014c69e2d85b5f53286';
-  const site='b09b8d90c6dc896886091c2bcc30d4d65148fdb380df2db618b7b35e737ed4bd';
+  const previousSite='b09b8d90c6dc896886091c2bcc30d4d65148fdb380df2db618b7b35e737ed4bd';
+  const site='669d9b5f59817d3c5eb7da0b0a5af0a0e3d6243d2581fbd87381e67e438cb291';
   assert.deepEqual(active,{mapId:'backup-strats',revision:site});
+  assert.equal(usesWorldDriveProgram(site,previousSite),true);
+  assert.equal(usesWorldDriveProgram(previousSite,site),false);
+  assert.equal(usesWorldDriveProgram(previousSite,earlier),true);
   assert.equal(usesWorldDriveProgram(site,earlier),true);
   for(const writer of [signed,timed,parked,cabinet,combined,'unmeasured'])
     assert.equal(usesWorldDriveProgram(site,writer),false);

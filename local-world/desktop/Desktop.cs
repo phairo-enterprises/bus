@@ -8,8 +8,12 @@ using System.Runtime.InteropServices;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
+[assembly: System.Reflection.AssemblyTitle("MAX")]
+[assembly: System.Reflection.AssemblyProduct("MAX")]
+
 internal sealed class Desktop : Form {
     private static readonly Uri GameSite = new Uri("https://backupstrats.com/");
+    // Preserve the installed profile path and mutex across the MAX rename.
     private static readonly string Local = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BackupStrats", "World Desktop");
     private readonly WebView2 view = new WebView2();
     private readonly int introHeight;
@@ -41,7 +45,7 @@ internal sealed class Desktop : Form {
     private Desktop(string[] args) {
         introHeight = Array.IndexOf(args, "--8k") >= 0 ? 4320 :
             Array.IndexOf(args, "--4k") >= 0 ? 2160 : 0;
-        Text = "Backup Strats | World Desktop";
+        Text = "MAX";
         AutoScaleMode = AutoScaleMode.None;
         BackColor = Color.Black;
         ClientSize = new Size(1280, 720);

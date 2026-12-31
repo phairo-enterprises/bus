@@ -944,6 +944,10 @@
         return;
       }
       if(view==='page'&&page.back){page.back();return;}
+      // A receiving surface may own Back even after an application closes
+      // its keyboard page. The live context, not a stale page, decides.
+      const backFromPlay=view==='play'&&gameContext().backFromPlay;
+      if(backFromPlay){backFromPlay();return;}
       close();
     }
     function finishSearch() {

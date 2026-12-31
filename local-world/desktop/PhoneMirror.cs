@@ -30,8 +30,6 @@ internal sealed class PhoneMirror : IDisposable {
     Process mirror;
     IntPtr child;
     bool busy, suspended, disposed, embedded;
-    FormBorderStyle previousBorder;
-    FormWindowState previousState;
     readonly Timer watcher = new Timer { Interval = 250 };
 
     [DllImport("user32.dll")] static extern IntPtr SetParent(IntPtr window, IntPtr parent);
@@ -116,7 +114,7 @@ internal sealed class PhoneMirror : IDisposable {
             var fresh=await ListAdb();
             if(disposed||generation!=current)return;
             if(!Regex.IsMatch(fresh,@"(?m)^"+Regex.Escape(selected.Serial)+@"\s+device(?:\s|$)"))throw new InvalidOperationException("The selected phone is no longer authorized or connected.");
-            var psi=StartInfo(Path.Combine(directory,"scrcpy.exe"),"--serial "+selected.Serial+" --no-audio --no-clipboard-autosync --window-title=MAX-Phone"+(interactive?"":" --no-control")+(useSurface?" --window-borderless":" --fullscreen"),directory);
+            var psi=StartInfo(Path.Combine(directory,"scrcpy.exe"),"--serial "+selected.Serial+" --no-audio --no-clipboard-autosync --window-title=MAX-Phone"+(interactive?"":" --no-control")+(useSurface?" --window-borderless":""),directory);
             psi.EnvironmentVariables["ADB"]=Path.Combine(directory,"adb.exe");
             psi.EnvironmentVariables["SCRCPY_SERVER_PATH"]=Path.Combine(directory,"scrcpy-server");
             mirror=Process.Start(psi);
@@ -139,8 +137,7 @@ internal sealed class PhoneMirror : IDisposable {
             if(parked!=park.Task||!park.Task.Result)throw new InvalidOperationException("MAX could not park the current view.");
             park=null;
             surface.Visible=true;surface.BringToFront();
-            previousBorder=owner.FormBorderStyle;previousState=owner.WindowState;
-            owner.FormBorderStyle=FormBorderStyle.None;owner.WindowState=FormWindowState.Maximized;
+            // Keep the existing MAX host window and its native resize controls.
             embedded=true;
             long style=GetStyle(child,-16).ToInt64();
             SetStyle(child,-16,new IntPtr((style&~0x80C00000L)|0x40000000L));
@@ -165,7 +162,7 @@ internal sealed class PhoneMirror : IDisposable {
         var held=parkedRequest;parkedRequest=null;if(park!=null){park.TrySetResult(false);park=null;}
         var p=mirror;mirror=null;child=IntPtr.Zero;
         if(p!=null){try{if(!p.HasExited){p.CloseMainWindow();if(!p.WaitForExit(500))p.Kill();}}catch{}finally{p.Dispose();}}
-        if(embedded){embedded=false;surface.Visible=false;owner.FormBorderStyle=previousBorder;owner.WindowState=previousState;
+        if(embedded){embedded=false;surface.Visible=false;
             if(suspended&&web.CoreWebView2!=null)web.CoreWebView2.Resume();suspended=false;web.Visible=true;web.BringToFront();}
         if(held!=null)Reply(held,new {state="released"});
     }

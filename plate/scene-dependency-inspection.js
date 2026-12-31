@@ -6,7 +6,7 @@ import {matchesEnvironment,priorEnvironments} from './world-drive-history.js';
 import {resolvePinSet} from './minimap-pins.js';
 import {MOVEMENT_COMPONENTS,compileMovement} from './plate-movement.js';
 import {nativeRecordingTick} from './native-movement-history.js';
-import {nativeReplayIdentity,runnerReplayComponent} from './native-exact-replay.js';
+import {nativeReplayIdentity,runnerReplayComponent,continuousReplayComponent} from './native-exact-replay.js';
 import {readClassicRecorder} from '../world/classic-recorder.js?v=local-world-20261202-2';
 
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -65,7 +65,8 @@ function recordingReferences(scene,rows){
       const ref=step.component,key=JSON.stringify(ref);
       if(!programs.has(key)){
         programs.add(key);
-        const supported=runnerReplayComponent(ref?.abilities);
+        const continuous=continuousReplayComponent();
+        const supported=ref?.id===continuous.id && ref?.revision===continuous.revision?continuous:runnerReplayComponent(ref?.abilities);
         rows.push({kind:'historical',tick,id:'component · '+(ref?.id??'unknown'),revision:ref?.revision,
           detail:'Recorded '+key,error:!supported || !equal(ref,supported)?'Unavailable historical component':undefined});
       }

@@ -949,6 +949,19 @@ test('bumper ownership respects nested commands, blocked play, and the layout ed
   assert.deepEqual(f.keys,[]);
 });
 
+test('ordinary bumper taps reach the receiving surface only after nested Back is exhausted',()=>{
+  const f=ownershipFixture(),steps=[];
+  f.context({backFromPlay:()=>steps.push('title')});
+  f.board.openPage({id:'entry-test',title:'Entry',items:[],back:()=>{steps.push('entry');f.board.close();}});
+  f.tap(f.back);
+  assert.deepEqual(steps,['entry']);
+  f.tap(f.back);
+  assert.deepEqual(steps,['entry','title']);
+  f.context({backFromPlay:undefined});
+  f.tap(f.back);
+  assert.deepEqual(steps,['entry','title']);
+});
+
 test('bumper ownership keeps hidden keys usable but honors removal and restoration',()=>{
   const f=ownershipFixture(),g=f.win.MAXCommandBoard;
   g.changeLoadout('keyboard',{visible:false});g.changeLoadout('play.up',{visible:false});

@@ -27,12 +27,38 @@ test('native detection and explicit selection use opaque IDs, not arbitrary comm
     assert.deepEqual(calls,['devices']);
     assert.equal(f.page.items[0].label,device);
     assert.equal(f.page.items.length,4);
-    f.page.items[0].run();assert.equal(f.page.items[0].label,'View full screen');
-    assert.equal(f.page.items[1].label,'Connect and control full screen');
+    f.page.items[0].run();assert.equal(f.page.items[0].label,'View phone');
+    assert.equal(f.page.items[1].label,'Connect and control');
     f.page.items[1].run();await settle();
     assert.deepEqual(calls,['devices','embed:'+id]);
     assert.equal(f.page.description,'Phone display opened.');
 });
+test('view, control and standalone choices retain distinct verbs without fullscreen-only labels',async()=>{
+    const id='d'.repeat(32);
+    for(const [choice,verb,state] of [['view','view','embedded'],['full','embed','embedded'],['external','external','external']]){
+        const calls=[],f=fixture(async command=>{
+            calls.push(command);
+            return command==='devices'?{state:'ready',devices:[{id,label:'Galaxy'}]}:{state};
+        });
+        f.open();await settle();f.page.items[0].run();
+        const action=f.page.items.find(item=>item.id===choice);
+        assert.doesNotMatch(action.label,/full[ -]?screen/i);
+        action.run();await settle();
+        assert.deepEqual(calls,['devices',verb+':'+id]);
+    }
+});
+test('native phone mirroring does not force fullscreen or alter host geometry on close',()=>{
+    const native=readFileSync(new URL('../local-world/desktop/PhoneMirror.cs',import.meta.url),'utf8');
+    // Embedded scrcpy is a child surface, not a borderless/maximized host.
+    assert.doesNotMatch(native,/--fullscreen\b|owner\.(?:FormBorderStyle|WindowState|ClientSize|Size|Bounds|Location)\s*=/);
+    assert.match(native,/useSurface\?" --window-borderless":""/);
+    assert.match(native,/screen\.Resize\s*\+=\s*\(s,e\)\s*=>\s*Fit\(\)/);
+    assert.match(native,/MoveWindow\(child,0,0,screen\.ClientSize\.Width,screen\.ClientSize\.Height,true\)/);
+    assert.match(native,/interactive\?"":" --no-control"/);
+    assert.match(native,/MessageBox\.Show\(owner,permission\+selected\.Label/);
+    assert.match(native,/if\(embedded\)\{embedded=false;surface\.Visible=false;/);
+});
+
 test('no-device and unauthorized states remain inside the keyboard',async()=>{
     for(const [state,pattern] of [['no-device',/No Android phone/],['authorization-required',/Authorize USB debugging/]]){
         const f=fixture(async()=>({state}));f.open();await settle();assert.match(f.page.description,pattern);

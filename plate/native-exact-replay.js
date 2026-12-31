@@ -1,4 +1,4 @@
-import {PLATE_HZ,PLATE_SCALE,BASIS_SCALE,GRAVY_PHYSICS_REVISION,MOVEMENT_COMPONENTS,compileMovement,stepPlateBody,archivedWorldDrive,signedWorldDrive} from './plate-movement.js';
+import {PLATE_HZ,PLATE_SCALE,BASIS_SCALE,GRAVY_PHYSICS_REVISION,MOVEMENT_COMPONENTS,compileMovement,stepPlateBody,archivedWorldDrive,signedWorldDrive,continuousWorldDrive,CONTINUOUS_WORLD_DRIVE_REVISION} from './plate-movement.js';
 import {sceneEnvironment} from './scene-environment.js';
 import {priorEnvironments,usesWorldDriveProgram,usesSignedGround} from './world-drive-history.js';
 import {replayDigest} from './replay-digest.js';
@@ -7,6 +7,8 @@ import {captureNativeWindow,nativeGeometry,nativeLayouts,readNativeGeometry,requ
 const plan=compileMovement(MOVEMENT_COMPONENTS.gravy);
 const abilities={groundJump:true,airJump:true,groundDash:true,airDash:true};
 const planText=JSON.stringify(plan),abilityText=JSON.stringify(abilities);
+const continuousText=JSON.stringify(continuousWorldDrive);
+export function continuousReplayComponent(){return {id:continuousWorldDrive.id,revision:CONTINUOUS_WORLD_DRIVE_REVISION,definition:replayDigest(continuousText),abilities:structuredClone(abilities)};}
 import {recordedRunner as runner,runnerScene} from './archived-runner.js';
 const runnerText=JSON.stringify(runner),runnerDefinition=replayDigest(runnerText);
 // An old World recording can cross the race phase in either direction.
@@ -114,11 +116,17 @@ export function stepNativeReplay(step,row,body,geometry,inputFromRow,component=p
     throw Error('Unsupported native step environment.');
   let skills=abilities;
   if(Object.hasOwn(step,'component')){
-    const spec=runnerReplayComponent(step.component?.abilities);
-    if(!spec || !same(spec,step.component) || !(geometry.map.surveyRevision>=8))
-      throw Error('Missing or changed registered Runner component.');
-    if(!trial)component=runner;
-    if(component.id===runner.id)skills=spec.abilities;
+    if(step.component?.id===continuousWorldDrive.id && step.component?.revision===CONTINUOUS_WORLD_DRIVE_REVISION){
+      if(!same(continuousReplayComponent(),step.component) || geometry.map.id!==identity.environment.mapId)
+        throw Error('Missing or changed continuous World component.');
+      if(!trial)component=continuousWorldDrive;
+    }else{
+      const spec=runnerReplayComponent(step.component?.abilities);
+      if(!spec || !same(spec,step.component) || !(geometry.map.surveyRevision>=8))
+        throw Error('Missing or changed registered Runner component.');
+      if(!trial)component=runner;
+      if(component.id===runner.id)skills=spec.abilities;
+    }
   }
   const support=replaySupport(body,geometry.map);
   if(!support)throw Error('Missing or unsupported authoritative seed.');
@@ -176,7 +184,9 @@ export function nativeExactReplay(saved,details,inputFromRow) {
       if(foreign && !foreign.compatible)return {...clocks,boundary:foreign.reason};
       if(map.id!==identity.environment.mapId)return {...clocks,boundary:'Unsupported native environment '+map.id+'.'};
       const program=JSON.stringify(component);
-      if(program===runnerText && typeof skills==='boolean' && map.worldFoundation===true &&
+      if(program===continuousText && JSON.stringify(skills)===abilityText)
+        clocks.component=continuousReplayComponent();
+      else if(program===runnerText && typeof skills==='boolean' && map.worldFoundation===true &&
          map.sharedJungle?.id==='rat-001' && map.surveyRevision>=8)
         clocks.component=runnerReplayComponent(skills);
       else if(program!==planText || JSON.stringify(skills)!==abilityText)

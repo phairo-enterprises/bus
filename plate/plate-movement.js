@@ -357,7 +357,7 @@ function worldHeadingLength(x,z){
   return planarSpeed(x*precision,z*precision)/precision;
 }
 
-function worldShift(m,code,basis,crawl,burst,coasting){
+function worldShift(m,code,basis,crawl,burst,coasting,continuous=false){
   const speed=m.speed,gear=m.gear;
   if(burst)return;
   m.launchSpin=false;
@@ -386,7 +386,7 @@ function worldShift(m,code,basis,crawl,burst,coasting){
     return;
   }
   const strength=m.activeStick?.strength??BASIS_SCALE;
-  const limit=Math.round((speed>=WORLD_DASH_SPEED?WORLD_TOP_SPEED:gravyGears.at(-1).limit)*strength/BASIS_SCALE);
+  const limit=continuous && !m.activeStick && gear===4 && !crawl ? Infinity : Math.round((speed>=WORLD_DASH_SPEED?WORLD_TOP_SPEED:gravyGears.at(-1).limit)*strength/BASIS_SCALE);
   if(!speed || m.lineX===undefined || !aligned(m.lineX,m.lineZ,x,z)){
     m.lineX=x;m.lineZ=z;m.straight=0;
   }
@@ -441,7 +441,7 @@ function gearEffort(body, side, depth, basis, plan, tick, stick, turnTicks,world
     motion.nextAdmission = tick + motion.blendLength;
     const row = world ? null : plan.gears[motion.gear - 1];
     motion.steering = false;
-    if(world)worldShift(motion,code,basis,crawl,body.dashTicks,coasting);
+    if(world)worldShift(motion,code,basis,crawl,body.dashTicks,coasting,plan.worldAccelerationRevision===1);
     else if (!code) {
       motion.gainBlend=0;
       motion.speed = Math.max(0, motion.speed - row.coast);
@@ -519,8 +519,18 @@ function gearEffort(body, side, depth, basis, plan, tick, stick, turnTicks,world
 
 function accountTravel(m,dx,dz){
   // Count actual forward displacement after collision, never wall time.
-  const along=dx*(m.lineX??0)+dz*(m.lineZ??0);
-  if((m.steering || m.launchSpin) && along>0 && along*along >= (dx*dx+dz*dz)*straightCosine*straightCosine){
+  const lx=m.lineX??0,lz=m.lineZ??0;
+  const along=dx*lx+dz*lz;
+  // Exact comparison for the continued-speed plan: avoid misclassifying a
+  // near-boundary heading when squared fixed-point products exceed 53 bits.
+  const a2=along*along,b2=(dx*dx+dz*dz)*straightCosine*straightCosine;
+  let straight=along>0 && a2>=b2;
+  if(!Number.isSafeInteger(a2) || !Number.isSafeInteger(b2)){
+    if(![dx,dz,lx,lz].every(Number.isSafeInteger))throw RangeError('Invalid travel lattice');
+    const x=BigInt(dx),z=BigInt(dz),dot=x*BigInt(lx)+z*BigInt(lz),cos=BigInt(straightCosine);
+    straight=dot>0n && dot*dot>=(x*x+z*z)*cos*cos;
+  }
+  if((m.steering || m.launchSpin) && straight){
     m.straight=Math.min(straightRun,(m.straight??0)+Math.floor(along/BASIS_SCALE));
     if(m.straight>=straightRun && m.speed>=fourthSpeed)m.gear=4;
   }else m.straight=0;
@@ -551,6 +561,14 @@ function respondToEffort(prior, target, traction) {
 function planarSpeed(x,z) {
   const square=x*x+z*z;
   let low=Math.max(Math.abs(x),Math.abs(z)),high=Math.abs(x)+Math.abs(z);
+  if(!Number.isSafeInteger(square)){
+    if(![x,z].every(Number.isSafeInteger))throw RangeError('Invalid velocity lattice');
+    const a=BigInt(x),b=BigInt(z),q=a*a+b*b;
+    let l=BigInt(low),h=(a<0n?-a:a)+(b<0n?-b:b);
+    while(l<h){const mid=l+(h-l+1n)/2n;if(mid*mid<=q)l=mid;else h=mid-1n;}
+    if(l>BigInt(Number.MAX_SAFE_INTEGER))throw RangeError('Velocity magnitude exceeds exact lattice');
+    return Number(l);
+  }
   while(low<high) {
     const mid=low+Math.ceil((high-low)/2);
     if(mid*mid<=square)low=mid;
@@ -1410,3 +1428,11 @@ export const archivedWorldDrive=Object.freeze({...compileMovement(MOVEMENT_COMPO
 // A signed recording has the same component definition, but its scene
 // writer recorded a different response to contact on a surveyed grade.
 export const signedWorldDrive=Object.freeze({...compileMovement(MOVEMENT_COMPONENTS.gravy)});
+
+// Separate candidate identity. Never substitute for registered/replayed v14
+// or an imported plan. Uses the original fourth-gear gain without a gameplay
+// ceiling on full digital input, retaining explicit crawl, coast and collision.
+// Runtime admission, replay writer identity and very-high-speed arithmetic
+// still require integration review before selecting this plan in a game.
+export const CONTINUOUS_WORLD_DRIVE_REVISION=15;
+export const continuousWorldDrive=Object.freeze({...compileMovement(MOVEMENT_COMPONENTS.gravy),worldAccelerationRevision:1});

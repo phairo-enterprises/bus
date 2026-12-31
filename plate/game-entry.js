@@ -24,13 +24,14 @@ export function entryDestinations(state,{shared,practice,race}){
 
 // The keyboard owns Back and the text field. The live World owns admission.
 // Cancelled pages must never open a cabinet from a late host reply.
-export function openGameEntry(ctx,{world,shared,destinations,initialDestination,initialName,prepare,enter,back,report}){
+export function openGameEntry(ctx,{world,shared,destinations,initialDestination,initialName,prepare,enter,back,phoneControl,report}){
   let pending=null;
   function select(){
     const items=destinations().map(item=>({...item,run:()=>ask(item)}));
     ctx.show({id:'entry-destinations',title:'Enter Game',back,
       description:shared?'Choose a destination on the shared host.':'Choose a destination for local play.',
-      items:items.length?items:[{id:'refresh',label:'Check destinations again',run:select}]});
+      items:[...(items.length?items:[{id:'refresh',label:'Check destinations again',run:select}]),
+        ...(phoneControl?[{id:'phone-control',code:'KeyP',label:'Connect to Phone',run:phoneControl}]:[])]});
   }
   function ask(item,initial=initialName){
     ctx.edit('Player name · Letters only · Enter to play',entryName(initial)??'',raw=>{

@@ -67,8 +67,9 @@ function openPhoneControl(){
     }
     function choose(device){
         show(device.label,[
-            item('view','View full screen',()=>launch('view',device)),
-            item('full','Connect and control full screen',()=>launch('embed',device)),
+            item('view','View phone',()=>launch('view',device)),
+            // Keep the saved key ID; connecting no longer changes window mode.
+            item('full','Connect and control',()=>launch('embed',device)),
             item('external','Control with standalone screen copy',()=>launch('external',device)),
             item('phones','Other phones',openPhoneControl)]);
     }
@@ -116,6 +117,7 @@ function connectCaveKeyboard(rawActions) {
         caveBoard.toggleMenu();
     });
     document.addEventListener('shellcontrollayout',()=>{if(isActive())caveBoard.openLayout();});
+    document.addEventListener('max-connect-phone',()=>{if(immersionEntry&&isActive())openPhoneControl();});
     const sync = () => { if (isActive()) caveBoard.refresh(true); else caveBoard.suspend(); };
     document.addEventListener('shellstatechange',sync);
     document.addEventListener('visibilitychange',sync);
