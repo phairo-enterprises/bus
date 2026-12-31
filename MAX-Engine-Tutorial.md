@@ -10,7 +10,7 @@ Choose either numbered arrow to continue across wing boundaries. Connected rooms
 
 **Before applying a change**  Replay is a comparison. Apply to player replaces the live component for the session, including on return to World. To keep stock movement, leave the trial unapplied. Test applied changes in a disposable session. The stock World profile and the portable table have different gear behavior.
 
-This website revision `2c786c119925` keeps the same 91 rooms. [Room 083](#room-083) covers changing keyboard layouts at the [Room 084](#room-084) entrance. The full walk and earlier measurements retain their original scope. For a focused check, start with the original [rider](#room-001), [Clutch](#room-006) and [slope](#room-021). Read the [earned dash comparison](#room-025), then try the [cabinet](#room-041), [contact](#room-063), [replay](#room-067), [combined history](#room-074), [keyboard](#room-083) and [Rat Race practice](#room-089). Tests and synthetic examples belong to the separate source handoff.
+This website revision `cfbe705d60ec` keeps the same 91 rooms. [Room 083](#room-083) covers changing keyboard layouts at the [Room 084](#room-084) entrance. The full walk and earlier measurements retain their original scope. For a focused check, start with the original [rider](#room-001), [Clutch](#room-006) and [slope](#room-021). Read the [earned dash comparison](#room-025), then try the [cabinet](#room-041), [contact](#room-063), [replay](#room-067), [combined history](#room-074), [keyboard](#room-083) and [Rat Race practice](#room-089). Tests and synthetic examples belong to the separate source handoff.
 
 | Wing | First | Last | Rooms | Cumulative simulation ticks on outward walk |
 | --- | --- | --- | --- | --- |
@@ -3256,11 +3256,11 @@ The first command checks the current manifest. If it is stale, use the projectâ€
 | `command-board.css` | `ec44686e4b5b8a82c38b6191e9557db1e97b824591517d7c2d42f824da651d16` |
 | `command-board.js` | `e93337b3db0b4eb6df5efbff2531206b34b770ac18360d1b32709195e4995eb6` |
 | `command-layout.js` | `572b35f1459b5896fd20d24aa9e2d31a62ed6b313f99ff3f94a9db6452973e94` |
-| `index.html` | `5e6930dc35e5941a607c05d03bc9396f59613bc6cddb02efad3f6629610113e6` |
+| `index.html` | `dbe1a921cbb81f1e398d7356c809f687895593b3204e80f397268d0f5f47e23f` |
 | `main.js` | `817e4327cee39a37c5f27698514a05f80666f55ed4b709f5ffb996ea9466037b` |
-| `map-stream-manifest.json` | `a5c46a2da3bbfe6c79d2a00c2133a1dee2e72b6d86562b472242329277e1ea15` |
-| `map-stream-version.js` | `8ee82fc0f00560a18a8d11d39138ef65373ff3948004850d1b36d29688785fa0` |
-| `map-stream-worker.js` | `edb311b61ac0e47453517fb231f01a75c2f2c72c6a9037cf1cc8cf45a3f89226` |
+| `map-stream-manifest.json` | `16051ecf3787303fb2862e6118e2e05e6ab59158b2dd6c704288092079e5f5de` |
+| `map-stream-version.js` | `179d31d21305b0019684d8142c72de25c10459215c83e1a517ad2af8904c2791` |
+| `map-stream-worker.js` | `9981f302289357bb9b891cecc2a430170ad11a31ace622f54bd800311ee9dd42` |
 | `plate/arcade-palette.js` | `d5170df8e00cea3f16004fa9e85e7798bae34ab5334687319b0da23cc0bede79` |
 | `plate/attract-bot-state.js` | `25e1131da46d32c236efdc5bbf0101342d63856aad95d2f38c51fb63f5f0c2ae` |
 | `plate/avatar-vision.js` | `08e8887b5b7c6a73fe82e711f8802c0a61610e0f182e672a1d44ff98d8b77959` |
@@ -3280,7 +3280,7 @@ The first command checks the current manifest. If it is stale, use the projectâ€
 | `plate/game-entry.js` | `011a461231348a3f0f329d6ab870ec4e0b942cfe3c6bb428b8d555800a824212` |
 | `plate/gear-program.mjs` | `292af72247fa2ba449bb698a1151d96e9d9a6d3c77b8c44f5f0c3cbf14329ad9` |
 | `plate/housing-demo.js` | `ad16fba1b373c22884993371e93e15adac60bc5cb99286b0fa366f67f9e6b9f0` |
-| `plate/index.html` | `67c46f59bcdaae9b64401e0e33bd973d7caa827070de16b47da5e5d41b892515` |
+| `plate/index.html` | `d53b17cacc743ae19bbcf645500198fa5e178c48ef7c21fabb94bec27c376eec` |
 | `plate/jungle-device.js` | `8ca861cb6ce5e16a583e27a62c797ec85acffe6bc0351d091477d9d4da056269` |
 | `plate/jungle-lineup.js` | `d95a33939bdccc435ef8a629c87eed6124e4a276ede7b9ef8d1c8a0040fc6b1b` |
 | `plate/jungle-pilot.js` | `0c8a7a55496b4e6449904a69c045b61519fa2fee97c5faaeba7f8222c229c2e3` |
@@ -3288,7 +3288,7 @@ The first command checks the current manifest. If it is stale, use the projectâ€
 | `plate/jungle-schedule.js` | `65c880e93ac330991c944cc07a0cada8c7ff285541509400cd8c893d21821fd4` |
 | `plate/jungle-session.js` | `4eb6d900c7635879159ebbca209cdef7dbb8b4535286e509b87840478c60b8f7` |
 | `plate/la-cabinet.js` | `7da0f2e8135c35ca25a3df8210e6b2aa1b581b46759684dfe61e895fb390a22a` |
-| `plate/live-car.js` | `e9100557a8e80a40d2eb34d385e5cfacbc2eec925bfb7645a3eb8a78d64e8c95` |
+| `plate/live-car.js` | `021fefd5216c4ca07ecfd63890fa2df175c56f36c45f64b16c7cc82237f1d434` |
 | `plate/max-studio-commands.js` | `59c2b84ba18afa5c130f055058aa2f5acb3eea2253917d0582fc55f0ff4de764` |
 | `plate/max-studio.js` | `36aba20f996abeb9373545e538dda55bc01cfd001c8b57c9dff8093fe0b3fc96` |
 | `plate/minimap-pin-controls.js` | `a925fc92b79926baf6ed6be49c99731d1be68fd39ed5424b77fd4f63fb4158d6` |
