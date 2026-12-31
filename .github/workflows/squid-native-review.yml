@@ -36,6 +36,7 @@ jobs:
           test "$(git -C "$src" rev-parse HEAD)" = "$TERMUX_PIN"
           python3 native-builds/squid-android/prepare.py "$src"
           git -C "$src" diff > "$RUNNER_TEMP/squid-review/termux-max-squid.patch"
+          cp "$src/packages/squid/max-explicit-modules.patch" "$RUNNER_TEMP/squid-review/max-explicit-modules.patch"
           python3 native-builds/squid-android/toolchain-apis.py "$src" "${{ matrix.arch }}" | tee "$RUNNER_TEMP/squid-review/toolchain-apis.txt"
       - name: Build native Squid with the pinned source dependencies
         shell: bash
