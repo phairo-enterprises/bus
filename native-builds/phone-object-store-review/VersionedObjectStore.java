@@ -116,7 +116,11 @@ final class VersionedObjectStore {
         }
     }
     private void space(long requested)throws IOException{
-        long usable=Files.getFileStore(root).getUsableSpace();need(usable>=reserveBytes&&requested<=usable-reserveBytes,"Insufficient free space with caller reserve");
+        // Android's Files.getFileStore always throws SecurityException (SELinux
+        // hides mount topology); File.getUsableSpace directly queries the private
+        // path. Zero means unavailable/full; reject rather than waive reserve.
+        long usable;try{usable=root.toFile().getUsableSpace();}catch(SecurityException e){throw new IOException("Private path usable-space query failed",e);}
+        need(usable>0&&usable>=reserveBytes&&requested<=usable-reserveBytes,"Insufficient free space with caller reserve");
     }
     private static byte[] boundedRead(Path p,long size)throws IOException{
         need(Files.isRegularFile(p,LinkOption.NOFOLLOW_LINKS)&&Files.size(p)==size&&size<=Integer.MAX_VALUE,"Manifest file differs");

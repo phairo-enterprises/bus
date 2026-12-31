@@ -59,6 +59,9 @@ public final class ObjectStoreInstrumentation extends Instrumentation {
                 retained.add(e);total+=e.bytes;
             }
             check(retained.size()==10&&total==73333&&store.available(manifest).size()==10,"actual 10 source objects 73333 bytes");
+            var reserveProbe=new VersionedObjectStore(root,Long.MAX_VALUE);
+            var first=retained.get(0);
+            rejects(()->reserveProbe.openSnapshot(manifest,first.path,first.hash,first.bytes),"explicit storage reserve still enforced");
             if("reopen".equals(phase)){
                 var e=retained.get(0);byte[] good=asset("objects/"+e.hash);byte[] bad=good.clone();bad[0]^=1;
                 Path original=root.resolve(PIN).resolve("objects").resolve(e.hash);
