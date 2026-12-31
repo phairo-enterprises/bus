@@ -479,6 +479,9 @@ export async function freeSpawn(v){
   ].join('\n'),env);
   try{
     start();
+    assert.equal(board.pageId,'entry-destinations');
+    assert(f.command('free'));assert(f.command('phone-control'));
+    f.panel.emit('click',{target:f.command('free')});
     const page=f.panel.dataset.view;assert.equal(page,'field');
     assert(!f.command('free'));assert(!f.command('rat'));
     assert.equal(win.MAXCommandBoard.current(doc),mounted);

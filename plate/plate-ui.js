@@ -1626,6 +1626,9 @@ function entryPhoneControl(){
   leaveEntry();
   document.dispatchEvent(new Event('max-connect-phone'));
 }
+function entryPhoneApps(){
+  return integrated&&choosingEntry?[{id:'phone-control',label:'Connect to Phone',run:entryPhoneControl}]:[];
+}
 function editDisplayCase(){
   if(!world.playerName)return toast('Enter Game to choose a player name.');
   closeDialog();
@@ -4518,8 +4521,7 @@ if (commandBoard) {
   const localApp={id:'local-play',label:'Local play',keywords:'jump courses challenges games stats rooms bots credits',run:openLocalPlay};
   const recordApps=workRecordApps({world,game}).map(({id,label,keywords})=>({id,label,keywords,run:()=>launchRecordApp(id,label)}));
   touchDeck=commandBoard.create({root,canvas,actions,discover:discoverPlatformPages,
-    onMapSizeChange:refreshMapPresentation,apps:()=>[...apps.filter(app=>extraViewVisible || app.id!=='minimap'),
-      ...(integrated&&choosingEntry?[{id:'phone-control',label:'Connect to Phone',run:entryPhoneControl}]:[]),
+    onMapSizeChange:refreshMapPresentation,apps:()=>[...entryPhoneApps(),...apps.filter(app=>extraViewVisible || app.id!=='minimap'),
       ...(hasMinimap()?mapTurns:[]),
       ...(world.recorder?.phoneVisit?.phone?.interval?[{id:'phone-strawmen',label:phonePanelTitle,
         keywords:'bottom panel strawman motion walking running google raw steps compare sync delay',
@@ -4577,7 +4579,7 @@ if (commandBoard) {
       if(extraViewVisible && state.mode==='play')keys.push('mapFocus','mapVisibility');
       if(world.nearbyMuseum(state))keys.push('pushMuseum');
       return {id:hub?'arcade':'course',inputContext:state.mapId+':'+world.live()+(state.castMember==='spicy'?':spicy':''),keys,blocked:!shellActive(),
-        backFromPlay:integrated&&choosingEntry?leaveEntry:undefined};
+        entryReceiving:integrated&&choosingEntry,backFromPlay:integrated&&choosingEntry?leaveEntry:undefined};
     }
   });
   dialogSearch=createDialogCommandSearch(panel,panelBody,touchDeck,dialogEntries,labelOf);
@@ -4586,7 +4588,7 @@ if (commandBoard) {
   new MutationObserver(()=>touchDeck.refresh()).observe(panel,{attributes:true,attributeFilter:['open']});
   document.addEventListener('max-platform-menu',()=>{
     if(!shellActive())return;
-    if(choosingEntry)chooseDestination('free');
+    if(choosingEntry)chooseDestination();
   });
   document.addEventListener('shellgamekeyboard',()=>{if(shellActive() && !choosingEntry){if(panel.open)dialogSearch.toggle();else touchDeck.toggleMenu();}});
 }
