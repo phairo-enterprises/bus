@@ -424,14 +424,37 @@ def settle(label=None, *, world=None):
                     ink:thin(ink), fill:thin(fill), edge:thin(edge)};
         } catch { return null; }
     })()"""
-    result = page.call("Runtime.evaluate",
-                       expression="new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(" + report + "))))",
-                       awaitPromise=True, returnByValue=True)
+    # A long awaitPromise on the software renderer's CDP transport has
+    # intermittently timed out even when Android screenshots show the scene.
+    # Register the same two real animation frames in a short evaluation, then
+    # poll the read-only receipt. Never replay a click, restart or reconnect.
+    slot = "__maxCiFrameReceipt" + os.urandom(12).hex()
+    prop = json.dumps(slot)
+    proof = "(() => { const slot=" + prop + "; const receipt={frames:0};" \
+        "Object.defineProperty(window,slot,{value:receipt,configurable:true});" \
+        "requestAnimationFrame(first=>{receipt.frames=1;receipt.first=first;" \
+        "requestAnimationFrame(second=>{receipt.frames=2;receipt.second=second;" \
+        "try{receipt.value=" + report + ";}catch{receipt.value=null;}receipt.ready=true;});});return true;})()"
+    assert page.read(proof) is True, "Could not register two-frame render probe"
+    read_receipt = "(() => {const slot=" + prop + ",r=window[slot];" \
+        "if(!r?.ready)return null; const result={...r};delete window[slot];return result;})()"
+    try:
+        receipt = eventually(lambda: page.read(read_receipt), "Two actual render frames not confirmed", timeout=120)
+    except Exception:
+        if label:
+            evidence[label]["frameProbe"] = "unconfirmed"
+        else:
+            evidence.setdefault("worldFrameProbeFailures", []).append(world)
+        raise
+    assert receipt["frames"] == 2 and receipt["second"] >= receipt["first"], receipt
+    result = receipt.get("value")
     if label:
-        evidence[label]["surface"] = result["result"].get("value")
-        print("Mounted scene surface", label, evidence[label]["surface"], flush=True)
+        evidence[label]["frameProbe"] = {"frames":2, "elapsedMs":receipt["second"]-receipt["first"]}
+        assert result and result["width"] > 0 and result["height"] > 0, "No initialized scene surface after two frames"
+        evidence[label]["surface"] = result
+        print("Mounted scene surface", label, result, flush=True)
     else:
-        return result["result"].get("value")
+        return result
 
 
 def check_car_title():
