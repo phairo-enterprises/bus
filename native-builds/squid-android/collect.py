@@ -20,17 +20,35 @@ def runpaths(report):
     return re.findall(r'\((?:RUNPATH|RPATH)\).*?\[([^\]]*)\]',report)
 
 def validate_elf(report,arch,executable=True):
-    assert "DYN (Position-Independent Executable file)" in report or "DYN (Shared object file)" in report,"ELF must be PIE"
-    assert ("AArch64" if arch=="aarch64" else "Advanced Micro Devices X86-64") in report,"Wrong ELF target ABI"
+    # Android's Bionic main-executable check uses ELF e_type == ET_DYN.
+    # GNU readelf's human suffix may say Shared object file when DF_1_PIE
+    # is absent. Independently require the interpreter and a file-backed
+    # executable entry point, rather than accepting that display string alone.
+    assert re.search(r'^\s*Type:\s+DYN\b',report,re.M),"ELF must be ET_DYN"
+    machine="AArch64" if arch=="aarch64" else "Advanced Micro Devices X86-64"
+    assert re.search(r'^\s*Machine:\s+'+re.escape(machine)+r'\s*$',report,re.M),"Wrong ELF target ABI"
     assert re.search(r'^\s*Class:\s+ELF64\s*$',report,re.M),"Wrong ELF class"
     assert re.search(r'^\s*Data:\s+2.s complement, little endian\s*$',report,re.M),"Wrong ELF byte order"
+    interpreters=re.findall(r'\[Requesting program interpreter: ([^\]]+)\]',report)
+    interp_headers=re.findall(r'^\s*INTERP\s+',report,re.M)
     if executable:
-        assert "DYN (Position-Independent Executable file)" in report,"Executable must be a PIE"
-        assert "[Requesting program interpreter: /system/bin/linker64]" in report,"Not an Android native executable"
-    else:assert "DYN (Shared object file)" in report and "Requesting program interpreter:" not in report,"Dependency must be shared object without interpreter"
-    assert not re.search(r'GNU_STACK[^\n]*RWE',report),"Executable stack"
+        assert interpreters==["/system/bin/linker64"] and len(interp_headers)==1,"Not an Android native executable"
+        assert not re.search(r'\(SONAME\)',report),"Executable must not declare a shared dependency SONAME"
+    else:
+        assert not interpreters and not interp_headers,"Dependency must be shared object without interpreter"
+    stack=[line.split() for line in report.splitlines() if line.strip().startswith("GNU_STACK ")]
+    assert not any('E' in ''.join(row[6:-1]) for row in stack),"Executable stack"
     loads=[line.split() for line in report.splitlines() if line.strip().startswith("LOAD ")]
-    assert loads and all(int(row[-1],16)>=0x4000 and (int(row[1],16)-int(row[2],16))%int(row[-1],16)==0 for row in loads),"16KB ELF LOAD alignment/congruence absent"
+    def valid_load(row):
+        off,addr,_,file_size,mem_size=map(lambda x:int(x,16),row[1:6]);align=int(row[-1],16)
+        flags=''.join(row[6:-1]);return align>=0x4000 and align&(align-1)==0 and (off-addr)%align==0 and file_size<=mem_size and not ('W' in flags and 'E' in flags)
+    assert loads and all(valid_load(row) for row in loads),"16KB ELF LOAD alignment/congruence or segment flags invalid"
+    if executable:
+        match=re.search(r'^\s*Entry point address:\s+(0x[0-9a-fA-F]+)\s*$',report,re.M)
+        assert match,"Executable entry point missing"
+        entry=int(match.group(1),16)
+        assert entry>0 and sum('E' in ''.join(row[6:-1]) and int(row[2],16)<=entry<int(row[2],16)+int(row[4],16) for row in loads)==1,"Executable entry point is not in exactly one file-backed executable LOAD"
+    assert not re.search(r'\(TEXTREL\)|\(FLAGS\).*\bTEXTREL\b',report),"Text relocations are not permitted"
     assert all(re.fullmatch(r"[A-Za-z0-9_+.-]+\.so(?:\.[A-Za-z0-9_+.-]+)?",value) for value in needed(report)),"Malformed DT_NEEDED library"
     return loads
 
@@ -86,7 +104,7 @@ def provider_index(roots):
                 index.setdefault(entry.name,[]).append((package,root,entry))
     return index
 
-def resolve_closure(executable,root_package,root_dir,roots,arch):
+def resolve_closure(executable,root_package,root_dir,roots,arch,retain=lambda *args:None):
     index=provider_index(roots)
     selected={"libmaxsquid.so":(root_package,checked_file(executable,root_dir),elf_report(executable))}
     queue=["libmaxsquid.so"];system=set();edges={}
@@ -109,6 +127,7 @@ def resolve_closure(executable,root_package,root_dir,roots,arch):
             dep_report=elf_report(target)
             soname=re.findall(r'\(SONAME\).*?\[([^\]]+)\]',dep_report)
             assert soname==[dep],"Dependency SONAME differs from exact requested filename: "+dep
+            retain(dep,pkg,target)
             selected[dep]=(pkg,target,dep_report);queue.append(dep)
     return selected,edges,system
 
@@ -135,12 +154,13 @@ def main(src,out,arch):
     shutil.copy2(squid_pkg,selected_dir/squid_pkg.name)
     before=elf_report(raw);(out/"squid-readelf.txt").write_text(before)
     (out/"squid-raw-hash.json").write_text(json.dumps(digest(raw),indent=2)+"\n")
-    selected,edges,system=resolve_closure(executable,squid_pkg,root,roots,arch)
-    # Copy ONLY selected raw dependency bytes and original provider packages,
-    # retaining exact requested alias as regular file for artifact portability.
-    for name,(pkg,path,report) in selected.items():
-        if name!="libmaxsquid.so":shutil.copy2(path,raw_dir/name)
+    # Retain each real discovered library/provider before validating its full
+    # transitive closure. An interrupted/failed run does not falsely claim
+    # closure, but leaves the actual candidate bytes for inspection.
+    def retain(name,pkg,path):
+        shutil.copy2(path,raw_dir/name)
         if not (selected_dir/pkg.name).exists():shutil.copy2(pkg,selected_dir/pkg.name)
+    selected,edges,system=resolve_closure(executable,squid_pkg,root,roots,arch,retain)
     closure={"status":"exact recursive DT_NEEDED structural closure; not Android runtime or dlopen proof",
         "architecture":arch,"edges":edges,"systemAllowlistUsed":sorted(system),
         "raw":[dict(digest(raw_dir/name),package=pkg.name,source=str(path.relative_to(roots[pkg]))) for name,(pkg,path,report) in sorted(selected.items())],

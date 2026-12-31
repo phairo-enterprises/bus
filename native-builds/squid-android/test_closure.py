@@ -30,7 +30,13 @@ with tempfile.TemporaryDirectory() as tmp:
     assert {item[0] for item in selected.values()}=={"squid.deb","middle.deb","leaf.deb"}
     reject(lambda:resolve_closure(executable,"squid.deb",roots["squid.deb"],roots,"aarch64"),"Wrong ELF target ABI")
     reject(lambda:validate_elf(elf_report(middle).replace("0x4000","0x1000"),"x86_64",False),"16KB")
-    reject(lambda:validate_elf(elf_report(executable).replace("DYN (Position-Independent Executable file)","DYN (Shared object file)"),"x86_64"),"Executable must be a PIE")
+    report=elf_report(executable)
+    # The GNU display suffix is not the Android executable property.
+    validate_elf(report.replace("DYN (Position-Independent Executable file)","DYN (Shared object file)"),"x86_64")
+    reject(lambda:validate_elf(elf_report(middle),"x86_64"),"Not an Android native executable")
+    reject(lambda:validate_elf(report.replace("/system/bin/linker64","/wrong/interpreter"),"x86_64"),"Not an Android native executable")
+    reject(lambda:validate_elf(__import__('re').sub(r'Entry point address:\s+0x[0-9a-fA-F]+','Entry point address: 0x0',report),"x86_64"),"Executable entry point")
+    reject(lambda:validate_elf(report.replace("DYN (Position-Independent Executable file)","EXEC (Executable file)"),"x86_64"),"ET_DYN")
     duplicate=lib("duplicate.deb")/leaf.name;shutil.copy2(leaf,duplicate)
     reject(lambda:resolve_closure(executable,"squid.deb",roots["squid.deb"],roots,"x86_64"),"Missing or ambiguous")
     duplicate.unlink()
