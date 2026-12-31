@@ -5,6 +5,8 @@ body{background:var(--night);color:var(--ink)}
 #plate{position:relative;height:100dvh;isolation:isolate}
 #scene,#chrome{position:absolute;inset:0;width:100%;height:100%}
 #scene{display:block;touch-action:none;outline:none;image-rendering:pixelated}
+#void-console-surface{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none;image-rendering:pixelated;background:#000}
+#plate[data-void-console="true"] #scene,#plate[data-void-console="true"] #chrome>:not(#toast),#plate[data-void-console="true"] #map-dock,#plate[data-void-console="true"] #map-look,#plate[data-void-console="true"] #play-turn{visibility:hidden}
 #chrome{pointer-events:none}
 button,a,select,input{font:inherit}
 button,.panel-link{cursor:pointer;color:var(--ink)}

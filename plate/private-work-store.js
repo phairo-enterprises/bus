@@ -59,6 +59,36 @@ export function privateWorkStore(browser = window,{createOnRead = true} = {}) {
         return entries.add(entry);
       });
     },
+    async commitForkReplacement({head,revision,object,content,expectedParent},current) {
+      if (!current()) throw Error('The work page closed.');
+      const db=await open(browser,true);
+      try {
+        return await new Promise((resolve,reject)=>{
+          const tx=db.transaction(['entries','originals'],'readwrite',{durability:'strict'});
+          const entries=tx.objectStore('entries'),originals=tx.objectStore('originals');
+          let failure;
+          const fail=message=>{failure=Error(message);tx.abort();};
+          tx.oncomplete=()=>resolve(head.replacement);
+          tx.onabort=()=>reject(failure||tx.error||Error('Fork transaction interrupted.'));
+          const existingHead=entries.get(head.key);
+          existingHead.onsuccess=()=>{
+            if(!current())return fail('The work page closed.');
+            if((existingHead.result?.replacement?.revision??null)!==expectedParent)return fail('Fork changed. Reopen the current replacement.');
+            const existing=entries.get(object.key);
+            existing.onsuccess=()=>{
+              const stored=originals.getKey(object.key);
+              stored.onsuccess=()=>{
+                if(!current())return fail('The work page closed.');
+                const prior=existing.result;
+                if(prior){if(prior.bytes!==object.bytes||prior.hash!==object.hash||stored.result===undefined)return fail('Stored object conflicts or is missing.');}
+                else {if(stored.result!==undefined)return fail('Stored object index is missing.');originals.add(content,object.key);entries.add(object);}
+                entries.add(revision);entries.put(head);
+              };
+            };
+          };
+        });
+      } finally {db.close();}
+    },
     get:key => transact('readonly',(_,originals) => originals.get(key)),
     remove:(key,current) => transact('readwrite',(entries,originals) => {
       if (!current()) throw Error('The work page closed.');
