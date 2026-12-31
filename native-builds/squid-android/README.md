@@ -31,3 +31,18 @@ patch preserves explicitly selected `Blocking` and `ufs`, while retaining
 auto-discovery when the list is omitted. The post-configure gate requires the
 actual generated configure log to show exactly Blocking DiskIO and UFS store
 before compiling; the Android-incompatible SysV DiskDaemon is not selected.
+
+The x86_64 run produced an actual Android PIE with four 0x4000-aligned LOAD
+segments, but failed relocation validation because libtool added the repeated
+absolute Termux library RUNPATH. The collector now keeps the exact original
+`.deb` graph and raw executable before any validation. A separate candidate
+uses pinned upstream patchelf 0.18.0 (source archive SHA256
+64de10e4c6b8b8379db7e87f58030f336ea747c0515f381132e810dbf84a86e7) to replace
+only that known longer path with literal `$ORIGIN`. It rejects any structural
+ELF rewrite, changed LOAD or dynamic metadata/symbols/versions, changed bytes
+outside the original dynamic string table, residual absolute runtime path,
+or unaligned LOADs. A synthetic non-executed host fixture verifies the guards
+before the expensive build. Source: https://github.com/NixOS/patchelf/releases/tag/0.18.0.
+Raw and candidate remain distinct artifacts. Shared dependency closure,
+Android executable/package layout, actual runtime and disk-cache restart are
+still separate gates; a relocated native executable is not a usable APK yet.

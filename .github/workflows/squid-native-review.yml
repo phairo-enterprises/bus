@@ -38,6 +38,20 @@ jobs:
           git -C "$src" diff > "$RUNNER_TEMP/squid-review/termux-max-squid.patch"
           cp "$src/packages/squid/max-explicit-modules.patch" "$RUNNER_TEMP/squid-review/max-explicit-modules.patch"
           python3 native-builds/squid-android/toolchain-apis.py "$src" "${{ matrix.arch }}" | tee "$RUNNER_TEMP/squid-review/toolchain-apis.txt"
+      - name: Build pinned ELF relocation tool and check source fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/max-patchelf"
+          mkdir -p "$stage"
+          curl --fail --silent --show-error --location --max-time 60 'https://github.com/NixOS/patchelf/releases/download/0.18.0/patchelf-0.18.0.tar.gz' --output "$stage/source.tar.gz"
+          printf '%s  %s\n' '64de10e4c6b8b8379db7e87f58030f336ea747c0515f381132e810dbf84a86e7' "$stage/source.tar.gz" | sha256sum --check
+          tar -xzf "$stage/source.tar.gz" -C "$stage"
+          (cd "$stage/patchelf-0.18.0" && ./configure && make -j2)
+          export PATH="$stage/patchelf-0.18.0/src:$PATH"
+          printf '%s\n' "$stage/patchelf-0.18.0/src" >> "$GITHUB_PATH"
+          patchelf --version
+          python3 native-builds/squid-android/test_collect.py
       - name: Build native Squid with the pinned source dependencies
         shell: bash
         env:
@@ -82,5 +96,6 @@ jobs:
             ${{ runner.temp }}/squid-review/*.patch
             ${{ runner.temp }}/squid-review/build.log
             ${{ runner.temp }}/squid-review/libmaxsquid.so
+            ${{ runner.temp }}/squid-review/*.elf
             ${{ runner.temp }}/squid-review/packages/*.deb
           if-no-files-found: warn
