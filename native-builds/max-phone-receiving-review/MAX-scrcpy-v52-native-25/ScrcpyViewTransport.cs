@@ -179,6 +179,7 @@ internal sealed class ViewTransport {
         }
         using(var start=CancellationTokenSource.CreateLinkedTokenSource(caller,s.Stop.Token)){
             try{
+              try{
                 start.Token.ThrowIfCancellationRequested();
                 // Modal native confirmation is per selected physical device.
                 // No push, forward, capture or process before this answer.
@@ -209,12 +210,15 @@ internal sealed class ViewTransport {
                 start.Token.ThrowIfCancellationRequested();
                 lock(gate){s.Active=true;}
                 return new ViewReceipt(s.Id,"view");
-            }catch{
-                bool clean=await CleanOnce(s);
-                // Never reveal native arguments, paths, serials or logs.
-                if(!clean)return new ViewReceipt(null,"cleanup-unverified");
-                if(start.IsCancellationRequested)return new ViewReceipt(null,"cancelled");
-                return new ViewReceipt(null,"error");
+              }catch{
+                // Framework C#5 does not permit await inside a catch clause.
+                // The failure path below still awaits the same owned cleanup.
+              }
+              bool clean=await CleanOnce(s);
+              // Never reveal native arguments, paths, serials or logs.
+              if(!clean)return new ViewReceipt(null,"cleanup-unverified");
+              if(start.IsCancellationRequested)return new ViewReceipt(null,"cancelled");
+              return new ViewReceipt(null,"error");
             }finally{s.Started.TrySetResult(true);}
         }
     }
