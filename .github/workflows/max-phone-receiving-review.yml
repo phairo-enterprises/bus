@@ -1,0 +1,31 @@
+name: MAX phone receiving private proof review
+on:
+  pull_request:
+    branches: [gh-pages]
+    paths:
+      - 'native-builds/max-phone-receiving-review/**'
+      - '.github/workflows/max-phone-receiving-review.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-and-mocks:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Test pinned wire, mocked decoder and native source invariants
+        shell: pwsh
+        run: |
+          $proof='native-builds/max-phone-receiving-review'
+          node --test "$proof/MAX-scrcpy-v52-transport-24/scrcpy-v52-wire.test.mjs" "$proof/MAX-scrcpy-v52-native-25/native-source-invariants.test.mjs" "$proof/MAX-phone-webcodecs-view-26/phone-frame-view.test.mjs"
+          if ($LASTEXITCODE -ne 0) { throw 'Private proof tests failed' }
+      - name: Compile isolated Windows native manager and run only deterministic fake lifecycle
+        shell: powershell
+        run: |
+          & .\native-builds\max-phone-receiving-review\MAX-scrcpy-v52-native-25\Run-MockLifecycle.ps1
