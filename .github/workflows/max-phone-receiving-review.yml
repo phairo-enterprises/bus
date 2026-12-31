@@ -49,3 +49,7 @@ jobs:
         shell: powershell
         run: |
           & .\native-builds\max-phone-receiving-review\MAX-adb-typed-tracker-47\Run-TypedTrackerMock.ps1
+      - name: Compile Windows read-only endpoint evidence and exercise injected ownership tables
+        shell: powershell
+        run: |
+          & .\native-builds\max-phone-receiving-review\MAX-adb-daemon-endpoint-48\Run-EndpointMock.ps1
