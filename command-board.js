@@ -1420,7 +1420,7 @@
       // Movement can synchronously replace the cinematic loadout during a press.
       if(inputContext!==lastInputContext || canUseStick!==analogAvailable)releaseAll(enteringSource);
       lastInputContext=inputContext;analogAvailable=canUseStick;
-      const contextKey=profile+'|'+context.id+'|'+inputContext+'|'+canUseStick+'|'+(context.keys||[]).join(',');
+      const contextKey=profile+'|'+context.id+'|'+inputContext+'|'+canUseStick+'|'+Boolean(context.entryReceiving)+'|'+(context.keys||[]).join(',');
       // Map size changes the dock's height and center within the same profile.
       const layoutChanged=force || resizePending || profile!==loadout?.profile || win.ObservationMap?.size!==loadout?.mapSize;
       if(view==='play' && !layoutChanged && signature && contextKey===lastContext)return;
@@ -1453,7 +1453,7 @@
       const entries=hud.entries(profile);
       const removedCodes=new Set();
       if(view==='play')for(const [code,item] of table)if(entries[item.id]?.removed){removedCodes.add(code);table.delete(code);}
-      const sig=JSON.stringify([profile,inputContext,view,full,pageIndex,face.scope,face.title,face.description,!!remap?.selected,prefs.typing,small,nested,
+      const sig=JSON.stringify([profile,inputContext,Boolean(context.entryReceiving),view,full,pageIndex,face.scope,face.title,face.description,!!remap?.selected,prefs.typing,small,nested,
         view==='page'&&!!page.back,
         canUseStick,movementMode(),Array.from(table,([k,v])=>[k,v.id,v.label,v.pressed,v.disabled]),view==='search'&&face.items.map(item=>[item.id,item.label])]);
       // Registered pages may refresh their closures even when their visual state is identical.

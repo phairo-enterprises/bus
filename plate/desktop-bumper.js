@@ -32,13 +32,17 @@
   }
   let scope='',expanded=false,placement,automatic=false,drag=null,suppressedClick=false;
   let profile=null,bumperEntry={},entryOrientation;
+  // A receiving visit starts movable even when a previous world saved a pin.
+  // A deliberate pin in this visit is respected until admission or departure.
+  let receiving=doc.body.classList.contains('immersive-entry'),receivingLocked=false;
+  const locked=()=>receiving?receivingLocked:Boolean(prefs.locked);
   let fieldAtPress;
   const defaults=()=>({handle:'bumper.pin',slots:[{id:'back',command:'board.back',edge:'left',label:'Back'}],
     keyboardEdge:'right'});
   const setup=()=>prefs.layouts?.[scope] || defaults();
   // Saving an edge also copied the old default. Only choosing a handle wrote its label.
   const handleAction=conf=>conf.handle==='board.apps'&&!conf.handleLabel?'bumper.pin':conf.handle;
-  const pinLabel=()=>prefs.locked?'Unpin bumper':'Pin bumper';
+  const pinLabel=()=>locked()?'Unpin bumper':'Pin bumper';
   const activeSlot=slot=>!window.MAXKeyboardLayout?.retiredBinding?.(slot.command);
   const rememberLayout=value=>{(prefs.layouts ||= {})[scope]=value;save();render();restore();};
   const savedPosition=()=>prefs.positions?.[orientation()];
@@ -68,7 +72,7 @@
     if(bar.inert)return;
     bar.hidden=false;
     doc.body.classList.add('bumper-awake');
-    if(!prefs.locked && Number.isFinite(x)){
+    if(!locked() && Number.isFinite(x)){
       const left=x+bar.offsetWidth+10<=innerWidth?x+7:x-bar.offsetWidth-7;
       // A wake tap locates the handle. Only a deliberate move fixes the dock.
       move(left,y-bar.offsetHeight/2,false,true);
@@ -80,8 +84,8 @@
     bar.hidden=true;changed();
   }
   function setPinned(){
-    prefs.locked=!prefs.locked;
-    if(prefs.locked)persistPosition();
+    if(receiving)receivingLocked=!receivingLocked;else prefs.locked=!prefs.locked;
+    if(locked())persistPosition();
     save();updateButtons();
   }
   function dock(width,height){
@@ -139,12 +143,12 @@
   function updateButtons(){
     if(!keyboard)return;
     const conf=setup();
-    bar.dataset.locked=String(Boolean(prefs.locked));
+    bar.dataset.locked=String(locked());
     bar.dataset.expanded=String(expanded);
     const pin=handleAction(conf)==='bumper.pin';
-    handle.title=(pin?pinLabel():conf.handleLabel || 'Command menu')+(prefs.locked?'':' · Drag to move');
+    handle.title=(pin?pinLabel():conf.handleLabel || 'Command menu')+(locked()?'':' · Drag to move');
     handle.setAttribute('aria-label',handle.title);
-    if(pin)handle.setAttribute('aria-pressed',String(Boolean(prefs.locked)));
+    if(pin)handle.setAttribute('aria-pressed',String(locked()));
     else handle.removeAttribute('aria-pressed');
     keyboard.setAttribute('aria-expanded',String(expanded));
     keyboard.setAttribute('aria-label',expanded?'Switch keyboard view':'Open keyboard');
@@ -264,6 +268,8 @@
     ]});
   }
   function sync(context,open){
+    const incoming=Boolean(context.entryReceiving || context.id==='cave'&&doc.body.classList.contains('immersive-entry'));
+    if(incoming!==receiving){receiving=incoming;receivingLocked=false;drag=null;}
     const id=context.id==='course'?context.inputContext?.split(':')[0]||context.id:
       context.inputContext?.startsWith('hollow-soul:')?'hollow-soul':context.id;
     const newProfile=id!==scope;
@@ -279,7 +285,7 @@
   }
   function beginDrag(event,panel){
     const detached=panel && (bar.hidden || bar.inert);
-    if(event.button!==0 || drag || (!detached && prefs.locked))return;
+    if(event.button!==0 || drag || (!detached && locked()))return;
     const bounds=(detached?panel:bar).getBoundingClientRect();
     const active=board();
     const motion=active?.savedMotion?.();
@@ -298,7 +304,7 @@
     beginDrag(event,null);
   });
   function moveDrag(event){
-    if(drag?.id!==event.pointerId || drag.virtual!==(event.isTrusted===false) || (!drag.detached && prefs.locked))return;
+    if(drag?.id!==event.pointerId || drag.virtual!==(event.isTrusted===false) || (!drag.detached && locked()))return;
     const dx=event.clientX-drag.x,dy=event.clientY-drag.y;
     if(!drag.moved && Math.hypot(dx,dy)<4)return;
     if(!drag.moved && drag.anchor!=null)((prefs.anchor ||= {})[orientation()] ||= {})[profile]=drag.anchor;

@@ -10,7 +10,7 @@ Choose either numbered arrow to continue across wing boundaries. Connected rooms
 
 **Before applying a change**  Replay is a comparison. Apply to player replaces the live component for the session, including on return to World. To keep stock movement, leave the trial unapplied. Test applied changes in a disposable session. The stock World profile and the portable table have different gear behavior.
 
-This website revision `96249a354418` keeps the same 91 rooms. [Room 083](#room-083) covers changing keyboard layouts at the [Room 084](#room-084) entrance. The full walk and earlier measurements retain their original scope. For a focused check, start with the original [rider](#room-001), [Clutch](#room-006) and [slope](#room-021). Read the [earned dash comparison](#room-025), then try the [cabinet](#room-041), [contact](#room-063), [replay](#room-067), [combined history](#room-074), [keyboard](#room-083) and [Rat Race practice](#room-089). Tests and synthetic examples belong to the separate source handoff.
+This website revision `2c786c119925` keeps the same 91 rooms. [Room 083](#room-083) covers changing keyboard layouts at the [Room 084](#room-084) entrance. The full walk and earlier measurements retain their original scope. For a focused check, start with the original [rider](#room-001), [Clutch](#room-006) and [slope](#room-021). Read the [earned dash comparison](#room-025), then try the [cabinet](#room-041), [contact](#room-063), [replay](#room-067), [combined history](#room-074), [keyboard](#room-083) and [Rat Race practice](#room-089). Tests and synthetic examples belong to the separate source handoff.
 
 | Wing | First | Last | Rooms | Cumulative simulation ticks on outward walk |
 | --- | --- | --- | --- | --- |
@@ -3254,13 +3254,13 @@ The first command checks the current manifest. If it is stale, use the projectâ€
 | --- | --- |
 | `cave-controls.js` | `38e748ecf06bef38cac956e7602db73ba9f363e25bdf27d4b83194c6a1961555` |
 | `command-board.css` | `ec44686e4b5b8a82c38b6191e9557db1e97b824591517d7c2d42f824da651d16` |
-| `command-board.js` | `d5522a5800fa422669b0ac947cddde620af14f5d356039bfce17e66563d2f40b` |
+| `command-board.js` | `e93337b3db0b4eb6df5efbff2531206b34b770ac18360d1b32709195e4995eb6` |
 | `command-layout.js` | `572b35f1459b5896fd20d24aa9e2d31a62ed6b313f99ff3f94a9db6452973e94` |
-| `index.html` | `088ddcea2eb473a55b5101ee139d2c970a4b530f8994383640225466cb8f52b8` |
+| `index.html` | `5e6930dc35e5941a607c05d03bc9396f59613bc6cddb02efad3f6629610113e6` |
 | `main.js` | `817e4327cee39a37c5f27698514a05f80666f55ed4b709f5ffb996ea9466037b` |
-| `map-stream-manifest.json` | `6b87a4359fd9110bb9f905d3d6c16a1fc1ac9de179fef0e1c5f262b9ae46e421` |
-| `map-stream-version.js` | `5b229b0f2baab40a70083b85897297f0c25fac706a6a6d393c502cd46d722bc9` |
-| `map-stream-worker.js` | `544f929b8aff7df40992e285bbfa19561c70d506827a4df19913ee822c72bc47` |
+| `map-stream-manifest.json` | `a5c46a2da3bbfe6c79d2a00c2133a1dee2e72b6d86562b472242329277e1ea15` |
+| `map-stream-version.js` | `8ee82fc0f00560a18a8d11d39138ef65373ff3948004850d1b36d29688785fa0` |
+| `map-stream-worker.js` | `edb311b61ac0e47453517fb231f01a75c2f2c72c6a9037cf1cc8cf45a3f89226` |
 | `plate/arcade-palette.js` | `d5170df8e00cea3f16004fa9e85e7798bae34ab5334687319b0da23cc0bede79` |
 | `plate/attract-bot-state.js` | `25e1131da46d32c236efdc5bbf0101342d63856aad95d2f38c51fb63f5f0c2ae` |
 | `plate/avatar-vision.js` | `08e8887b5b7c6a73fe82e711f8802c0a61610e0f182e672a1d44ff98d8b77959` |
@@ -3271,7 +3271,7 @@ The first command checks the current manifest. If it is stale, use the projectâ€
 | `plate/cabinet-shell.js` | `4bc7896c6aea21c0289ae8d1af611146e1b019fad0d7d4924101d1b947dae5ef` |
 | `plate/custody-routes.js` | `78e241198a3a6dd6d1be6ecdc76250df2d9b11ee10644ff301606de43bd5f0fe` |
 | `plate/demo-network.js` | `4479e83d2beb8a4b09e52594f6d2509440bd110148932075fc331f2f613c94e5` |
-| `plate/desktop-bumper.js` | `38b54ebf3c3f0f4f0b1d88223bb946d9951cc9f0c21910725523331cf854b809` |
+| `plate/desktop-bumper.js` | `1093fcd1799e478a836af4dd9b30a72206691c28222d385c59ef6811ca52223c` |
 | `plate/development-commands.js` | `a36df9abb0cde9056cf021727eadcb3b0298ac021daf84e9806a7a2cda71a86d` |
 | `plate/digital-portals.js` | `1ae9d223c703bf0a4347669e2f45a2d15be342dabcc6197da431189bf71a633c` |
 | `plate/far-panorama.js` | `687f9e29360c23dd2ad27b4e12941ca798daec6e21ee15232ec122fc1a9bfb32` |
@@ -3280,7 +3280,7 @@ The first command checks the current manifest. If it is stale, use the projectâ€
 | `plate/game-entry.js` | `011a461231348a3f0f329d6ab870ec4e0b942cfe3c6bb428b8d555800a824212` |
 | `plate/gear-program.mjs` | `292af72247fa2ba449bb698a1151d96e9d9a6d3c77b8c44f5f0c3cbf14329ad9` |
 | `plate/housing-demo.js` | `ad16fba1b373c22884993371e93e15adac60bc5cb99286b0fa366f67f9e6b9f0` |
-| `plate/index.html` | `b6b4e63b90e1baad18236606160e7b7145e3a2bd801011ac6d807d1c134267b8` |
+| `plate/index.html` | `67c46f59bcdaae9b64401e0e33bd973d7caa827070de16b47da5e5d41b892515` |
 | `plate/jungle-device.js` | `8ca861cb6ce5e16a583e27a62c797ec85acffe6bc0351d091477d9d4da056269` |
 | `plate/jungle-lineup.js` | `d95a33939bdccc435ef8a629c87eed6124e4a276ede7b9ef8d1c8a0040fc6b1b` |
 | `plate/jungle-pilot.js` | `0c8a7a55496b4e6449904a69c045b61519fa2fee97c5faaeba7f8222c229c2e3` |
@@ -3317,7 +3317,7 @@ The first command checks the current manifest. If it is stale, use the projectâ€
 | `plate/plate-runtime.js` | `868547ee468da492112c955c5bfa25f89d1218676cdd0f30a87cdf2347cd6650` |
 | `plate/plate-screen-feeds.js` | `b5e22e9a32643d5cd25acf3c4ad6d51d7354da43005781796575454856e4f7b3` |
 | `plate/plate-touch.js` | `69e862ceceba1cc9ae5b58250649d921e2e1669d7acf51b9085aef365087a520` |
-| `plate/plate-ui.js` | `7d2478e2130f7649eca7728a0aa55cf00dece6d8603076011dbaf924c3bd093e` |
+| `plate/plate-ui.js` | `014a908b91edbedc3eed4c9d237f8f086ed6bc140765d84df182d0ee9012192e` |
 | `plate/play-turn-clock.js` | `b59219d4e09e9157cbb76699a727b32b23f475f2ddf5706501fa2873438ee31e` |
 | `plate/race-spectator-panel.js` | `c0533f45b7726dc13d815cf1574bcab9352053e8b1c5ba8901d84beba7427543` |
 | `plate/race-viewer.js` | `66e562643edbe653b59bb8285f13712d15c8b114616b6d407cda95785ba719d9` |
@@ -3375,14 +3375,14 @@ The first command checks the current manifest. If it is stale, use the projectâ€
 | `tests/cabinet-crossing.test.mjs` | `a1a345f2164a60de29e430532988d29c93e0eb21391d7c8343502e300e577f4f` |
 | `tests/cabinet-screen.test.mjs` | `9fe657f11d7d903759c1fdb69e233aeb97d3877d62d4de476231d5d54dc95b24` |
 | `tests/camera-orbit.test.mjs` | `4f090ea012b30c9c35c320646b0de1dbf274d82bb7f3e5ec43898968d3ca34c9` |
-| `tests/command-board-movement.test.mjs` | `596fc46f2876dccc877668200d5287b5b61070c5e7e71455ec4a3e2f35d318ff` |
+| `tests/command-board-movement.test.mjs` | `351ce05f54f626a84f0700e72e5255e071ffd09783065a0c873aea05c70a675c` |
 | `tests/courtyard-stream.test.mjs` | `dc79cba98c5bf6dfd7dd49094384019621532801d3f0de91a353baa279213998` |
 | `tests/demo-resume.test.mjs` | `08f51a0e6947ca45833c69cdf4dafa19ade59eed4c4e89ec6cd93b5dfd93ddc3` |
 | `tests/digital-portals.test.mjs` | `929deb9cf0ee43789f42cdfae3e1fca9ab45d7e03b7f8b5ff0cc036c48c7e4e3` |
 | `tests/editor-mesh.test.mjs` | `f6c65c162ebf5da73326a152f72c5d2d350621f77cf0467b6330cfbb0f1fc70a` |
 | `tests/far-shell-motion.test.mjs` | `051d30b9a011cb10de0ee7d2e0bdc463f063a0f79917bff4fc03dea43f90ac4b` |
 | `tests/furniture-movement.test.mjs` | `7c784e4753cdacb424d14a8fdf1b5e50ccc7d2a127fea9c8e134c16ff8c22c16` |
-| `tests/game-entry.test.mjs` | `d73c45341dba0b1349315022817029738d516ab878f25bdbee6e204ad4bd23bf` |
+| `tests/game-entry.test.mjs` | `595b0b0df9dba330eb1637bb4b8a0575fea237d40f8c8f90481a9864b2aa7218` |
 | `tests/holographic-view.test.mjs` | `5e94fe84cd3be27873adf4ac5582a2a86f0cf6c336ca671d5142a95bca3b3b54` |
 | `tests/immersion-key.test.mjs` | `7836ee59c09239811603fd165301f916000cd85d5cdab9b6ab8a9dd1b1c5f85f` |
 | `tests/jungle-practice-cabinet.test.mjs` | `a431fa561d38e2dab03e1d67eb8482d566da44c3002782383afd6418daab2eb4` |
@@ -3413,7 +3413,7 @@ The first command checks the current manifest. If it is stale, use the projectâ€
 | `tests/tutorial-experiments.mjs` | `9eb67faa04f6ef9ffd7a0e6ce8912d4394ed678f749bd03c1fd6a3483c419127` |
 | `tests/tutorial-paths.mjs` | `b3071cc765f59b127058a36e83b85e8f23f480d348c48b0c6d46b49f900797cd` |
 | `tests/tutorial-sequence.test.mjs` | `1e6260320843d990bb2f1ab342e27db47736e74018a1c39eb450b0233011bc4b` |
-| `tests/tutorial-visit.mjs` | `7e58aeb4cdd190a1ef2e0283c0720af708b081ec81d2dd32f9cd3762c8f90e63` |
+| `tests/tutorial-visit.mjs` | `fd039ed3820494b9555099cc3689f49bb3ff2fd0056c10a36d2a888ad24ddce6` |
 | `tests/wait-rooms.test.mjs` | `3727e8d5d929ca82216906e755b247f4ee1539ebcbf859e7fff544c9f1e96037` |
 | `tests/workshop-assembly.test.mjs` | `c0049b27046a9d6cb6d53e76d64bac1ae98ff1e2de0e1154e80d960a82e580cf` |
 | `tests/workshop-vertex-draft.test.mjs` | `06ce602b2ef5371d85c3dd179d1df00317faa45e929b5426052ab99ebedc31ee` |

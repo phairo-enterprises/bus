@@ -673,6 +673,33 @@ test('the bumper has no global Alt+B shortcut; title pointer and Nested QWERTY s
   assert.equal(f.find('handle').getAttribute('aria-pressed'),'true');
 });
 
+test('unadmitted receiving starts draggable despite a saved world pin, and honors an explicit visit pin',()=>{
+  const memory=new Map([['backup-strats.desktop-bumper.v1',JSON.stringify({locked:true})]]);
+  const f=bumperFixture(memory);
+  f.context({entryReceiving:true});
+  f.wake(18,122,'mouse');
+  const handle=f.find('handle'),position=()=>[parseFloat(f.bar.style.left),parseFloat(f.bar.style.top)];
+  const pinned=()=>handle.getAttribute('aria-pressed');
+  assert.equal(pinned(),'false');
+  const before=position();
+  handle.emit('pointerdown',{pointerId:21,clientX:46,clientY:100});
+  handle.emit('pointermove',{pointerId:21,clientX:126,clientY:280});
+  handle.emit('pointerup',{pointerId:21});handle.emit('click',{detail:1});
+  assert.deepEqual(position(),[before[0]+80,before[1]+180]);
+  assert.equal(pinned(),'false');
+  // Deliberate receiving pin is real, not a cosmetic label.
+  handle.emit('click');assert.equal(pinned(),'true');
+  const held=position();
+  handle.emit('pointerdown',{pointerId:22,clientX:126,clientY:280});
+  handle.emit('pointermove',{pointerId:22,clientX:166,clientY:320});
+  handle.emit('pointerup',{pointerId:22});
+  assert.deepEqual(position(),held);
+  assert.equal(JSON.parse(memory.get('backup-strats.desktop-bumper.v1')).locked,true);
+  // Admission restores the saved world preference, not a new global setting.
+  f.context({entryReceiving:false});assert.equal(pinned(),'true');
+  f.context({entryReceiving:true});assert.equal(pinned(),'false');
+});
+
 test('touch and mouse summon the same movable bumper; keyboard docks on either side and pin survives reload',()=>{
   const memory=new Map(),f=bumperFixture(memory);
   assert.ok(f.bar.hidden);

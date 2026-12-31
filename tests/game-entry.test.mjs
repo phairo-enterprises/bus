@@ -33,7 +33,7 @@ const fixture=runInNewContext(core+'\nfixture',{Event,URL,moduleURL:import.meta.
 
 function mounted(t,remote,savedName=null){
   let menu;
-  const f=fixture(new Map(),null,[{id:'display-case',label:'Display casing',run:()=>menu.edit()}]),{board,panel,win,doc,root,canvas}=f,notices=[],remembered=[],events=[];
+  const f=fixture(new Map(),null,()=>[...(menu?.phoneApps()||[]),{id:'display-case',label:'Display casing',run:()=>menu.edit()}]),{board,panel,win,doc,root,canvas}=f,notices=[],remembered=[],events=[];
   win.navigator={};win.document=doc;
   const make=doc.createElement;
   doc.createElement=tag=>{
@@ -76,7 +76,7 @@ function mounted(t,remote,savedName=null){
     part('function chooseDestination(','function nameCommands('),
     part('function interact() {','function message(title, text)'),
     part('function pickCabinet(id,point)','function stepDevice(delta)'),
-    '({start:chooseDestination,edit:editDisplayCase,exit:leaveEntry,leave:leaveRatMap,map:openRatMapCommands,use:interact,tap:pickCabinet})'
+    '({start:()=>{'+part('if(choosingEntry)chooseDestination(','\n')+'},phoneApps:entryPhoneApps,edit:editDisplayCase,exit:leaveEntry,leave:leaveRatMap,map:openRatMapCommands,use:interact,tap:pickCabinet})'
   ].join('\n'),c);
   t.after(()=>{board.close();c.ratLens?.close();game.destroy();});
   function pick(id){
@@ -155,11 +155,26 @@ test('a non-admitting Display casing command cannot strand Back on the dark rece
   assert.equal(c.closed,true);
 });
 test('the same receiving keyboard can choose phone mode without admitting a player',t=>{
-  const {c,pick,events,world}=mounted(t);
+  const {c,f,board,pick,events,world}=mounted(t);
+  assert.equal(board.pageId,'entry-destinations');
+  assert(!board.editingField);
+  assert.equal(f.command('phone-control').querySelector('.cb-key-name').textContent,'Connect to Phone');
   pick('phone-control');
   assert(c.closed);
   assert.equal(c.entryVisit,null);
   assert.equal(world.playerName,null);
+  assert.deepEqual(events,['max-connect-phone']);
+});
+test('Connect to Phone also belongs to the first unadmitted Menu page from the name field',t=>{
+  const {c,pick,events,world,f,board,menu}=mounted(t);
+  pick('free');
+  assert(board.editingField);
+  board.openMenu();
+  assert.equal(menu.phoneApps()[0].id,'phone-control');
+  assert(f.command('app.phone-control'));
+  pick('app.phone-control');
+  assert(c.closed);
+  assert.strictEqual(world.playerName,null);
   assert.deepEqual(events,['max-connect-phone']);
 });
 test('the same World and actor advance behind the outer title, through the name field and into play',async t=>{
