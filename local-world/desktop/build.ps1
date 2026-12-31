@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$Destination, [string]$SdkPackage, [switch]$Benchmark)
+param([Parameter(Mandatory)][string]$Destination, [string]$SdkPackage, [switch]$Benchmark, [string]$ScrcpyPackage)
 $ErrorActionPreference = 'Stop'
 $target = [IO.Path]::GetFullPath($Destination)
 New-Item -ItemType Directory -Force $target | Out-Null
@@ -32,8 +32,12 @@ try {
     $exe = Join-Path $target 'World Desktop.exe'
     $flags = @()
     if ($Benchmark) { $flags += '/define:MAX_BENCHMARK' }
-    & $compiler /nologo /target:winexe /platform:x64 /optimize+ "/out:$exe" @refs @flags /reference:System.Windows.Forms.dll /reference:System.Drawing.dll (Join-Path $PSScriptRoot 'Desktop.cs')
+    & $compiler /nologo /target:winexe /platform:x64 /optimize+ "/out:$exe" @refs @flags /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Web.Extensions.dll (Join-Path $PSScriptRoot 'Desktop.cs') (Join-Path $PSScriptRoot 'PhoneMirror.cs')
     if ($LASTEXITCODE -ne 0) { throw 'Compiling the Windows host failed.' }
+    if (-not $Benchmark) {
+        & (Join-Path $PSScriptRoot 'package-scrcpy.ps1') -Destination $target -Archive $ScrcpyPackage
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'phone-bridge.js') -Destination $target -Force
+    }
     if ($Benchmark) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Benchmark Windows.cmd') -Destination $target -Force
         $scripts = New-Item -ItemType Directory -Force (Join-Path $target 'local-world/desktop')
