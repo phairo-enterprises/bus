@@ -43,7 +43,10 @@ final class SquidCacheProof {
     }
     static Path checkedNative(File nativeDir,List<Entry> list)throws Exception{
         Path nativeReal=nativeDir.toPath().toRealPath();require(Files.isDirectory(nativeReal),"native installation directory missing");
-        require(!nativeReal.toString().contains("/data/user/")&&!nativeReal.toString().contains("/data/data/"),"not installed code directory");
+        // Only the actual disposable emulator's package-manager-owned
+        // installation directory; never a writable or caller-supplied search path.
+        String installed=nativeReal.toString();
+        require(installed.startsWith("/data/app/")&&!installed.contains(":")&&!installed.contains("\n")&&!installed.contains("\r")&&!Files.isWritable(nativeReal),"not protected installed code directory");
         Set<String> names=new HashSet<>();
         for(Entry e:list){
             require(e.name.matches("lib[A-Za-z0-9_+.-]+\\.so")&&names.add(e.name),"invalid installed library name");
@@ -51,6 +54,10 @@ final class SquidCacheProof {
             require(!Files.isWritable(p),"installed ELF unexpectedly writable");
         }
         for(String name:Arrays.asList("libmaxsquid.so","libandroid-support.so","libz_1.so","libzstd_1.so","libnettle_8.so","libhogweed_6.so"))require(names.contains(name),"incomplete installed library layout");
+        // A child search path must not pick up a second, unreviewed ELF.
+        try(DirectoryStream<Path> installedFiles=Files.newDirectoryStream(nativeReal)){
+            for(Path p:installedFiles)require(names.contains(p.getFileName().toString())&&Files.isRegularFile(p,LinkOption.NOFOLLOW_LINKS),"unexpected installed file");
+        }
         Path exe=nativeReal.resolve("libmaxsquid.so");require(Files.isExecutable(exe),"installed executable missing execute permission");return exe;
     }
     static void installData(Path root,AssetReader assets,List<Entry> list)throws Exception{
@@ -84,8 +91,15 @@ final class SquidCacheProof {
     static Process start(Path exe,Path work,String...args)throws IOException{
         List<String> cmd=new ArrayList<>();cmd.add(exe.toString());Collections.addAll(cmd,args);
         ProcessBuilder b=new ProcessBuilder(cmd);b.directory(work.toFile());b.redirectErrorStream(true);b.redirectOutput(ProcessBuilder.Redirect.appendTo(work.resolve("process.log").toFile()));
-        // The validated relocation uses installed $ORIGIN, not mutable code.
+        // Android's DT_RUNPATH lookup is per requesting object, not a
+        // transitive search path. Real review55 failed to locate libffi.so
+        // requested by libp11-kit.so (which has no RUNPATH) despite exact
+        // installation. Use only the already hash-verified, package-manager
+        // protected installed directory for this owned child process.
+        String installed=exe.getParent().toRealPath().toString();
+        require(installed.startsWith("/data/app/")&&!installed.contains(":")&&!installed.contains("\n")&&!installed.contains("\r")&&!Files.isWritable(exe.getParent()),"unsafe child library directory");
         b.environment().remove("LD_PRELOAD");b.environment().remove("LD_LIBRARY_PATH");
+        b.environment().put("LD_LIBRARY_PATH",installed);
         b.environment().put("TMPDIR",work.toString());return b.start();
     }
     static void requireExit(Process p,int seconds)throws Exception{
