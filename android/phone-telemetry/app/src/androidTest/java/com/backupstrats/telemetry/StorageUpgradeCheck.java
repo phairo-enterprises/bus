@@ -36,6 +36,7 @@ public final class StorageUpgradeCheck extends Instrumentation {
     @Override public void onStart() {
         Bundle result = new Bundle();
         try {
+            if ("car-title".equals(mode)) { carTitle(result);finish(Activity.RESULT_OK,result);return; }
             if ("network".equals(mode)) {
                 boolean ready = ready(result);
                 result.putString("network_check", ready ? "passed" : "failed");
@@ -75,6 +76,66 @@ public final class StorageUpgradeCheck extends Instrumentation {
             result.putString("storage_check", mode + "_failed_" + problem.getClass().getSimpleName());
             finish(Activity.RESULT_CANCELED, result);
         }
+    }
+
+    /** CI-only real native channel fixture. Never packaged in the production APK. */
+    private void carTitle(Bundle result) throws Exception {
+        if ((getTargetContext().getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) == 0 ||
+            !("ranchu".equals(android.os.Build.HARDWARE) || "goldfish".equals(android.os.Build.HARDWARE)))
+            throw new AssertionError("Disposable debug emulator required");
+        android.content.Intent intent=new android.content.Intent(getTargetContext(),MainActivity.class);
+        intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+        final Activity activity=startActivitySync(intent);
+        try {
+            java.lang.reflect.Field gameField=MainActivity.class.getDeclaredField("game");
+            java.lang.reflect.Field channelField=MainActivity.class.getDeclaredField("channel");
+            java.lang.reflect.Field connectedField=MainActivity.class.getDeclaredField("connected");
+            gameField.setAccessible(true);channelField.setAccessible(true);connectedField.setAccessible(true);
+            final WebView game=(WebView)gameField.get(activity);
+            long until=SystemClock.elapsedRealtime()+45000;
+            while(SystemClock.elapsedRealtime()<until && (!connectedField.getBoolean(activity) ||
+                !evalBool(game,"Boolean(window.maxAndroid?.directCar)").equals("true")))Thread.sleep(100);
+            if(!connectedField.getBoolean(activity)||!evalBool(game,"Boolean(window.maxAndroid?.directCar)").equals("true"))
+                throw new AssertionError("Real native port missing");
+            String absent="!document.querySelector('#live-car-entry [data-command=\"app.car.visit\"]')";
+            if(!evalBool(game,absent).equals("true"))throw new AssertionError("Unexpected initial car key");
+            WebMessagePort port=(WebMessagePort)channelField.get(activity);
+            if(port==null)throw new AssertionError("Port not available");
+            String frame1=frame(1);
+            // Native port, not a public-page CustomEvent: positive render proof.
+            runOnMainSync(()->port.postMessage(new WebMessage(frame1)));
+            String present="(()=>{const root=document.querySelector('#live-car-entry');const b=root?.querySelector('[data-command=\"app.car.visit\"]');if(!b)return false;const r=b.getBoundingClientRect();return r.height>=44&&b.textContent.includes('View Car')&&b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));})()";
+            long visibleUntil=SystemClock.elapsedRealtime()+1300;
+            boolean seen=false;
+            while(SystemClock.elapsedRealtime()<visibleUntil&&!seen){seen=evalBool(game,present).equals("true");if(!seen)Thread.sleep(45);}
+            if(!seen)throw new AssertionError("Native frame did not render the actual View Car touch key");
+            Thread.sleep(1650);
+            if(!evalBool(game,absent).equals("true"))throw new AssertionError("Stale vehicle key remained");
+            String frame2=frame(2);
+            runOnMainSync(()->port.postMessage(new WebMessage(frame2)));
+            visibleUntil=SystemClock.elapsedRealtime()+1300;seen=false;
+            while(SystemClock.elapsedRealtime()<visibleUntil&&!seen){seen=evalBool(game,present).equals("true");if(!seen)Thread.sleep(45);}
+            if(!seen)throw new AssertionError("Fresh second native frame did not reopen key");
+            runOnMainSync(()->port.postMessage(new WebMessage("{\"car\":{\"state\":\"disconnected\"}}")));
+            Thread.sleep(100);
+            if(!evalBool(game,absent).equals("true"))throw new AssertionError("Disconnected vehicle key remained");
+            result.putString("car_title_fixture","passed");
+        }finally{runOnMainSync(activity::finish);}
+    }
+    private String evalBool(WebView game,String js) throws Exception {
+        java.util.concurrent.atomic.AtomicReference<String> value=new java.util.concurrent.atomic.AtomicReference<>();
+        CountDownLatch done=new CountDownLatch(1);
+        runOnMainSync(()->game.evaluateJavascript(js,v->{value.set(v);done.countDown();}));
+        if(!done.await(5,TimeUnit.SECONDS))throw new AssertionError("WebView fixture timed out");
+        return value.get();
+    }
+    private static String frame(int index) throws Exception {
+        org.json.JSONObject sample=new org.json.JSONObject().put("tMs",100*index).put("xMm",index*30).put("yMm",index*8).put("zMm",0).put("yawMrad",index*27);
+        org.json.JSONArray samples=new org.json.JSONArray().put(sample);
+        org.json.JSONObject chunk=new org.json.JSONObject().put("schema","wf.comma.trail.v1").put("trip","0a".repeat(16)).put("segment",0).put("start",index).put("samples",samples);
+        org.json.JSONObject frame=new org.json.JSONObject().put("schema","wf.comma.live.v1").put("state","live").put("next",index+1).put("ageMs",0).put("chunk",chunk);
+        org.json.JSONObject car=new org.json.JSONObject().put("state","frame").put("observedAtMs",System.currentTimeMillis()).put("frame",frame);
+        return new org.json.JSONObject().put("car",car).toString();
     }
 
     // Emulator boot can finish before the default route or DNS. Verify TLS
