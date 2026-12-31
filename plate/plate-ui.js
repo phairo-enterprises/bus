@@ -4401,7 +4401,7 @@ function startFeature(title,instance,options){
   const ctx=featureKeyboard.begin(title,instance,options);
   if(window.maxAndroid)ctx.openAndroidRecorder=back=>openAndroidRecorder({...ctx,renderer,
     invalidate:()=>{settingsFrame=null;}},window.maxAndroid,showAndroidWorld,back);
-  return Object.assign(ctx,{game,world,toast,phoneVisit:world.recorder?.phoneVisit,traversalScene,releaseInputs,navigation:textNavigation,openTextMe:openTextWorld,parkSavedScenePlayback,openLATrail,
+  return Object.assign(ctx,{game,world,toast,phoneVisit:world.recorder?.phoneVisit,traversalScene,releaseInputs,navigation:textNavigation,openTextMe:()=>openTextWorld(),parkSavedScenePlayback,openLATrail,
     returnTo3D:closeDialog,pinsAvailable:()=>extraViewVisible,
     renderingAllocations:()=>renderingResources.inspect(visit=>{
       ObservationMap.allocations(observationMap.parentElement.children,visit,canvas);
