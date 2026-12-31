@@ -91,6 +91,20 @@ jobs:
           MAX_ANDROID_KEY_ALIAS: ${{ steps.signing.outputs.restored == 'true' && secrets.MAX_ANDROID_KEY_ALIAS || '' }}
           MAX_ANDROID_KEY_PASSWORD: ${{ steps.signing.outputs.restored == 'true' && secrets.MAX_ANDROID_KEY_PASSWORD || '' }}
         run: gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease :app:testDebugUnitTest :app:lintDebug
+      - name: Record recovered 0.7.1 unsigned APK reproduction
+        if: github.event_name == 'pull_request'
+        working-directory: android/phone-telemetry
+        shell: bash
+        run: |
+          set -euo pipefail
+          if grep -Fq "versionName '0.7.1'" app/build.gradle; then
+            apk=app/build/outputs/apk/release/app-release-unsigned.apk
+            test -f "$apk"
+            actual=$(sha256sum "$apk" | cut -d' ' -f1)
+            echo "Recovered 0.7.1 unsigned APK SHA256: $actual"
+            echo "Original 0.7.1 unsigned APK SHA256: cbc14f053286b7bf0688a553f3632dfa1044d4a95fcf9daf66b7042ecf8e0e28"
+            test "$actual" = "cbc14f053286b7bf0688a553f3632dfa1044d4a95fcf9daf66b7042ecf8e0e28"
+          fi
       - name: Run standalone model checks
         working-directory: android/phone-telemetry
         shell: bash

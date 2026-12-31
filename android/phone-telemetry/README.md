@@ -48,11 +48,11 @@ A barrier report records an observed occupied rectangle and the side on which th
 
 ## Car and browser
 
-MAX reads live motion from an already joined, dedicated World Trails Wi-Fi network. For parked setup, use the Wi-Fi code displayed by the Comma. Grant Android Wi-Fi access when requested. Android can also require precise location access and enabled location services to identify the connected network. A fresh reading adds **View Car** to the normal title. A single tap follows the existing vehicle on the MAX map. **Control second avatar** restores manual play.
+For parked setup, open MAX with cellular data available. In Car mode, select **Allow Comma Wi-Fi**. Grant precise location and nearby device access when Android requests permission. Frame the existing **Join Wi-Fi** code in the system camera, confirm the capture and approve the temporary network in Android. A manual Settings join is unnecessary. The separate **Open MAX** code remains the browser entry. An existing dedicated connection can still be discovered. A fresh reading enables **View Car**. **Control second avatar** restores manual play.
 
 **Local origin** marks relative coordinates within a drive segment. The last measured pose stays fixed through a signal gap. **Stale** and **Comma disconnected** distinguish missing measurements from a live feed. Recordings remain on the device. The paired browser transfer can carry fresh hints alongside saved points. An ordinary public page never polls private Wi-Fi addresses.
 
-The Android reader uses only the dedicated Wi-Fi network socket factory and the World Trails service on port 12783. On supported devices, a local-only Wi-Fi request retains a matching approved association. WebView loads the public site through Android’s normal internet connection. MAX leaves system routing unchanged. The Comma requires no internet access. No driving or monitoring commands enter the service.
+MAX decodes the QR offline in memory. No password or image enters the WebView, app storage or logs. Android receives an exact WPA2 request with no internet requirement. Only the observation reader uses the returned network socket factory, restricted to 192.168.66.1 on port 12783. The WebView keeps Android’s default route. A session can reconnect after a temporary interruption. Closing the page or disabling Car mode discards the in-memory request. A later session may need a new scan. No driving or monitoring commands enter the service.
 
 Parked or passenger verification on a Samsung phone requires a fresh reading, one-tap map entry, position and heading changes, simultaneous cellular internet access, loss and recovery, and a matching public MAX build. Emulator results cover the interface with fixture data only.
 

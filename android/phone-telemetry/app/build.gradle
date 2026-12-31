@@ -25,8 +25,8 @@ android {
         applicationId 'com.backupstrats.telemetry'
         minSdk 29
         targetSdk 35
-        versionCode 5
-        versionName '0.5'
+        versionCode 9
+        versionName '0.7.1'
         testInstrumentationRunner 'com.backupstrats.telemetry.StorageUpgradeCheck'
         // Native migration code only. No web assets or executable game content.
         def transfer = file('src/main/origin-transfer.js').getText('UTF-8').replace('\r\n','\n').trim()
@@ -51,4 +51,8 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+}
+
+dependencies {
+    implementation 'com.google.zxing:core:3.5.4'
 }

@@ -35,5 +35,6 @@
         </activity>
         <service android:name=".TrackService" android:exported="false" android:foregroundServiceType="health|location"/>
         <provider android:name=".AtlasCaptureProvider" android:authorities="${applicationId}.atlas.capture" android:exported="false" android:grantUriPermissions="true"/>
+        <provider android:name=".CommaScanProvider" android:authorities="${applicationId}.comma.scan" android:exported="false" android:grantUriPermissions="true"/>
     </application>
 </manifest>

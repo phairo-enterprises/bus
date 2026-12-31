@@ -86,10 +86,22 @@ final class CommaReader {
         try{return new JSONObject().put("state",state);}
         catch(JSONException impossible){throw new IllegalArgumentException(impossible);}
     }
+    private static boolean fresh(JSONObject payload,long elapsed){
+        if(elapsed<0 || elapsed>=AGE_MS)return false;
+        JSONObject frame=payload.optJSONObject("frame");
+        if(frame==null)return true;
+        Object age=frame.opt("ageMs");
+        if(!(age instanceof Integer || age instanceof Long))return false;
+        long source=((Number)age).longValue();
+        return source>=0 && source<AGE_MS-elapsed;
+    }
     private void send(JSONObject payload,long delay,long sent){
         main.post(()->{
             if(stopped)return;
-            deliver.accept(sent!=0 && SystemClock.elapsedRealtime()-sent>=AGE_MS ? status("stale") : payload);
+            // Include recorder age and transit once. Keep observedAtMs at
+            // request start for the existing MAX expiry calculation.
+            boolean timed=sent!=0 || payload.has("frame");
+            deliver.accept(timed && !fresh(payload,SystemClock.elapsedRealtime()-sent) ? status("stale") : payload);
             if(!stopped)main.postDelayed(next,delay);
         });
     }
