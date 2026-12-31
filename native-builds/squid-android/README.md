@@ -14,3 +14,10 @@ actually produce validated native ELF files before any app integration.
 - Corresponding sources: https://github.com/termux/termux-packages/tree/cf263f833188fc7421eded4149fee617c0aad55b
   and https://github.com/squid-cache/squid/tree/SQUID_7_8.
   Source graph and patch receipts retained; no public signed APK distribution.
+
+The pinned upstream r30 initializer supports an existing toolchain mount.
+On a runner without FUSE, the review workflow supplies two fresh complete
+NDK copies (API 24 and 29) on job-owned bind mounts; no marker is precreated,
+no privileges/capabilities/host devices or security relaxation are added.
+The runner must prove enough disk, exact copy contents, ordinary upstream
+initialization and actual native output. This is not an APK release.

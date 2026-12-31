@@ -45,14 +45,23 @@ jobs:
           src="$RUNNER_TEMP/termux-source"
           docker pull "$BUILDER"
           docker image inspect "$BUILDER" --format '{{.Id}} {{.Os}}/{{.Architecture}}' | tee "$RUNNER_TEMP/squid-review/builder.txt"
-          # Isolated official builder; no mounted host device, SSH key, token,
-          # APK signing identity, privileged mode, or host network.
+          # The pinned r30 setup accepts an already mounted toolchain. Use
+          # fresh complete writable NDK copies on ordinary job-owned bind
+          # mounts, rather than require FUSE or add container privileges.
+          work="$RUNNER_TEMP/squid-toolchains"
+          mkdir -p "$work/_cache/android-r30-api-24-v0" "$work/_cache/android-r30-api-29-v0"
+          builder_uid=$(docker run --rm --user builder --entrypoint /usr/bin/id "$BUILDER" -u)
+          builder_gid=$(docker run --rm --user builder --entrypoint /usr/bin/id "$BUILDER" -g)
+          sudo chown -R "$builder_uid:$builder_gid" "$work"
           docker run --rm --user builder \
             --volume "$src:/home/builder/termux-packages" \
+            --volume "$work:/work" \
+            --volume "$work/_cache/android-r30-api-24-v0:/work/_cache/android-r30-api-24-v0" \
+            --volume "$work/_cache/android-r30-api-29-v0:/work/_cache/android-r30-api-29-v0" \
+            --volume "$GITHUB_WORKSPACE/native-builds/squid-android/build-in-container.sh:/max-build.sh:ro" \
             --workdir /home/builder/termux-packages \
             --entrypoint /bin/bash "$BUILDER" \
-            -lc './build-package.sh --library bionic -a "$1" -F squid' -- "$TARGET_ARCH" \
-            2>&1 | tee "$RUNNER_TEMP/squid-review/build.log"
+            /max-build.sh "$TARGET_ARCH" 2>&1 | tee "$RUNNER_TEMP/squid-review/build.log"
       - name: Validate native executable and retain build receipts
         shell: bash
         env:
