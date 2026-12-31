@@ -477,7 +477,7 @@ def enter_named_game(label):
                   const f=document.querySelector('.command-board .cb-field input[aria-label^="Player name"]');
                   return f ? {value:f.value,focused:document.activeElement===f} : null;
                 })()""")
-                assert actual and actual["value"].lower() == expected and actual["focused"], (label,expected,actual)
+                assert actual and actual["value"] == expected and actual["focused"], (label,expected,actual)
             evidence["actions"].append([label,"Nested QWERTY name caps verified"])
         else:
             assert info["value"].isalpha() and len(info["value"])<=20, "Unexpected prefilled player name"
@@ -505,7 +505,25 @@ def exercise():
     wait_for("game controls", lambda s: s.get("screen") == "play")
     settle("cold")
     screenshot("02-game")
-    activate(".bumper-handle")
+    # The round bumper handle pins the bumper; it does not open Menu.
+    # Open the actual keyboard icon, then its Menu key. Follow real paging
+    # controls until the Vector Traversal app is visible (no direct calls).
+    controls = state()
+    if "board.apps" not in controls["keys"]:
+        activate(".bumper-keyboard")
+    wait_for("visible Menu cap", lambda s: "board.apps" in s["keys"], timeout=120)
+    key("board.apps")
+    menu = wait_for("application keyboard", lambda s: s.get("screen") == "apps" and bool(s["keys"]), timeout=120)
+    for _ in range(8):
+        evidence.setdefault("appPages", []).append(menu["keys"])
+        if "app.vector-traversal" in menu["keys"]:
+            break
+        assert "board.next-page" in menu["keys"], ("Vector Traversal absent from actual menu", menu)
+        previous = menu["keys"]
+        key("board.next-page")
+        menu = wait_for("next application page", lambda s: s.get("screen") == "apps" and bool(s["keys"]) and s["keys"] != previous, timeout=120)
+    else:
+        raise AssertionError("Vector Traversal absent after eight genuine pages")
     key("app.vector-traversal")
     key("android")
     capture("03-recorder", "android-recorder", "start", "atlas", "options", "export")
