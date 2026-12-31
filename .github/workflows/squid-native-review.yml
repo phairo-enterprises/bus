@@ -5,6 +5,7 @@ on:
     paths:
       - 'native-builds/squid-android/**'
       - 'native-builds/squid-runtime-review/**'
+      - 'native-builds/phone-object-store-review/**'
       - '.github/workflows/squid-native-review.yml'
   workflow_dispatch:
 permissions:
@@ -23,7 +24,11 @@ jobs:
       - name: Detect explicitly pinned prior-run review
         id: choose
         run: |
-          if test -f native-builds/squid-runtime-review/prior-run.json; then
+          if test -f native-builds/phone-object-store-review/stage.py; then
+            test -f native-builds/squid-runtime-review/prior-run.json
+            echo 'object=true' >> "$GITHUB_OUTPUT"
+            echo 'reuse=true' >> "$GITHUB_OUTPUT"
+          elif test -f native-builds/squid-runtime-review/prior-run.json; then
             echo 'reuse=true' >> "$GITHUB_OUTPUT"
           else
             echo 'reuse=false' >> "$GITHUB_OUTPUT"
@@ -39,12 +44,17 @@ jobs:
         id: mode
         env:
           REUSE: ${{ steps.choose.outputs.reuse }}
+          OBJECT: ${{ steps.choose.outputs.object }}
         run: |
           set -euo pipefail
           if [[ "$REUSE" == true ]]; then
             test "$(git -C original-native-source rev-parse HEAD)" = eeb70d47f4071d37d0fd9dd302c7ef759260808a
             diff -qr original-native-source/native-builds/squid-android native-builds/squid-android
-            echo 'mode=reuse' >> "$GITHUB_OUTPUT"
+            if [[ "$OBJECT" == true ]]; then
+              echo 'mode=object' >> "$GITHUB_OUTPUT"
+            else
+              echo 'mode=reuse' >> "$GITHUB_OUTPUT"
+            fi
           else
             echo 'mode=native' >> "$GITHUB_OUTPUT"
           fi
@@ -247,3 +257,79 @@ jobs:
           profile: pixel_7_pro
           disable-animations: true
           script: bash native-builds/squid-runtime-review/run-emulator.sh "$RUNNER_TEMP/squid-runtime-review"
+
+  phone-object-store-review:
+    needs: review-plan
+    if: needs.review-plan.outputs.mode == 'object'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          ref: 020fa5ea6e0df38b9c63dc0620655014da52fe2f
+          path: original-android
+          sparse-checkout: android/phone-telemetry
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          ref: 7904b98cf952c3d179b2b4ae7a4f6f617952aeab
+          path: exact-public-release
+          sparse-checkout: |
+            map-stream-manifest.json
+            qwerty-presentation.js
+            command-board.css
+            plate/locus
+            plate/locus-paint.js
+            plate/world-stars.js
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Verify exact public inputs and stage test companion only
+        run: |
+          set -euo pipefail
+          test "$(git -C original-android rev-parse HEAD)" = 020fa5ea6e0df38b9c63dc0620655014da52fe2f
+          test "$(git -C original-android rev-parse HEAD:android/phone-telemetry)" = 1164bb0e274d73356232a0b391fecb0814ff9206
+          test "$(git -C exact-public-release rev-parse HEAD)" = 7904b98cf952c3d179b2b4ae7a4f6f617952aeab
+          python3 native-builds/phone-object-store-review/stage.py original-android/android/phone-telemetry exact-public-release native-builds/phone-object-store-review "$RUNNER_TEMP/object-review"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Build only disposable debug app and test companion
+        working-directory: ${{ runner.temp }}/object-review
+        run: |
+          set -euo pipefail
+          unset MAX_ANDROID_KEYSTORE_PATH MAX_ANDROID_KEYSTORE_PASSWORD MAX_ANDROID_KEY_ALIAS MAX_ANDROID_KEY_PASSWORD
+          gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Verify exact companion asset bytes, absent from app
+        run: |
+          python3 - "$RUNNER_TEMP/object-review" <<'PYTEST'
+          import pathlib,sys,zipfile
+          p=pathlib.Path(sys.argv[1])
+          base=p/'app/build/outputs/apk'
+          source=p/'app/src/androidTest/assets/max-object-review'
+          prefix='assets/max-object-review/'
+          with zipfile.ZipFile(base/'debug/app-debug.apk') as main, zipfile.ZipFile(base/'androidTest/debug/app-debug-androidTest.apk') as test:
+              expected={prefix+x.relative_to(source).as_posix():x.read_bytes() for x in source.rglob('*') if x.is_file()}
+              assert len(expected)==13
+              assert not any(n.startswith(prefix) for n in main.namelist())
+              assert set(expected)=={n for n in test.namelist() if n.startswith(prefix) and not n.endswith('/')}
+              assert all(test.read(n)==b for n,b in expected.items())
+          print('13 exact public-source companion assets; absent from debug application')
+          PYTEST
+      - name: Enable disposable emulator acceleration
+        run: sudo chmod a+rw /dev/kvm
+      - name: Real app-private storage across two Android processes
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_7_pro
+          disable-animations: true
+          script: bash native-builds/phone-object-store-review/run-emulator.sh "$RUNNER_TEMP/object-review"
