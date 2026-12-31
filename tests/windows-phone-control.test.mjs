@@ -27,8 +27,9 @@ test('native detection and explicit selection use opaque IDs, not arbitrary comm
     assert.deepEqual(calls,['devices']);
     assert.equal(f.page.items[0].label,device);
     assert.equal(f.page.items.length,4);
-    f.page.items[0].run();assert.equal(f.page.items[0].label,'Connect full screen');
-    f.page.items[0].run();await settle();
+    f.page.items[0].run();assert.equal(f.page.items[0].label,'View full screen');
+    assert.equal(f.page.items[1].label,'Connect and control full screen');
+    f.page.items[1].run();await settle();
     assert.deepEqual(calls,['devices','embed:'+id]);
     assert.equal(f.page.description,'Phone display opened.');
 });
@@ -49,13 +50,22 @@ test('injected native bridge grants no capability to a child frame, untrusted or
     for(const where of ['frame','wrong-origin','right']){
         const sent=[],listeners={};
         const webview={postMessage:v=>sent.push(v),addEventListener:(type,fn)=>listeners[type]=fn};
-        const window={chrome:{webview}};window.top=where==='frame'?{}:window;
-        runInNewContext(script,{window,location:{origin:where==='wrong-origin'?'https://other.example':'https://backupstrats.com',pathname:'/'},setTimeout,clearTimeout});
+        const window={chrome:{webview},dispatchEvent(){}};window.top=where==='frame'?{}:window;
+        let seq=0;const crypto={getRandomValues:a=>a.fill(++seq)};
+        runInNewContext(script,{window,crypto,CustomEvent:class {},location:{origin:where==='wrong-origin'?'https://other.example':'https://backupstrats.com',pathname:'/'},setTimeout,clearTimeout});
         if(where!=='right'){assert.equal(window.maxWindowsPhone,undefined);continue;}
         await assert.rejects(window.maxWindowsPhone.request('external:--shell'),/Unsupported/);
-        const result=window.maxWindowsPhone.request('devices');assert.deepEqual(sent,['max-phone.v1:devices']);
-        listeners.message({data:{type:'max-phone.v1',state:'no-device'}});
+        const result=window.maxWindowsPhone.request('devices');const first='01'.repeat(16);
+        assert.deepEqual(sent,['max-phone.v1:'+first+':devices']);
+        listeners.message({data:{type:'max-phone.v1',requestId:first,result:{state:'no-device'}}});
         assert.equal((await result).state,'no-device');
+        const old=window.maxWindowsPhone.request('devices');const oldId='02'.repeat(16);
+        const cancelled=assert.rejects(old,/cancelled/);
+        const stop=window.maxWindowsPhone.request('stop');const stopId='03'.repeat(16);
+        await cancelled;
+        listeners.message({data:{type:'max-phone.v1',requestId:oldId,result:{state:'ready'}}});
+        listeners.message({data:{type:'max-phone.v1',requestId:stopId,result:{state:'stopped'}}});
+        assert.equal((await stop).state,'stopped');
     }
 });
 
@@ -71,4 +81,23 @@ test('MAX Console accepts only a selected phone number and named actions',async(
     f.page.field.value='phone external 1';
     f.page.items[0].run();await settle();
     assert.deepEqual(calls,['devices','external:'+id]);
+});
+
+test('native phone parking handshake matches the active request and releases exactly that hold',async()=>{
+    const script=readFileSync(new URL('../local-world/desktop/phone-bridge.js',import.meta.url),'utf8');
+    const sent=[],events=[],listeners={};
+    const webview={postMessage:v=>sent.push(v),addEventListener:(type,fn)=>listeners[type]=fn};
+    const window={chrome:{webview},dispatchEvent:e=>events.push(e.detail)};window.top=window;
+    const crypto={getRandomValues:a=>a.fill(5)};
+    const CustomEvent=class{constructor(type,options){this.type=type;this.detail=options.detail;}};
+    runInNewContext(script,{window,crypto,CustomEvent,location:{origin:'https://backupstrats.com',pathname:'/'},setTimeout,clearTimeout});
+    const requestId='05'.repeat(16),device='a'.repeat(32);
+    const answer=window.maxWindowsPhone.request('view:'+device);
+    const event=(id,state)=>listeners.message({data:{type:'max-phone.v1',requestId:id,result:{state}}});
+    event('06'.repeat(16),'prepare');assert.equal(events.length,0);
+    event(requestId,'prepare');assert.equal(events[0].active,true);
+    assert.equal(sent[1],'max-phone.v1:'+requestId+':parked');
+    event(requestId,'embedded');assert.equal((await answer).state,'embedded');
+    event('06'.repeat(16),'released');assert.equal(events.length,1);
+    event(requestId,'released');assert.equal(events[1].active,false);
 });

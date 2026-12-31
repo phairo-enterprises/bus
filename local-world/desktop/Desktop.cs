@@ -15,6 +15,7 @@ internal sealed class Desktop : Form {
     private readonly int introHeight;
     private bool closing;
     private PhoneMirror phone;
+    private int phoneNavigation;
 #if MAX_BENCHMARK
     private readonly bool benchmark, background, profileCpu;
     private readonly string report;
@@ -87,7 +88,7 @@ internal sealed class Desktop : Form {
             core.Settings.IsStatusBarEnabled = false;
             core.Settings.AreHostObjectsAllowed = false;
             core.Settings.IsWebMessageEnabled = false;
-            core.NavigationStarting += (sender, e) => { if (!IsSite(e.Uri)) e.Cancel = true; };
+            core.NavigationStarting += (sender, e) => { if (!IsSite(e.Uri)) e.Cancel = true; else {phoneNavigation++;if(phone != null)phone.Invalidate();} };
             // WebView2 popups have a separate, unprivileged WebView. Keep them
             // restricted to user-initiated HTTPS links.
             core.NewWindowRequested += (sender, e) => {
@@ -119,14 +120,20 @@ internal sealed class Desktop : Form {
             {
                 phone = new PhoneMirror(this, view);
                 core.Settings.IsWebMessageEnabled = true;
-                core.WebMessageReceived += async (sender,e) => {
-                    if (closing || !IsSite(e.Source)) return;
+                core.WebMessageReceived += (sender,e) => {
+                    if (closing || !IsSite(e.Source) || !IsSite(core.Source)) return;
                     var source = new Uri(e.Source);
                     if (source.AbsolutePath != "/" && source.AbsolutePath != "/index.html") return;
+                    if (new Uri(core.Source).AbsolutePath != source.AbsolutePath) return;
                     string command;
                     try { command = e.TryGetWebMessageAsString(); } catch { return; }
-                    if (command != null && command.Length < 100 && command.StartsWith("max-phone.v1:"))
-                        await phone.Receive(command);
+                    if (command == null || command.Length >= 120 || !command.StartsWith("max-phone.v1:")) return;
+                    // Leave the WebView2 callback before a native consent dialog.
+                    var currentSource=core.Source;var currentNavigation=phoneNavigation;
+                    BeginInvoke((Action)(async () => {
+                        if(!closing && currentNavigation==phoneNavigation && core.Source==currentSource && IsSite(core.Source))
+                            await phone.Receive(command);
+                    }));
                 };
                 var bridge = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "phone-bridge.js");
                 if (File.Exists(bridge)) await core.AddScriptToExecuteOnDocumentCreatedAsync(File.ReadAllText(bridge));

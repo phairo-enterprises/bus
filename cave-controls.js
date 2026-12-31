@@ -8,10 +8,11 @@ const desktopHint = window === window.top && location.origin === 'https://backup
 const desktopHeight = desktopHint ? Number(desktopHint[1]) : window.maxDesktopIntroHeight;
 const desktop = immersionEntry && [0,2160,4320].includes(desktopHeight);
 let pageSuspended = false;
+let phoneParked=null;
 let caveBoard;
 const isActive = () => (immersionEntry ? !document.body.classList.contains('paused') : document.body.classList.contains('launched')) &&
     !document.body.classList.contains('playing') && !document.body.classList.contains('loading-game') &&
-    !document.hidden && !pageSuspended;
+    !document.hidden && !pageSuspended && !phoneParked;
 // One command in the existing entry keyboard; only a native host capability
 // (not a user-agent or URL fragment) permits phone access.
 let phoneVisit=0;
@@ -66,8 +67,9 @@ function openPhoneControl(){
     }
     function choose(device){
         show(device.label,[
-            item('full','Connect full screen',()=>launch('embed',device)),
-            item('external','Open standalone screen copy',()=>launch('external',device)),
+            item('view','View full screen',()=>launch('view',device)),
+            item('full','Connect and control full screen',()=>launch('embed',device)),
+            item('external','Control with standalone screen copy',()=>launch('external',device)),
             item('phones','Other phones',openPhoneControl)]);
     }
     async function launch(mode,device){
@@ -75,7 +77,9 @@ function openPhoneControl(){
         try{
             const result=await native.request(mode+':'+device.id);
             if(!valid())return;
-            if(result?.state==='embedded'||result?.state==='external')show('Phone display opened.',[item('phones','Other phones',openPhoneControl)]);
+            if(result?.state==='embedded'||result?.state==='external')show('Phone display opened.',[
+                item('stop','Stop phone display',async()=>{await native.request('stop');if(valid())openPhoneControl();}),
+                item('phones','Other phones',openPhoneControl)]);
             else show(result?.message||(result?.state==='cancelled'?'Connection cancelled.':'Phone connection unavailable.'),[item('phones','Other phones',openPhoneControl)]);
         }catch(error){if(valid())show(error.message,[item('phones','Other phones',openPhoneControl)]);}
     }
@@ -115,6 +119,16 @@ function connectCaveKeyboard(rawActions) {
     const sync = () => { if (isActive()) caveBoard.refresh(true); else caveBoard.suspend(); };
     document.addEventListener('shellstatechange',sync);
     document.addEventListener('visibilitychange',sync);
+    window.addEventListener('max-phone-activity',event=>{
+        const detail=event.detail;
+        if(!detail||!(/^[a-f0-9]{32}$/.test(detail.requestId)))return;
+        if(detail.active){caveBoard.releaseInputs();phoneParked=detail.requestId;}
+        else if(phoneParked===detail.requestId){phoneParked=null;}
+        else return;
+        sync();
+        document.dispatchEvent(new Event('shellstatechange'));
+        if(!phoneParked&&caveBoard.pageId==='max-phone-control')openPhoneControl();
+    });
     window.addEventListener('pagehide',()=>{pageSuspended=true;sync();});
     window.addEventListener('pageshow',()=>{pageSuspended=false;sync();});
 }

@@ -10,8 +10,8 @@ try {
   $allowed = @(
     'World Desktop.exe', 'WebView2Loader.dll', 'Microsoft.Web.WebView2.Core.dll',
     'Microsoft.Web.WebView2.WinForms.dll', 'licenses/WebView2-LICENSE.txt', 'licenses/WebView2-NOTICE.txt',
-    'phone-bridge.js','scrcpy/disconnected.png','scrcpy/LICENSE.txt','scrcpy/open_a_terminal_here.bat',
-    'scrcpy/scrcpy.png','scrcpy/AdbWinApi.dll','scrcpy/scrcpy-noconsole.vbs','scrcpy/libusb-1.0.dll',
+    'phone-bridge.js','scrcpy/disconnected.png','scrcpy/LICENSE.txt',
+    'scrcpy/scrcpy.png','scrcpy/AdbWinApi.dll','scrcpy/libusb-1.0.dll',
     'scrcpy/avcodec-63.dll','scrcpy/avutil-61.dll','scrcpy/avformat-63.dll','scrcpy/scrcpy.exe','scrcpy/SDL3.dll',
     'scrcpy/swresample-7.dll','scrcpy/AdbWinUsbApi.dll','scrcpy/scrcpy-server','scrcpy/adb.exe','scrcpy/MAX-UPSTREAM.txt'
   )
