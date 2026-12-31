@@ -45,3 +45,7 @@ jobs:
         shell: powershell
         run: |
           & .\native-builds\max-phone-receiving-review\MAX-adb-forward-free-manager-33\Run-ForwardFreeMock.ps1
+      - name: Verify typed USB tracker and continuity in memory only
+        shell: powershell
+        run: |
+          & .\native-builds\max-phone-receiving-review\MAX-adb-typed-tracker-47\Run-TypedTrackerMock.ps1
