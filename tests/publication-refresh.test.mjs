@@ -327,6 +327,6 @@ test('the mounted exit distinguishes the parked origin from a live seat, edits a
   context.commandBoard.editing=true;assert.equal(check(),false);context.commandBoard.editing=false;
   context.world.live=()=>true;assert.equal(check(),false);context.world.live=()=>false;
   context.entrancePosition='elsewhere';assert.equal(check(),false);
-  context.choosingEntry=true;context.world.playerName='';assert.equal(check(),true);
+  context.choosingEntry=true;context.world.playerName=null;assert.equal(check(),true);
   context.savedSceneHolds.add('write');assert.equal(check(),false);
 });

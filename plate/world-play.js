@@ -51,7 +51,8 @@ function mapId(room) { return room==='world'?hub:activityMapId(room); }
 // controls and renderer. The server retains authority for an admitted session.
 export function createWorldPlay(game, basis, notify, browser=globalThis, sandbox=null, readVision=()=>null,sceneSources=null) {
   // The display name never enters the simulation, portable scene or progress key.
-  let playerName='';
+  // Unadmitted identity is null; neither a blank string nor a guest name.
+  let playerName=null;
   function setPlayerName(value){
     const name=entryName(value);
     if(!name || playerName && !sameGuest(playerName,name) || live() && !sameGuest(seat.state().name,name))return false;

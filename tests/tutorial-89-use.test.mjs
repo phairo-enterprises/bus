@@ -25,7 +25,7 @@ function part(a,b){
 function controls(game,world,options={}){
   const off=()=>false;
   const env={game,world,occupiesStartingBlock,districtServiceAt,atBonusEntrance,newsroomId,TUTORIAL_GATE,
-    hubId:'backup-strats',program:false,raceSpectator:null,ratLens:null,transfer:null,nearbyRoom:null,
+    hubId:'backup-strats',program:false,integrated:true,choosingEntry:false,raceSpectator:null,ratLens:null,transfer:null,nearbyRoom:null,
     isHollowSoul:off,freeFlight:off,canSwitchMode:off,extraViewVisible:false,shellActive:()=>true,
     atRestaurant:()=>null,...options};
   return runInNewContext([
@@ -125,7 +125,7 @@ test('089 · Play offers the real assigned mark, honors other targets and consum
   for(const flag of ['blocked','pendingResume']){
     rejected[flag]=true;assert.equal(guard.update(),null);rejected[flag]=false;
   }
-  assert.equal(controls(game,{...view,playerName:''}).update(),null);
+  for(const playerName of [null,''])assert.equal(controls(game,{...view,playerName}).update(),null);
   assert.equal(controls(game,{...view,recorder:{frozen:true}}).update(),null);
   assert.equal(guard.update(),id);
   assert.equal(guard.press(),false);

@@ -414,13 +414,6 @@
       wakePointer=null;event.preventDefault();event.stopImmediatePropagation();
     }
   },true);
-  doc.addEventListener('keydown',event=>{
-    if(event.code==='KeyB' && event.altKey && !event.repeat && !event.ctrlKey && !event.metaKey){
-      event.preventDefault();
-      if(recoverAt(innerWidth/2,innerHeight/2))return;
-      if(bar.hidden){show();handle.focus({preventScroll:true});}else close();
-    }
-  },true);
   window.addEventListener('max:toggle-bumper-lock',()=>{if(bar.hidden)show();setPinned();});
   window.addEventListener('resize',()=>{
     placement=savedPosition()||placement;
