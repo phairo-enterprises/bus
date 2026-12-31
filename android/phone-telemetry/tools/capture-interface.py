@@ -458,24 +458,32 @@ def enter_named_game(label):
                      s.get("screen") in ("field", "apps", "play"), timeout=120)
     if first["screen"] == "field":
         # New canonical MAX entry asks for a player name in the Space key.
-        # Use the actual focused field and native emulator input, not a debug
+        # Use the actual focused field and canonical keyboard caps, not a debug
         # bypass or a synthetic entry-state mutation.
         info = page.read("""(() => {
           const f=document.querySelector('.command-board .cb-field input[aria-label^="Player name"]');
           return f ? {value:f.value,focused:document.activeElement===f,label:f.getAttribute('aria-label')} : null;
         })()""")
         assert info and info["focused"] and info["label"].startswith("Player name"), info
+        # TextMe's canonical touch keyboard deliberately disables the system IME.
+        # Activate actual mounted Nested QWERTY caps using the existing accessible
+        # button path, never assigning the field or forcing game state.
         if not info["value"]:
-            shell("input", "text", "Review")
-            entered = eventually(lambda: page.read("""(() => {
-              const f=document.querySelector('.command-board .cb-field input[aria-label^="Player name"]');
-              return f?.value === 'Review' && document.activeElement === f;
-            })()"""), "Native name entry failed")
-            assert entered
+            expected = ""
+            for letter in "review":
+                activate('.command-board[data-view="field"]:not([hidden]) button[data-qkey="' + letter + '"]')
+                expected += letter
+                actual = page.read("""(() => {
+                  const f=document.querySelector('.command-board .cb-field input[aria-label^="Player name"]');
+                  return f ? {value:f.value,focused:document.activeElement===f} : null;
+                })()""")
+                assert actual and actual["value"].lower() == expected and actual["focused"], (label,expected,actual)
+            evidence["actions"].append([label,"Nested QWERTY name caps verified"])
         else:
             assert info["value"].isalpha() and len(info["value"])<=20, "Unexpected prefilled player name"
-        shell("input", "keyevent", "66")
-        evidence["actions"].append([label, "native name and Enter"])
+        screenshot(label + "-name-ready")
+        activate('.command-board[data-view="field"]:not([hidden]) button[data-qkey="Enter"]')
+        evidence["actions"].append([label, "Nested QWERTY Enter"])
     return wait_for(label + " MAX keyboard", lambda s: s.get("playing") and s.get("build") and
                     s.get("screen") in ("apps","play"), timeout=120)
 
