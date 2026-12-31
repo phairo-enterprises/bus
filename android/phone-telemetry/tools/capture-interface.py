@@ -195,7 +195,8 @@ def state():
           world:document.querySelector('[data-android-world]')?.dataset.androidWorld,
           overlays:document.querySelectorAll('.plate-feature-content, dialog[open]').length,
           keys:[...document.querySelectorAll('.command-board:not([hidden]) button[data-command]:enabled:not([data-concealed])')]
-            .map(key=>key.dataset.command),
+            .map(key=>key.dataset.command).concat([...document.querySelectorAll('.cave-bumper:not([hidden]):not([inert]) button.bumper-shortcut[data-command]:enabled:not([hidden])')]
+              .filter(key=>key.getClientRects().length>0).map(key=>key.dataset.command)),
           native:window.maxAndroid?.directCar === true,
           privateViews:Object.keys(window.maxAndroid?.state ?? {}),
           recording:window.maxAndroid?.state?.recorder?.active};
@@ -249,7 +250,12 @@ def activate(selector, *, command_key=False):
 
 
 def key(command):
-    activate('.command-board:not([hidden]) button[data-command="' + command + '"]', command_key=True)
+    if command == "board.back":
+        # Back belongs to the bumper, not the command-board grid. Use the
+        # actual visible canonical shortcut and its normal click handler.
+        activate('.cave-bumper:not([hidden]):not([inert]) button.bumper-shortcut[data-command="board.back"]', command_key=True)
+    else:
+        activate('.command-board:not([hidden]) button[data-command="' + command + '"]', command_key=True)
 
 
 def green_rows(png, count):
