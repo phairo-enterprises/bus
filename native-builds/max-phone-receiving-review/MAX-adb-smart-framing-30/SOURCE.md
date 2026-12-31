@@ -1,0 +1,7 @@
+# Private direct ADB smart-socket framing proof (not wired)
+
+- AOSP source revision `1cf2f017d312f73b3dc53bda85ef2610e35a80e9`, fetched from the official main ref. This is current upstream protocol evidence, **not proved to be the exact build revision of bundled platform-tools 37.0.4**.
+- https://android.googlesource.com/platform/packages/modules/adb/+/1cf2f017d312f73b3dc53bda85ef2610e35a80e9/adb_io.cpp — `SendProtocolString`, `ReadProtocolString` four hexadecimal bytes and exact data.
+- https://android.googlesource.com/platform/packages/modules/adb/+/1cf2f017d312f73b3dc53bda85ef2610e35a80e9/client/adb_client.cpp — `switch_socket_transport` native `host:transport-id`, `adb_status` OKAY/FAIL, `_adb_connect` and version check. CLI auto-start/kill is the reason to avoid invoking it for a future adapter.
+- https://android.googlesource.com/platform/packages/modules/adb/+/1cf2f017d312f73b3dc53bda85ef2610e35a80e9/adb.h — server version 41 / hex 0029, uint64 TransportId. This matches the already-reviewed bundled CLI version check.
+- Limited to fixed host version/device-list/transport-selection request framing on a caller-owned stream. No socket factory, process launch, daemon mutation, shell, transfer, device permission or production adapter. The tests are deterministic in-memory byte streams; no physical ADB/device operations. Actual daemon generation identity, USB consent, native service/forward/sync ownership and clean shutdown still require host review. Existing Windows native gate stays disabled; do not replace existing control on this basis.
