@@ -46,3 +46,19 @@ before the expensive build. Source: https://github.com/NixOS/patchelf/releases/t
 Raw and candidate remain distinct artifacts. Shared dependency closure,
 Android executable/package layout, actual runtime and disk-cache restart are
 still separate gates; a relocated native executable is not a usable APK yet.
+
+## Artifact retention and dependency review
+
+Both architectures subsequently compiled and passed executable relocation in
+run 52923363034, but the final artifact upload failed. No surviving package
+from that run can be claimed. The new workflow requires a real tiny artifact
+receipt before each expensive build and separates the full build log, metadata,
+selected original packages and raw/relocated runtime. Package hashes retain the
+identity of the complete build graph without requiring its entire upload.
+The collector fails closed on missing or ambiguous exact DT_NEEDED providers,
+wrong ABI/ELF class, escaping links, unexpected SONAME or runtime search paths,
+and noncongruent LOAD segments. Synthetic non-executed ELF tests cover these
+structural checks. The artifact service must actually accept each output; an
+initial small upload does not prove subsequent uploads will succeed. A complete
+closure still does not establish Android namespace/API compatibility, dlopen
+behavior, native process execution or persistent cache after restart.

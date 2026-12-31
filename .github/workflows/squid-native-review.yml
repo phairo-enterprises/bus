@@ -23,6 +23,27 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - name: Write artifact lane preflight receipt
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/squid-preflight"
+          printf 'run=%s\nattempt=%s\narch=%s\ncommit=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" '${{ matrix.arch }}' "$GITHUB_SHA" > "$RUNNER_TEMP/squid-preflight/lane.txt"
+      - uses: actions/upload-artifact@v4
+        id: lane-upload
+        with:
+          name: squid-lane-preflight-${{ matrix.arch }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/squid-preflight/lane.txt
+          if-no-files-found: error
+          retention-days: 3
+      - name: Verify preflight upload receipt
+        shell: bash
+        env:
+          LANE_ARTIFACT_ID: ${{ steps.lane-upload.outputs.artifact-id }}
+        run: |
+          set -euo pipefail
+          test -n "$LANE_ARTIFACT_ID"
+          printf 'Preflight artifact id: %s\n' "$LANE_ARTIFACT_ID"
       - name: Check out the exact official Termux build graph
         shell: bash
         run: |
@@ -52,6 +73,7 @@ jobs:
           printf '%s\n' "$stage/patchelf-0.18.0/src" >> "$GITHUB_PATH"
           patchelf --version
           python3 native-builds/squid-android/test_collect.py
+          python3 native-builds/squid-android/test_closure.py
       - name: Build native Squid with the pinned source dependencies
         shell: bash
         env:
@@ -69,6 +91,7 @@ jobs:
           builder_uid=$(docker run --rm --user builder --entrypoint /usr/bin/id "$BUILDER" -u)
           builder_gid=$(docker run --rm --user builder --entrypoint /usr/bin/id "$BUILDER" -g)
           sudo chown -R "$builder_uid:$builder_gid" "$work"
+          set +e
           docker run --rm --user builder \
             --volume "$src:/home/builder/termux-packages" \
             --volume "$work:/work" \
@@ -78,7 +101,12 @@ jobs:
             --volume "$GITHUB_WORKSPACE/native-builds/squid-android/build-in-container.sh:/max-build.sh:ro" \
             --workdir /home/builder/termux-packages \
             --entrypoint /bin/bash "$BUILDER" \
-            /max-build.sh "$TARGET_ARCH" 2>&1 | tee "$RUNNER_TEMP/squid-review/build.log"
+            /max-build.sh "$TARGET_ARCH" > "$RUNNER_TEMP/squid-review/build.log" 2>&1
+          status=$?
+          set -e
+          sha256sum "$RUNNER_TEMP/squid-review/build.log" > "$RUNNER_TEMP/squid-review/build-log.sha256.txt"
+          tail -n 120 "$RUNNER_TEMP/squid-review/build.log"
+          exit "$status"
       - name: Validate native executable and retain build receipts
         shell: bash
         env:
@@ -89,13 +117,33 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: squid-native-review-${{ matrix.arch }}
+          name: squid-native-receipts-${{ matrix.arch }}-attempt-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/squid-review/*.txt
             ${{ runner.temp }}/squid-review/*.json
             ${{ runner.temp }}/squid-review/*.patch
-            ${{ runner.temp }}/squid-review/build.log
-            ${{ runner.temp }}/squid-review/libmaxsquid.so
-            ${{ runner.temp }}/squid-review/*.elf
-            ${{ runner.temp }}/squid-review/packages/*.deb
           if-no-files-found: warn
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: squid-native-build-log-${{ matrix.arch }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/squid-review/build.log
+          if-no-files-found: warn
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: squid-native-runtime-${{ matrix.arch }}-attempt-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/squid-review/runtime-raw/**
+            ${{ runner.temp }}/squid-review/runtime-relocated/**
+          if-no-files-found: warn
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: squid-native-selected-packages-${{ matrix.arch }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/squid-review/selected-packages/*.deb
+          if-no-files-found: warn
+          retention-days: 7
