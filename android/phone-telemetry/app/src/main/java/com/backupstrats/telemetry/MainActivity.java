@@ -26,6 +26,11 @@ public final class MainActivity extends Activity {
     private EntryReconnect reconnect;
     private boolean failedPage;
     private WebMessagePort channel;
+    private int bridgePageSequence;
+    // Review-only markers. Never log URL, payload, sensor reading, or private state.
+    private void bridgeTrace(String stage){
+        if(BuildConfig.DEBUG)android.util.Log.w("MAX-WebView","bridge page="+bridgePageSequence+" "+stage);
+    }
     private ValueCallback<Uri[]> picker;
     private RecorderController recorder;
     private AtlasController atlas;
@@ -68,6 +73,11 @@ public final class MainActivity extends Activity {
         s.setSupportMultipleWindows(false);
         game.setWebViewClient(new HostedGame());
         game.setWebChromeClient(new WebChromeClient() {
+            @Override public boolean onConsoleMessage(ConsoleMessage message){
+                if(BuildConfig.DEBUG && message.message()!=null && message.message().startsWith("Android connection unavailable."))
+                    bridgeTrace("web-import-or-bind-error");
+                return super.onConsoleMessage(message);
+            }
             @Override public boolean onShowFileChooser(WebView view,ValueCallback<Uri[]> cb,FileChooserParams p) {
                 if(!foreground || !title(view.getUrl()))return false;
                 if (picker != null) picker.onReceiveValue(null);
@@ -152,6 +162,7 @@ public final class MainActivity extends Activity {
         }
         @Override public void onPageStarted(WebView view,String url,android.graphics.Bitmap icon){
             if(failedPage && url!=null && url.startsWith("chrome-error:"))return;
+            if(BuildConfig.DEBUG){bridgePageSequence++;bridgeTrace("start title="+title(url));}
             if(!ENTRY.equals(url) || failedPage)finishEntry();
             failedPage=false;
             disconnect();
@@ -177,6 +188,8 @@ public final class MainActivity extends Activity {
             if(!title(url))disconnect();
         }
         @Override public void onPageFinished(WebView view,String url){
+            if(BuildConfig.DEBUG)bridgeTrace("finish failed="+failedPage+" title="+title(url)+
+                " current="+Objects.equals(url,view.getUrl())+" existing="+(channel!=null));
             if(failedPage || !title(url) || !url.equals(view.getUrl()) || channel!=null)return;
             finishEntry();
             WebMessagePort[] pair=view.createWebMessageChannel();
@@ -184,7 +197,7 @@ public final class MainActivity extends Activity {
             channel.setWebMessageCallback(new WebMessagePort.WebMessageCallback() {
                 @Override public void onMessage(WebMessagePort port, WebMessage m){
                     if(port!=channel || !title(view.getUrl()) || m.getData()==null || m.getData().length()>65536)return;
-                    if("ready".equals(m.getData())){connected=true;return;}
+                    if("ready".equals(m.getData())){connected=true;bridgeTrace("ready-ack");return;}
                     if(!connected)return;
                     try {
                         JSONObject data=new JSONObject(m.getData());
@@ -214,6 +227,7 @@ public final class MainActivity extends Activity {
                 }
             });
             view.postWebMessage(new WebMessage("max.android.v1",new WebMessagePort[]{pair[1]}),TARGET);
+            bridgeTrace("posted-port");
         }
     }
     private static WebResourceResponse preview(byte[] bytes){
@@ -248,6 +262,7 @@ public final class MainActivity extends Activity {
     void refreshEngine(){main.removeCallbacks(update);if(panel.active() && canSend())main.post(update);}
     boolean resetAtlas(){return atlas.reset();}
     private void disconnect(){
+        if(BuildConfig.DEBUG && channel!=null)bridgeTrace("disconnect connected="+connected);
         connected=false;panel=NativePanel.CLOSED;main.removeCallbacks(update);
         if(car!=null)car.disconnect();
         if(channel!=null){channel.close();channel=null;}
