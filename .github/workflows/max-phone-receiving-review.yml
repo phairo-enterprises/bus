@@ -53,3 +53,7 @@ jobs:
         shell: powershell
         run: |
           & .\native-builds\max-phone-receiving-review\MAX-adb-daemon-endpoint-48\Run-EndpointMock.ps1
+      - name: Compile composed native tracker context and verify injected lifecycle
+        shell: powershell
+        run: |
+          & .\native-builds\max-phone-receiving-review\MAX-adb-native-context-49\Run-ContextMock.ps1
