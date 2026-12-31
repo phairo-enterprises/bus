@@ -121,19 +121,31 @@ public final class StorageUpgradeCheck extends Instrumentation {
             // Native port, not a public-page CustomEvent: positive render proof.
             runOnMainSync(()->port.postMessage(new WebMessage(frame1)));
             String present="(()=>{const root=document.querySelector('#live-car-entry');const b=root?.querySelector('[data-command=\"app.car.visit\"]');if(!b)return false;const r=b.getBoundingClientRect();return r.height>=44&&b.textContent.includes('View Car')&&b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));})()";
-            long visibleUntil=SystemClock.elapsedRealtime()+1300;
-            boolean seen=false;
-            while(SystemClock.elapsedRealtime()<visibleUntil&&!seen){seen=evalBool(game,present).equals("true");if(!seen)Thread.sleep(45);}
+            long pollStarted=SystemClock.elapsedRealtime(),visibleUntil=pollStarted+1300;
+            boolean seen=false;int probes=0;
+            while(SystemClock.elapsedRealtime()<visibleUntil&&!seen){probes++;seen=evalBool(game,present).equals("true");if(!seen)Thread.sleep(45);}
+            result.putInt("car_title_first_probes",probes);
+            result.putLong("car_title_first_poll_ms",SystemClock.elapsedRealtime()-pollStarted);
             result.putBoolean("car_title_first_frame_visible", seen);
-            if(!seen)throw new AssertionError("Native frame did not render the actual View Car touch key");
+            // Retain diagnostics on an early failure without delaying the
+            // successful fixture or altering the original native frame.
+            if(!seen){
+                result.putString("car_title_event_trace", evalBool(game,"window.__maxCarFixtureTrace()"));
+                throw new AssertionError("Native frame did not render the actual View Car touch key");
+            }
             carTitleStage = "expiry-car-key-absent";
             Thread.sleep(1650);
-            if(!evalBool(game,absent).equals("true"))throw new AssertionError("Stale vehicle key remained");
+            if(!evalBool(game,absent).equals("true")){
+                result.putString("car_title_event_trace", evalBool(game,"window.__maxCarFixtureTrace()"));
+                throw new AssertionError("Stale vehicle key remained");
+            }
             carTitleStage = "second-native-frame";
             String frame2=frame(2);
             runOnMainSync(()->port.postMessage(new WebMessage(frame2)));
-            visibleUntil=SystemClock.elapsedRealtime()+1300;seen=false;
-            while(SystemClock.elapsedRealtime()<visibleUntil&&!seen){seen=evalBool(game,present).equals("true");if(!seen)Thread.sleep(45);}
+            pollStarted=SystemClock.elapsedRealtime();visibleUntil=pollStarted+1300;seen=false;probes=0;
+            while(SystemClock.elapsedRealtime()<visibleUntil&&!seen){probes++;seen=evalBool(game,present).equals("true");if(!seen)Thread.sleep(45);}
+            result.putInt("car_title_second_probes",probes);
+            result.putLong("car_title_second_poll_ms",SystemClock.elapsedRealtime()-pollStarted);
             result.putBoolean("car_title_second_frame_visible", seen);
             result.putString("car_title_event_trace", evalBool(game,"window.__maxCarFixtureTrace()"));
             if(!seen)throw new AssertionError("Fresh second native frame did not reopen key");
