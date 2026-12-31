@@ -257,8 +257,11 @@ export function carShortcut(browser,feed){
   };
   function target(){
     if(doc.hidden || !feed.canView || taken)return;
-    if(doc.body.classList.contains('loading-game'))return;
-    if(doc.body.classList.contains('paused') || !game)return entry;
+    const modes=doc.body.classList;
+    if(modes.contains('loading-game'))return;
+    // main.js can mount the world behind the title well before Initiate.
+    // Mounting does not transfer the title's car action to the hidden game.
+    if(!game || modes.contains('paused') || (modes.contains('single-shell') && !modes.contains('playing')))return entry;
     return game.visible()?game.run:undefined;
   }
   const command={id:'app.car.visit',label:'View Car · LA VT',title:'Teleport to LA VT cabinet',run(){

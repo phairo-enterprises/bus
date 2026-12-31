@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {acceptAndroidPort,watchLiveCar,mountCarEntry,carSignalText,directCarGuidance} from '../plate/live-car.js';
+import {acceptAndroidPort,watchLiveCar,mountCarEntry,carShortcut,carSignalText,directCarGuidance} from '../plate/live-car.js';
 import {discoverPairedCar} from '../plate/pass-app-connection.js';
 
 const publicHost='https://backupstrats.com';
@@ -356,4 +356,35 @@ test('Exit Demo preserves a confirmed car visit across loss and resets protectio
   assert.equal(other.write({...copy,display:{...copy.display,split:!copy.display.split}}),true);
   const newer=saved;
   send({state:'disconnected'});exit(newer);
+});
+
+// The public single shell preloads plate-ui behind the still-visible title.
+// The mounted-but-hidden game must not replace the title's fresh car action.
+test('fresh native car key returns after title expiry even when the world preloaded in the background',()=>{
+  const {browser,doc,frame,advance,send}=setup();
+  const modes=new Set(['single-shell','immersive-entry']);
+  doc.body.classList={contains:mode=>modes.has(mode)};
+  let titleCalls=0,gameCalls=0,gameVisible=false;
+  mountCarEntry(browser,()=>titleCalls++);
+  frame(packet(1));assert.equal(browser.key.item?.id,'app.car.visit');
+  advance(1500);assert.ok(!browser.key.item);
+  const feed=watchLiveCar(browser);
+  // This is the normal main.js background mount, without playing/paused.
+  carShortcut(browser,feed).mounted(()=>gameCalls++,()=>gameVisible);
+  frame(packet(2));assert.ok(feed.canView);assert.equal(browser.key.item?.id,'app.car.visit');
+  browser.key.item.run();assert.equal(titleCalls,1);assert.equal(gameCalls,0);
+  modes.add('loading-game');doc.dispatchEvent(new Event('shellstatechange'));assert.ok(!browser.key.item);
+  modes.delete('loading-game');modes.add('playing');gameVisible=true;doc.dispatchEvent(new Event('shellstatechange'));
+  browser.key.item.run();assert.equal(gameCalls,1);
+  send({state:'disconnected'});assert.ok(!browser.key.item);
+});
+test('standalone mounted plate and paused shell keep their established entry ownership',()=>{
+  const {browser,doc,frame}=setup();
+  const modes=new Set();doc.body.classList={contains:mode=>modes.has(mode)};
+  let gameCalls=0,titleCalls=0;
+  const feed=watchLiveCar(browser);
+  carShortcut(browser,feed).mounted(()=>gameCalls++,()=>true);
+  frame(packet(1));browser.key.item.run();assert.equal(gameCalls,1);
+  mountCarEntry(browser,()=>titleCalls++);modes.add('single-shell');modes.add('playing');modes.add('paused');
+  doc.dispatchEvent(new Event('shellstatechange'));browser.key.item.run();assert.equal(titleCalls,1);assert.equal(gameCalls,1);
 });
