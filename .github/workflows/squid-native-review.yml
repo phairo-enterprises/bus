@@ -1,0 +1,74 @@
+name: Squid Android native build review
+on:
+  pull_request:
+    branches: [gh-pages]
+    paths:
+      - 'native-builds/squid-android/**'
+      - '.github/workflows/squid-native-review.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  squid-native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [aarch64, x86_64]
+    env:
+      TERMUX_PIN: cf263f833188fc7421eded4149fee617c0aad55b
+      BUILDER: ghcr.io/termux/package-builder@sha256:a58b8997261502293853b8e59005de40c8f691e05ec04dc4dd48b7bbc6f5072b
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check out the exact official Termux build graph
+        shell: bash
+        run: |
+          set -euo pipefail
+          src="$RUNNER_TEMP/termux-source"
+          mkdir -p "$src" "$RUNNER_TEMP/squid-review"
+          git -C "$src" init
+          git -C "$src" remote add origin https://github.com/termux/termux-packages.git
+          git -C "$src" fetch --depth 1 origin "$TERMUX_PIN"
+          git -C "$src" checkout --detach FETCH_HEAD
+          test "$(git -C "$src" rev-parse HEAD)" = "$TERMUX_PIN"
+          python3 native-builds/squid-android/prepare.py "$src"
+          git -C "$src" diff > "$RUNNER_TEMP/squid-review/termux-max-squid.patch"
+      - name: Build native Squid with the pinned source dependencies
+        shell: bash
+        env:
+          TARGET_ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          src="$RUNNER_TEMP/termux-source"
+          docker pull "$BUILDER"
+          docker image inspect "$BUILDER" --format '{{.Id}} {{.Os}}/{{.Architecture}}' | tee "$RUNNER_TEMP/squid-review/builder.txt"
+          # Isolated official builder; no mounted host device, SSH key, token,
+          # APK signing identity, privileged mode, or host network.
+          docker run --rm --user builder \
+            --volume "$src:/home/builder/termux-packages" \
+            --workdir /home/builder/termux-packages \
+            --entrypoint /bin/bash "$BUILDER" \
+            -lc './build-package.sh --library bionic -a "$1" -F squid' -- "$TARGET_ARCH" \
+            2>&1 | tee "$RUNNER_TEMP/squid-review/build.log"
+      - name: Validate native executable and retain build receipts
+        shell: bash
+        env:
+          TARGET_ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          python3 native-builds/squid-android/collect.py "$RUNNER_TEMP/termux-source/output" "$RUNNER_TEMP/squid-review" "$TARGET_ARCH"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: squid-native-review-${{ matrix.arch }}
+          path: |
+            ${{ runner.temp }}/squid-review/*.txt
+            ${{ runner.temp }}/squid-review/*.json
+            ${{ runner.temp }}/squid-review/*.patch
+            ${{ runner.temp }}/squid-review/build.log
+            ${{ runner.temp }}/squid-review/libmaxsquid.so
+            ${{ runner.temp }}/squid-review/packages/*.deb
+          if-no-files-found: warn
