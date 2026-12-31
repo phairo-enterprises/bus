@@ -26,8 +26,8 @@ const duration = immersionFrames.at(-1)[0];
 const sample = createVoidStars();
 
 // A single, still sample of the existing sky. No second renderer or scene.
-function stars(canvas) {
-  const w = canvas.width = innerWidth, h = canvas.height = innerHeight;
+export function paintVoidStars(canvas,width=innerWidth,height=innerHeight) {
+  const w = canvas.width = width, h = canvas.height = height;
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
   const ink = n => '#'+n.toString(16).padStart(6, '0');
@@ -86,7 +86,7 @@ export function playImmersion(button) {
     sky.width = sky.height = 0;
   }
   try {
-    stars(sky);
+    paintVoidStars(sky);
     const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const middle = rect => rect.left + rect.width/2;
     const rect = button.getBoundingClientRect();

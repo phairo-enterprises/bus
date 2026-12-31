@@ -2,6 +2,7 @@ import {indexManifest,verifyObject,stageEdit} from './textme-object-bridge.mjs';
 import {readMapResource} from './map-storage.js';
 import {chatEntry} from './chat-entry.js';
 import {openWaitRoomCommands} from './wait-room-commands.js';
+import {openLocalForkCommands} from './textme-fork-commands.js';
 export {replayExpiration} from './expiration-ledger.mjs';
 
 const action=(id,label,run)=>({id,label,run});
@@ -36,7 +37,7 @@ export function openSimpleTextMe(ctx,{records}={}){
   const browser=ctx.browser??globalThis,world=ctx.world;
   const close=()=>ctx.returnTo3D(),root=()=>ctx.show({id:'textme-simple',title:'TextMe',items:[
     action('chat','Chat',chat),action('read-chat','Read chat',readChat),
-    action('files','Files',files),action('rooms','Rooms',()=>openWaitRoomCommands(ctx)),
+    action('files','Files',files),action('forks','Local forks',()=>openLocalForkCommands(ctx,root)),action('rooms','Rooms',()=>openWaitRoomCommands({...ctx,openTextMe:root})),
     action('connection','Connection',()=>ctx.openConnection(root)),
     ...(records?[action('records','Records',records)]:[]),action('return','3D',close)
   ],back:close});
@@ -81,6 +82,7 @@ export function openSimpleTextMe(ctx,{records}={}){
     const info=()=>ctx.show({id:'textme-simple-object',title:object.path,items:[
       action('hash',object.objectHash,()=>ctx.edit('TextMe object hash',object.objectHash,info,info,null,false)),
       action('size',object.bytes+' bytes',info),
+      action('fork','Fork replacement',()=>openLocalForkCommands(ctx,info,{sourcePage:new URL(object.path,browser.location.origin).href,slot:object.path,sourceVersion:object.version})),
       ...(object.bytes<=maxEditBytes&&textPath(object.path)?[action('edit','Edit draft',edit)]:[]),
       action('return','Files',back)
     ],back});

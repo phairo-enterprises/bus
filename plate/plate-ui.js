@@ -19,6 +19,7 @@ import {openCameraBookmarks} from './camera-bookmarks.js';
 import {openCarStoreCommands} from './car-store-commands.js';
 import {openWaitRoomCommands} from './wait-room-commands.js';
 import {openSimpleTextMe} from './textme-simple-commands.js';
+import {createVoidConsoleSurface} from './void-console-surface.js';
 import {workRecordApps} from './work-record-commands.js';
 import {openDevelopmentCommands} from './development-commands.js';
 import {openPassAppCommands} from './pass-app-commands.js';
@@ -153,6 +154,7 @@ const params = new URLSearchParams(location.search);
 const program = params.get('view') === 'program';
 const publicEntry=integrated && !program && root.publicEntry===true;
 let choosingEntry=false;
+const voidConsole=createVoidConsoleSurface(root,canvas);
 // Recover only the stamped scripts from this entry. A partial load must
 // never switch input layout or open a second set of keyboard preferences.
 async function requireCommandBoard() {
@@ -687,7 +689,7 @@ function toggleScope(){
 }
 let textView=null;
 function textViewActive(){
-  return Boolean(touchDeck?.pageId?.startsWith('textme-simple') || touchDeck?.editingField?.getAttribute?.('aria-label')?.startsWith('TextMe '));
+  return Boolean(root.dataset.textMeActive==='true' || touchDeck?.pageId?.startsWith('textme-simple') || touchDeck?.editingField?.getAttribute?.('aria-label')?.startsWith('TextMe '));
 }
 function leaveTextWorld(){
   if(!textView)return;
@@ -698,6 +700,7 @@ function openTextWorld(){
   if(program || textViewActive())return;
   if(!commandBoard)return;
   if(panel.open)closeDialog();
+  root.dataset.textMeActive='true';
   openSimpleTextMe(startFeature('TextMe'),{records:()=>launchRecordApp('textme','TextMe records')});
 }
 function openChat(roomId=null){
@@ -1179,6 +1182,7 @@ function openDialog(id, title, ...children) {
   if (!panel.open) panel.showModal();
 }
 function closeDialog() {
+  delete root.dataset.textMeActive;
   dialogSearch?.dismiss();
   if(newsroom.expanded)newsroom.close();
   if(currentDialog==='comma')suspendDrivingView();
@@ -1595,6 +1599,7 @@ function chooseDestination(initialDestination){
       writeGuestName(name);
       entryVisit=null;
       choosingEntry=false;
+      delete root.dataset.voidPending;
       if(ctx.phoneVisit)ctx.phoneVisit.entered=id==='free' && !shared;
       closeDialog();
       takeControl();
@@ -4297,6 +4302,7 @@ const stageEntry=integrated && game.courtyardMap.worldFoundation===true &&
   !invitedWorldHost() && !isCommaLocalOrigin(location);
 choosingEntry=publicEntry && stageEntry && !root.dataset.initialCar && !root.directWorld;
 if(stageEntry)renderer.prelinkOpening?.();
+if(choosingEntry)root.dataset.voidPending='true';
 const startup = {mapId:hubId,mode:'play',actorName:'Gravy Guy',
   deviceId:stageEntry?undefined:devices.has(preferences.device)?preferences.device:integrated?undefined:'subgame-0',
   unlocked:preferences.unlocked === true, records:preferences.records, storyFile:preferences.files[preferences.file]};
@@ -4759,6 +4765,28 @@ function frame(time) {
   displayFrame=null;
   if(savedSceneHolds.size || !shellActive() || document.hidden) return;
   entryVisit?.refresh();
+  // The Void is a still surface of the same engine. The active gameplay
+  // renderer and motion clock do no work until the player leaves it.
+  if(!program && (root.dataset.voidPending==='true' || root.dataset.textMeActive==='true')){
+    if(root.dataset.voidConsole!=='true'){
+      releaseInputs();
+      game.setPaused(true);
+      turnRendering.reset();
+      reviveOptics.hide();
+      voidConsole.show();
+    }
+    if(world.live())world.tick(time);
+    displayFrame=requestAnimationFrame(frame);
+    return;
+  }
+  if(root.dataset.voidConsole==='true'){
+    voidConsole.hide();
+    paintedMap=null;
+    lastDisplayTime=null;
+    renderer.prelinkOpening?.();
+    syncShell();
+    return;
+  }
   world.recorder?.phoneVisit?.sync();
   carFeed?.expireIfDue();
   advanceCabinetTurn(time);
@@ -5155,9 +5183,10 @@ function syncShell() {
   // Keep pause, tab visibility, playback and occupied cabinets authoritative.
   const atTitle=choosingEntry && !document.hidden && !document.body.classList.contains('paused');
   const cabinetPaused=game.ratLens && (!game.ratLens.drivesMain || panel.open || controlsBlocked());
-  game.setPaused(!(active || atTitle) || !!cabinetPaused || savedSceneHolds.size>0 || (isHollowSoul() && !isMapWalk()) || !!raceSpectator || !!cardTable || !!courtyardTour?.active);
+  game.setPaused(!(active || atTitle) || (active && (root?.dataset?.voidPending==='true' || root?.dataset?.textMeActive==='true')) || !!cabinetPaused || savedSceneHolds.size>0 || (isHollowSoul() && !isMapWalk()) || !!raceSpectator || !!cardTable || !!courtyardTour?.active);
   world.recorder?.phoneVisit?.sync();
   if(!active) {
+    if(root?.dataset?.voidConsole==='true')voidConsole.hide();
     turnRendering?.reset();
     reviveOptics?.hide();
     if(displayFrame!==null) cancelAnimationFrame(displayFrame);
@@ -5229,7 +5258,7 @@ if(!program){
   document.addEventListener('max-car-state',applyCarReading);
   window.addEventListener('max-android-ready',updateDrivingControls);
   document.addEventListener('shellstatechange',updateDrivingControls);
-  document.addEventListener('max-view-car',()=>{choosingEntry=false;viewCar();});
+  document.addEventListener('max-view-car',()=>{choosingEntry=false;delete root.dataset.voidPending;viewCar();});
   if(commandBoard)discoverPairedCar(window,connect=>{
     pairedCar=connect;
     if(!connect){requestedCar=false;carFeed.disconnected();}
@@ -5246,7 +5275,7 @@ if(stageEntry){
   updateDrivingControls();
 }
 document.addEventListener('max-plate-entry',openEntry);
-document.addEventListener('max-text-world',()=>{if(!program){choosingEntry=false;openTextWorld();}});
+document.addEventListener('max-text-world',()=>{if(!program){choosingEntry=false;delete root.dataset.voidPending;openTextWorld();}});
 document.addEventListener('max-plate-clutch',event=>{
   if(!program && shellActive() && !isHollowSoul())game.setClutchForced(event.detail?.forced);
 });
