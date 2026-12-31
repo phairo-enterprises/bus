@@ -338,8 +338,13 @@ def panel_score(png, sample):
 
 def capture(name, world, *commands):
     view = "atlas" if world.startswith("android-atlas") else "recorder"
+    # A confirmed slow software-renderer evaluation took 49 seconds, and
+    # the next real state 30.7 seconds later showed recording=True, Stop and
+    # Corrections after the former 45-second deadline. Preserve every visible
+    # predicate and require the actual recorder state within a bounded window.
     observed = wait_for(name, lambda s: s.get("world") == world and s.get("privateViews") == [view]
-                        and set(commands).issubset(s["keys"]))
+                        and set(commands).issubset(s["keys"])
+                        and (name != "05-recording" or s.get("recording") is True), timeout=120)
     assert observed.get("title") and observed["title"] == observed.get("build"), observed
     assert observed["url"] == URL and not observed["overlays"], observed
     # The compositor can lag behind the JS scene on a software GPU.
@@ -488,7 +493,17 @@ def check_native_car_title():
 
 def enter_named_game(label):
     first = wait_for(label + " entry", lambda s: s.get("playing") and s.get("build") and
-                     s.get("screen") in ("field", "apps", "play"), timeout=120)
+                     (s.get("screen") in ("field", "apps", "play") or
+                      s.get("screen") == "page" and "free" in s.get("keys", []) and
+                      "phone-control" in s.get("keys", [])), timeout=120)
+    if first["screen"] == "page":
+        # The corrected receiving keyboard exposes destination and phone
+        # control before naming. Choose the actual visible Free spawn command;
+        # never skip admission or claim the phone command works in Android.
+        screenshot(label + "-destinations")
+        key("free")
+        first = wait_for(label + " player name field", lambda s: s.get("playing") and
+                         s.get("build") and s.get("screen") == "field", timeout=120)
     if first["screen"] == "field":
         # New canonical MAX entry asks for a player name in the Space key.
         # Use the actual focused field and canonical keyboard caps, not a debug
