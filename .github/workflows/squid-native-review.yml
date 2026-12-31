@@ -4,12 +4,53 @@ on:
     branches: [gh-pages]
     paths:
       - 'native-builds/squid-android/**'
+      - 'native-builds/squid-runtime-review/**'
       - '.github/workflows/squid-native-review.yml'
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 jobs:
+  review-plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      mode: ${{ steps.mode.outputs.mode }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Detect explicitly pinned prior-run review
+        id: choose
+        run: |
+          if test -f native-builds/squid-runtime-review/prior-run.json; then
+            echo 'reuse=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'reuse=false' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v6
+        if: steps.choose.outputs.reuse == 'true'
+        with:
+          ref: eeb70d47f4071d37d0fd9dd302c7ef759260808a
+          path: original-native-source
+          sparse-checkout: native-builds/squid-android
+          persist-credentials: false
+      - name: Prove native source unchanged before reuse
+        id: mode
+        env:
+          REUSE: ${{ steps.choose.outputs.reuse }}
+        run: |
+          set -euo pipefail
+          if [[ "$REUSE" == true ]]; then
+            test "$(git -C original-native-source rev-parse HEAD)" = eeb70d47f4071d37d0fd9dd302c7ef759260808a
+            diff -qr original-native-source/native-builds/squid-android native-builds/squid-android
+            echo 'mode=reuse' >> "$GITHUB_OUTPUT"
+          else
+            echo 'mode=native' >> "$GITHUB_OUTPUT"
+          fi
   squid-native:
+    needs: review-plan
+    if: needs.review-plan.outputs.mode == 'native'
     runs-on: ubuntu-24.04
     timeout-minutes: 100
     strategy:
@@ -147,3 +188,62 @@ jobs:
           path: ${{ runner.temp }}/squid-review/selected-packages/*.deb
           if-no-files-found: warn
           retention-days: 7
+
+  squid-runtime-review:
+    needs: review-plan
+    if: needs.review-plan.outputs.mode == 'reuse'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          ref: 020fa5ea6e0df38b9c63dc0620655014da52fe2f
+          path: original-android
+          sparse-checkout: android/phone-telemetry
+          persist-credentials: false
+      - name: Verify exact recovered Android base
+        run: |
+          set -euo pipefail
+          test "$(git -C original-android rev-parse HEAD)" = 020fa5ea6e0df38b9c63dc0620655014da52fe2f
+          test "$(git -C original-android rev-parse HEAD:android/phone-telemetry)" = 1164bb0e274d73356232a0b391fecb0814ff9206
+      - name: Reuse successful actual native artifacts and stage disposable debug source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 native-builds/squid-runtime-review/review_prepare.py "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/original-android/android/phone-telemetry" "$RUNNER_TEMP/squid-runtime-review"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Build only disposable debug app and test companion
+        working-directory: ${{ runner.temp }}/squid-runtime-review/review-project
+        run: |
+          set -euo pipefail
+          unset MAX_ANDROID_KEYSTORE_PATH MAX_ANDROID_KEYSTORE_PASSWORD MAX_ANDROID_KEY_ALIAS MAX_ANDROID_KEY_PASSWORD
+          gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Verify exact APK packed libraries and instrumentation
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/squid-runtime-review"
+          apkanalyzer="$(command -v apkanalyzer || true)"
+          if [[ -z "$apkanalyzer" ]]; then apkanalyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"; fi
+          test -x "$apkanalyzer"
+          python3 native-builds/squid-runtime-review/check_review_apks.py "$root/review-project/app/build/outputs/apk/debug/app-debug.apk" "$root/review-project/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk" "$root/strict-manifests" "$root/current-data-both" "$apkanalyzer"
+      - name: Enable disposable emulator acceleration
+        run: sudo chmod a+rw /dev/kvm
+      - name: Real Android process and durable offline cache acceptance
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_7_pro
+          disable-animations: true
+          script: bash native-builds/squid-runtime-review/run-emulator.sh "$RUNNER_TEMP/squid-runtime-review"
