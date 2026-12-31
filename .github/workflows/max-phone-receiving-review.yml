@@ -41,3 +41,7 @@ jobs:
         shell: powershell
         run: |
           & .\native-builds\max-phone-receiving-review\MAX-adb-sync-framing-31\Run-SyncMock.ps1
+      - name: Verify independent forward-free view lifecycle in memory only
+        shell: powershell
+        run: |
+          & .\native-builds\max-phone-receiving-review\MAX-adb-forward-free-manager-33\Run-ForwardFreeMock.ps1
