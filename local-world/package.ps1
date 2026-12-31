@@ -8,7 +8,7 @@ try {
   & (Join-Path $PSScriptRoot 'desktop/build.ps1') -Destination $bundle -SdkPackage $WebViewSdkPackage -ScrcpyPackage $ScrcpyPackage
   # Production contains the native host, WebView2 libraries, notices and pinned Windows-only screen copy.
   $allowed = @(
-    'World Desktop.exe', 'WebView2Loader.dll', 'Microsoft.Web.WebView2.Core.dll',
+    'MAX.exe', 'WebView2Loader.dll', 'Microsoft.Web.WebView2.Core.dll',
     'Microsoft.Web.WebView2.WinForms.dll', 'licenses/WebView2-LICENSE.txt', 'licenses/WebView2-NOTICE.txt',
     'phone-bridge.js','scrcpy/disconnected.png','scrcpy/LICENSE.txt',
     'scrcpy/scrcpy.png','scrcpy/AdbWinApi.dll','scrcpy/libusb-1.0.dll',
@@ -19,6 +19,8 @@ try {
     $_.FullName.Substring($bundle.Length + 1).Replace('\', '/')
   })
   if (Compare-Object $allowed $staged -CaseSensitive) { throw 'Unexpected Windows shell contents.' }
+  $identity = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $bundle 'MAX.exe'))
+  if ($identity.ProductName -cne 'MAX' -or $identity.FileDescription -cne 'MAX') { throw 'Incorrect MAX executable branding.' }
   Add-Type -AssemblyName System.IO.Compression.FileSystem
   [IO.Compression.ZipFile]::CreateFromDirectory($bundle, $destination)
   Write-Host "Created $destination"

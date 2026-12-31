@@ -647,6 +647,32 @@ test('old saved Demo slots stay absent from the bumper and layout without erasin
   }
 });
 
+test('the bumper has no global Alt+B shortcut; title pointer and Nested QWERTY still operate it',()=>{
+  const f=bumperFixture(),{doc,win,bar}=f;
+  let prevented=0;
+  const altB=()=>doc.emit('keydown',{code:'KeyB',altKey:true,preventDefault(){prevented++;}});
+  assert.equal(bar.hidden,true);
+  altB();
+  assert.equal(bar.hidden,true);
+  assert.equal(prevented,0);
+  f.wake(18,122,'mouse');
+  assert.equal(bar.hidden,false);
+  f.find('keyboard').emit('click');
+  assert.equal(f.board.visible,true);
+  altB();
+  assert.equal(bar.hidden,false);
+  assert.equal(f.board.visible,true);
+  assert.equal(prevented,0);
+  // The existing title keyboard's B command still sends the same pin action.
+  const cave=readFileSync(new URL('../cave-controls.js',import.meta.url),'utf8');
+  const entry=runInNewContext(cave.slice(cave.indexOf('function entryActions()'),cave.indexOf('function connectCaveKeyboard('))+'\nentryActions()',
+    {immersionEntry:true,document:{getElementById:()=>null},window:win,Event,openPhoneControl(){}});
+  const pin=entry.find(action=>action.id==='cave.bar');
+  assert.equal(pin.code,'KeyB');
+  pin.run();
+  assert.equal(f.find('handle').getAttribute('aria-pressed'),'true');
+});
+
 test('touch and mouse summon the same movable bumper; keyboard docks on either side and pin survives reload',()=>{
   const memory=new Map(),f=bumperFixture(memory);
   assert.ok(f.bar.hidden);
@@ -947,6 +973,19 @@ test('bumper ownership respects nested commands, blocked play, and the layout ed
   f.context({blocked:true});f.tap(f.up);f.tap(f.use);
   f.context({blocked:false});f.board.openLayout();f.tap(f.up);f.tap(f.use);
   assert.deepEqual(f.keys,[]);
+});
+
+test('ordinary bumper taps reach the receiving surface only after nested Back is exhausted',()=>{
+  const f=ownershipFixture(),steps=[];
+  f.context({backFromPlay:()=>steps.push('title')});
+  f.board.openPage({id:'entry-test',title:'Entry',items:[],back:()=>{steps.push('entry');f.board.close();}});
+  f.tap(f.back);
+  assert.deepEqual(steps,['entry']);
+  f.tap(f.back);
+  assert.deepEqual(steps,['entry','title']);
+  f.context({backFromPlay:undefined});
+  f.tap(f.back);
+  assert.deepEqual(steps,['entry','title']);
 });
 
 test('bumper ownership keeps hidden keys usable but honors removal and restoration',()=>{

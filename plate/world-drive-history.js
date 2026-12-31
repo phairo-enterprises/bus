@@ -40,11 +40,15 @@ const phoneVisit='b99553ae8eacb66f06c0dab20cc884e83846ed76b7437059b66291e7ea4ef3
 // This website retains registered v14 controls. Choose the signed
 // drive only for writers measured with that distinct ground response.
 const webVisit='b09b8d90c6dc896886091c2bcc30d4d65148fdb380df2db618b7b35e737ed4bd';
+// Geometry and default v14 replay are unchanged. Only explicitly tagged
+// continuous-World steps use the distinct component in the native reader.
+const continuousVisit='669d9b5f59817d3c5eb7da0b0a5af0a0e3d6243d2581fbd87381e67e438cb291';
 export function usesSignedGround(writer){
   return writer===signedDrive || writer===timedTurns || writer===studioVisit ||
     writer===cabinetVisit || writer===phoneVisit;
 }
 export function usesWorldDriveProgram(current,writer){
+  if(current===continuousVisit)return writer===continuousVisit || usesWorldDriveProgram(webVisit,writer);
   if(current===webVisit)return writer===webVisit || writer===tutorialInput || writer===mainAtlas;
   if(current===phoneVisit && usesWorldDriveProgram(cabinetVisit,writer))return true;
   return current===writer || (current===timedTurns && writer===signedDrive) ||
@@ -52,9 +56,13 @@ export function usesWorldDriveProgram(current,writer){
     (current===cabinetVisit && (writer===studioVisit || writer===timedTurns || writer===signedDrive));
 }
 export function measuredScene({mapId,revision}){
-  return mapId==='backup-strats' && (revision===webVisit || usesWorldDriveProgram(revision,signedDrive)) ? tutorialInput : revision;
+  return mapId==='backup-strats' && (revision===continuousVisit || revision===webVisit || usesWorldDriveProgram(revision,signedDrive)) ? tutorialInput : revision;
 }
 export function priorEnvironments({mapId,revision}){
+  if(revision===continuousVisit && mapId==='backup-strats'){
+    const previous={mapId,revision:webVisit};
+    return [...priorEnvironments(previous),previous];
+  }
   if(revision===webVisit && mapId==='backup-strats'){
     const previous={mapId,revision:phoneVisit};
     return [...priorEnvironments(previous),previous];

@@ -499,6 +499,10 @@ function openAdvancedWorkshop(){
   backgroundWorkshopRead();
 }
 const game = createPlateGame(canvas, {
+  // Fresh local free roam uses the continuous stock Gravy plan. Shared
+  // authority, saved playback and private flight stay on their registered
+  // component until those paths explicitly admit the new proof identity.
+  continuousWorldDrive:()=>Boolean(world && !world.live() && !world.watching && !world.savedEnvironment && !world.recorder.privateFlight),
   phoneGait:()=>phoneVisit.entered && phoneVisit.phone?.active && !panel.open && !controlsBlocked() && shellActive() && !document.hidden &&
     !world.live() && !world.watching && !world.savedEnvironment && !world.recorder.frozen &&
     !world.recorder.privateFlight && !savedSceneHolds.size && !game.ratLens && !freeFlight() &&
@@ -1564,14 +1568,14 @@ function sessionPeerLabel(world) {
 function chooseDestination(initialDestination){
   releaseInputs();
   const shared=!!currentWorldHost();
-  const back=()=>{entryVisit=null;closeDialog();$('close-game').click();};
+  const back=leaveEntry;
   const ctx=startFeature('Enter Game',undefined,{back});
   const destinations=()=>{
     const s=game.getState();
     return entryDestinations(s,{shared,practice:ratPracticeAvailable(s),
       race:!!s.map.sharedJungle && knownMaps.has('rat-001')});
   };
-  entryVisit=openGameEntry(ctx,{world,shared,destinations,initialDestination,back,report:toast,initialName:readWorldGuestName(),
+  entryVisit=openGameEntry(ctx,{world,shared,destinations,initialDestination,back,phoneControl:integrated&&choosingEntry?entryPhoneControl:undefined,report:toast,initialName:readWorldGuestName(),
     async prepare(id,name){
       if(!destinations().some(item=>item.id===id))throw Error('This destination is unavailable.');
       if(shared && world.frame?.app.room!=='world')throw Error('Return to World’s Fastest before entering a cabinet.');
@@ -1609,6 +1613,18 @@ function chooseDestination(initialDestination){
       }
       syncShell();
     }});
+}
+function leaveEntry(){
+  entryVisit=null;
+  closeDialog();
+  $('close-game').click();
+}
+function entryPhoneControl(){
+  // Phone mode is already owned by the outer shell. Return to that same
+  // board before opening it; it owns native consent and the park handshake.
+  if(!integrated || !choosingEntry)return;
+  leaveEntry();
+  document.dispatchEvent(new Event('max-connect-phone'));
 }
 function editDisplayCase(){
   if(!world.playerName)return toast('Enter Game to choose a player name.');
@@ -4503,6 +4519,7 @@ if (commandBoard) {
   const recordApps=workRecordApps({world,game}).map(({id,label,keywords})=>({id,label,keywords,run:()=>launchRecordApp(id,label)}));
   touchDeck=commandBoard.create({root,canvas,actions,discover:discoverPlatformPages,
     onMapSizeChange:refreshMapPresentation,apps:()=>[...apps.filter(app=>extraViewVisible || app.id!=='minimap'),
+      ...(integrated&&choosingEntry?[{id:'phone-control',label:'Connect to Phone',run:entryPhoneControl}]:[]),
       ...(hasMinimap()?mapTurns:[]),
       ...(world.recorder?.phoneVisit?.phone?.interval?[{id:'phone-strawmen',label:phonePanelTitle,
         keywords:'bottom panel strawman motion walking running google raw steps compare sync delay',
@@ -4559,7 +4576,8 @@ if (commandBoard) {
       keys.push('camera','zoomIn','zoomOut');
       if(extraViewVisible && state.mode==='play')keys.push('mapFocus','mapVisibility');
       if(world.nearbyMuseum(state))keys.push('pushMuseum');
-      return {id:hub?'arcade':'course',inputContext:state.mapId+':'+world.live()+(state.castMember==='spicy'?':spicy':''),keys,blocked:!shellActive()};
+      return {id:hub?'arcade':'course',inputContext:state.mapId+':'+world.live()+(state.castMember==='spicy'?':spicy':''),keys,blocked:!shellActive(),
+        backFromPlay:integrated&&choosingEntry?leaveEntry:undefined};
     }
   });
   dialogSearch=createDialogCommandSearch(panel,panelBody,touchDeck,dialogEntries,labelOf);

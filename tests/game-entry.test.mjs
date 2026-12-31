@@ -15,7 +15,7 @@ import {openRatLens} from '../plate/rat-course/cabinet.js';
 import {RAT_MAPS} from '../plate/rat-maps.js';
 import {joinWorld,syncWorld,leaveWorld} from '../spacetimedb/src/world-service.mjs';
 import {entryName,entryNameHint,sameGuest,openGameEntry,entryDestinations} from '../plate/game-entry.js';
-import {guestDisplayName} from '../plate/online-profile.js';
+import {guestDisplayName,readGuestName} from '../plate/online-profile.js';
 
 const read=path=>readFileSync(new URL(path,import.meta.url),'utf8').replaceAll('\r\n','\n');
 const ui=read('../plate/plate-ui.js');
@@ -31,8 +31,9 @@ const core=boardSource.slice(boardSource.indexOf('class Events'),boardSource.ind
   .replaceAll('import.meta.url','moduleURL');
 const fixture=runInNewContext(core+'\nfixture',{Event,URL,moduleURL:import.meta.url,readFileSync,runInNewContext});
 
-function mounted(t,remote){
-  const f=fixture(),{board,panel,win,doc,root,canvas}=f,notices=[],remembered=[];
+function mounted(t,remote,savedName=null){
+  let menu;
+  const f=fixture(new Map(),null,[{id:'display-case',label:'Display casing',run:()=>menu.edit()}]),{board,panel,win,doc,root,canvas}=f,notices=[],remembered=[],events=[];
   win.navigator={};win.document=doc;
   const make=doc.createElement;
   doc.createElement=tag=>{
@@ -57,15 +58,15 @@ function mounted(t,remote){
     isHollowSoul:()=>false,hubId:'backup-strats',
     startFeature:(...args)=>Object.assign(keyboard.begin(...args),{game,world,releaseInputs:()=>game.clearInput()}),closeDialog:()=>board.close(),releaseInputs:()=>game.clearInput(),
     takeControl:()=>world.takeOver(),lessonOpen:false,featureKeyboard:keyboard,integrated:true,
-    document:{hidden:false,body:{classList:{contains:id=>id==='paused'?c.paused:id==='playing'&&c.playing}}},
+    document:{hidden:false,dispatchEvent:event=>events.push(event.type),body:{classList:{contains:id=>id==='paused'?c.paused:id==='playing'&&c.playing}}},Event,
     currentDialog:null,panel,reviveOptics:null,turnRendering:null,cardTable:null,displayFrame:null,
     lastPad:{},savedSceneHolds:new Set(),frame(){},requestAnimationFrame:()=>1,cancelAnimationFrame(){},
     playing:true,paused:false,
-    currentWorldHost:()=>remote,updateHud(){},readWorldGuestName:()=>null,writeGuestName:name=>remembered.push(name),
+    currentWorldHost:()=>remote,updateHud(){},readWorldGuestName:()=>readGuestName({document:{cookie:savedName===null?'':'wf-guest-name='+encodeURIComponent(savedName)}}),writeGuestName:name=>remembered.push(name),
     knownMaps:new Map([['rat-001',{}]]),loadoutRepaint:false,ratLens:null,
     choosingEntry:true,entryVisit:null,toast:m=>notices.push(m),$:id=>({click(){assert.equal(id,'close-game');c.closed=true;}})};
   Object.defineProperty(game,'ratLens',{get:()=>c.ratLens});
-  const menu=runInNewContext([
+  menu=runInNewContext([
     part('const shellActive = ()','const params = new URLSearchParams'),
     part('const controlsBlocked=','\n'),
     part('function syncShell() {','function openEntry() {'),
@@ -75,7 +76,7 @@ function mounted(t,remote){
     part('function chooseDestination(','function nameCommands('),
     part('function interact() {','function message(title, text)'),
     part('function pickCabinet(id,point)','function stepDevice(delta)'),
-    '({start:chooseDestination,edit:editDisplayCase,leave:leaveRatMap,map:openRatMapCommands,use:interact,tap:pickCabinet})'
+    '({start:chooseDestination,edit:editDisplayCase,exit:leaveEntry,leave:leaveRatMap,map:openRatMapCommands,use:interact,tap:pickCabinet})'
   ].join('\n'),c);
   t.after(()=>{board.close();c.ratLens?.close();game.destroy();});
   function pick(id){
@@ -90,7 +91,8 @@ function mounted(t,remote){
   }
   const back=()=>win.MAXCommandBoard.current(doc).bumperInput('board.back','bumper:tap','click');
   c.syncShell();menu.start();
-  return {c,menu,f,board,pick,back,submit,remembered,notices,game,world};
+  f.context({backFromPlay:()=>{if(c.choosingEntry)menu.exit();}});
+  return {c,menu,f,board,pick,back,submit,remembered,notices,game,world,events};
 }
 
 test('new names preserve accents and display case while legacy device records keep the existing reader',()=>{
@@ -101,6 +103,32 @@ test('new names preserve accents and display case while legacy device records ke
   assert.equal(entryName('A'.repeat(20)),'A'.repeat(20));
   assert.equal(guestDisplayName('Old-Name 7'),'Old-Name 7');
   assert(sameGuest('LoRe','lore'));assert(!sameGuest('LoRe','Lord'));assert(!sameGuest(null,null));
+});
+test('an unadmitted runtime has actual null identity and a blank editor, not a synthetic player name',async t=>{
+  const {c,world,pick,board,submit,remembered,notices}=mounted(t);
+  assert.strictEqual(world.playerName,null);
+  for(const value of [null,undefined,'']){
+    assert.equal(world.setPlayerName(value),false);
+    assert.strictEqual(world.playerName,null);
+  }
+  pick('free');
+  assert.equal(board.editingField.value,'');
+  await submit('');
+  assert.strictEqual(world.playerName,null);
+  assert.equal(c.choosingEntry,true);
+  assert.deepEqual(remembered,[]);
+  assert.equal(notices.pop(),entryNameHint);
+});
+test('a saved guest name prefills the editor but does not become identity before acceptance',async t=>{
+  const {c,world,pick,board,submit,remembered}=mounted(t,undefined,'Mira');
+  assert.strictEqual(world.playerName,null);
+  pick('free');
+  assert.equal(board.editingField.value,'Mira');
+  assert.strictEqual(world.playerName,null);
+  await submit('Mira');
+  assert.equal(world.playerName,'Mira');
+  assert.equal(c.choosingEntry,false);
+  assert.deepEqual(remembered,['Mira']);
 });
 test('only registered playable destinations are offered and Back returns to the same title',t=>{
   const {c,f,board,game,pick,back}=mounted(t);
@@ -114,7 +142,25 @@ test('only registered playable destinations are offered and Back returns to the 
   game.step(240);assert.equal(game.getState().tick,240);
   assert.deepEqual(game.getState().actor,s.actor);
   pick('free');back();assert.equal(board.pageId,'entry-destinations');back();
-  assert(c.closed);assert.equal(c.world.playerName,'');assert.equal(c.world.status().mode,'idle');
+  assert(c.closed);assert.equal(c.world.playerName,null);assert.equal(c.world.status().mode,'idle');
+});
+test('a non-admitting Display casing command cannot strand Back on the dark receiving surface',t=>{
+  const {c,board,pick,back,notices}=mounted(t);
+  pick('free');
+  board.openMenu();
+  pick('app.display-case');
+  assert.equal(notices.at(-1),'Enter Game to choose a player name.');
+  assert.equal(board.pageId,null);
+  back();
+  assert.equal(c.closed,true);
+});
+test('the same receiving keyboard can choose phone mode without admitting a player',t=>{
+  const {c,pick,events,world}=mounted(t);
+  pick('phone-control');
+  assert(c.closed);
+  assert.equal(c.entryVisit,null);
+  assert.equal(world.playerName,null);
+  assert.deepEqual(events,['max-connect-phone']);
 });
 test('the same World and actor advance behind the outer title, through the name field and into play',async t=>{
   const {game,world,c,menu,pick,submit,remembered}=mounted(t);
@@ -125,7 +171,7 @@ test('the same World and actor advance behind the outer title, through the name 
   c.document.hidden=false;c.paused=true;c.syncShell();game.step(60);assert.equal(game.getState().tick,120);
   c.paused=false;c.playing=true;c.root.hidden=false;c.syncShell();menu.start();
   pick('free');game.step(120);
-  assert.equal(game.getState().tick,240);assert.equal(world.playerName,'');
+  assert.equal(game.getState().tick,240);assert.equal(world.playerName,null);
   assert.equal(game.getState().arrival,start.arrival);
   assert.equal(game.playerSavePositionKey(),key);
   await submit('Ria');
