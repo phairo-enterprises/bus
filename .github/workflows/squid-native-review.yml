@@ -1,0 +1,335 @@
+name: Squid Android native build review
+on:
+  pull_request:
+    branches: [gh-pages]
+    paths:
+      - 'native-builds/squid-android/**'
+      - 'native-builds/squid-runtime-review/**'
+      - 'native-builds/phone-object-store-review/**'
+      - '.github/workflows/squid-native-review.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  review-plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      mode: ${{ steps.mode.outputs.mode }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Detect explicitly pinned prior-run review
+        id: choose
+        run: |
+          if test -f native-builds/phone-object-store-review/stage.py; then
+            test -f native-builds/squid-runtime-review/prior-run.json
+            echo 'object=true' >> "$GITHUB_OUTPUT"
+            echo 'reuse=true' >> "$GITHUB_OUTPUT"
+          elif test -f native-builds/squid-runtime-review/prior-run.json; then
+            echo 'reuse=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'reuse=false' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v6
+        if: steps.choose.outputs.reuse == 'true'
+        with:
+          ref: eeb70d47f4071d37d0fd9dd302c7ef759260808a
+          path: original-native-source
+          sparse-checkout: native-builds/squid-android
+          persist-credentials: false
+      - name: Prove native source unchanged before reuse
+        id: mode
+        env:
+          REUSE: ${{ steps.choose.outputs.reuse }}
+          OBJECT: ${{ steps.choose.outputs.object }}
+        run: |
+          set -euo pipefail
+          if [[ "$REUSE" == true ]]; then
+            test "$(git -C original-native-source rev-parse HEAD)" = eeb70d47f4071d37d0fd9dd302c7ef759260808a
+            diff -qr original-native-source/native-builds/squid-android native-builds/squid-android
+            if [[ "$OBJECT" == true ]]; then
+              echo 'mode=object' >> "$GITHUB_OUTPUT"
+            else
+              echo 'mode=reuse' >> "$GITHUB_OUTPUT"
+            fi
+          else
+            echo 'mode=native' >> "$GITHUB_OUTPUT"
+          fi
+  squid-native:
+    needs: review-plan
+    if: needs.review-plan.outputs.mode == 'native'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [aarch64, x86_64]
+    env:
+      TERMUX_PIN: cf263f833188fc7421eded4149fee617c0aad55b
+      BUILDER: ghcr.io/termux/package-builder@sha256:a58b8997261502293853b8e59005de40c8f691e05ec04dc4dd48b7bbc6f5072b
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Write artifact lane preflight receipt
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/squid-preflight"
+          printf 'run=%s\nattempt=%s\narch=%s\ncommit=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" '${{ matrix.arch }}' "$GITHUB_SHA" > "$RUNNER_TEMP/squid-preflight/lane.txt"
+      - uses: actions/upload-artifact@v4
+        id: lane-upload
+        with:
+          name: squid-lane-preflight-${{ matrix.arch }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/squid-preflight/lane.txt
+          if-no-files-found: error
+          retention-days: 3
+      - name: Verify preflight upload receipt
+        shell: bash
+        env:
+          LANE_ARTIFACT_ID: ${{ steps.lane-upload.outputs.artifact-id }}
+        run: |
+          set -euo pipefail
+          test -n "$LANE_ARTIFACT_ID"
+          printf 'Preflight artifact id: %s\n' "$LANE_ARTIFACT_ID"
+      - name: Check out the exact official Termux build graph
+        shell: bash
+        run: |
+          set -euo pipefail
+          src="$RUNNER_TEMP/termux-source"
+          mkdir -p "$src" "$RUNNER_TEMP/squid-review"
+          git -C "$src" init
+          git -C "$src" remote add origin https://github.com/termux/termux-packages.git
+          git -C "$src" fetch --depth 1 origin "$TERMUX_PIN"
+          git -C "$src" checkout --detach FETCH_HEAD
+          test "$(git -C "$src" rev-parse HEAD)" = "$TERMUX_PIN"
+          python3 native-builds/squid-android/prepare.py "$src"
+          git -C "$src" diff > "$RUNNER_TEMP/squid-review/termux-max-squid.patch"
+          cp "$src/packages/squid/max-explicit-modules.patch" "$RUNNER_TEMP/squid-review/max-explicit-modules.patch"
+          python3 native-builds/squid-android/toolchain-apis.py "$src" "${{ matrix.arch }}" | tee "$RUNNER_TEMP/squid-review/toolchain-apis.txt"
+      - name: Build pinned ELF relocation tool and check source fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/max-patchelf"
+          mkdir -p "$stage"
+          curl --fail --silent --show-error --location --max-time 60 'https://github.com/NixOS/patchelf/releases/download/0.18.0/patchelf-0.18.0.tar.gz' --output "$stage/source.tar.gz"
+          printf '%s  %s\n' '64de10e4c6b8b8379db7e87f58030f336ea747c0515f381132e810dbf84a86e7' "$stage/source.tar.gz" | sha256sum --check
+          tar -xzf "$stage/source.tar.gz" -C "$stage"
+          (cd "$stage/patchelf-0.18.0" && ./configure && make -j2)
+          export PATH="$stage/patchelf-0.18.0/src:$PATH"
+          printf '%s\n' "$stage/patchelf-0.18.0/src" >> "$GITHUB_PATH"
+          patchelf --version
+          python3 native-builds/squid-android/test_collect.py
+          python3 native-builds/squid-android/test_closure.py
+      - name: Build native Squid with the pinned source dependencies
+        shell: bash
+        env:
+          TARGET_ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          src="$RUNNER_TEMP/termux-source"
+          docker pull "$BUILDER"
+          docker image inspect "$BUILDER" --format '{{.Id}} {{.Os}}/{{.Architecture}}' | tee "$RUNNER_TEMP/squid-review/builder.txt"
+          # The pinned r30 setup accepts an already mounted toolchain. Use
+          # fresh complete writable NDK copies on ordinary job-owned bind
+          # mounts, rather than require FUSE or add container privileges.
+          work="$RUNNER_TEMP/squid-toolchains"
+          mkdir -p "$work/_cache/android-r30-api-24-v0" "$work/_cache/android-r30-api-28-v0" "$work/_cache/android-r30-api-29-v0"
+          builder_uid=$(docker run --rm --user builder --entrypoint /usr/bin/id "$BUILDER" -u)
+          builder_gid=$(docker run --rm --user builder --entrypoint /usr/bin/id "$BUILDER" -g)
+          sudo chown -R "$builder_uid:$builder_gid" "$work"
+          set +e
+          docker run --rm --user builder \
+            --volume "$src:/home/builder/termux-packages" \
+            --volume "$work:/work" \
+            --volume "$work/_cache/android-r30-api-24-v0:/work/_cache/android-r30-api-24-v0" \
+            --volume "$work/_cache/android-r30-api-28-v0:/work/_cache/android-r30-api-28-v0" \
+            --volume "$work/_cache/android-r30-api-29-v0:/work/_cache/android-r30-api-29-v0" \
+            --volume "$GITHUB_WORKSPACE/native-builds/squid-android/build-in-container.sh:/max-build.sh:ro" \
+            --workdir /home/builder/termux-packages \
+            --entrypoint /bin/bash "$BUILDER" \
+            /max-build.sh "$TARGET_ARCH" > "$RUNNER_TEMP/squid-review/build.log" 2>&1
+          status=$?
+          set -e
+          sha256sum "$RUNNER_TEMP/squid-review/build.log" > "$RUNNER_TEMP/squid-review/build-log.sha256.txt"
+          tail -n 120 "$RUNNER_TEMP/squid-review/build.log"
+          exit "$status"
+      - name: Validate native executable and retain build receipts
+        shell: bash
+        env:
+          TARGET_ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          python3 native-builds/squid-android/collect.py "$RUNNER_TEMP/termux-source/output" "$RUNNER_TEMP/squid-review" "$TARGET_ARCH"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: squid-native-receipts-${{ matrix.arch }}-attempt-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/squid-review/*.txt
+            ${{ runner.temp }}/squid-review/*.json
+            ${{ runner.temp }}/squid-review/*.patch
+          if-no-files-found: warn
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: squid-native-build-log-${{ matrix.arch }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/squid-review/build.log
+          if-no-files-found: warn
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: squid-native-runtime-${{ matrix.arch }}-attempt-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/squid-review/runtime-raw/**
+            ${{ runner.temp }}/squid-review/runtime-relocated/**
+          if-no-files-found: warn
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: squid-native-selected-packages-${{ matrix.arch }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/squid-review/selected-packages/*.deb
+          if-no-files-found: warn
+          retention-days: 7
+
+  squid-runtime-review:
+    needs: review-plan
+    if: needs.review-plan.outputs.mode == 'reuse'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          ref: 020fa5ea6e0df38b9c63dc0620655014da52fe2f
+          path: original-android
+          sparse-checkout: android/phone-telemetry
+          persist-credentials: false
+      - name: Verify exact recovered Android base
+        run: |
+          set -euo pipefail
+          test "$(git -C original-android rev-parse HEAD)" = 020fa5ea6e0df38b9c63dc0620655014da52fe2f
+          test "$(git -C original-android rev-parse HEAD:android/phone-telemetry)" = 1164bb0e274d73356232a0b391fecb0814ff9206
+      - name: Reuse successful actual native artifacts and stage disposable debug source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 native-builds/squid-runtime-review/review_prepare.py "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/original-android/android/phone-telemetry" "$RUNNER_TEMP/squid-runtime-review"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Build only disposable debug app and test companion
+        working-directory: ${{ runner.temp }}/squid-runtime-review/review-project
+        run: |
+          set -euo pipefail
+          unset MAX_ANDROID_KEYSTORE_PATH MAX_ANDROID_KEYSTORE_PASSWORD MAX_ANDROID_KEY_ALIAS MAX_ANDROID_KEY_PASSWORD
+          gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Verify exact APK packed libraries and instrumentation
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/squid-runtime-review"
+          apkanalyzer="$(command -v apkanalyzer || true)"
+          if [[ -z "$apkanalyzer" ]]; then apkanalyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"; fi
+          test -x "$apkanalyzer"
+          python3 native-builds/squid-runtime-review/check_review_apks.py "$root/review-project/app/build/outputs/apk/debug/app-debug.apk" "$root/review-project/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk" "$root/strict-manifests" "$root/current-data-both" "$apkanalyzer"
+      - name: Enable disposable emulator acceleration
+        run: sudo chmod a+rw /dev/kvm
+      - name: Real Android process and durable offline cache acceptance
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_7_pro
+          disable-animations: true
+          script: bash native-builds/squid-runtime-review/run-emulator.sh "$RUNNER_TEMP/squid-runtime-review"
+
+  phone-object-store-review:
+    needs: review-plan
+    if: needs.review-plan.outputs.mode == 'object'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          ref: 020fa5ea6e0df38b9c63dc0620655014da52fe2f
+          path: original-android
+          sparse-checkout: android/phone-telemetry
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          ref: 7904b98cf952c3d179b2b4ae7a4f6f617952aeab
+          path: exact-public-release
+          sparse-checkout: |
+            map-stream-manifest.json
+            qwerty-presentation.js
+            command-board.css
+            plate/locus
+            plate/locus-paint.js
+            plate/world-stars.js
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Verify exact public inputs and stage test companion only
+        run: |
+          set -euo pipefail
+          test "$(git -C original-android rev-parse HEAD)" = 020fa5ea6e0df38b9c63dc0620655014da52fe2f
+          test "$(git -C original-android rev-parse HEAD:android/phone-telemetry)" = 1164bb0e274d73356232a0b391fecb0814ff9206
+          test "$(git -C exact-public-release rev-parse HEAD)" = 7904b98cf952c3d179b2b4ae7a4f6f617952aeab
+          python3 native-builds/phone-object-store-review/stage.py original-android/android/phone-telemetry exact-public-release native-builds/phone-object-store-review "$RUNNER_TEMP/object-review"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Build only disposable debug app and test companion
+        working-directory: ${{ runner.temp }}/object-review
+        run: |
+          set -euo pipefail
+          unset MAX_ANDROID_KEYSTORE_PATH MAX_ANDROID_KEYSTORE_PASSWORD MAX_ANDROID_KEY_ALIAS MAX_ANDROID_KEY_PASSWORD
+          gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Verify exact companion asset bytes, absent from app
+        run: |
+          python3 - "$RUNNER_TEMP/object-review" <<'PYTEST'
+          import pathlib,sys,zipfile
+          p=pathlib.Path(sys.argv[1])
+          base=p/'app/build/outputs/apk'
+          source=p/'app/src/androidTest/assets/max-object-review'
+          prefix='assets/max-object-review/'
+          with zipfile.ZipFile(base/'debug/app-debug.apk') as main, zipfile.ZipFile(base/'androidTest/debug/app-debug-androidTest.apk') as test:
+              expected={prefix+x.relative_to(source).as_posix():x.read_bytes() for x in source.rglob('*') if x.is_file()}
+              assert len(expected)==13
+              assert not any(n.startswith(prefix) for n in main.namelist())
+              assert set(expected)=={n for n in test.namelist() if n.startswith(prefix) and not n.endswith('/')}
+              assert all(test.read(n)==b for n,b in expected.items())
+          print('13 exact public-source companion assets; absent from debug application')
+          PYTEST
+      - name: Enable disposable emulator acceleration
+        run: sudo chmod a+rw /dev/kvm
+      - name: Real app-private storage across two Android processes
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_7_pro
+          disable-animations: true
+          script: bash native-builds/phone-object-store-review/run-emulator.sh "$RUNNER_TEMP/object-review"
