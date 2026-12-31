@@ -198,10 +198,6 @@ def state():
             .map(key=>key.dataset.command).concat([...document.querySelectorAll('.cave-bumper:not([hidden]):not([inert]) button.bumper-shortcut[data-command]:enabled:not([hidden])')]
               .filter(key=>key.getClientRects().length>0).map(key=>key.dataset.command)),
           native:window.maxAndroid?.directCar === true,
-          bridgeDocumentReady:document.readyState,
-          bridgeMainBound:typeof document.getElementById("immersion-prompt")?.enter === "function",
-          bridgeTopLevel:window===window.top,
-          bridgeProperty:!!Object.getOwnPropertyDescriptor(window,"maxAndroid"),
           privateViews:Object.keys(window.maxAndroid?.state ?? {}),
           recording:window.maxAndroid?.state?.recorder?.active};
         })()""")
