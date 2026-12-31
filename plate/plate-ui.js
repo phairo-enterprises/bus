@@ -17,7 +17,8 @@ import {openCopyEvidenceCommands} from './copy-evidence-commands.js';
 import {openGeometryInspection} from './geometry-inspection.js';
 import {openCameraBookmarks} from './camera-bookmarks.js';
 import {openCarStoreCommands} from './car-store-commands.js';
-import {openWaitRoomCommands,openWaitTextCommands} from './wait-room-commands.js';
+import {openWaitRoomCommands} from './wait-room-commands.js';
+import {openSimpleTextMe} from './textme-simple-commands.js';
 import {workRecordApps} from './work-record-commands.js';
 import {openDevelopmentCommands} from './development-commands.js';
 import {openPassAppCommands} from './pass-app-commands.js';
@@ -70,7 +71,6 @@ import {atBonusEntrance} from './bonus-gallery.js';
 import {BONUS_MAPS} from './bonus-maps.js';
 import {courseInventory,runtimeCoursePlacements} from './course-inventory.js';
 import {WORLD_ACTIVITY_MAPS,RAT_RACE_GATES} from './activities-world.js?v=local-world-20261202-2';
-import {createTextWorldView} from './text-world-view.js';
 import {getLightExchange,holdLightingTraffic} from './light-exchange.js';
 import {unitsPerMetre as surveyUnit} from './community-geometry.js';
 import {createChatPanel,createSpeechOverlay} from './world-chat-panel.js';
@@ -137,7 +137,6 @@ import {createCityArchivePanel} from './city-example-archive.js';
 import {activateAxiomWorld,setAxiomWorldPage,axiomWorldArrival} from './axiom-world.js';
 import {arrivalBank,atArrival,withArrivalBank,loadInspection} from './arrival-cabinets.js';
 import {districtServiceAt} from './district-service.js';
-import {textMePanel} from './textme-panel.js';
 import {ZERO_CAST} from './zero-cast.js';
 import {createLookLock} from './look-lock.js';
 import {bindDialogBack,createDialogCommandSearch} from './dialog-command-search.js';
@@ -688,7 +687,7 @@ function toggleScope(){
 }
 let textView=null;
 function textViewActive(){
-  return (currentDialog==='text-world' && panel.open) || ['wait-text','wait-text-places'].includes(touchDeck?.pageId);
+  return Boolean(touchDeck?.pageId?.startsWith('textme-simple') || touchDeck?.editingField?.getAttribute?.('aria-label')?.startsWith('TextMe '));
 }
 function leaveTextWorld(){
   if(!textView)return;
@@ -697,14 +696,9 @@ function leaveTextWorld(){
 }
 function openTextWorld(){
   if(program || textViewActive())return;
-  if(commandBoard && !isHollowSoul()){
-    if(panel.open)closeDialog();
-    openWaitTextCommands(startFeature('Text world'));
-    return;
-  }
-  textView=createTextWorldView({world,navigation:textNavigation,onReturn:closeDialog,openWallet:()=>openGlobs(),openConnection:()=>openOnline(true)});
-  panel.classList.add('text-world-dialog');
-  openDialog('text-world','World’s Fastest · Text world',textView.node);
+  if(!commandBoard)return;
+  if(panel.open)closeDialog();
+  openSimpleTextMe(startFeature('TextMe'),{records:()=>launchRecordApp('textme','TextMe records')});
 }
 function openChat(roomId=null){
   if(program)return;
@@ -715,7 +709,7 @@ function openChat(roomId=null){
     openWaitRoomCommands(startFeature('Wait 4 Me'),room);
     return;
   }
-  openDialog('spatial-chat','Wait 4 Me · Nearby chat',button('Text world',openTextWorld),createChatPanel(world,room));
+  openDialog('spatial-chat','Wait 4 Me · Nearby chat',button('TextMe',openTextWorld),createChatPanel(world,room));
   if(!room)panelBody.querySelector('form:not([hidden]) textarea')?.focus({preventScroll:true});
 }
 backgroundWorkshopRead();
@@ -1306,13 +1300,7 @@ function enter(id, storyFile, keepTextView=false, onEntered) {
   }
   return false;
 }
-function openTextMe(){
-  if(commandBoard){
-    if(panel.open)closeDialog();
-    return launchRecordApp('textme','TextMe');
-  }
-  openDialog('textme','TextMe',textMePanel());
-}
+function openTextMe(){return openTextWorld();}
 function openReceipts(){openDialog('receipts','Network receipts',transactionPanel());}
 function stopSpectating(){
   if(!raceSpectator)return;
@@ -1523,7 +1511,7 @@ function openHost(fromText=false,present=openDialog) {
   form.append(address,id,button('Use host on this computer',()=>{server.value='http://127.0.0.1:3180';db.value='backup-strats-world';changed();}),save,share,output,status);
   changed();
   if(invited)form.append(button('Use current connection',()=>{clearWorldInvitation();openOnline(inText);}));
-  if(inText)form.append(button('Back to text world',openTextWorld));
+  if(inText)form.append(button('Back to TextMe',openTextWorld));
   form.onsubmit=event=>{
     event.preventDefault();
     try {saveWorldHost(window,server.value,db.value);world.disconnect();closeDialog();openOnline(inText);}
@@ -1638,7 +1626,7 @@ function openOnline(fromText=false,present=openDialog) {
   const chooseHost=()=>openHost(inText);
   const done=inText?openTextWorld:closeDialog;
   const back=[button('Strawman peer room',()=>openDialog('strawman-room','Strawman peer room',strawmanPanel(world.strawmanRoom))),
-    ...(inText?[button('Back to text world',openTextWorld)]:[])];
+    ...(inText?[button('Back to TextMe',openTextWorld)]:[])];
   if (isHollowSoul()) return;
   if (invitedWorldHost()) {openHost(inText,present);return;}
   const session=world.status();
@@ -3585,7 +3573,7 @@ function buildMenuPage(present) {
       ...(canChooseMovement?[button('Movement component',openMovement)]:[]),
       button('Car mode',()=>openCarMode({back:openMenu})),button('Driving trails',()=>openDrivingTrails({back:openMenu})),button('Network receipts',openReceipts),button('Gravy Globs',openGlobs),
       button('Key bindings',openInstruments),
-      button('Cabinets',openCabinets),...(installerStation&&state.mapId===hubId?[button('Teleport to MAX Installers',goToInstallerCabinet)]:[]),button('Text world',openTextWorld),button('World’s Fastest destinations',openWorld),button('Play online',openOnline),
+      button('Cabinets',openCabinets),...(installerStation&&state.mapId===hubId?[button('Teleport to MAX Installers',goToInstallerCabinet)]:[]),button('TextMe',openTextWorld),button('World’s Fastest destinations',openWorld),button('Play online',openOnline),
       ...nameCommands(),lookField,button('Axiom Gauge',()=>gauge.show()),button('TextMe',openTextMe),button('Engine tutorial',openTutorial),
       ...($('max-mouse')?[button('Mouse',()=>{
         closeDialog();lookLock.release();window.dispatchEvent(new Event('max:toggle-pointer'));
@@ -3596,7 +3584,7 @@ function buildMenuPage(present) {
   present('menu','Game menu',list(
     button('Controls', openHelp), button('Touch controls',e=>touchDeck?.openMenu(e.currentTarget)), button('Camera', openCameraViews),...(extraViewVisible?[button('Holographic view',openMapSettings)]:[]),
     ...(canChooseMovement?[button('Movement component',openMovement)]:[]),button('Map blockouts', openMaps),...inventory,
-    button('Screens & OBS', openScreens),button('Runner profile',openRunnerBoard),button('Nearby chat',openChat),button('Text world',openTextWorld),button('World’s Fastest destinations',openWorld),button('Play online',openOnline),
+    button('Screens & OBS', openScreens),button('Runner profile',openRunnerBoard),button('Nearby chat',openChat),button('TextMe',openTextWorld),button('World’s Fastest destinations',openWorld),button('Play online',openOnline),
     button('Car mode',openCarMode),button('Driving trails',openDrivingTrails),button('Network receipts',openReceipts),button('Gravy Globs',openGlobs),
     ...(state.mapId===hubId?nameCommands():[button('Return to the Backup Strats plate',()=>enter(hubId))]),lookField,button('Axiom Gauge',()=>gauge.show()),button('TextMe',openTextMe),button('Engine tutorial',openTutorial)
   ));
@@ -4413,7 +4401,7 @@ function startFeature(title,instance,options){
   const ctx=featureKeyboard.begin(title,instance,options);
   if(window.maxAndroid)ctx.openAndroidRecorder=back=>openAndroidRecorder({...ctx,renderer,
     invalidate:()=>{settingsFrame=null;}},window.maxAndroid,showAndroidWorld,back);
-  return Object.assign(ctx,{game,world,toast,phoneVisit:world.recorder?.phoneVisit,traversalScene,releaseInputs,navigation:textNavigation,parkSavedScenePlayback,openLATrail,
+  return Object.assign(ctx,{game,world,toast,phoneVisit:world.recorder?.phoneVisit,traversalScene,releaseInputs,navigation:textNavigation,openTextMe:()=>openTextWorld(),parkSavedScenePlayback,openLATrail,
     returnTo3D:closeDialog,pinsAvailable:()=>extraViewVisible,
     renderingAllocations:()=>renderingResources.inspect(visit=>{
       ObservationMap.allocations(observationMap.parentElement.children,visit,canvas);
@@ -4479,7 +4467,7 @@ if (commandBoard) {
     {id:'online',label:'Play online',run:openOnline},
     {id:'car',label:'Car mode',keywords:'view car comma paired vehicle telemetry ride',run:openCarMode},
     {id:'comma',label:'PassApp · Driving trails',keywords:'comma 4 vehicle telemetry replay driving plans delivery breadcrumbs seed runs',run:openDrivingTrails},
-    {id:'text-world',label:'Text world',keywords:'2D chat tables world places move avatar',run:openTextWorld},
+    {id:'text-world',label:'TextMe',keywords:'chat files local objects text simple void',run:openTextWorld},
     {id:'spatial-chat',label:'Wait 4 Me',keywords:'nearby chat speak text rooms shared waiting admission',run:openChat},
     {id:'world',label:'World’s Fastest destinations',run:openWorld},
     {id:'game-museum',label:'Axiom Gauge · Game museum',keywords:'rankings functional lexicon Dark Souls Halo Hollow Soul supercuts',run:openMuseum},
@@ -4492,7 +4480,7 @@ if (commandBoard) {
     {id:'plate',label:'Return to plate',run:() => isHollowSoul() ? closeHollowSoul() : enter(hubId)},
     ...(integrated?[{id:'immersion',label:'Back to immersion',run:() => $('close-game').click()}]:[]),
     {id:'axiom-gauge',label:'Axiom Gauge',keywords:'community reviews subscriptions ratings contributions',run:()=>gauge.show()},
-    {id:'textme',label:'TextMe',keywords:'invoice receipt standards Encyclopedia of Proofs Axiom Gauge',run:openTextMe},
+    {id:'textme',label:'TextMe records',keywords:'invoice receipt standards Encyclopedia of Proofs Axiom Gauge',run:()=>launchRecordApp('textme','TextMe records')},
     {id:'housing',label:'Housing & furniture',run:openHousing},
     {id:'engine-tutorial',label:'Engine tutorial',keywords:'lessons training movement guide',run:openTutorial}
   ];
