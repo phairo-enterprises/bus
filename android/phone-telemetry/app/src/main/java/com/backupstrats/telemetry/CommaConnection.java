@@ -7,19 +7,20 @@ import android.net.*;
 import android.net.wifi.WifiInfo;
 import android.net.wifi.WifiManager;
 import android.net.wifi.WifiNetworkSpecifier;
-import android.net.wifi.ScanResult;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.security.NetworkSecurityPolicy;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.function.Consumer;
 import org.json.JSONObject;
 
-/** Observe manual Comma associations without taking the app or other apps off the public network. */
+/** Own an app-local Wi-Fi request. Only World Trails sockets use the returned network. */
 final class CommaConnection {
     static final int PERMISSION=72;
+    private final CommaScanner scanner=new CommaScanner();
     private final MainActivity activity;
     private final Consumer<JSONObject> send;
     private final ConnectivityManager connectivity;
@@ -27,7 +28,17 @@ final class CommaConnection {
     private final ExecutorService io=Executors.newSingleThreadExecutor(r->new Thread(r,"MAX Comma observations"));
     private final Map<Network,NetworkCapabilities> wifi=new LinkedHashMap<>();
     private final Set<Network> local=new HashSet<>();
-    private ConnectivityManager.NetworkCallback retainedWifi;
+    private static final int APPROVAL_MS=60_000;
+    private static final int INTERRUPTION_MS=15_000;
+    // The exact request is private to this page's lifetime. No credential
+    // passes through the WebView, an Intent, preferences, files or logs.
+    private NetworkRequest privateRequest;
+    private String expected;
+    private int visit;
+    private boolean scanAfterGrant,scanning,awaitingApproval;
+    private final Runnable expired=()->{if(awaitingApproval)failed();};
+    private long retainUntil;
+    private final Runnable releaseRetained=()->{if(retainUntil!=0)stopObserving();};
     private Observer observer;
     private Network selected;
     private CommaReader reader;
@@ -46,6 +57,7 @@ final class CommaConnection {
 
     void watch(boolean next,boolean more){
         if(enabled==next && details==more)return;
+        if(!next && foreground){disconnect();return;}
         enabled=next;
         if(more!=details){details=more;stopReader();}
         observe();
@@ -59,9 +71,31 @@ final class CommaConnection {
     }
 
     void pause(){
-        foreground=false;stopObserving();
+        foreground=false;suspend();
     }
-    void destroy(){pause();io.shutdownNow();}
+    void disconnect(){
+        ++visit;
+        if(scanning)scanner.cancel(activity);
+        enabled=details=permissionPrompt=scanAfterGrant=scanning=false;
+        forgetRequest();
+    }
+    void destroy(){disconnect();foreground=false;io.shutdownNow();}
+
+    private void suspend(){
+        // Android can publish the grant before a chooser covers MAX.
+        // Stop telemetry immediately. Keep only the existing app request
+        // through a short interruption, without extending the grant timer.
+        if(observer==null || privateRequest==null){stopObserving();return;}
+        stopReader();
+        if(!awaitingApproval && retainUntil==0){
+            retainUntil=SystemClock.elapsedRealtime()+INTERRUPTION_MS;
+            main.postDelayed(releaseRetained,INTERRUPTION_MS);
+        }
+    }
+    private void cancelRetention(){
+        main.removeCallbacks(releaseRetained);
+        retainUntil=0;
+    }
 
     private void unregister(ConnectivityManager.NetworkCallback listener){
         if(listener!=null)try{connectivity.unregisterNetworkCallback(listener);}
@@ -71,60 +105,145 @@ final class CommaConnection {
     private void stopReader(){
         if(reader!=null)reader.close();
         reader=null;selected=null;
-        releaseWifi();
     }
     private void stopObserving(){
-        stopReader();unregister(observer);observer=null;
+        stopReader();
+        cancelRetention();
+        Observer old=observer;observer=null;unregister(old);
+        main.removeCallbacks(expired);awaitingApproval=false;
         wifi.clear();local.clear();
+    }
+    private void forgetRequest(){stopObserving();privateRequest=null;expected=null;}
+    private void failed(){
+        // A failed request must never select a different nearby Comma.
+        stopObserving();privateRequest=null;
+        if(foreground && enabled)observe();
+    }
+    private void waitForLink(){
+        if(awaitingApproval)return;
+        awaitingApproval=true;
+        main.postDelayed(expired,APPROVAL_MS);
     }
 
     private boolean fine(){
         return activity.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED;
     }
+    private boolean nearby(){
+        return Build.VERSION.SDK_INT<33 ||
+            activity.checkSelfPermission(Manifest.permission.NEARBY_WIFI_DEVICES)==PackageManager.PERMISSION_GRANTED;
+    }
+    private boolean independentDefault(){
+        try{
+            Network n=connectivity.getActiveNetwork();
+            if(n==null || local.contains(n))return false;
+            NetworkCapabilities caps=connectivity.getNetworkCapabilities(n);
+            return caps!=null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+        }catch(RuntimeException unavailable){return false;}
+    }
     void authorize(){
-        if(permissionPrompt || !enabled || !foreground || !possibleRoute())return;
+        if(permissionPrompt || scanning || awaitingApproval || !enabled || !foreground || connectivity==null)return;
+        // A manual join with missing SSID permission can still be discovered.
+        // A missing link, or a Comma displacing internet, needs an exact request.
+        scanAfterGrant=local.isEmpty() || !independentDefault() || fine();
         List<String> required=new ArrayList<>();
         if(!fine()){
             required.add(Manifest.permission.ACCESS_COARSE_LOCATION);
             required.add(Manifest.permission.ACCESS_FINE_LOCATION);
         }
-        if(Build.VERSION.SDK_INT>=33 &&
-            activity.checkSelfPermission(Manifest.permission.NEARBY_WIFI_DEVICES)!=PackageManager.PERMISSION_GRANTED)
+        if(Build.VERSION.SDK_INT>=33 && !nearby())
             required.add(Manifest.permission.NEARBY_WIFI_DEVICES);
-        if(required.isEmpty()){stopObserving();observe();return;}
+        forgetRequest();
+        if(required.isEmpty()){observe();return;}
         permissionPrompt=true;
         try{activity.requestPermissions(required.toArray(new String[0]),PERMISSION);}
-        catch(RuntimeException denied){permissionPrompt=false;send.accept(CommaReader.status("permission"));}
+        catch(RuntimeException denied){permissionPrompt=scanAfterGrant=false;observe();}
     }
     void permissions(int request){
-        if(request!=PERMISSION)return;
-        permissionPrompt=false;stopObserving();observe();
+        if(request!=PERMISSION || !permissionPrompt)return;
+        permissionPrompt=false;
+        if(!fine() || !nearby())scanAfterGrant=false;
+        observe();
     }
-    private boolean possibleRoute(){return !local.isEmpty();}
+
+    void scanResult(int code){scanner.finish(activity,code);}
+    private void scan(){
+        scanAfterGrant=false;
+        scanning=true;
+        int origin=visit;
+        try{
+            scanner.start(activity,pair->{
+                if(origin!=visit || !scanning)return;
+                scanning=false;
+                if(pair!=null && fine() && nearby()){
+                    try{
+                        WifiNetworkSpecifier spec=new WifiNetworkSpecifier.Builder()
+                            .setSsid(pair.ssid).setWpa2Passphrase(pair.passphrase).build();
+                        privateRequest=localRequest().setNetworkSpecifier(spec).build();
+                        expected=pair.ssid;
+                    }catch(RuntimeException invalid){forgetRequest();}
+                }
+                observe();
+            });
+        }catch(RuntimeException unavailable){scanning=false;failed();}
+    }
 
     private void observe(){
-        if(!foreground || !enabled || connectivity==null){stopObserving();return;}
+        if(!foreground || !enabled || connectivity==null){suspend();return;}
+        if(permissionPrompt || scanning)return;
+        if(scanAfterGrant){scan();return;}
+        if(privateRequest!=null && (!fine() || !nearby())){failed();return;}
+        if(retainUntil!=0){
+            // Handler delays exclude deep sleep. Never resume an expired hold.
+            if(SystemClock.elapsedRealtime()>=retainUntil)stopObserving();
+            else{
+                cancelRetention();
+                send.accept(CommaReader.status("stale"));
+            }
+        }
         if(observer!=null){choose();return;}
         // A route lost while the activity was paused generates no callback
         // after resuming. Retire the old observation until a new read succeeds.
-        send.accept(CommaReader.status("disconnected"));
+        send.accept(CommaReader.status(privateRequest==null?"permission":"disconnected"));
         try{
             observer=Build.VERSION.SDK_INT>=31 && fine()
                 ?new Observer(ConnectivityManager.NetworkCallback.FLAG_INCLUDE_LOCATION_INFO):new Observer();
-            connectivity.registerNetworkCallback(localRequest().build(),observer,main);
-        }catch(RuntimeException denied){observer=null;send.accept(CommaReader.status("disconnected"));}
+            if(privateRequest==null)connectivity.registerNetworkCallback(localRequest().build(),observer,main);
+            else{
+                waitForLink();
+                connectivity.requestNetwork(privateRequest,observer,main,APPROVAL_MS);
+            }
+        }catch(RuntimeException denied){
+            if(privateRequest!=null)failed();
+            else{stopObserving();send.accept(CommaReader.status("permission"));}
+        }
     }
 
     private final class Observer extends ConnectivityManager.NetworkCallback {
+        private Network granted;
         Observer(){super();}
         @android.annotation.TargetApi(31)
         Observer(int flags){super(flags);}
+        @Override public void onAvailable(Network n){
+            if(this!=observer || privateRequest==null)return;
+            if(!n.equals(granted)){
+                stopReader();wifi.clear();local.clear();
+                waitForLink();
+                granted=n;
+            }
+        }
+        @Override public void onUnavailable(){
+            if(this==observer && privateRequest!=null)failed();
+        }
+        private boolean current(Network n){
+            return this==observer && (privateRequest==null || n.equals(granted));
+        }
         @Override public void onCapabilitiesChanged(Network n,NetworkCapabilities caps){
-            if(this!=observer)return;
+            if(!current(n))return;
             wifi.put(n,caps);choose();
         }
         @Override public void onLinkPropertiesChanged(Network n,LinkProperties props){
-            if(this!=observer)return;
+            if(!current(n))return;
             boolean match=false;
             for(LinkAddress address:props.getLinkAddresses())
                 if(CommaHttp.subnet(address.getAddress().getAddress(),address.getPrefixLength())){match=true;break;}
@@ -132,7 +251,13 @@ final class CommaConnection {
             choose();
         }
         @Override public void onLost(Network n){
-            if(this!=observer)return;
+            if(!current(n))return;
+            if(privateRequest!=null){
+                // Loss of the current grant is final. Late callbacks for a
+                // replaced network are ignored by current(n) above.
+                failed();
+                return;
+            }
             wifi.remove(n);local.remove(n);choose();
         }
     }
@@ -149,7 +274,6 @@ final class CommaConnection {
     private void choose(){
         if(!foreground || !enabled)return;
         Network chosen=null;
-        boolean unknown=false;
         for(Map.Entry<Network,NetworkCapabilities> entry:wifi.entrySet()){
             Network net=entry.getKey();NetworkCapabilities caps=entry.getValue();
             if(!local.contains(net) || !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
@@ -157,17 +281,19 @@ final class CommaConnection {
             try{
                 WifiInfo info=connectionInfo(caps);
                 if(info==null || info.getSSID()==null || WifiManager.UNKNOWN_SSID.equals(info.getSSID())){
-                    unknown=true;continue;
+                    continue;
                 }
                 if(!CommaHttp.dedicated(info.getSSID()))continue;
+                if(expected!=null && !CommaJoin.matches(expected,info.getSSID()))continue;
                 if(Build.VERSION.SDK_INT>=31 && info.getCurrentSecurityType()!=WifiInfo.SECURITY_TYPE_PSK)continue;
                 chosen=net;
                 if(net.equals(selected))break;
-            }catch(SecurityException denied){unknown=true;}
+            }catch(SecurityException denied){continue;}
         }
         if(chosen==null){
             stopReader();
-            send.accept(CommaReader.status(unknown?"permission":"disconnected"));
+            if(!awaitingApproval && privateRequest!=null){failed();return;}
+            send.accept(CommaReader.status(awaitingApproval?"disconnected":"permission"));
             return;
         }
         if(chosen.equals(selected))return;
@@ -176,34 +302,22 @@ final class CommaConnection {
             if(!NetworkSecurityPolicy.getInstance().isCleartextTrafficPermitted(CommaHttp.ADDRESS))
                 throw new SecurityException("Direct access unavailable");
             selected=chosen;
-            reader=new CommaReader(new CommaHttp(chosen.getSocketFactory()),io,main,details,send);
+            main.removeCallbacks(expired);awaitingApproval=false;
+            reader=new CommaReader(new CommaHttp(chosen.getSocketFactory()),io,main,details,this::reading);
             reader.poll();
-            retainAssociation(chosen,wifi.get(chosen));
-        }catch(RuntimeException denied){stopReader();send.accept(CommaReader.status("disconnected"));}
+        }catch(RuntimeException denied){
+            if(privateRequest!=null)failed();
+            else{stopReader();send.accept(CommaReader.status("permission"));}
+        }
     }
 
-    // The Comma access point uses the 2.4 GHz band and a device-generated
-    // WPA2 key. Supported Android 12+ devices can retain a matching link by
-    // band without extracting the saved password or requesting an open AP.
-    // Never use a replacement network without rechecking its identity.
-    private void retainAssociation(Network authorized,NetworkCapabilities caps){
-        if(Build.VERSION.SDK_INT<31)return;
-        if(Build.VERSION.SDK_INT>=33 &&
-            activity.checkSelfPermission(Manifest.permission.NEARBY_WIFI_DEVICES)!=PackageManager.PERMISSION_GRANTED)return;
-        try{
-            WifiNetworkSpecifier spec=new WifiNetworkSpecifier.Builder()
-                .setBand(ScanResult.WIFI_BAND_24_GHZ).build();
-            NetworkRequest request=localRequest().setNetworkSpecifier(spec).build();
-            if(!request.canBeSatisfiedBy(caps))return;
-            retainedWifi=new ConnectivityManager.NetworkCallback(){
-                @Override public void onAvailable(Network net){
-                    if(this==retainedWifi && !authorized.equals(net))releaseWifi();
-                }
-                @Override public void onLost(Network net){if(this==retainedWifi)releaseWifi();}
-                @Override public void onUnavailable(){if(this==retainedWifi)retainedWifi=null;}
-            };
-            connectivity.requestNetwork(request,retainedWifi,main);
-        }catch(RuntimeException unsupported){releaseWifi();}
+    private void reading(JSONObject data){
+        if(!foreground || !enabled || selected==null)return;
+        // Keep the existing pairing action reachable on a Settings join
+        // with no independent internet. Never suppress a measured frame.
+        String state=data.optString("state");
+        if(privateRequest==null && ("waiting".equals(state) || "disconnected".equals(state))
+                && !independentDefault())send.accept(CommaReader.status("permission"));
+        else send.accept(data);
     }
-    private void releaseWifi(){unregister(retainedWifi);retainedWifi=null;}
 }

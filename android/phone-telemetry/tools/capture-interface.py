@@ -195,7 +195,8 @@ def state():
           world:document.querySelector('[data-android-world]')?.dataset.androidWorld,
           overlays:document.querySelectorAll('.plate-feature-content, dialog[open]').length,
           keys:[...document.querySelectorAll('.command-board:not([hidden]) button[data-command]:enabled:not([data-concealed])')]
-            .map(key=>key.dataset.command),
+            .map(key=>key.dataset.command).concat([...document.querySelectorAll('.cave-bumper:not([hidden]):not([inert]) button.bumper-shortcut[data-command]:enabled:not([hidden])')]
+              .filter(key=>key.getClientRects().length>0).map(key=>key.dataset.command)),
           native:window.maxAndroid?.directCar === true,
           privateViews:Object.keys(window.maxAndroid?.state ?? {}),
           recording:window.maxAndroid?.state?.recorder?.active};
@@ -249,7 +250,12 @@ def activate(selector, *, command_key=False):
 
 
 def key(command):
-    activate('.command-board:not([hidden]) button[data-command="' + command + '"]', command_key=True)
+    if command == "board.back":
+        # Back belongs to the bumper, not the command-board grid. Use the
+        # actual visible canonical shortcut and its normal click handler.
+        activate('.cave-bumper:not([hidden]):not([inert]) button.bumper-shortcut[data-command="board.back"]', command_key=True)
+    else:
+        activate('.command-board:not([hidden]) button[data-command="' + command + '"]', command_key=True)
 
 
 def green_rows(png, count):
@@ -332,8 +338,13 @@ def panel_score(png, sample):
 
 def capture(name, world, *commands):
     view = "atlas" if world.startswith("android-atlas") else "recorder"
+    # A confirmed slow software-renderer evaluation took 49 seconds, and
+    # the next real state 30.7 seconds later showed recording=True, Stop and
+    # Corrections after the former 45-second deadline. Preserve every visible
+    # predicate and require the actual recorder state within a bounded window.
     observed = wait_for(name, lambda s: s.get("world") == world and s.get("privateViews") == [view]
-                        and set(commands).issubset(s["keys"]))
+                        and set(commands).issubset(s["keys"])
+                        and (name != "05-recording" or s.get("recording") is True), timeout=120)
     assert observed.get("title") and observed["title"] == observed.get("build"), observed
     assert observed["url"] == URL and not observed["overlays"], observed
     # The compositor can lag behind the JS scene on a software GPU.
@@ -418,45 +429,117 @@ def settle(label=None, *, world=None):
                     ink:thin(ink), fill:thin(fill), edge:thin(edge)};
         } catch { return null; }
     })()"""
-    result = page.call("Runtime.evaluate",
-                       expression="new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(" + report + "))))",
-                       awaitPromise=True, returnByValue=True)
+    # A long awaitPromise on the software renderer's CDP transport has
+    # intermittently timed out even when Android screenshots show the scene.
+    # Register the same two real animation frames in a short evaluation, then
+    # poll the read-only receipt. Never replay a click, restart or reconnect.
+    slot = "__maxCiFrameReceipt" + os.urandom(12).hex()
+    prop = json.dumps(slot)
+    proof = "(() => { const slot=" + prop + "; const receipt={frames:0};" \
+        "Object.defineProperty(window,slot,{value:receipt,configurable:true});" \
+        "requestAnimationFrame(first=>{receipt.frames=1;receipt.first=first;" \
+        "requestAnimationFrame(second=>{receipt.frames=2;receipt.second=second;" \
+        "try{receipt.value=" + report + ";}catch{receipt.value=null;}receipt.ready=true;});});return true;})()"
+    assert page.read(proof) is True, "Could not register two-frame render probe"
+    read_receipt = "(() => {const slot=" + prop + ",r=window[slot];" \
+        "if(!r?.ready)return null; const result={...r};delete window[slot];return result;})()"
+    try:
+        receipt = eventually(lambda: page.read(read_receipt), "Two actual render frames not confirmed", timeout=120)
+    except Exception:
+        if label:
+            evidence[label]["frameProbe"] = "unconfirmed"
+        else:
+            evidence.setdefault("worldFrameProbeFailures", []).append(world)
+        raise
+    assert receipt["frames"] == 2 and receipt["second"] >= receipt["first"], receipt
+    result = receipt.get("value")
     if label:
-        evidence[label]["surface"] = result["result"].get("value")
-        print("Mounted scene surface", label, evidence[label]["surface"], flush=True)
+        evidence[label]["frameProbe"] = {"frames":2, "elapsedMs":receipt["second"]-receipt["first"]}
+        assert result and result["width"] > 0 and result["height"] > 0, "No initialized scene surface after two frames"
+        evidence[label]["surface"] = result
+        print("Mounted scene surface", label, result, flush=True)
     else:
-        return result["result"].get("value")
+        return result
 
 
 def check_car_title():
-    # The emulator has no physical Comma. Feed one protocol fixture to the
-    # hosted title, check the touch target and expiry, then clear the fixture.
-    eventually(lambda: page.read("Boolean(window.maxAndroid?.directCar && document.querySelector('#live-car-entry'))"),
-               "Missing local vehicle bridge")
+    # The live native port must be connected; a page cannot fabricate telemetry.
+    eventually(lambda: page.read("Boolean(window.maxAndroid?.directCar)"), "Missing local vehicle bridge")
     result = page.read("""(() => {
-        const entry = document.querySelector('#live-car-entry');
-        const button = entry.querySelector('button');
-        const emit = detail => window.dispatchEvent(new CustomEvent('max-android-car', {detail}));
-        const observedAtMs = Date.now();
-        const frame = {schema:'wf.comma.live.v1',state:'live',next:1,
-          chunk:{schema:'wf.comma.trail.v1',trip:'0a'.repeat(16),segment:0,start:0,
-            samples:[{tMs:10,xMm:0,yMm:0,zMm:0,yawMrad:0}]}};
-        const empty = entry.hidden && !button.offsetWidth;
-        emit({state:'frame',observedAtMs,frame});
-        const box=button.getBoundingClientRect();
-        const touch=box.height>=44 && document.elementFromPoint(box.x+box.width/2,box.y+box.height/2)===button;
-        const ready=button.textContent==='View Car' && entry.textContent.includes('Local origin');
-        emit({state:'frame',observedAtMs:observedAtMs-2000,frame});
-        const expired=entry.textContent.includes('Stale') && !button.offsetWidth;
-        emit({state:'disconnected'});
-        const lost=entry.textContent.includes('disconnected') && !button.offsetWidth;
-        for(const enabled of [false,true])
-          document.dispatchEvent(new CustomEvent('wf-comma-config',{detail:{enabled,details:false}}));
-        return {empty,ready,touch,expired,lost,reset:entry.hidden};
+        const key=()=>document.querySelector('#live-car-entry [data-command="app.car.visit"]');
+        const empty=!key();
+        const frame={schema:'wf.comma.live.v1',state:'live',next:2,
+          chunk:{schema:'wf.comma.trail.v1',trip:'0a'.repeat(16),segment:0,start:1,
+            samples:[{tMs:100,xMm:30,yMm:8,zMm:0,yawMrad:27}]}};
+        window.dispatchEvent(new CustomEvent('max-android-car',{detail:{state:'frame',observedAtMs:Date.now(),frame}}));
+        return {empty,rejected:!key()};
     })()""")
-    evidence["carTitleFixture"] = result
     assert result and all(result.values()), result
-    print("Verified the local View Car action with fixture input. Physical network verification remains separate.")
+    evidence["carTitleUntrustedFixture"]=result
+    print("Native vehicle bridge present; synthetic webpage telemetry rejected.",flush=True)
+
+
+def check_native_car_title():
+    result=shell("am","instrument","-w","-e","mode","car-title",
+                 PACKAGE+".test/"+PACKAGE+".StorageUpgradeCheck")
+    # Keep failure status and fixed stage alongside rendered artifacts; do not
+    # record page content or private profile data.
+    evidence["carTitleNativeReceipt"] = dict(re.findall(
+        r"INSTRUMENTATION_RESULT: (car_title_\w+|storage_check)=([\w-]+)", result))
+    trace = re.search(r"^INSTRUMENTATION_RESULT: car_title_event_trace=(.*)$", result, re.MULTILINE)
+    if trace:
+        try:
+            evidence["carTitleNativeReceipt"]["eventTrace"] = json.loads(trace.group(1))
+        except ValueError:
+            evidence["carTitleNativeReceipt"]["eventTraceParseFailed"] = True
+    assert "car_title_fixture=passed" in result and "INSTRUMENTATION_CODE: -1" in result,result
+    evidence["carTitleNativeFixture"]="passed"
+    print("Real native port fixture: touch key, expiry and disconnect verified; not physical Comma telemetry.",flush=True)
+
+
+def enter_named_game(label):
+    first = wait_for(label + " entry", lambda s: s.get("playing") and s.get("build") and
+                     (s.get("screen") in ("field", "apps", "play") or
+                      s.get("screen") == "page" and "free" in s.get("keys", []) and
+                      "phone-control" in s.get("keys", [])), timeout=120)
+    if first["screen"] == "page":
+        # The corrected receiving keyboard exposes destination and phone
+        # control before naming. Choose the actual visible Free spawn command;
+        # never skip admission or claim the phone command works in Android.
+        screenshot(label + "-destinations")
+        key("free")
+        first = wait_for(label + " player name field", lambda s: s.get("playing") and
+                         s.get("build") and s.get("screen") == "field", timeout=120)
+    if first["screen"] == "field":
+        # New canonical MAX entry asks for a player name in the Space key.
+        # Use the actual focused field and canonical keyboard caps, not a debug
+        # bypass or a synthetic entry-state mutation.
+        info = page.read("""(() => {
+          const f=document.querySelector('.command-board .cb-field input[aria-label^="Player name"]');
+          return f ? {value:f.value,focused:document.activeElement===f,label:f.getAttribute('aria-label')} : null;
+        })()""")
+        assert info and info["focused"] and info["label"].startswith("Player name"), info
+        # TextMe's canonical touch keyboard deliberately disables the system IME.
+        # Activate actual mounted Nested QWERTY caps using the existing accessible
+        # button path, never assigning the field or forcing game state.
+        if not info["value"]:
+            expected = ""
+            for letter in "review":
+                activate('.command-board[data-view="field"]:not([hidden]) button[data-qkey="' + letter + '"]')
+                expected += letter
+                actual = page.read("""(() => {
+                  const f=document.querySelector('.command-board .cb-field input[aria-label^="Player name"]');
+                  return f ? {value:f.value,focused:document.activeElement===f} : null;
+                })()""")
+                assert actual and actual["value"] == expected and actual["focused"], (label,expected,actual)
+            evidence["actions"].append([label,"Nested QWERTY name caps verified"])
+        else:
+            assert info["value"].isalpha() and len(info["value"])<=20, "Unexpected prefilled player name"
+        screenshot(label + "-name-ready")
+        activate('.command-board[data-view="field"]:not([hidden]) button[data-qkey="Enter"]')
+        evidence["actions"].append([label, "Nested QWERTY Enter"])
+    return wait_for(label + " MAX keyboard", lambda s: s.get("playing") and s.get("build") and
+                    s.get("screen") in ("apps","play"), timeout=120)
 
 
 def exercise():
@@ -469,15 +552,32 @@ def exercise():
     page.sock.settimeout(120)
     check_title("cold")
     activate("#immersion-prompt")
-    keyboard = wait_for("MAX keyboard", lambda s: s.get("playing") and s.get("build") and
-                        s.get("screen") in ("apps", "play"), timeout=120)
+    keyboard = enter_named_game("cold")
     verify_release("cold", keyboard)
     if keyboard["screen"] == "apps":
         key("app.resume")
     wait_for("game controls", lambda s: s.get("screen") == "play")
     settle("cold")
     screenshot("02-game")
-    activate(".bumper-handle")
+    # The round bumper handle pins the bumper; it does not open Menu.
+    # Open the actual keyboard icon, then its Menu key. Follow real paging
+    # controls until the Vector Traversal app is visible (no direct calls).
+    controls = state()
+    if "board.apps" not in controls["keys"]:
+        activate(".bumper-keyboard")
+    wait_for("visible Menu cap", lambda s: "board.apps" in s["keys"], timeout=120)
+    key("board.apps")
+    menu = wait_for("application keyboard", lambda s: s.get("screen") == "apps" and bool(s["keys"]), timeout=120)
+    for _ in range(8):
+        evidence.setdefault("appPages", []).append(menu["keys"])
+        if "app.vector-traversal" in menu["keys"]:
+            break
+        assert "board.next-page" in menu["keys"], ("Vector Traversal absent from actual menu", menu)
+        previous = menu["keys"]
+        key("board.next-page")
+        menu = wait_for("next application page", lambda s: s.get("screen") == "apps" and bool(s["keys"]) and s["keys"] != previous, timeout=120)
+    else:
+        raise AssertionError("Vector Traversal absent after eight genuine pages")
     key("app.vector-traversal")
     key("android")
     capture("03-recorder", "android-recorder", "start", "atlas", "options", "export")
@@ -671,7 +771,7 @@ try:
     wait_for("reconnected Android port", lambda s: s.get("title") and s.get("native") and s.get("privateViews") == [])
     check_title("warm")
     activate("#immersion-prompt")
-    warm = wait_for("warm mounted MAX", lambda s: s.get("playing") and s.get("build"), timeout=120)
+    warm = enter_named_game("warm")
     verify_release("warm", warm)
     settle("warm")
     screenshot("12-warm")
@@ -679,6 +779,7 @@ try:
         close_page()
         check_storage("verify")
         print("Verified original storage, progress copy, destination conflict and private identity isolation.")
+        check_native_car_title()
 except Exception:
     screenshot("failure")
     if page:

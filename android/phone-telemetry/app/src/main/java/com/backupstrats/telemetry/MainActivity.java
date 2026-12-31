@@ -249,7 +249,7 @@ public final class MainActivity extends Activity {
     boolean resetAtlas(){return atlas.reset();}
     private void disconnect(){
         connected=false;panel=NativePanel.CLOSED;main.removeCallbacks(update);
-        if(car!=null)car.watch(false,false);
+        if(car!=null)car.disconnect();
         if(channel!=null){channel.close();channel=null;}
         if(picker!=null){picker.onReceiveValue(null);picker=null;}
         lastRecorder="";lastAtlas=null;
@@ -276,6 +276,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int r,int code,Intent data){
         super.onActivityResult(r,code,data);
+        if(r==CommaScanner.CAPTURE){car.scanResult(code);return;}
         if(r==IMPORT&&picker!=null){
             ArrayList<Uri> selected=new ArrayList<>();
             if(code==RESULT_OK&&data!=null){
@@ -289,7 +290,8 @@ public final class MainActivity extends Activity {
         recorder.result(r,code,data);atlas.result(r,code,data);refreshEngine();
     }
     private void addDocument(List<Uri> out,Uri u){
-        if(u!=null && "content".equals(u.getScheme()) && !(getPackageName()+".atlas.capture").equals(u.getAuthority()))
+        if(u!=null && "content".equals(u.getScheme()) && !(getPackageName()+".atlas.capture").equals(u.getAuthority())
+                && !(getPackageName()+".comma.scan").equals(u.getAuthority()))
             out.add(u);
     }
     @Override protected void onDestroy(){
