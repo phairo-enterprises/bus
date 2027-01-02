@@ -72,71 +72,56 @@ function title(memory=new Map(),wait=false,prepare){
   return {prompt,calls,caption,root,classes,memory,win,doc,canvas,hit,board:wait?null:connect()};
 }
 
-test('the unchanged outer title is the sole live cave.play cap on the existing board',t=>{
+function separate(f){return f.root.querySelector('[data-entry-space]');}
+function startCap(f){return separate(f)?.querySelector('[data-code=Space]');}
+function pressStart(f){separate(f).emit('click',{target:startCap(f)});}
+
+test('one original Space on a second board; normal Space stays blank at title and Full',t=>{
   const f=title(),{root,board,prompt,caption}=f;
-  const panel=root.querySelector('.command-board');
+  const normal=root.querySelector('.command-board'), entry=separate(f),cap=startCap(f);
   assert.equal(caption,'// INITIATE IMMERSION //');
-  const sole=expected=>{
+  const sole=()=>{
     const matches=root.querySelectorAll('[data-command="cave.play"]');
-    assert.equal(matches.length,1);assert.ok(matches[0]===expected);
-    assert.equal(matches[0].dataset.code,'Enter');
-    assert.equal(root.querySelectorAll('.command-board').length,1);
+    assert.equal(matches.length,1);assert.ok(matches[0]===cap);
+    assert.equal(cap.dataset.code,'Space');assert.equal(root.querySelectorAll('.command-board').length,2);
+    assert.equal(cap.querySelector('.cb-key-name').textContent,'INITIATE IMMERSION');
+    assert.equal(normal.querySelector('[data-code=Space]').dataset.command,undefined);
+    assert.equal(normal.querySelector('[data-code=Space]').querySelector('.cb-key-name').textContent,'');
+    assert.equal(entry.querySelectorAll('button[data-code]').length,1);
+    assert.equal(cap.style['--cb-width'],6.25);assert.equal(cap.style['--cb-x'],0);
+    assert.equal(prompt.dataset.command,undefined);assert.ok(f.classes.has('entry-space-ready'));
   };
-  sole(prompt);assert.equal(prompt.textContent,caption);
-  assert.equal(prompt.style.width,'');assert.equal(prompt.style.height,'');assert.equal(prompt.style.translate,'');
-  assert.ok(board.ownsCode('Enter'));
-  board.toggleKeys();
-  const enter=panel.querySelector('[data-code="Enter"]');
-  sole(enter);assert.ok(f.classes.has('qwerty-visible'));
-  const before=panel.querySelectorAll('[data-command]').map(k=>k.dataset.command).sort();
-  board.toggleKeys();sole(enter);
-  assert.deepEqual(panel.querySelectorAll('[data-command]').map(k=>k.dataset.command).sort(),before);
-  board.back();sole(prompt);
-  assert.ok(!f.classes.has('qwerty-visible'));assert.equal(prompt.textContent,caption);
-  t.diagnostic(JSON.stringify({caption,owner:prompt.dataset.command,code:prompt.dataset.code,boards:root.querySelectorAll('.command-board').length}));
+  sole();board.openFull();sole();assert.ok(f.classes.has('qwerty-visible'));
+  board.back();sole();assert.ok(!f.classes.has('qwerty-visible'));
+  board.openMenu();assert.ok(separate(f)===null);board.back();sole();
+  t.diagnostic(JSON.stringify({caption,code:cap.dataset.code,boards:root.querySelectorAll('.command-board').length}));
 });
 
-test('existing entrance resize, move, reload and Reset act on that same physical key',t=>{
-  const f=title(),{prompt,board,memory,hit}=f;
-  const size=p=>['--cb-edited-w','--cb-edited-h','--cb-dx','--cb-dy'].map(k=>parseFloat(p.style[k]));
-  board.openLayout(undefined,'cave.play');
-  const editor=f.root.querySelector('.cb-layout-editor');
-  assert.equal(editor.dataset.selected,'cave.play');
-  assert.equal(editor.querySelector('[data-code="Enter"]').dataset.layoutId,'cave.play');
-  hit('Enter');assert.equal(f.calls.launch,0);
-  for(const key of ['F6','F8','ArrowRight','ArrowUp'])hit(key);
-  board.back();
-  assert.equal(prompt.dataset.command,'cave.play');
-  assert.equal(prompt.style.width,'var(--cb-edited-w)');assert.equal(prompt.style.height,'var(--cb-edited-h)');
-  const stored=JSON.parse(memory.get('max.command-board.v1')).hud.landscape.entrance['cave.play'];
-  assert.deepEqual(size(prompt),[324,67.2,stored.dx*800,stored.dy*600]);
-  assert.ok(stored.dx>0&&stored.dy<0);
-  const restored=title(memory);
-  assert.deepEqual(size(restored.prompt),size(prompt));
-  restored.board.openLayout(undefined,'cave.play');restored.hit('F11');restored.board.back();
-  for(const property of ['width','height','maxWidth','translate'])assert.equal(restored.prompt.style[property],'');
-  assert.equal(restored.prompt.textContent,f.caption);
-  t.diagnostic(JSON.stringify({fixture:[800,600],before:[320,64],stored,after:size(prompt),reset:restored.prompt.textContent}));
+test('canonical second-instance proportions at desktop and phone dimensions; existing saved bindings untouched',t=>{
+  const f=title(),{win,board,memory}=f;
+  const cap=startCap(f), entry=separate(f), normal=f.root.querySelector('.command-board');
+  for(const [w,h] of [[1365,768],[390,844]]){
+    win.innerWidth=w;win.innerHeight=h;win.emit('resize');
+    const width=parseFloat(entry.style.width),height=parseFloat(entry.style.height);
+    assert.ok(width>0&&height>0&&width<=w-24);assert.equal(width/height,6.25);
+    assert.ok(parseFloat(entry.style.top)>=0);assert.equal(cap.style['--cb-width'],6.25);
+    assert.equal(normal.querySelector('[data-code=Space]').style['--cb-width'],6.25);
+    t.diagnostic(JSON.stringify({viewport:[w,h],width,height,top:entry.style.top}));
+  }
+  board.openLayout();assert.ok(separate(f)===null);board.back();assert.ok(startCap(f));
+  assert.equal(JSON.parse(memory.get('max.command-board.v1')||'{}').layouts?.['play.cave']?.['cave.play'],undefined);
 });
 
-test('initial press, title tap, Enter, Space, remap and Full each enter once',t=>{
-  for(const trigger of ['early','click','Enter','Space','remap','Full']){
-    const memory=new Map();
-    if(trigger==='remap')memory.set('max.command-board.v1',JSON.stringify({layouts:{'play.cave':{'cave.play':'KeyJ'}}}));
-    const f=title(memory,trigger==='early');
+test('initial press, title tap, actual Space, Enter and Full each enter once',t=>{
+  for(const trigger of ['early','click','SpaceCap','Enter','Space','Full']){
+    const f=title(new Map(),trigger==='early');
     f.board?.refresh(true);f.board?.refresh(true);
     if(trigger==='early'||trigger==='click')f.prompt.click();
-    else if(trigger==='Full'){
-      f.board.openFull();const panel=f.root.querySelector('.command-board');
-      panel.emit('click',{target:panel.querySelector('[data-command="cave.play"]')});
-    }else{
-      const code=trigger==='remap'?'KeyJ':trigger;
-      if(trigger==='remap')assert.equal(f.prompt.dataset.code,code);
-      f.hit(code,true);assert.equal(f.calls.launch,0);
-      f.hit(code);
-    }
-    assert.deepEqual(f.calls,{native:trigger==='early'?1:0,command:trigger==='early'?0:1,launch:1},trigger);
-    t.diagnostic(JSON.stringify({trigger,...f.calls}));
+    else if(trigger==='Full'){f.board.openFull();pressStart(f);}
+    else if(trigger==='SpaceCap')pressStart(f);
+    else {f.hit(trigger,true);assert.equal(f.calls.launch,0);f.hit(trigger);}
+    assert.deepEqual(f.calls,{native:['SpaceCap','Full'].includes(trigger)?0:1,command:['SpaceCap','Full'].includes(trigger)?1:0,launch:1},trigger);
+    assert.ok(separate(f)===null);t.diagnostic(JSON.stringify({trigger,...f.calls}));
   }
 });
 
@@ -145,7 +130,7 @@ test('the covered World does not take the key until launch, and title return reu
   const registry=win.MAXCommandBoard,shared=registry.current(doc);
   const game=doc.createElement('main'),canvas=doc.createElement('canvas');
   const world=registry.create({root:game,canvas,isActive:()=>classes.has('playing'),readContext:()=>({id:'arcade',inputContext:'courtyard',keys:[]})});
-  assert.equal(prompt.dataset.command,'cave.play');
+  assert.equal(prompt.dataset.command,undefined);
   assert.equal(game.querySelectorAll('.command-board').length,0);
   classes.add('playing');doc.emit('shellstatechange');world.refresh();
   assert.ok(registry.current(doc)===shared);
@@ -154,9 +139,9 @@ test('the covered World does not take the key until launch, and title return reu
   assert.equal(prompt.dataset.command,undefined);
   classes.delete('playing');doc.emit('shellstatechange');
   assert.ok(registry.current(doc)===shared);
-  assert.equal(root.querySelectorAll('.command-board').length,1);
+  assert.equal(root.querySelectorAll('.command-board').length,2);
   assert.equal(game.querySelectorAll('.command-board').length,0);
-  assert.equal(prompt.dataset.command,'cave.play');assert.equal(prompt.textContent,f.caption);
+  assert.equal(prompt.dataset.command,undefined);assert.equal(startCap(f)?.dataset.command,'cave.play');assert.equal(prompt.textContent,f.caption);
 });
 
 test('the authored CRT borrows and restores the registered key itself',async t=>{
@@ -177,12 +162,12 @@ test('the authored CRT borrows and restores the registered key itself',async t=>
   const transition=playImmersion(prompt);
   assert.ok(transition);assert.equal(poses.length,8);
   assert.equal(prompt.innerHTML.replace(/<[^>]*>/g,''),f.caption);
-  assert.equal(prompt.dataset.command,'cave.play');
+  assert.equal(prompt.dataset.command,undefined);
   await transition.beat;assert.equal(signal.hidden,false);
   transition.close();
   assert.equal(prompt.textContent,f.caption);assert.equal(prompt.dataset.entering,undefined);
-  assert.equal(prompt.dataset.command,'cave.play');
-  prompt.click();assert.deepEqual(f.calls,{native:0,command:1,launch:1});
+  assert.equal(prompt.dataset.command,undefined);
+  pressStart(f);assert.deepEqual(f.calls,{native:0,command:1,launch:1});
   t.diagnostic(JSON.stringify({channels:poses.length,ms:poses[0].options.duration,caption:prompt.textContent}));
 });
 
@@ -214,7 +199,7 @@ for(const pressed of [true,false])test('explicit Play verifies again after a fai
   assert.deepEqual(errors,pressed?['The game release could not be verified.']:[]);
   assert.equal(attempts.length,2);
   assert.equal(plates.length,0);
-  assert.equal(f.prompt.dataset.command,'cave.play');
+  assert.equal(f.prompt.dataset.command,undefined);assert.equal(startCap(f)?.dataset.command,'cave.play');
   f.prompt.click();f.prompt.click();
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(attempts.length,4);
@@ -230,4 +215,32 @@ for(const pressed of [true,false])test('explicit Play verifies again after a fai
   assert.equal(errors.length,pressed?2:1);
   assert.equal(plates.length,1);
   assert.match(plates[0],/^\/plate\/index\.html\?/);
+});
+
+// Exercise the actual inline pre-main latch, then load the unchanged launcher.
+test('pre-main title tap is latched and consumed exactly once by main',()=>{
+  const f=title(new Map(),true,context=>{
+    const early=read('index.html').split('// Retain a press during the initial launcher download or a retry.')[1].split('function retryTitleLauncher')[0];
+    runInNewContext(early,context);context.document.getElementById('immersion-prompt').click();
+  });
+  assert.equal(f.prompt.dataset.playRequested,'true');
+  assert.equal(f.calls.launch,0);f.doc.emit('DOMContentLoaded');assert.equal(f.calls.launch,1);
+});
+
+test('full menu selected glyph uses the actual key; Space caption changes without new binding or geometry',()=>{
+  const f=title(),{board,root}=f,panel=root.querySelector('.command-board');
+  board.openMenu();board.toggleKeys();
+  const space=panel.querySelector('[data-code=Space]');
+  const key=panel.querySelectorAll('button[data-code]').find(k=>k.dataset.command&&/^Key[A-Z]$/.test(k.dataset.code)&&!k.dataset.source);
+  assert.ok(key);assert.equal(key.querySelector('.cb-key-name').dataset.icon,key.dataset.code.slice(3));
+  assert.equal(space.dataset.command,undefined);
+  assert.equal(space.querySelector('.cb-key-name').textContent,'');
+  const geometry=()=>panel.querySelectorAll('button[data-code]').map(k=>[k.dataset.code,k.style['--cb-x'],k.style['--cb-width']]);
+  const before=geometry();
+  panel.emit('pointerover',{target:key});
+  assert.equal(space.querySelector('.cb-key-name').textContent,key.title);
+  assert.deepEqual(geometry(),before);assert.equal(space.dataset.command,undefined);
+  panel.emit('pointerleave');assert.equal(space.querySelector('.cb-key-name').textContent,'');
+  panel.emit('focusin',{target:key});assert.equal(space.querySelector('.cb-key-name').textContent,key.title);
+  board.back();assert.equal(space.querySelector('.cb-key-name').textContent,'');
 });

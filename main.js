@@ -13,6 +13,8 @@ function setShellLaunched(launched) {
 (() => {
     
     const immersionPrompt = document.getElementById('immersion-prompt');
+    const focusTitle = () => (document.body.classList.contains('entry-space-ready') ?
+        document.getElementById('shell-overlay')?.querySelector('[data-entry-space] [data-code=Space]') || immersionPrompt : immersionPrompt)?.focus({preventScroll:true});
     const pointerTemp = document.getElementById('pointer-temp');
     const trackpadArea = document.getElementById('trackpad-area');
 
@@ -153,7 +155,7 @@ function setShellLaunched(launched) {
             if (!modes.contains('playing')) {
                 modes.remove('launched');
                 document.dispatchEvent(new Event('shellstatechange'));
-                immersionPrompt?.focus({preventScroll:true});
+                focusTitle();
             }
         }
     }
@@ -187,7 +189,7 @@ function setShellLaunched(launched) {
         window.addEventListener('keydown', event => {
             const mode = document.body.classList;
             if (!player || (mode.contains('playing') && !mode.contains('paused')) ||
-                mode.contains('qwerty-visible') || mode.contains('cave-debug') ||
+                mode.contains('qwerty-visible') || mode.contains('cave-debug') || window.MAXCommandBoard?.editing ||
                 event.ctrlKey || event.metaKey || event.altKey || event.isComposing ||
                 !['Space', 'Enter'].includes(event.code) ||
                 event.target !== immersionPrompt && event.target?.closest?.('button,input,textarea,select,a[href],[contenteditable]')) return;
@@ -200,7 +202,7 @@ function setShellLaunched(launched) {
         document.body.classList.remove('playing');
         syncGameVisibility();
         document.dispatchEvent(new Event('shellstatechange'));
-        immersionPrompt?.focus({preventScroll:true});
+        focusTitle();
     });
     document.addEventListener('shellstatechange', syncGameVisibility);
     document.getElementById('enter-text-world')?.addEventListener('click', event => {
