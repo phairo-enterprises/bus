@@ -964,7 +964,8 @@
       const actionOnly=!!item&&source!==code;
       cap.querySelector('kbd').hidden=actionOnly;
       if(source!==code)cap.dataset.source=source;else delete cap.dataset.source;
-      const icon=item&&(item.icon||(item.id==='play.dive'&&item.label==='Web zip'?'Web zip':layout.icons[item.id]));
+      const menuGlyph=view==='apps'&&revealKeys&&showAll&&item&&source===code&&code!=='Space'&&/^[A-Z0-9~]$/.test(glyph(code))?glyph(code):null;
+      const icon=item&&(menuGlyph||item.icon||(item.id==='play.dive'&&item.label==='Web zip'?'Web zip':layout.icons[item.id]));
       if(icon)name.dataset.icon=icon;else delete name.dataset.icon;
       if(item?.short)name.dataset.brief=item.short;else delete name.dataset.brief;
       const text=item?.label||'';
@@ -977,7 +978,7 @@
         const words=text.split(/\s+/);
         const columns=Math.max(...words.map(word=>word.length),Math.ceil(text.length/2),3);
         name.style.setProperty('--cb-chars',columns);
-        name.toggleAttribute('data-sign',!!icon && icon.length<=2 && text.length>7);
+        name.toggleAttribute('data-sign',!!menuGlyph || !!icon && icon.length<=2 && text.length>7);
       }
       if(item?.id.startsWith('play.'))name.dataset.short=shortCaption[item.id.slice(5)]||text;
       else if(item?.id==='board.search')name.dataset.short='Find';else delete name.dataset.short;
@@ -1371,6 +1372,7 @@
       editKeys={profile,table:keyLayout(play.items.filter(item=>!item.disabled),play.scope)};
       hud.open(profile,target,backTo);
       syncLoadout(profile);
+      if(mode==='cave')onKeyboardChange?.(!!outerSize);
     }
     function openMapSize(backTo) {
       const map=win.ObservationMap;
@@ -1663,6 +1665,21 @@
       if(press&&commit&&press.command===(press.kind==='tool'?toolTable:activeTable).get(press.code)?.id)
         activate(press.code,press.kind,press.dialogResult);
     }
+    // V5's selected caption belongs on the existing unbound Space cap; it
+    // is presentation only, never a command, relocation, or new menu.
+    function previewMenuKey(event){
+      if(view!=='apps'||!revealKeys||!expanded())return;
+      const space=caps.get('Space');
+      if(!space||space.cap.hidden||space.cap.dataset.command||space.cap.hasAttribute('data-concealed'))return;
+      const cap=event?.target?.closest?.('button[data-code]');
+      const item=cap&&cap.dataset.code!=='Space'&&sourceOf(cap)===cap.dataset.code&&
+        (cap.dataset.kind==='tool'?toolTable:activeTable).get(sourceOf(cap));
+      space.name.textContent=item?.label||'';
+    }
+    panel.addEventListener('pointerover',previewMenuKey);
+    panel.addEventListener('focusin',previewMenuKey);
+    panel.addEventListener('pointerleave',()=>previewMenuKey());
+    panel.addEventListener('focusout',()=>previewMenuKey());
     for(const host of [panel,widgets])host.addEventListener('pointerdown',e=>{
       const b=e.target.closest('button[data-code]');
       if(hud?.editing||!b||b.disabled||b.hidden||b.dataset.qkey||e.button!==0||host.hidden||b.hasAttribute('data-concealed'))return;

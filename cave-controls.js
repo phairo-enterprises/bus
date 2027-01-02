@@ -87,9 +87,6 @@ function openPhoneControl(){
 }
 function entryActions() {
     const actions = [];
-    const entry = immersionEntry && document.getElementById('immersion-prompt');
-    if (entry) actions.push({id:'cave.play',code:'Enter',label:'Initiate Immersion',outerCap:entry,
-        run:()=>{if(entry.enter)entry.enter();else entry.dataset.playRequested='true';}});
     const textWorld = immersionEntry && document.getElementById('enter-text-world');
     if (textWorld) actions.push({id:'cave.text-world',label:'Text world',run:()=>textWorld.click()});
     if (immersionEntry) {
@@ -101,16 +98,63 @@ function entryActions() {
     }
     return actions;
 }
+// The early HTML title button remains the latch and animation anchor. Once
+// the real keyboard is ready, only its separately cropped canonical Space
+// is visible; no action is assigned to Space on the ordinary title board.
+function connectEntrySpace(root) {
+    const title = immersionEntry && document.getElementById('immersion-prompt');
+    if (!title || !window.MAXKeyboardLayout || !window.MAXCommandBoard.spawnTrimmed) return ()=>{};
+    const entry=window.MAXCommandBoard.spawnTrimmed(root,'Space');
+    entry.panel.dataset.entrySpace='';
+    entry.panel.setAttribute('aria-label','Initiate Immersion');
+    const action={id:'cave.play',code:'Space',label:'INITIATE IMMERSION',run:()=>{if(title.enter)title.enter();else title.click();}};
+    const key=entry.panel.querySelector('[data-code=Space]');
+    document.body.classList.add('entry-space-managed');
+    const space=window.MAXKeyboardLayout.rows.flat().find(key=>key.code==='Space');
+    const mainBoard=root.querySelector('.command-board');
+    function dock(){
+        if(entry.panel.hidden || entry.panel.parentElement!==root)return;
+        const width=window.innerWidth,height=window.innerHeight;
+        const ref=window.MAXKeyboardLayout.defaultBox(width,height);
+        const unit=Math.min(ref.height/window.MAXKeyboardLayout.rows.length,(width-24)/space.width);
+        const w=space.width*unit,h=unit,left=(width-w)/2;
+        let top=height*.68-h/2;
+        for(const node of [mainBoard,root.querySelector('.cave-bumper')]){
+            if(!node||node.hidden)continue;
+            const b=node.getBoundingClientRect();
+            if(b.width&&top+h>b.top&&top<b.bottom&&left+w>b.left&&left<b.right)
+                top=b.top>=h+8?b.top-h-8:Math.min(height-h,b.bottom+8);
+        }
+        Object.assign(entry.panel.style,{width:w+'px',height:h+'px',left:left+'px',top:Math.max(0,top)+'px'});
+    }
+    function sync(){
+        const show=isActive()&&!caveBoard?.blocking&&!window.MAXCommandBoard.editing;
+        entry.show(show?action:null);
+        const mounted=show&&entry.panel.parentElement===root&&!entry.panel.hidden;
+        document.body.classList.toggle('entry-space-ready',mounted);
+        if(mounted){dock();if(document.activeElement===title)key.focus({preventScroll:true});}
+    }
+    if(window.ResizeObserver&&mainBoard)new ResizeObserver(dock).observe(mainBoard);
+    if(window.MutationObserver&&mainBoard)new MutationObserver(dock).observe(mainBoard,{attributes:true,attributeFilter:['hidden','style']});
+    window.addEventListener('resize',dock);
+    window.addEventListener('max:bumper-layout',dock);
+    return sync;
+}
 function connectCaveKeyboard(rawActions) {
     if (!window.MAXCommandBoard || caveBoard) return;
+    const root=document.getElementById('shell-overlay');
+    let syncEntry=()=>{};
     caveBoard = window.MAXCommandBoard.create({
-        root:document.getElementById('shell-overlay'),canvas:caveCanvas,mode:'cave',
+        root,canvas:caveCanvas,mode:'cave',
         isActive,rawActions,readContext:()=>({id:'cave',keys:[]}),
         onKeyboardChange:visible=>{
             document.body.classList.toggle('qwerty-visible',visible);
             document.body.classList.toggle('game-keyboard-visible',visible);
+            syncEntry();
         }
     });
+    syncEntry=connectEntrySpace(root);
+    syncEntry();
     document.addEventListener('shellkeyboardtoggle',event=>{
         if (!isActive()) return;
         event.preventDefault();
@@ -118,7 +162,7 @@ function connectCaveKeyboard(rawActions) {
     });
     document.addEventListener('shellcontrollayout',()=>{if(isActive())caveBoard.openLayout();});
     document.addEventListener('max-connect-phone',()=>{if(immersionEntry&&isActive())openPhoneControl();});
-    const sync = () => { if (isActive()) caveBoard.refresh(true); else caveBoard.suspend(); };
+    const sync = () => { if (isActive()) caveBoard.refresh(true); else caveBoard.suspend(); syncEntry(); };
     document.addEventListener('shellstatechange',sync);
     document.addEventListener('visibilitychange',sync);
     window.addEventListener('max-phone-activity',event=>{
